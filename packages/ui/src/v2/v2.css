@@ -7566,23 +7566,35 @@
    over, so the field never moves when a suggestion comes or goes. An open one tints the empty control and shows its
    value as the placeholder; an unsure one has the amber edge; a control being read is a dashed well. An error, the
    focus and a locked control keep their own look. */
+/* the name keeps up to 60 % of the line whatever the status says, so a long value or a narrow row never pushes it
+   onto a second line and nothing moves when the status changes; the status takes the rest, its words end in an
+   ellipsis (the control's description says them whole) and "Übernehmen" stays whole */
 .k2-ui .k2-field[data-suggest] {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
   column-gap: 8px;
+}
+/* where the name leaves too little room (a narrow field in a row of two) the status keeps its mark and "Übernehmen" and
+   lets "Vorschlag" or "unsicher" go, rather than cut them; a value beside the person's own ends in "…" */
+@container k2-suggest (width < 168px) {
+  .k2-ui .k2-field-suggest[data-view="open"] > .k2-field-suggest-words > span {
+    display: none;
+  }
 }
 .k2-ui .k2-field[data-suggest] > :not(.k2-field-label, .k2-field-action, .k2-field-suggest) {
   grid-column: 1 / -1;
 }
 .k2-ui .k2-field[data-suggest][data-action] {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr) auto;
 }
 .k2-ui .k2-field[data-suggest] > .k2-field-action {
   grid-column: 3;
 }
 .k2-ui .k2-field-suggest {
+  container: k2-suggest / inline-size;
   grid-row: 1;
   grid-column: 2;
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 4px;
   height: 20px;
@@ -7614,6 +7626,7 @@
   color: var(--k2-warn-ink);
 }
 .k2-ui .k2-field-suggest > .k2-btn {
+  flex: none;
   position: relative;
   height: 20px;
   margin-right: -6px;
@@ -7646,6 +7659,11 @@
 .k2-ui .k2-field[data-suggest="loading"] .k2-input:not([data-invalid], [data-disabled], :focus-within) {
   background: var(--k2-n50);
   border-style: dashed;
+}
+/* a SuggestionGroup's "Alle übernehmen" with nothing certain open hides and keeps its place, so the notice keeps its
+   height (on the phone the deed has a line of its own); its "Erneut versuchen" stays */
+.k2-ui .k2-notice:has(+ .k2-hidden-text[data-none]) > .k2-notice-end > .k2-btn:last-child {
+  visibility: hidden;
 }
 /* a field's one deed stands at the end of its label line, in the line's 20 px: the field keeps its height with it */
 .k2-ui .k2-field[data-action] {

@@ -27,11 +27,7 @@ const suggestionMessages = i18n.define({
       announceAccepted: ({ label, value }: { label?: string; value: string }) =>
         label ? `${label} accepted: ${value}.` : `Accepted: ${value}.`,
       groupTitle: ({ source }: Source) => (source ? `Suggestions from ${source}` : "Suggestions"),
-      countAccepted: ({ count }: { count: number }) => `${count} accepted`,
-      countOpen: ({ count }: { count: number }) => `${count} open`,
-      countUnsure: ({ count }: { count: number }) => `${count} unsure`,
       acceptAll: ({ count }: { count: number }) => `Accept all (${count})`,
-      nothingOpen: "No certain suggestion is open.",
       retryAll: "Try again",
       announceAcceptedAll: ({ count, unsure }: { count: number; unsure: readonly string[] }) =>
         `${count === 1 ? "1 suggestion" : `${count} suggestions`} accepted.${
@@ -59,11 +55,7 @@ const suggestionMessages = i18n.define({
       describeUnsure: ({ reason }) => (reason ? `Unsicher: ${reason}` : "Unsicher."),
       announceAccepted: ({ label, value }) => (label ? `${label} übernommen: ${value}.` : `Übernommen: ${value}.`),
       groupTitle: ({ source }) => (source ? `Vorschläge von ${source}` : "Vorschläge"),
-      countAccepted: ({ count }) => `${count} übernommen`,
-      countOpen: ({ count }) => `${count} offen`,
-      countUnsure: ({ count }) => `${count} unsicher`,
       acceptAll: ({ count }) => `Alle übernehmen (${count})`,
-      nothingOpen: "Kein sicherer Vorschlag ist offen.",
       retryAll: "Erneut versuchen",
       announceAcceptedAll: ({ count, unsure }) =>
         `${count === 1 ? "1 Vorschlag" : `${count} Vorschläge`} übernommen.${
