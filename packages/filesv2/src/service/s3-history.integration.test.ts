@@ -106,6 +106,10 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
     const restored = await root.restore("docs/plan.txt", first.revision!);
     expect(restored).toMatchObject({ id: first.id, path: "docs/plan.txt", size: 3 });
     expect(restored.revision).not.toBe(first.revision);
+    // Like Filegate, the restored content keeps the version's metadata.
+    expect((await sql<{ metadata: unknown }[]>`SELECT metadata FROM filesv2.s3_revisions WHERE id = ${restored.revision!}`)[0]).toEqual({
+      metadata: { comment: "Kickoff" },
+    });
     expect(await text(root, "docs/plan.txt")).toBe("one");
     expect((await root.versions("docs/plan.txt")).map((version) => version.id)).toEqual([third.revision!, first.revision!]);
 
@@ -240,8 +244,84 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
       }
     }
     expect(statements[1]).toEqual(statements[0]!);
-    // Move: begin, source, target, one rename, result, commit. Copy: the source check, then begin, source, count,
-    // target, one insert, result, commit.
-    expect(statements[0]).toEqual([6, 8]);
+    // Move: begin, source, target, one rename, result, commit. Copy: the source check, then begin, the time budget,
+    // source, the subtree lock with its count, target, one insert, result, commit. A target below the top level adds one
+    // statement that locks its folders.
+    expect(statements[0]).toEqual([6, 9]);
+  });
+
+  test("an overwrite costs the same statements for three or thirty versions, kept or within the cooldown", async () => {
+    const statements: Record<string, number[]> = {};
+    for (const size of [3, 30]) {
+      const path = `versions-${size}.txt`;
+      const file = await root.put(path, blob("current"));
+      // Versions from one fixed past day, a minute apart: the keep policy then drops all but ten of thirty.
+      for (let index = 0; index < size; index++)
+        await sql`INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, retired_at)
+          VALUES (${crypto.randomUUID()}, ${file.id}, ${`s3-test/${crypto.randomUUID()}`}, 1, null, null,
+            ${new Date(Date.UTC(2025, 0, 1, 9, index))}, ${new Date(Date.UTC(2025, 0, 1, 9, index))})`;
+      const meter = await meterSql();
+      try {
+        statements[size] = [
+          (await meter.during(() => root.put(path, blob("kept"), { onConflict: "overwrite" }))).length,
+          (await meter.during(() => root.put(path, blob("cooled"), { onConflict: "overwrite" }))).length,
+        ];
+      } finally {
+        await meter.close();
+      }
+      expect(await root.versions(path)).toHaveLength(size === 3 ? 4 : 10);
+    }
+    // Both: the storage settings, begin, target, update, new revision, the cooldown check. Kept: retire, read versions,
+    // commit; a prune adds one delete and one queue insert, whether it drops one version or twenty-one. Cooldown: drop,
+    // queue, commit.
+    expect(statements).toEqual({ 3: [9, 9], 30: [11, 9] });
+  });
+
+  test("conflicts and errors answer like Filegate, also for concurrent writers", async () => {
+    await root.mkdir("dir");
+    await root.put("dir/a.txt", blob("a"));
+    await root.mkdir("other");
+    expect(await failure(root.transfer("dir/a.txt", root.name, "dir/a.txt", { onConflict: "overwrite" }))).toEqual({
+      status: 400,
+      code: "invalid_argument",
+    });
+    expect(await failure(root.transfer("dir/a.txt", root.name, "dir/a.txt", {}))).toEqual({ status: 409, code: "path_conflict" });
+    expect(await failure(root.transfer("dir", root.name, "other", { precondition: { ifNoneMatch: true } }))).toEqual({
+      status: 412,
+      code: "precondition_failed",
+    });
+    expect(await failure(root.transfer("dir", root.name, "fresh", { precondition: { ifMatch: "x" }, onConflict: "overwrite" }))).toEqual({
+      status: 412,
+      code: "precondition_failed",
+    });
+    // Only a folder can hold its own target; a file below a file is an occupied path.
+    expect(await failure(root.transfer("dir/a.txt", root.name, "dir/a.txt/b.txt", { move: true }))).toEqual({
+      status: 409,
+      code: "path_conflict",
+    });
+    expect(await failure(root.transfer("dir/a.txt", root.name, "dir/a.txt/b.txt", {}))).toEqual({ status: 409, code: "path_conflict" });
+
+    // Writers racing for one new name: one wins, the others get the conflict a sequential writer gets.
+    const raced = await Promise.allSettled([1, 2, 3, 4].map((index) => root.put("dir/new.txt", blob(String(index)))));
+    expect(raced.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    for (const result of raced)
+      if (result.status === "rejected")
+        expect({ status: result.reason.status, code: result.reason.code }).toEqual({ status: 409, code: "path_conflict" });
+  });
+
+  test("a subtree is one index range also in a generic plan, which a LIKE pattern is not", async () => {
+    const plan = async (predicate: string) => {
+      const rows = await sql.begin(async (tx) => {
+        await tx`SET LOCAL enable_seqscan = off`;
+        return tx.unsafe(`EXPLAIN (GENERIC_PLAN, COSTS OFF) SELECT id FROM filesv2.s3_entries WHERE root = $1 AND ${predicate}`).simple();
+      });
+      return (rows as { "QUERY PLAN": string }[]).map((row) => row["QUERY PLAN"]).join("\n");
+    };
+    // The shape every subtree statement in s3-root.ts uses: the range bounds the index scan, the filter drops siblings.
+    expect(await plan("path >= $2 AND path < $4 AND (path = $2 OR path > $3)")).toMatch(/Index Cond: .*path >= \$2.*path < \$4/);
+    expect(await plan("path > $3 AND path < $4")).toMatch(/Index Cond: .*path > \$3.*path < \$4/);
+    // Neither a pattern nor an OR around the range bounds it: both read every entry of the root.
+    expect(await plan("path LIKE $2")).not.toMatch(/Index Cond: .*path/);
+    expect(await plan("(path = $2 OR (path > $3 AND path < $4))")).not.toMatch(/Index Cond: .*path/);
   });
 });
