@@ -53,3 +53,16 @@ the base as not available, and event handlers on old bases are refused when
 the Code is activated or resumed. Code made with the Grids preview must be
 linked to its base again. Old workflows no longer run; their queued runs stay
 unclaimed until the cleanup release removes them.
+
+## Settings, notifications and monitoring
+
+- The admin setting `grids.workflow_concurrency` is gone; a stored value is
+  no longer read. The old Grids' workflow email notifications are gone too.
+- Gateway health no longer reads the old Grids' processing view: the Grids
+  signals "Grids processing needs intervention" and "Grids processing is
+  delayed" are gone, and Grids health follows its request availability only.
+- The Grids metrics group exports only the request availability metrics
+  (`cloud_app_request_availability_ratio`, `cloud_app_request_fast_ratio`
+  and `cloud_app_request_slo_observed_seconds` with `app_id="grids"`). The
+  `cloud_grids_*` metrics of the old Grids' outbox, workflows, documents and
+  queries are gone; remove alerts and dashboards that use them.

@@ -354,7 +354,7 @@ jobs:
           path: shared-text-fuzz.jsonl
 
   browser-smoke:
-    # The Grids, Mail and Chat smokes drive a running Cloud, so this job boots one from this commit's images.
+    # The Mail and Chat smokes drive a running Cloud, so this job boots one from this commit's images.
     # It is separate from the browser job so that an Assistant failure cannot hide whether the stack boots.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -427,7 +427,7 @@ jobs:
           done
           echo "Core, Accounts, Grids, Mail and Chat did not become routable through the gateway." >&2
           exit 1
-      - name: Run the Grids, Mail and Chat browser smokes
+      - name: Run the Mail and Chat browser smokes
         env:
           APP_URL: https://127.0.0.1:3000
           # Mail seeds its fixture and Chat deletes its chat through their persistence boundaries.
@@ -445,14 +445,11 @@ jobs:
             -H "authorization: Bearer $token" -H "origin: $APP_URL" -H 'content-type: application/json' \
             --data "{\"accepted\":true,\"version\":\"$version\"}"
           failed=()
-          for app in grids mail chat; do
+          for app in mail chat; do
             echo "::group::$app"
             extra=()
-            if [[ "$app" == grids || "$app" == chat ]]; then
-              extra+=(--app-url "$APP_URL")
-            fi
             if [[ "$app" == chat ]]; then
-              extra+=(--webkit-endpoint ws://127.0.0.1:3333/)
+              extra+=(--app-url "$APP_URL" --webkit-endpoint ws://127.0.0.1:3333/)
             fi
             bun "packages/$app/scripts/browser-smoke.ts" --base-url http://127.0.0.1:3000 --admin-token-file "$RUNNER_TEMP/admin-token" "${extra[@]}" || failed+=("$app")
             echo "::endgroup::"

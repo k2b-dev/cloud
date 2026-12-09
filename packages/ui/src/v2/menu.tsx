@@ -16,6 +16,7 @@ import {
   useContext,
 } from "solid-js";
 import { submenus } from "./bar-fold";
+import { BarFold } from "./bar-fold-context";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
 import type { MenuKeys } from "./kbd";
@@ -299,7 +300,10 @@ type MenuRootProps = MenuProps & {
   side?: "left" | "right";
   /** The grouping of a list's order (`ListOrder`): on the phone it waits in the filter line's "Ansicht" (v2.css). */
   grouping?: boolean;
-  /** The floating main action of the phone (`Workspace primary` with `items`): its button, its entries its menu. */
+  /**
+   * The floating main action of the phone (`Workspace primary` with `items`): its button, its entries its menu. Its
+   * chevron says that it opens entries, as on its twin in the head.
+   */
   fab?: boolean;
   /**
    * A hint under the pointer for a button with words, as `Button title`: an action in a head whose words give way to its
@@ -952,7 +956,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
           icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
           label={words()}
           iconOnly={iconOnly()}
-          chevron={!iconOnly() && !props.fab}
+          chevron={!iconOnly()}
           switches={props.switches}
           prefix={props.name}
           reserve={reserve()}
@@ -981,17 +985,6 @@ const MenuRoot = (incoming: MenuRootProps) => {
     </>
   );
 };
-
-/**
- * What a `Bar` hands the menus of its end: the menu that takes its folded buttons (`host`), those buttons as entries,
- * and the offer of an icon-only menu to take them. Internal to `Bar` and `Menu`.
- */
-export type BarFoldHost = {
-  offer: (trigger: HTMLElement) => () => void;
-  host: Accessor<HTMLElement | undefined>;
-  entries: Accessor<readonly MenuItem[]>;
-};
-export const BarFold = createContext<BarFoldHost | undefined>();
 
 /** A `Menu hosted` as its host sees it (`hostedMenus`). */
 export type HostedMenu = {

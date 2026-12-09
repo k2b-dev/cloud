@@ -12,16 +12,6 @@ packages/contacts/src/frontend/_components/ContactsList.browser.test.ts | 1
 packages/core/src/pages/me/account-pages.browser.test.ts | 1
 packages/core/test/app-approval.behavior.test.tsx | 5
 packages/gateway-ops/src/observability/telemetry/browser/page.render.test.tsx | 1
-packages/grids/src/frontend/_components/documents/DocumentDetailsDialog.behavior.test.tsx | 6
-packages/grids/src/frontend/_components/documents/DocumentSourcesDialog.behavior.test.tsx | 2
-packages/grids/src/frontend/_components/records-view/RecordsView.behavior.test.tsx | 2
-packages/grids/src/frontend/_components/records-view/records-admin-controller.behavior.test.tsx | 2
-packages/grids/src/frontend/_components/records-view/records-data-controller.behavior.test.tsx | 4
-packages/grids/src/frontend/_components/records/RelationPicker.behavior.test.tsx | 2
-packages/grids/src/frontend/_components/table/GroupDetailPanel.behavior.test.tsx | 2
-packages/grids/src/frontend/_components/workspace/WorkspaceMetadataRefresh.behavior.test.tsx | 2
-packages/grids/src/frontend/custom-app/RecordsTable.presentation.behavior.test.tsx | 1
-packages/grids/src/frontend/custom-app/WorkflowActionRecovery.behavior.test.tsx | 2
 packages/mail/src/frontend/_components/MailConversationList.browser.test.ts | 2
 packages/mail/src/frontend/_components/MailDraftCollaborationDialog.browser-harness.tsx | 2
 packages/mail/src/frontend/_components/MailIdentitySettings.behavior.test.tsx | 2

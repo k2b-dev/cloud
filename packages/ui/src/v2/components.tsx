@@ -23,6 +23,7 @@ import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
+import { BarFold } from "./bar-fold-context";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -32,7 +33,7 @@ import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
-import { BarFold, Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
@@ -1286,13 +1287,14 @@ export const StatusRow = (incoming: StatusRowProps) => {
 
 type NoticeBase = {
   /**
-   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
-   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   * What it is: a calm hint or a note of a person (`note`), words to read that are no warning such as an internal note
+   * (`neutral`; both on the quiet grey ground with a sign in the ink of the words), a summary by AI, something wrong,
+   * something waiting (`warn`, the one warm tone).
    */
   tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
-   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   * whose title says what it is: its words then start at the notice's inner edge.
    */
   icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
@@ -1302,9 +1304,8 @@ type NoticeBase = {
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
   /**
-   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
-   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
-   * notice is a band from edge to edge with a line under it.
+   * @deprecated A notice is always a band from line to line: its tint from edge to edge, its words on the text edge,
+   * no frame and no line of its own. `inset` changes nothing.
    */
   inset?: boolean;
   /**
@@ -1367,7 +1368,6 @@ export const Notice = (props: NoticeProps) => {
       data-k2-part="Notice"
       data-tone={props.tone}
       data-title={props.title ? "" : undefined}
-      data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
       data-deeds={deeds().length ? "" : undefined}
       role={props.tone === "bad" && props.announce !== false ? "alert" : "note"}
@@ -1781,6 +1781,18 @@ export type RecordHeadProps = {
    * move the content.
    */
   facts?: readonly RecordFact[];
+  /**
+   * As a pane's `head`: the record's way (`Steps`), such as a document's way from draft to paid, under the facts at
+   * the name's edge, as data: the head draws it. It runs across where every step's words fit and down where they do not
+   * (the phone), measured as a `Steps` is. A head in its one line (`condense`) leaves it out whole.
+   */
+  steps?: StepsProps;
+  /**
+   * As a pane's `head`: the record's deeds that stand with their words under the facts (after its way), at the name's
+   * edge, such as "Widerrufen" of a shared link: buttons that never fold into "…", on every width and on the phone.
+   * A head in its one line (`condense`) leaves the row out; its deeds are then in the "…", after the folded `actions`.
+   */
+  deeds?: JSX.Element;
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
   problem?: JSX.Element;
   /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
@@ -1799,20 +1811,20 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit: in a
-   * head `Bar` and as a pane's `head` alike, on as many lines as it takes and never with "…". As a pane's `head`
-   * its deeds fold into "…" first while the name would need more than two lines.
+   * In a head `Bar`: show the full name at every width, on as many lines as it takes and never with "…", wrapping
+   * between words and breaking a token only when it cannot fit. As a pane's `head` the name always does so (look rule
+   * 5), without `wrap`; its deeds fold into "…" first while the name would need more than two lines.
    * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
   /**
    * As the head of a pane whose columns scroll under it, not with it, such as a record's document beside its facts
    * (`Pane.Split` in the pane): once a column has scrolled more than 200 px, the head draws itself in one line: its
-   * sign (32 px), its name, its kinds, its `brief`, its primary deed and "…". Its quiet line, facts, problem and note
-   * fold away, and its other deeds go into the "…". It turns full again only when the column is back under 120 px,
+   * sign (32 px), its name, its kinds, its `brief`, its primary deed and "…". Its quiet line, facts, way, problem and
+   * note fold away, and its other deeds go into the "…". It turns full again only when the column is back under 120 px,
    * so it never flickers, and only a column that stays past 200 px with the head in one line makes it change. The
    * column keeps its scroll: its content moves up by what the head gives up, smoothly (at once where a person asks for
-   * less motion). On the phone the line leaves the kinds out; a primary deed marked `floats` stays the floating button
+   * less motion). On the phone the line leaves the kinds and the sign out, and the name leads it; a primary deed marked `floats` stays the floating button
    * there. The server draws the full head. Not with `Pane headScrolls`, nor over a table that scrolls itself, whose head
    * gives way to its rows on its own.
    */
@@ -1869,7 +1881,7 @@ export type RecordHeadProps = {
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, the facts that sum it up (label over value, usually up to four; more wrap), its one problem or note, and its tabs as the last line on the head's bottom edge.
+ * end, the facts that sum it up (label over value, usually up to four; more wrap), its way (`steps`), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
@@ -1932,6 +1944,22 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
   const served = sharedConfig.context !== undefined;
   let ownFold: HTMLSpanElement | undefined;
+  // the row's own "…", where no menu of the deeds takes them; sent hidden, so the page's script may show it before
+  // the first paint (fold-prepaint.ts)
+  const own = () => (
+    <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+      <BarFold.Provider value={undefined}>
+        <Menu items={folded()} />
+      </BarFold.Provider>
+    </span>
+  );
+  // a closing × among the deeds sets it right before itself (`Button closes`): "…", then ×
+  const [closes, setCloses] = createSignal(0);
+  const beforeClose = () => {
+    setCloses((count) => count + 1);
+    onCleanup(() => setCloses((count) => count - 1));
+    return own();
+  };
   onMount(() => {
     if (!row) return;
     // The page's script folded the row before the first paint (fold-prepaint.ts) and leaves it from now on. The first
@@ -1954,16 +1982,9 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       row = element;
     },
     // the deeds, made once, inside the fold's context
-    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
-    // the row's own "…", where no menu of the deeds takes them; sent hidden, so the page's script may show it before
-    // the first paint (fold-prepaint.ts)
-    more: () => (
-      <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
-        <BarFold.Provider value={undefined}>
-          <Menu items={folded()} />
-        </BarFold.Provider>
-      </span>
-    ),
+    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded, beforeClose }}>{deeds()}</BarFold.Provider>),
+    // the row's own "…" at the end of its deeds, unless a closing × took it
+    more: () => <Show when={closes() === 0}>{own()}</Show>,
   };
 };
 
@@ -2063,6 +2084,8 @@ const RecordHeadBlock = (
     tabsAfter: boolean;
   },
 ) => {
+  // the deeds under the facts, made once (#5378): they stand with their words and never fold
+  const deeds = resolveChildren(() => <BarFold.Provider value={undefined}>{props.deeds}</BarFold.Provider>);
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
     {
@@ -2070,7 +2093,17 @@ const RecordHeadBlock = (
       end: ":scope > .k2-ohead-end",
       name: ":scope > .k2-ohead-name > .k2-record-title",
     },
-    () => props.actions,
+    // A head in its one line (`condense`) keeps its deeds under the facts in its "…": copies of them after its own
+    // deeds, which v2.css shows only in that line, where every deed but the primary folds (`data-k2-fold-all`).
+    () =>
+      props.condense && deeds() ? (
+        <>
+          {props.actions}
+          <span class="k2-ohead-twins">{props.deeds}</span>
+        </>
+      ) : (
+        props.actions
+      ),
   );
   const actions = head.deeds;
   // a head that condenses while a column under it scrolls (record-head-condense.ts), loaded only for such a head
@@ -2100,9 +2133,7 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title" title={props.name} data-wrap={props.wrap ? "" : undefined}>
-            {props.name}
-          </h1>
+          <h1 class="k2-record-title">{props.name}</h1>
           <Show when={props.meta}>
             <span class="k2-ohead-meta">{props.meta}</span>
           </Show>
@@ -2145,6 +2176,21 @@ const RecordHeadBlock = (
             )}
           </For>
         </dl>
+      </Show>
+      {/* what stands under the facts at the name's edge, in one rhythm: the record's way, then its deeds */}
+      <Show when={props.steps || deeds()}>
+        <div class="k2-ohead-under">
+          <Show when={props.steps}>
+            {(steps) => (
+              <div class="k2-ohead-steps">
+                <Steps {...steps()} />
+              </div>
+            )}
+          </Show>
+          <Show when={deeds()}>
+            <div class="k2-ohead-deeds">{deeds()}</div>
+          </Show>
+        </div>
       </Show>
       <Show when={props.made.problem()}>
         <p class="k2-ohead-problem">

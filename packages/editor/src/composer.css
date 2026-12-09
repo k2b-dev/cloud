@@ -138,8 +138,9 @@
 .k2-ui .k2-composer-actions > :not(.k2-btn) {
   min-width: 0;
 }
-/* the tools of the foot are the small icon buttons of a 40 px place; the send action keeps its full height */
-.k2-ui .k2-composer-foot .k2-btn[data-icon-only] {
+/* the tools of the foot are the small icon buttons of a 40 px place; the send action keeps its full height, also as a
+   split button whose chevron is a symbol alone: it keeps Send's height and ink */
+.k2-ui .k2-composer-foot .k2-btn[data-icon-only]:not(:where(.k2-split-btn > *)) {
   width: var(--k2-h-control-small);
   height: var(--k2-h-control-small);
   padding: 0;
@@ -214,7 +215,7 @@
 }
 /* the tools a step larger where there is room; a phone's foot keeps the small ones beside Send */
 @media (min-width: 768px) {
-  .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot .k2-btn[data-icon-only] {
+  .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot .k2-btn[data-icon-only]:not(:where(.k2-split-btn > *)) {
     width: var(--k2-h-control);
     height: var(--k2-h-control);
   }

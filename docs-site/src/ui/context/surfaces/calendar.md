@@ -396,7 +396,11 @@ and the visible hours.
   the earlier one on the left, and each line stays at its own time. An all-day
   event, a timed event that runs past the start hour of a later date, and a
   date-only marker sit in the all-day row; in the week view a long event is one bar per week with a torn
-  edge and, where it has room, "from 20" and "until 27".
+  edge and, where it has room, "from 20" and "until 27". With `onEventDrop`,
+  dragging an entry of the all-day row moves it by whole days and keeps it
+  all-day: the week highlights the days it would cover, the day view the
+  all-day line of the day it would land on. A move of a few pixels is a click,
+  and a finger scrolls as on every other entry.
 - **Crowded hours.** At most two bands stand side by side at any time, on
   every screen, so the server's picture stays. The entries that find no place
   collapse into a "+n" at the end of the column where the first of them

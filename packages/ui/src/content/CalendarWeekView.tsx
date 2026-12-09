@@ -653,15 +653,32 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   };
   let lastPointer = "mouse";
 
+  /** The day of the all-day row's column under a point, the nearest at either end. */
+  const allDayKeyAt = (row: Element, clientX: number) => {
+    const rect = row.getBoundingClientRect();
+    const index = Math.max(0, Math.min(keys().length - 1, Math.floor((clientX - rect.left) / columnWidth())));
+    return keys()[index]!;
+  };
+  /** An entry of the all-day row moves by the days the pointer crosses, also over the hours below (#1436). */
+  const moveAllDay = (pointerEvent: PointerEvent, event: CalendarEvent, span: { firstKey: string; lastKey: string }) => {
+    const row = pointerEvent.target instanceof Element ? pointerEvent.target.closest(".k2b-calendar-week__all-day") : null;
+    if (!row) return;
+    view.startAllDayMove(pointerEvent, event, span, allDayKeyAt(row, pointerEvent.clientX), (clientX) => allDayKeyAt(row, clientX));
+  };
+  /** Where a moving all-day entry would land, within the days loaded. */
+  const allDayDrop = () => {
+    const drop = view.allDayDrop();
+    const all = keys();
+    if (!drop || all.length === 0) return null;
+    const first = drop.first < all[0]! ? all[0]! : drop.first;
+    const last = drop.last > all[all.length - 1]! ? all[all.length - 1]! : drop.last;
+    return first <= last ? { first, last } : null;
+  };
+
   // The all-day row: drag across days for one all-day event; a double-click creates on one day.
   const startAllDayRange = (pointerEvent: PointerEvent, row: HTMLElement) => {
     if (pointerEvent.pointerType !== "mouse" || pointerEvent.button !== 0 || !view.canCreate()) return;
-    const keyAt = (clientX: number) => {
-      const width = columnWidth();
-      const rect = row.getBoundingClientRect();
-      const index = Math.max(0, Math.min(keys().length - 1, Math.floor((clientX - rect.left) / width)));
-      return keys()[index]!;
-    };
+    const keyAt = (clientX: number) => allDayKeyAt(row, clientX);
     const origin = keyAt(pointerEvent.clientX);
     startCalendarPointerSession({
       event: pointerEvent,
@@ -842,10 +859,11 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                   </Show>
                 )}
               </For>
-              <Show when={rangeSelection()}>
+              <Show when={rangeSelection() ?? allDayDrop()}>
                 {(range) => (
                   <div
                     class="k2b-calendar-week__range"
+                    data-drop={allDayDrop() ? "" : undefined}
                     style={{ "grid-column": `${indexOf(range().first) + 1} / ${indexOf(range().last) + 2}`, "grid-row": "1 / -1" }}
                     aria-hidden="true"
                   />
@@ -902,6 +920,10 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                               continuesAfter={bar.continuesAfter}
                               hintStart={start()}
                               hintEnd={end()}
+                              moving={view.movingId() === event.id}
+                              onMovePointerDown={
+                                props.owner.onEventDrop ? (pointerEvent) => moveAllDay(pointerEvent, event, bar.item) : undefined
+                              }
                               tabIndex={tabOf(`a:${event.id}:${week.offset}`)}
                               stop={{
                                 id: `a:${event.id}:${week.offset}`,
@@ -952,6 +974,10 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                                     timeline
                                     checkbox={checked() !== undefined}
                                     onCheck={view.checkOf(event)}
+                                    moving={view.movingId() === event.id}
+                                    onMovePointerDown={
+                                      props.owner.onEventDrop ? (pointerEvent) => moveAllDay(pointerEvent, event, span) : undefined
+                                    }
                                     tabIndex={tabOf(id)}
                                     stop={{ id, column: week.offset + column(), minute: -1 + (lanes() + row()) / 100 }}
                                   />

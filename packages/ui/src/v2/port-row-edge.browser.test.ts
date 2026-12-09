@@ -7,8 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-port-row-edge.client";
 import { measureV2Layout } from "./testing";
 
-// A v2 Row, Facts, Empty, inset Notice or Section in markup ported from a mockup (test/v2-port-row-edge.client.tsx):
-// where it stands directly in the port's own column it starts at that column's edge (its text and its line), as
+// A v2 Row, Facts, Empty or Section in markup ported from a mockup (test/v2-port-row-edge.client.tsx), and a Notice's
+// band: where it stands directly in the port's own column it starts at that column's edge (its text and its line), as
 // spaces-v2-mockup v7 draws the Workflow tab's status rows; a row at a level keeps its steps; what stands in a v2 List,
 // and a Row in a Section of the pane, keeps the text edge of its primitive, and a dialog keeps its own.
 
@@ -101,7 +101,7 @@ for (const width of [1440, 390])
   });
 
 for (const width of [1440, 1024, 390])
-  test(`at ${width} Facts, an Empty, an inset Notice and a Section in ported markup start at the port's column`, async () => {
+  test(`at ${width} Facts, an Empty, a Notice's band and a Section in ported markup start at the port's column`, async () => {
     await withPage(width, false, async (page) => {
       await page.getByRole("button", { name: "Scopes", exact: true }).click();
       await page.locator(".k2-group-body .k2-notice").waitFor();
@@ -128,7 +128,8 @@ for (const width of [1440, 1024, 390])
           // at the root of a port, and in a v2 List
           own: left(own, ":scope > .k2-state > .k2-sign"),
           // in a folded Group of the Section: on the Group's own text edge inside its frame
-          group: [".k2-row-lead", ".k2-facts dt", ".k2-state > .k2-sign", ".k2-notice"].map((selector) => {
+          // (a notice is a band across the Group's body: its sign stands on that edge)
+          group: [".k2-row-lead", ".k2-facts dt", ".k2-state > .k2-sign", ".k2-notice > .k2-icon"].map((selector) => {
             const frame = col.querySelector<HTMLElement>(".k2-group")!;
             const part = frame.querySelector(`.k2-group-body ${selector}`)!.getBoundingClientRect();
             return Math.round(part.left - frame.getBoundingClientRect().left - frame.clientLeft);
