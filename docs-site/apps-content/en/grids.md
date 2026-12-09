@@ -485,9 +485,6 @@ or with `cld admin settings list --app grids`:
 | `grids.max_file_size_mb` | The largest file a record may hold. |
 | `grids.query_pool_size`, `grids.query_concurrency`, `grids.query_queue_limit`, `grids.query_queue_timeout_ms` | The read-query capacity of the SQL console. Restart every Grids instance after a change. |
 
-`grids.workflow_concurrency` belonged to the old Grids' workflows and has no
-effect.
-
 Grids stores each base on RSQL; the SQL console needs RSQL 1.4.0 or later. See
 [Deployment requirements](/en/docs/operations/deployment-requirements) for
 startup prerequisites, configuration and functional checks, and
