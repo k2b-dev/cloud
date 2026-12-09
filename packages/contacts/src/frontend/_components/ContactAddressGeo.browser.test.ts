@@ -586,7 +586,9 @@ test.each([1440, 768, 390].flatMap((width) => (["light", "dark"] as const).map((
     try {
       const form = addressForm(page);
       await form.waitFor();
-      expect(await page.getByRole("button", { name: "Zurück zum Kontakt", exact: true }).isVisible()).toBe(width < 1024);
+      // The window decides the workspace (one pane below 64 rem), the editor's own width its form: the phone form with
+      // its way back only below 48 rem, so a phone of 768 px keeps Cancel.
+      expect(await page.getByRole("button", { name: "Zurück zum Kontakt", exact: true }).isVisible()).toBe(width < 768);
       const geometry = await form.evaluate((element) => {
         const style = getComputedStyle(element);
         const inputs = [...element.querySelectorAll("input")].map((input) => input.getBoundingClientRect().toJSON());
@@ -606,7 +608,7 @@ test.each([1440, 768, 390].flatMap((width) => (["light", "dark"] as const).map((
       expect(geometry.top).toBe("18px");
       expect(geometry.gap).toBe("22px");
       expect(geometry.controls.map((control) => control.height)).toEqual([38, 38, 38, 38, 38]);
-      expect(geometry.left).toBe(width < 1024 ? "16px" : "28px");
+      expect(geometry.left).toBe(width < 768 ? "16px" : "28px");
       expect(geometry.width).toBeLessThanOrEqual(760);
       if (width >= 1024) {
         const row = page.locator("a[data-contact-row]");
@@ -655,7 +657,7 @@ test.each([1440, 768, 390])("reloading and closing an address editor restores th
       const formBox = await addressForm(page).boundingBox();
       expect(listBox!.x + listBox!.width).toBeLessThanOrEqual(formBox!.x);
     }
-    await page.getByRole("button", { name: width < 1024 ? "Zurück zum Kontakt" : "Abbrechen", exact: true }).click();
+    await page.getByRole("button", { name: width < 768 ? "Zurück zum Kontakt" : "Abbrechen", exact: true }).click();
     await page.getByRole("heading", { name: "Jana Berger", exact: true }).waitFor();
     expect(new URL(page.url()).searchParams.has("address")).toBe(false);
     const action = page.locator(`[data-contact-address-edit="${jana().addresses[0]!.id}"]`);
@@ -670,10 +672,10 @@ test.each([1440, 768, 390])("reloading and closing an address editor restores th
   }
 });
 
-test("saving a tablet address deep link keeps the selected contact visible and restores focus", async () => {
+test("saving an address deep link at 768 px keeps the selected contact visible and restores focus", async () => {
   const contact = jana(found);
   const page = await open(
-    "workspace-tablet-save",
+    "workspace-save-768",
     {
       view: "workspace",
       contact,

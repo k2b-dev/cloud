@@ -100,11 +100,11 @@ for (const width of [1440, 390]) {
       }
       await verifyPanelGeometry(page, width);
       if (width === 1440) {
-        await page.setViewportSize({ width: 900, height: 900 });
-        await verifyPanelGeometry(page, 900);
+        await page.setViewportSize({ width: 1024, height: 900 });
+        await verifyPanelGeometry(page, 1024);
         expect(await composer.inputValue()).toBe("Unsent draft for this conversation");
         if (process.env.PANEL_SCREENSHOTS)
-          await page.screenshot({ path: resolve(process.env.PANEL_SCREENSHOTS, "chat-result-light-900.png"), animations: "disabled" });
+          await page.screenshot({ path: resolve(process.env.PANEL_SCREENSHOTS, "chat-result-light-1024.png"), animations: "disabled" });
         await page.setViewportSize({ width, height: 900 });
       }
       await page.evaluate(() => {
@@ -907,11 +907,14 @@ for (const width of [1440, 390]) {
       }
       await verifyPanelGeometry(page, width);
       if (width === 1440) {
-        await page.setViewportSize({ width: 900, height: 900 });
-        await verifyPanelGeometry(page, 900);
+        await page.setViewportSize({ width: 1024, height: 900 });
+        await verifyPanelGeometry(page, 1024);
         expect(await composer.inputValue()).toBe("Next unsent draft");
         if (process.env.PANEL_SCREENSHOTS)
-          await page.screenshot({ path: resolve(process.env.PANEL_SCREENSHOTS, "assistant-result-light-900.png"), animations: "disabled" });
+          await page.screenshot({
+            path: resolve(process.env.PANEL_SCREENSHOTS, "assistant-result-light-1024.png"),
+            animations: "disabled",
+          });
         await page.setViewportSize({ width, height: 900 });
       }
       await page.evaluate(() => {

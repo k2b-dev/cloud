@@ -1712,9 +1712,10 @@ test(`${browserName}: a list sorted by Changed shows when each note changed on a
 
 for (const display of ["network", "neighborhood", "timeline"]) {
   test(`${browserName}: a narrow desktop keeps every ${display} control inside the head row`, async () => {
-    const page = await open(graphPath("hand01", `&display=${display}`), { width: 1024, height: 800 });
+    // the desktop starts at 1024 px: the window narrows to it from a little wider
+    const page = await open(graphPath("hand01", `&display=${display}`), { width: 1152, height: 800 });
     try {
-      for (const width of [1024, 900]) {
+      for (const width of [1152, 1024]) {
         await page.setViewportSize({ width, height: 800 });
         await settled(page);
         const overflow = await page.evaluate(() =>
