@@ -13,7 +13,7 @@ import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { get as settingsGet } from "@k2b/cloud/services/settings";
 import { icons, normalizeTimeZone } from "@k2b/cloud/shared";
-import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
@@ -23,8 +23,6 @@ import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVers
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
 import { displayOf } from "../frontend/v2/views/view-model";
-import { gridsLive, gridsLiveKey } from "../service/live";
-import { serviceMessagesFor } from "../service/messages";
 import {
   type BaseCaller,
   basePermission,
@@ -43,11 +41,27 @@ import {
   publishRestore,
   wakeChanges,
 } from "./change-delivery";
+import { gridsLive, gridsLiveKey } from "./live";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
+
+/** The one refusal of base creation that names its cause for the person. */
+const creationMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      ftsProtectionUnavailable:
+        "The base could not be created because the database server does not confirm FTS storage protection. Ask an administrator to check that RSQL 1.3.0 or later is running.",
+    },
+    de: {
+      ftsProtectionUnavailable:
+        "Die Base konnte nicht erstellt werden, weil der Datenbankserver den FTS-Speicherschutz nicht bestätigt. Bitte einen Administrator prüfen lassen, ob RSQL 1.3.0 oder neuer läuft.",
+    },
+  },
+});
 
 export type V2Base = {
   id: string;
@@ -510,7 +524,7 @@ export const createBase = async (
     await host.remove(created.data.id).catch(() => undefined);
     if (error instanceof GridsDbError && error.code === "fts_protection_unavailable") {
       creationLog.warn("Base creation requires RSQL FTS storage protection", { baseId: created.data.id, code: error.code });
-      return fail(err.unavailable(serviceMessagesFor(caller.locale).ftsProtectionUnavailable));
+      return fail(err.unavailable(creationMessages.resolve(caller.locale ? [caller.locale] : []).t.ftsProtectionUnavailable));
     }
     if (error instanceof GridsDbError) return fail(err.unavailable("The base could not be created. Try again."));
     throw error;
