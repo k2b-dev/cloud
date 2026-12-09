@@ -1280,6 +1280,28 @@ screens. Compact buttons keep 28 px.
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.
   Omit `label` (or pass `null`) when the control names itself, such as a consent `Check`: no empty label line or group is added, and its hint or error follows the control.
+- `SuggestionGroup` and `Field suggestion`: values that software proposes
+  for a form a person checks, such as the fields AI read from a receipt.
+  `SuggestionGroup title source onAcceptAll onRetryAll?` stands around the
+  form's `Section`s (no frame of its own) and puts an AI `Notice` over
+  them: the title, the counts ("1 übernommen · 3 offen · 1 unsicher") and
+  "Alle übernehmen (N)" with the certain suggestions of empty, unlocked
+  fields without an error; without one it stays, dimmed, with its reason.
+  `onAcceptAll(ids)` applies them as one change of the form. A `Field`
+  shows its `suggestion` only inside a group, so a form without one loads
+  none of it: `{ id, state: "ready", value, confidence, reason?, source?,
+  accepted? }` (`value` in words, such as "128,40"), `{ id, state:
+  "loading" }` or `{ id, state: "error", onRetry? }`. Beside the name, in
+  the label line's 20 px, so nothing moves: "Vorschlag" (`confidence:
+  "low"`: "unsicher", its `reason` under the pointer) and "Übernehmen";
+  the person's own value says "KI: 128,40" there and keeps its value;
+  "KI liest …"; "von KI" once `accepted`. An empty `Input`, `DateInput`,
+  `TimeInput` or `Select` shows the value as its placeholder on an AI tint
+  (an unsure one with the amber edge); a field being read is a dashed well.
+  The suggestion never becomes the value by itself: "Übernehmen" calls
+  `onSuggestionAccept(id)`, the owner sets the value and `accepted`, and the
+  focus goes on in the control. The control's description says the
+  suggestion. Give a field with a suggestion a `label`.
 - `createDraft(stored)` and `UnsavedBar`: settings that change stored values.
   The draft holds the form's values against what is stored: `value()`,
   `set(key, value)` from each control, `changes()` (fields that differ; a

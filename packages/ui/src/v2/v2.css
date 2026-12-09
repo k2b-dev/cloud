@@ -7504,7 +7504,7 @@
 .k2-ui .k2-frow > .k2-field:where([data-unlabelled]) {
   grid-row: 2 / -1;
 }
-.k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action) {
+.k2-ui .k2-frow > .k2-field > :is(.k2-field-label, .k2-field-action, .k2-field-suggest) {
   align-self: end;
 }
 /* its parts stand at its top: a grid that stretches the field (a neighbour with a hint is taller) never moves its
@@ -7560,6 +7560,92 @@
   margin-left: auto;
   font-weight: 400;
   color: var(--k2-subtle);
+}
+/* A field's suggestion (`suggestion` inside a `SuggestionGroup`) says beside its name what it is, at the end of the
+   label line in the line's 20 px: "Vorschlag" or "unsicher" with "Übernehmen", "KI liest …", or "von KI" once taken
+   over, so the field never moves when a suggestion comes or goes. An open one tints the empty control and shows its
+   value as the placeholder; an unsure one has the amber edge; a control being read is a dashed well. An error, the
+   focus and a locked control keep their own look. */
+.k2-ui .k2-field[data-suggest] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.k2-ui .k2-field[data-suggest] > :not(.k2-field-label, .k2-field-action, .k2-field-suggest) {
+  grid-column: 1 / -1;
+}
+.k2-ui .k2-field[data-suggest][data-action] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.k2-ui .k2-field[data-suggest] > .k2-field-action {
+  grid-column: 3;
+}
+.k2-ui .k2-field-suggest {
+  grid-row: 1;
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  min-width: 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-ai);
+  white-space: nowrap;
+}
+.k2-ui .k2-field:not([data-suggest]) > .k2-field-suggest {
+  display: none;
+}
+.k2-ui .k2-field-suggest-words {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.k2-ui .k2-field-suggest-words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-field-suggest .k2-icon {
+  font-size: 14px;
+}
+.k2-ui .k2-field-suggest:is([data-view="accepted"], [data-view="error"]) {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-field-suggest[data-low] > .k2-field-suggest-words {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-field-suggest > .k2-btn {
+  position: relative;
+  height: 20px;
+  margin-right: -6px;
+  padding: 0 6px;
+  gap: 4px;
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  color: var(--k2-ai);
+}
+.k2-ui .k2-field-suggest > .k2-btn > .k2-icon {
+  font-size: 14px;
+}
+/* the press area reaches the grip of a control (44 px on the phone) while the button draws 20 px */
+.k2-ui .k2-field-suggest > .k2-btn::after {
+  content: "";
+  position: absolute;
+  inset: -12px 0;
+}
+.k2-ui .k2-field:is([data-suggest="open"], [data-suggest="unsure"]) .k2-input:not([data-invalid], [data-disabled], :focus-within) {
+  background: var(--k2-ai-tint);
+  border-color: color-mix(in srgb, var(--k2-ai) 45%, var(--k2-surface));
+}
+.k2-ui .k2-field[data-suggest="unsure"] .k2-input:not([data-invalid], [data-disabled], :focus-within) {
+  border-color: var(--k2-warn-dot);
+}
+.k2-ui .k2-field:is([data-suggest="open"], [data-suggest="unsure"]) .k2-input > :is(input, textarea)::placeholder,
+.k2-ui .k2-field:is([data-suggest="open"], [data-suggest="unsure"]) .k2-input-value[data-placeholder] {
+  color: var(--k2-ai);
+}
+.k2-ui .k2-field[data-suggest="loading"] .k2-input:not([data-invalid], [data-disabled], :focus-within) {
+  background: var(--k2-n50);
+  border-style: dashed;
 }
 /* a field's one deed stands at the end of its label line, in the line's 20 px: the field keeps its height with it */
 .k2-ui .k2-field[data-action] {
