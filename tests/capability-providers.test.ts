@@ -98,7 +98,8 @@ const consumers = [
   ["Assistant execution", "packages/cloud/src/ai/capability-execution.test.ts"],
   ["Mail to Contacts browser integration", "packages/mail/src/frontend/_components/contact-capabilities.ts"],
   ["Mail to Spaces server integration", "packages/mail/src/service/app-integrations.ts"],
-  ["Spaces to Mail server integration", "packages/spaces/src/service/mail-integration.ts"],
+  ["Spaces to message-draft providers server integration", "packages/spaces/src/service/event-invitation-drafts.integration.test.ts"],
+  ["message-draft discovery under request authority", "tests/app-access-message-draft-discovery.test.ts"],
 ] as const;
 
 describe("Capability v2 provider conformance", () => {
