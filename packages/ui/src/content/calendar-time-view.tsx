@@ -15,6 +15,7 @@ import {
   type DayModel,
   type DayMore,
   type DaySpan,
+  dayKeyNumber,
   dayKeyOf,
   dayMinuteAt,
   dayTopTerms,
@@ -305,6 +306,8 @@ export const createTimeView = (props: TimeViewProps) => {
   const [activeKey, setActiveKey] = createSignal<string | null>(null);
   const [ghost, setGhost] = createSignal<Ghost | null>(null);
   const [movingId, setMovingId] = createSignal("");
+  /** The days an all-day entry would cover where the pointer is while it moves. */
+  const [allDayDrop, setAllDayDrop] = createSignal<{ first: string; last: string } | null>(null);
   const [dragging, setDragging] = createSignal<"" | "move" | "start" | "end" | "draw" | "external">("");
   const [nightOverrides, setNightOverrides] = createSignal<Record<string, boolean>>({});
   const [quick, setQuick] = createSignal<QuickCreate | null>(null);
@@ -418,6 +421,7 @@ export const createTimeView = (props: TimeViewProps) => {
   const endGesture = () => {
     setGhost(null);
     setGapHit(null);
+    setAllDayDrop(null);
     setMovingId("");
     setDragging("");
   };
@@ -482,6 +486,48 @@ export const createTimeView = (props: TimeViewProps) => {
             : slot(next.key, next.start, next.end).end;
         if (source && source.start.getTime() === startDate.getTime() && source.end.getTime() === endDate.getTime()) return;
         props.owner.onEventDrop?.(event, { start: startDate, end: endDate, allDay: false });
+      },
+      onCancel: endGesture,
+    });
+  };
+
+  /**
+   * Moving an entry of the all-day row by whole days (#1436): it keeps its days and stays all-day, wherever on it the
+   * pointer took it. `keyAt` names the day under the pointer, as the view lays out its days.
+   */
+  const startAllDayMove = (
+    pointerEvent: PointerEvent,
+    event: CalendarEvent,
+    span: { firstKey: string; lastKey: string },
+    grabbed: string,
+    keyAt: (clientX: number, clientY: number) => string | null,
+    scroller?: HTMLElement,
+  ) => {
+    const source = sourceOf().get(event);
+    if (!props.owner.onEventDrop || !source) return;
+    const shiftTo = (key: string) => dayKeyNumber(key) - dayKeyNumber(grabbed);
+    cancelGesture?.();
+    cancelGesture = startCalendarPointerSession({
+      event: pointerEvent,
+      scrollContainer: scroller,
+      armAutoScroll: true,
+      resolve: keyAt,
+      onActivate: () => {
+        setMovingId(event.id);
+        setDragging("move");
+        setSelection(null);
+      },
+      onPreview: (key) => setAllDayDrop({ first: addDayKeys(span.firstKey, shiftTo(key)), last: addDayKeys(span.lastKey, shiftTo(key)) }),
+      onCommit: (key) => {
+        endGesture();
+        swallowNextClick();
+        const shift = shiftTo(key);
+        if (shift === 0) return;
+        props.owner.onEventDrop?.(event, {
+          start: calendar.addDays(source.start, shift, dateConfig()),
+          end: calendar.addDays(source.end, shift, dateConfig()),
+          allDay: true,
+        });
       },
       onCancel: endGesture,
     });
@@ -837,6 +883,7 @@ export const createTimeView = (props: TimeViewProps) => {
     ghost,
     gapHit,
     movingId,
+    allDayDrop,
     dragging,
     nightOpen,
     setNight,
@@ -850,6 +897,7 @@ export const createTimeView = (props: TimeViewProps) => {
     bodyAt,
     limitOf,
     startMove,
+    startAllDayMove,
     startResize,
     startDraw,
     keyDraw,
@@ -1460,6 +1508,15 @@ export const TimeQuickCreate = (props: { view: TimeView }) => {
   );
 };
 
+/** The day of the day view under a point: the day whose section holds it; a run of empty days names none. */
+const dayOfDaysAt = (clientX: number, clientY: number): string | null => {
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
+    const keys = element.closest<HTMLElement>("[data-calendar-group]")?.dataset.calendarKeys?.split(",");
+    if (keys) return keys.length === 1 ? keys[0]! : null;
+  }
+  return null;
+};
+
 /** All-day entries of a day as chips: bars with torn ends where they go on, and points due that day. */
 export const AllDayChips = (props: { view: TimeView; dayKey: string; spans: readonly DaySpan<CalendarEvent>[] }) => {
   const view = props.view;
@@ -1491,6 +1548,22 @@ export const AllDayChips = (props: { view: TimeView; dayKey: string; spans: read
               onCheck={view.checkOf(event)}
               continuesBefore={span.firstKey < props.dayKey}
               continuesAfter={span.lastKey > props.dayKey}
+              moving={view.movingId() === event.id}
+              onMovePointerDown={
+                view.props.owner.onEventDrop
+                  ? (pointerEvent) =>
+                      view.startAllDayMove(
+                        pointerEvent,
+                        event,
+                        span,
+                        props.dayKey,
+                        dayOfDaysAt,
+                        pointerEvent.target instanceof Element
+                          ? (pointerEvent.target.closest<HTMLElement>(".k2b-calendar-days__scroll") ?? undefined)
+                          : undefined,
+                      )
+                  : undefined
+              }
             />
           </span>
         );

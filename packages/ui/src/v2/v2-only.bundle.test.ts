@@ -182,6 +182,12 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // `Workspace` sends one line that calls it, and `Bar` and `Tabs` take the script's folds back to their state as the page
 // comes alive, keep the focus on a part the reset hides and size a count's room by its figures. Measured 07.12.2026 on
 // main 367d62a3c0: 81 754 bytes, with it 81 981 (227 more); the reserve stays.
+// A pane with its own head carries that head's deeds at the way back's end on the phone (`Pane backActions`), read
+// once for its check and its row. Measured 08.12.2026 on main d1bf5eff02: 81 963 bytes, with it 82 114 (151 more);
+// the reserve stays.
+// A head's own "…" stands right before its closing ×: a `Button closes` without words takes it from the fold's context
+// (`bar-fold-context.ts`, so the button never loads the menu) and `Bar` draws it at its end only while no × took it.
+// Measured 09.12.2026 on main af6411ee17: 82 114 bytes, with it 82 200 (86 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -207,7 +213,9 @@ const leanBudget =
   41 +
   397 +
   90 +
-  227;
+  227 +
+  151 +
+  86;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

@@ -7,6 +7,7 @@ import { CALENDAR_SOURCE_MAX_RANGE_MS, CalendarEventsDataSchema, CalendarListDat
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { dates } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { islandProps } from "../../../../scripts/fixtures/island-props";
@@ -25,8 +26,16 @@ import * as estimate from "../service/estimate-suggestion";
 import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
-import { itemInView, itemKey, parseCloudCalendarRoute, type SourcedCalendarItem, viewWindow } from "./calendar/calendar-model";
+import {
+  itemInView,
+  itemKey,
+  nextTodayItem,
+  parseCloudCalendarRoute,
+  type SourcedCalendarItem,
+  viewWindow,
+} from "./calendar/calendar-model";
 import { snapshotItem } from "./calendar/calendar-snapshot";
+import { planCloudFirstPicture } from "./calendar/first-picture";
 
 // Every Spaces page on its real path: the route, the page loader, the Cloud layout and the islands' props in the HTML.
 // Each first view costs a pinned number of statements, the same for a small and a large fixture (no read per row,
@@ -222,7 +231,8 @@ const paths = (fixture: Fixture) => ({
  * on every Space view, 28.11.): the views dropped the stat strip and the description above them, so nothing shows it.
  * The home reads no next entry, agenda or done trend any more (the mockup v6 has no figure; 10, 9, 10 before): its day
  * rides the counts statement. The month and the week read their overdue line in one statement (35 each before, port of
- * the calendar mockup v7). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
+ * the calendar mockup v7). The day view's first picture carries its one day (#4487), so the usual day, like the worst,
+ * has no tagged entry to look up (47 before). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
  * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
  * whole period).
  */
@@ -238,7 +248,7 @@ const STATEMENTS = {
   "kanban one column filtered": 27,
   month: 36,
   week: 36,
-  day: 47,
+  day: 46,
   "list with item": 56,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 28,
@@ -269,9 +279,9 @@ const CALENDAR_PAGES = {
  * +11 B (worst). The Cloud calendar carries what its
  * first picture draws (#4637): the days in view (the week; the month's grid), each entry's title, time and state, and
  * each calendar's name and colour; an opened entry reads its detail. Its worst week holds 508 entries of 100 Spaces
- * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Fewer
- * entries per day need the shared month's public layout budget and a way to load the full +N day list (#4996).
- * Until those exist, the compact snapshot restores the same complete drawn items before SSR and client mount.
+ * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Its month
+ * carries of a crowded day only what the cell draws and counts the rest for "+N" (#6092, FIRST_PICTURES); before, worst:
+ * calendar month 316,271 B.
  * The shell no longer serializes the removed Help prop: each page carries 21 B less.
  * The v2 frame entry takes no app id (the layout's mark names the cookie it kept): each page carries 20 B less (#5104).
  * The admin bar gained its "Sign-in" group (People, Groups, and Settings in the place of "Sign-in & security"): the
@@ -283,6 +293,9 @@ const CALENDAR_PAGES = {
  * the Space's name and colour not per calendar entry, and no field at its default. Before, worst: month 808,184 B,
  * week 705,551, day 674,604, board 79,137, list 86,143; usual: board 55,359, month 51,101. A board with almost no cards
  * carries 72 B more, the two empty lists of tags and people.
+ * A Space calendar's first HTML carries only the days it shows and of a crowded day what it draws (#4487, FIRST_PICTURES).
+ * Before, worst: month 294,981 B, week 259,969, day 249,210; usual: month 22,302 (66 B more now, the first picture's
+ * mark, as all its entries fit), week 21,054, day 21,425.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -295,9 +308,9 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 20_735,
     "kanban one column": 7_084,
     "kanban one column filtered": 6_062,
-    month: 22_302,
-    week: 21_054,
-    day: 21_425,
+    month: 22_368,
+    week: 13_085,
+    day: 11_686,
     "list with item": 37_867,
     settings: 7_486,
     "settings integrations": 9_413,
@@ -315,16 +328,38 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 41_583,
     "kanban one column": 10_883,
     "kanban one column filtered": 9_558,
-    month: 294_981,
-    week: 259_969,
-    day: 249_210,
+    month: 188_831,
+    week: 106_551,
+    day: 36_732,
     "list with item": 102_013,
     settings: 31_694,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_267,
     calendar: 179_129,
-    "calendar month": 316_271,
+    "calendar month": 138_919,
     admin: 74_132,
+  },
+};
+
+/**
+ * What a Space calendar's first HTML carries (#4487): the entries of the days it shows, and of a crowded day in the month
+ * only what its cell draws, with the rest counted for its "+N"; the browser loads the whole window after it took over.
+ * The Cloud calendar's month does the same (#6092); its browser reads the cut days again.
+ */
+const FIRST_PICTURES: Record<"usual" | "worst", Record<string, { items: number; omitted: number }>> = {
+  usual: {
+    month: { items: 48, omitted: 0 },
+    week: { items: 14, omitted: 0 },
+    day: { items: 1, omitted: 0 },
+    "calendar month": { items: 59, omitted: 0 },
+  },
+  // the month's busiest days draw what their cells can and count 285 entries for "+N"
+  worst: {
+    month: { items: 455, omitted: 285 },
+    week: { items: 229, omitted: 0 },
+    day: { items: 32, omitted: 0 },
+    // the Cloud calendar's month of 977 entries carries 369 (the status row's next entry among them) and counts the rest (#6092)
+    "calendar month": { items: 369, omitted: 608 },
   },
 };
 
@@ -349,6 +384,8 @@ const measure = async (fixture: Fixture, admin: string) => {
   const calendarItems: Record<string, number> = {};
   /** Whether every entry of a Space view names its tags and people by ID. */
   const named: Record<string, boolean> = {};
+  /** A Space calendar's first picture: the entries it carries and the ones its crowded days count for "+N" (#4487). */
+  const firstPictures: Record<string, { items: number; omitted: number }> = {};
   /** Each board column's first page as the island carries it: [cards loaded, cards in the column]. */
   const firstPages: Record<string, [number, number][]> = {};
   /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
@@ -372,7 +409,14 @@ const measure = async (fixture: Fixture, admin: string) => {
       // A Space view's entries name their tags and people by ID: a whole tag or person object per entry is what made
       // the month 808 KB (#4487) and every board card 1.4 KB (#4690).
       type Entry = { tags?: unknown[]; assignees?: unknown[] };
-      type Space = { state?: { kanbanBuckets: { items: Entry[] }[]; calendarItems: Entry[]; itemsResult: { items: Entry[] } } };
+      type Space = {
+        state?: {
+          kanbanBuckets: { items: Entry[] }[];
+          calendarItems: Entry[];
+          calendarFirstPicture?: { omittedByDay?: Record<string, number> };
+          itemsResult: { items: Entry[] };
+        };
+      };
       const space = islandProps(html)
         .islands.map((island) => island.props as Space)
         .find((props) => props?.state?.calendarItems);
@@ -385,6 +429,12 @@ const measure = async (fixture: Fixture, admin: string) => {
         named[target.name] = entries.every((entry) =>
           [...(entry.tags ?? []), ...(entry.assignees ?? [])].every((reference) => typeof reference === "string"),
         );
+        const picture = space.state.calendarFirstPicture;
+        if (picture)
+          firstPictures[target.name] = {
+            items: space.state.calendarItems.length,
+            omitted: Object.values(picture.omittedByDay ?? {}).reduce((sum, count) => sum + count, 0),
+          };
       }
       if (target.name === "calendar" || target.name === "calendar month") {
         const route = parseCloudCalendarRoute(new URL(target.path, origin), DATE_CONTEXT);
@@ -392,12 +442,23 @@ const measure = async (fixture: Fixture, admin: string) => {
         const expected = [...new Map(sourceItems.map((item) => [itemKey(item), item])).values()].filter((item) =>
           itemInView(item, range, route.view, DATE_CONTEXT),
         );
-        // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week.
-        // Month keeps the full set until the shared Calendar can load a complete +N day list on demand.
+        // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week. The
+        // month carries of a crowded day what its cell draws and counts the rest for "+N" (#6092); the week carries all.
+        // the entry the status row names stays in the picture, so the row says the same before and after the read
+        const next = nextTodayItem(expected, NOW, dates.formatDateKey(new Date(NOW), DATE_CONTEXT), DATE_CONTEXT);
+        const picture = planCloudFirstPicture(expected, route.view, route.date, range, DATE_CONTEXT, next ? [next.item] : []);
         expect(islandProps(html).islands.map((island) => island.props)).toContainEqual(
-          expect.objectContaining({ snapshot: expected.map(snapshotItem) }),
+          expect.objectContaining({
+            snapshot: picture.items.map(snapshotItem),
+            ...(picture.omittedByDay ? { omittedByDay: picture.omittedByDay } : {}),
+          }),
         );
         calendarItems[target.name] = expected.length;
+        if (route.view === "month")
+          firstPictures[target.name] = {
+            items: picture.items.length,
+            omitted: Object.values(picture.omittedByDay ?? {}).reduce((sum, count) => sum + count, 0),
+          };
       }
       if (target.name.startsWith("kanban")) {
         type Board = { state?: { kanbanBuckets?: { items: unknown[]; total: number }[] } };
@@ -439,7 +500,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading, pages, calendarItems, firstPages, activity, boardOpen, named };
+  return { statements, bytes, loading, pages, calendarItems, firstPages, activity, boardOpen, named, firstPictures };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -515,10 +576,8 @@ suite("every Spaces page's first view (integration)", () => {
       expect(result.pages).toMatchObject(CALENDAR_PAGES[scale === USUAL ? "usual" : "worst"]);
       const pages = (name: keyof typeof CALENDAR_PAGES.usual) =>
         STATEMENTS[name] + CALENDAR_PAGES[scale === USUAL ? "usual" : "worst"][name];
-      // A projection skips a lookup it has no IDs for: no task in the worst day's tray carries a tag.
       expect(result.statements).toEqual({
         ...STATEMENTS,
-        day: scale === USUAL ? 47 : 46,
         calendar: pages("calendar"),
         "calendar month": pages("calendar month"),
       });
@@ -536,6 +595,8 @@ suite("every Spaces page's first view (integration)", () => {
       ];
       expect(result.named).toMatchObject(Object.fromEntries(views.map((view) => [view, true])));
       expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
+      // A Space calendar's first HTML carries only the days it shows, and of a crowded day only what it draws (#4487).
+      expect(result.firstPictures).toEqual(FIRST_PICTURES[scale === USUAL ? "usual" : "worst"]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
       // Each board column's first page is what the approved frame shows (Backlog 8: five cards and "Show 3 more").
       expect(Object.keys(result.firstPages).length).toBeGreaterThan(0);

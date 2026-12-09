@@ -1,8 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { objectStoreArea } from "../_internal/object-store-area";
+import { objectStoreBackend } from "../_internal/object-store-config";
+import { copyObjectInStore } from "../_internal/object-store-write";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
+import { abortUpload, completeUpload, createUpload, headObject, uploadPart } from "../_internal/s3-multipart";
 import { servePublicStorage } from "../server/public-storage";
-import { type ObjectStoreFile, storage } from "./object-store";
+import { type ObjectStoreFile, ObjectWriteError, storage } from "./object-store";
 import { set } from "./settings";
 import { useTestSettings } from "./settings/settings.test-fixture";
 
@@ -174,13 +178,116 @@ suite("platform object store against S3", () => {
       try {
         const file = tracked("limited.txt");
         await file.write("first");
-        await expect(file.write("second")).rejects.toThrow("5-byte");
-        await expect(file.write(new Response("too much"))).rejects.toThrow("5-byte");
+        await expect(file.write("second")).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
+        await expect(file.write(new Response("too much"))).rejects.toMatchObject({ code: "storage_write_too_large" });
         expect(await file.text()).toBe("first");
         expect(await file.size).toBe(5);
       } finally {
         await set("storage.max_object_bytes", 32 * 1024 ** 2);
       }
+    });
+
+    const MiB = 1024 ** 2;
+    const source = (total: number, onPull?: (pulled: number) => void) => {
+      let pulled = 0;
+      return new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (pulled >= total) return controller.close();
+          const chunk = Uint8Array.from({ length: Math.min(256 * 1024, total - pulled) }, (_, index) => (pulled + index) % 251);
+          pulled += chunk.byteLength;
+          onPull?.(pulled);
+          controller.enqueue(chunk);
+        },
+      });
+    };
+    const digest = async (stream: ReadableStream<Uint8Array>) => {
+      const hash = new Bun.CryptoHasher("sha256");
+      for await (const chunk of stream) hash.update(chunk);
+      return hash.digest("hex");
+    };
+
+    test("streams a large object through multipart; the operator budget is the ceiling a call cannot raise", async () => {
+      inApp(appA);
+      const file = tracked("streamed/large.bin");
+      const total = 4 * 8 * MiB + 3 * MiB;
+      // 35 MiB is above the 32 MiB setting: asking for more per call does not help.
+      await expect(file.write(source(total), { maxBytes: 64 * MiB })).rejects.toMatchObject({
+        outcome: "not_written",
+        code: "storage_write_too_large",
+      });
+      expect(await file.exists()).toBe(false);
+      await set("storage.max_object_bytes", 64 * MiB);
+      try {
+        expect(await file.write(source(total), { type: "application/octet-stream" })).toBe(total);
+        expect(await file.size).toBe(total);
+        await expect(new Response(file.stream({ maxBytes: 32 * MiB })).bytes()).rejects.toThrow("byte limit");
+        expect(await digest(file.stream())).toBe(await digest(source(total)));
+        const copied = tracked("streamed/large-copy.bin");
+        await expect(file.copy(copied.key, { maxBytes: 32 * MiB })).rejects.toMatchObject({ code: "storage_write_too_large" });
+        expect(await file.copy(copied.key)).toBe(total);
+        expect(await digest(copied.stream())).toBe(await digest(source(total)));
+      } finally {
+        await set("storage.max_object_bytes", 32 * MiB);
+      }
+    });
+
+    test("an abort during a multipart write ends the upload and leaves no object", async () => {
+      inApp(appA);
+      const file = tracked("streamed/aborted.bin");
+      const caller = new AbortController();
+      const write = file.write(
+        source(40 * MiB, (pulled) => {
+          if (pulled >= 12 * MiB) caller.abort(new Error("request closed"));
+        }),
+        { signal: caller.signal },
+      );
+      await expect(write).rejects.toMatchObject({ name: "ObjectWriteError", outcome: "not_written", code: "storage_write_aborted" });
+      expect(await file.exists()).toBe(false);
+    });
+
+    test("an upload left by a crash never becomes an object, and its confirmed end refuses later parts", async () => {
+      inApp(appA);
+      const { config } = await objectStoreBackend();
+      const path = `${objectStoreArea("private")}streamed/crashed.bin`;
+      const file = tracked("streamed/crashed.bin");
+      const signal = AbortSignal.timeout(60_000);
+      const uploadId = await createUpload(config, path, undefined, signal);
+      await uploadPart(config, path, uploadId, 1, new Uint8Array(5 * MiB), signal);
+      expect(await file.exists()).toBe(false);
+      expect(await abortUpload(config, path, uploadId)).toBe("aborted");
+      await expect(uploadPart(config, path, uploadId, 2, new Uint8Array(1), signal)).rejects.toMatchObject({ status: 404 });
+      await expect(completeUpload(config, path, uploadId, [{ partNumber: 1, etag: '"x"' }], signal)).rejects.toThrow();
+      expect(await abortUpload(config, path, uploadId)).toBe("absent");
+      expect(await file.exists()).toBe(false);
+    });
+
+    test("copies above the single-request size part by part inside the store", async () => {
+      inApp(appA);
+      const { config } = await objectStoreBackend();
+      const original = tracked("streamed/copy-source.bin");
+      const total = 11 * MiB;
+      await original.write(source(total), { type: "application/pdf" });
+      const target = tracked("streamed/copy-parts.bin");
+      const area = objectStoreArea("private");
+      const measured = await headObject(config, area + original.key, AbortSignal.timeout(60_000));
+      // Plain checks: an asymmetric matcher in toMatchObject replaced the received etag in Bun 1.4.
+      expect(measured?.size).toBe(total);
+      expect(typeof measured?.etag).toBe("string");
+      // A version other than the measured one is never copied, in one request or in parts.
+      const stale = { ...measured!, etag: '"00000000000000000000000000000000"' };
+      const refused = tracked("streamed/copy-stale.bin");
+      for (const partBytes of [undefined, 5 * MiB]) {
+        const error = await copyObjectInStore(config, area + original.key, area + refused.key, stale, { partBytes }).catch(
+          (reason: unknown) => reason,
+        );
+        expect(error).toBeInstanceOf(ObjectWriteError);
+        expect((error as ObjectWriteError).outcome).toBe("not_written");
+        expect(((error as ObjectWriteError).cause as { status?: number }).status).toBe(412);
+      }
+      expect(await refused.exists()).toBe(false);
+      expect(await copyObjectInStore(config, area + original.key, area + target.key, measured!, { partBytes: 5 * MiB })).toBe(total);
+      expect((await target.stat()).type).toStartWith("application/pdf");
+      expect(await digest(target.stream())).toBe(await digest(source(total)));
     });
   });
 });
