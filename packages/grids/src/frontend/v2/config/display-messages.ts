@@ -25,6 +25,7 @@ export const displayMessages = i18n.define({
       previewTile: "Tile",
       previewEntry: "Calendar entry",
       pickField: "Add a field",
+      retry: "Try again",
       views: "Views",
     },
     de: {
@@ -48,6 +49,7 @@ export const displayMessages = i18n.define({
       previewTile: "Kachel",
       previewEntry: "Termin im Kalender",
       pickField: "Feld hinzufügen",
+      retry: "Erneut versuchen",
       views: "Ansichten",
     },
   },
