@@ -12,16 +12,20 @@ import {
   type CalendarRange,
   type CalendarSourceRead,
   type CalendarSourceView,
+  calendarKey,
   defaultSelection,
   drawnSource,
+  itemInRange,
   itemInView,
+  nextTodayItem,
   parseCloudCalendarRoute,
   readWindow,
   type SourcedCalendarItem,
   viewWindow,
 } from "./calendar-model";
 import { snapshotItem } from "./calendar-snapshot";
-import { answerFor, ITEMS, NOW, SOURCES, SIDEBAR as sidebar, TIME_ZONE, TODAY } from "./cloud-calendar.browser-data";
+import { answerFor, ITEMS, NOW, SOURCES, SIDEBAR as sidebar, TIME_ZONE, TODAY, WORST_ITEMS } from "./cloud-calendar.browser-data";
+import { planCloudFirstPicture } from "./first-picture";
 
 // The page renders on the server and then runs its real island bundle in a real browser, as Spaces serves it.
 const packageCache = resolve(import.meta.dir, "../../../node_modules/.cache");
@@ -47,6 +51,8 @@ type Case = {
   failing?: Set<string>;
   /** Holds every events answer until it resolves. */
   gate?: Promise<void>;
+  /** Hears each events request as it arrives, before its answer. */
+  onEvents?: (url: URL) => void;
   /** Leave the first HTML in place until the test explicitly starts the island. */
   holdMount?: boolean;
   items?: SourcedCalendarItem[];
@@ -93,6 +99,8 @@ const serverBody = (data: Case, href: string) => {
       ? answer.sources.map((read) => (pending.has(read.appId) ? { appId: read.appId, state: "pending", error: null } : read))
       : [];
     const items = sources ? answer.items.filter((item) => !pending.has(item.appId) && itemInView(item, range, route.view, dateConfig)) : [];
+    const next = nextTodayItem(items, NOW.toISOString(), TODAY, dateConfig);
+    const picture = planCloudFirstPicture(items, route.view, route.date, range, dateConfig, next ? [next.item] : []);
     return renderToString(() =>
       createComponent(CloudCalendarFixture, {
         locale: data.locale,
@@ -100,7 +108,8 @@ const serverBody = (data: Case, href: string) => {
         route,
         sources: sources?.map(drawnSource) ?? null,
         range,
-        snapshot: items.map(snapshotItem),
+        snapshot: picture.items.map(snapshotItem),
+        omittedByDay: picture.omittedByDay,
         reads: data.reads ?? reads,
         today: TODAY,
         now: NOW.toISOString(),
@@ -160,6 +169,7 @@ beforeAll(async () => {
       if (!data) return new Response("Not found", { status: 404 });
       if (url.pathname === "/api/spaces/calendar/events") {
         requests.push(url);
+        data.onEvents?.(url);
         await data.gate;
         const range: CalendarRange = { from: url.searchParams.get("from") ?? "", to: url.searchParams.get("to") ?? "" };
         return Response.json(
@@ -342,6 +352,76 @@ describe("calendar of all Spaces and apps", () => {
         await close();
       }
     }, 60_000);
+
+  // #6092: the month's first HTML carries of a crowded day only what its cell can draw at any height and counts the rest
+  // for "+N"; the browser reads those days again once it took over, "+N" lists the whole day, and nothing on screen moves.
+  test("a crowded month day counts its left-out entries in +N, lists the whole day, and the read-in days move nothing", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    const priorRequests = requests.length;
+    let asked: (url: URL) => void = () => {};
+    const firstRead = new Promise<URL>((done) => {
+      asked = done;
+    });
+    const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=month&date=2026-10-27", {
+      locale: "en",
+      items: WORST_ITEMS,
+      gate,
+      onEvents: (url) => asked(url),
+    });
+    const cell = (key: string) => page.locator(`[data-calendar-day-key="${key}"]`);
+    const overflow = async (key: string) => {
+      const drawn = await cell(key).locator(".k2b-calendar-month__segment:visible").count();
+      const label = (await cell(key).locator(".k2b-calendar-month__more:visible").first().textContent()) ?? "";
+      return { drawn, more: Number(/\d+/.exec(label)?.[0] ?? 0) };
+    };
+    const rows = () =>
+      page
+        .locator(".k2b-calendar-month__week")
+        .evaluateAll((weeks) => weeks.map((week) => Math.round(week.getBoundingClientRect().height)));
+    try {
+      await settled(page);
+      // the server's +N already counts what it left out of the day
+      const first = await overflow(TODAY);
+      expect(first.more).toBeGreaterThan(0);
+      const shape = await rows();
+      // the status row names the same next entry as the whole day does
+      const status = await page.locator(STATUS).textContent();
+      expect(status).toContain("10:45");
+      await shoot(page, "16-month-first-picture");
+      // the browser asks for the cut days at once, before anyone opens a day: today is among them
+      const read = await firstRead;
+      expect(Date.parse(read.searchParams.get("from") ?? "")).toBeLessThanOrEqual(NOW.getTime());
+      expect(Date.parse(read.searchParams.get("to") ?? "")).toBeGreaterThan(NOW.getTime());
+      // "+N" waits for the day, then lists every entry of it from the chosen calendars
+      await cell(TODAY).locator(".k2b-calendar-month__more:visible").first().click();
+      await page.locator(".k2b-calendar-popover:popover-open").waitFor();
+      release();
+      const chosen = new Set(defaultSelection(SOURCES));
+      const day = { from: "2026-10-26T23:00:00.000Z", to: "2026-10-27T23:00:00.000Z" };
+      const total = WORST_ITEMS.filter(
+        (item) => chosen.has(calendarKey(item.appId, item.calendarId)) && itemInRange(item, day, { timeZone: TIME_ZONE }),
+      ).length;
+      await page.waitForFunction(
+        (count) => document.querySelectorAll(".k2b-calendar-popover:popover-open [data-calendar-event]").length === count,
+        total,
+      );
+      await page.keyboard.press("Escape");
+      await settled(page);
+      // the read-in day draws and counts what the first picture did: no cell, no count and no row moved
+      expect(await overflow(TODAY)).toEqual(first);
+      expect(await rows()).toEqual(shape);
+      expect(await page.locator(STATUS).textContent()).toBe(status);
+      await shoot(page, "17-month-whole");
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await close();
+      requests.splice(priorRequests);
+    }
+  }, 60_000);
 
   test("the week shows every chosen calendar, names it in the sidebar, and keeps the server's first picture", async () => {
     const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de" });

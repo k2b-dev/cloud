@@ -18,7 +18,7 @@ import {
   Tabs,
   Workspace,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
 import { CalendarItemContent } from "../[id]/_components/calendar/ItemContent";
 import { CALENDAR_DAY_HOURS } from "../[id]/_components/calendar/range";
@@ -46,18 +46,21 @@ import {
   itemRange,
   mergeItems,
   nextBlock,
+  nextTodayItem,
   normalizeSelection,
   readWindow,
   requestBatches,
   requestRanges,
   SEVERITY,
   type ShownCalendarItem,
+  type SourcedCalendarItem,
   shiftDateKey,
   splitCalendarKey,
   toCalendarEvent,
 } from "./calendar-model";
 import { type CalendarSnapshotItem, restoreItem } from "./calendar-snapshot";
 import EventDetail from "./EventDetail";
+import { itemDays, omittedRange, remainingOmitted } from "./first-picture";
 import { useCalendarViewMessages } from "./messages";
 
 export type CloudCalendarProps = {
@@ -67,6 +70,8 @@ export type CloudCalendarProps = {
   sources: CalendarSourceView[] | null;
   range: CalendarRange;
   snapshot: CalendarSnapshotItem[];
+  /** What the month's first picture left out on its crowded days, counted for their "+N" (#6092). */
+  omittedByDay?: Record<string, number>;
   reads: CalendarSourceRead[];
   /** Today in the person's date settings, as the server saw it. */
   today: string;
@@ -96,6 +101,12 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       }),
     ),
   );
+  /**
+   * What the month's first picture left out on its crowded days, counted in their "+N" until the browser read those days
+   * again (#6092). Only calendars the server read were planned; a source it had no time for never counted.
+   */
+  const [omitted, setOmitted] = createSignal(props.omittedByDay);
+  const planned = new Set(selection().filter((key) => ["ok", "truncated"].includes(reads().get(key)?.state ?? "")));
   /** Whether the person chose calendars; without a choice the page follows what the sources suggest. */
   const [explicit, setExplicit] = createSignal(props.route.selection !== null);
   const [date, setDate] = createSignal(props.route.date);
@@ -138,6 +149,19 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     return run;
   };
   const known = (keys: readonly string[]) => keys.filter((key) => lookup().has(key));
+  /** Adds what a read brought; an entry the first picture left out leaves the "+N" count of its days as it arrives. */
+  const merge = (incoming: readonly SourcedCalendarItem[], read: { range: CalendarRange; calendars: ReadonlySet<string> }) => {
+    const current = items();
+    const next = mergeItems<ShownCalendarItem>(current, incoming, read, props.dateConfig);
+    const left = omitted();
+    batch(() => {
+      setItems(next);
+      if (left)
+        setOmitted(
+          remainingOmitted(left, current, next, (item) => planned.has(calendarKey(item.appId, item.calendarId)), props.dateConfig),
+        );
+    });
+  };
   const markPending = (keys: readonly string[]) =>
     setStates(new Map(keys.map((key) => [key, { appId: splitCalendarKey(key)?.appId ?? "", state: "pending" as const, error: null }])));
   /**
@@ -163,7 +187,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
           const byApp = new Map(answer.sources.map((source) => [source.appId, source]));
           for (const key of batch) worse(key, byApp.get(appOf(key)) ?? { appId: appOf(key), state: "failed", error: null });
           const covered = new Set(batch.filter((key) => ["ok", "truncated"].includes(byApp.get(appOf(key))?.state ?? "")));
-          setItems((current) => mergeItems(current, answer.items, { range: part, calendars: covered }, props.dateConfig));
+          merge(answer.items, { range: part, calendars: covered });
         } catch {
           if (controller.signal.aborted) return;
           for (const key of batch) worse(key, { appId: appOf(key), state: "failed", error: { code: "UNAVAILABLE", retryable: true } });
@@ -187,6 +211,31 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   };
   const readAll = (keys: () => string[], mark: boolean) =>
     read(() => ({ ranges: [readWindow(range(), view(), props.dateConfig)], keys: keys() }), { mark, keys: mark ? keys() : undefined });
+  /**
+   * Reads the days the month's first picture cut once more, for every chosen calendar (#6092). When each calendar it was
+   * cut from answered in full, nothing is left out any more, also what a source deleted meanwhile.
+   */
+  let completion: Promise<void> | undefined;
+  const complete = (): Promise<void> => {
+    const days = props.omittedByDay ? omittedRange(props.omittedByDay, props.dateConfig) : null;
+    if (!days || !omitted()) return Promise.resolve();
+    completion ??= read(() => ({ ranges: [days], keys: selection() }), { mark: false }).then(() => {
+      if (selection().every((key) => !planned.has(key) || reads().get(key)?.state === "ok")) setOmitted(undefined);
+      if (omitted()) completion = undefined;
+    });
+    return completion;
+  };
+  /** A crowded day's whole list, once the first picture's cut days are read. */
+  const loadDay = async (key: string) => {
+    if (omitted()?.[key]) await complete();
+    if (omitted()?.[key]) throw new Error("The day's entries could not be read.");
+    return shownItems()
+      .filter((item) => {
+        const days = itemDays(item, props.dateConfig);
+        return days.first <= key && key <= days.last;
+      })
+      .map((item) => toCalendarEvent(item, lookup(), t));
+  };
   /** Calendars whose last read failed or stopped, and chosen ones never read. */
   const unread = () => selection().filter((key) => !["ok", "pending"].includes(reads().get(key)?.state ?? "none"));
   /** New sources: without a choice of their own the person sees what the sources now suggest. */
@@ -206,6 +255,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     // Fixed now: marking them as loading takes them out of what is unread.
     const keys = unread();
     await readAll(() => keys, true);
+    await complete();
   };
   const retryCatalog = async () => {
     try {
@@ -227,6 +277,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     // Sources the server had no time for load once in the browser; what is still open then counts as failed.
     const pending = selection().filter((key) => reads().get(key)?.state === "pending");
     if (pending.length > 0) void readAll(() => pending, true);
+    void complete();
     let last = Date.now();
     const refresh = () => {
       if (document.visibilityState !== "visible" || Date.now() - last < CALENDAR_REFRESH_MS) return;
@@ -342,14 +393,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
    * The statement of the row: the next timed entry of today in the chosen calendars, read at the page's time. A count of
    * the days in view tells nothing to act on, so the row has none (review 26.11., "say it once").
    */
-  const nextToday = () => {
-    const now = Date.parse(props.now);
-    const end = dates.parseCalendarDate(shiftDateKey(todayKey(), 1), props.dateConfig).getTime();
-    return shownItems()
-      .flatMap((item) => (item.type !== "deadline" && item.time.kind === "instant" ? [{ item, start: Date.parse(item.time.start) }] : []))
-      .filter((entry) => entry.start > now && entry.start < end)
-      .sort((left, right) => left.start - right.start)[0];
-  };
+  const nextToday = () => nextTodayItem(shownItems(), props.now, todayKey(), props.dateConfig);
   const lead = () => {
     const next = nextToday();
     return next
@@ -526,6 +570,8 @@ export default function CloudCalendar(props: CloudCalendarProps) {
                   endHour={20}
                   dayHours={CALENDAR_DAY_HOURS}
                   range={view() === "list" ? undefined : range()}
+                  omittedByDay={omitted()}
+                  loadDay={props.omittedByDay ? loadDay : undefined}
                   onLoadEarlier={() => loadBlock("earlier")}
                   onLoadLater={() => loadBlock("later")}
                   onVisibleDateChange={(first, last, focus) => {
