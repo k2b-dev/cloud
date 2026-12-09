@@ -7,7 +7,8 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { migrateS3Store } from "../data/s3-store-migration";
-import { S3RootClient, sweepObjectDeletions } from "./s3-root";
+import { sweepObjectDeletions } from "./s3-objects";
+import { S3RootClient } from "./s3-root";
 
 const failure = async (run: Promise<unknown>) => {
   const error = await run.then(

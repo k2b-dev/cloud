@@ -48,7 +48,7 @@ let slashSearches = 0;
  *   script ran), on typing and when the focus leaves (a caller that set `input.value` itself);
  * - pressed while empty, a short overlay over its neighbours (`data-overlay`), so nothing beside it moves or folds
  *   while the person types; its place lifts its cut for that while only (`data-k2-open-search`);
- * - an open menu at its end (a filter) keeps it open (`data-held`): the focus is in that menu then, not in the field;
+ * - an open menu at its end (a filter) keeps it open (`data-held`): the menu marks the field it stands in (`Menu`, #6134);
  * - "/" opens it, and Escape leaves it on every width and keeps its words.
  * Attributes its owner sets, so no `:has()` restyles the page. The words are known on the server, the rest in the
  * browser only: the server's page has no focus.
@@ -70,18 +70,11 @@ const useHeadSearch: HeadSearchKit = (props, end) => {
     readFilled();
     const parent = box?.parentElement;
     if (!box || !parent?.matches(headEnd)) return;
-    const field = box;
     setPlace(parent);
     if (slashSearches++ === 0) document.addEventListener("keydown", openHeadSearch);
     onCleanup(() => {
       if (--slashSearches === 0) document.removeEventListener("keydown", openHeadSearch);
     });
-    const menu = field.querySelector(":scope > .k2-input-end");
-    if (!menu) return;
-    const held = () => field.toggleAttribute("data-held", menu.querySelector('[aria-expanded="true"]') !== null);
-    const watch = new MutationObserver(held);
-    watch.observe(menu, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
-    onCleanup(() => watch.disconnect());
   });
   createEffect(() => {
     const at = place();
