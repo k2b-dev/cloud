@@ -13,8 +13,11 @@ import { ingestEnvelope } from "../../src/service/sync-runtime";
 import { loadMailboxListView, loadMailboxPageData, resolveWorkspaceRequest } from "../../src/service/workspace";
 import { anchor, planLargeMailbox, seedLargeMailbox } from "./large-mailbox";
 
-/** The statements of one warm mailbox page load (see the test below); a new one needs a reason in its PR. */
-const PAGE_LOAD_STATEMENTS = 40;
+/**
+ * The statements of one warm mailbox page load (see the test below); a new one needs a reason in its PR. 41 since the
+ * rows name their assignees: one statement for all of a page's assignees, none on a page without any (#6133).
+ */
+const PAGE_LOAD_STATEMENTS = 41;
 const suite = suiteFor("database", "nats", "valkey");
 const mailboxIds: string[] = [],
   accessIds: string[] = [],
@@ -282,11 +285,18 @@ suite("large mailbox fixture persistence", () => {
           if (!result.ok) throw new Error(result.error.message);
           expect(result.data.listItems).toHaveLength(50);
           expect(result.data.listError).toBeNull();
+          // each row names its assignees itself, in their order, so no open conversation is needed for them (#6133)
+          expect(result.data.listItems.some((item) => item.assigneeUserIds.length > 0)).toBe(true);
+          for (const item of result.data.listItems) {
+            expect(item.assignees?.map((person) => person.id) ?? []).toEqual(item.assigneeUserIds);
+            for (const person of item.assignees ?? []) expect(person.displayName).not.toBe("");
+          }
         });
 
         // Includes folder resolution, authorization and the complete 50-row list projection.
-        // Pin the service path independently of the browser fixture and transport middleware.
-        expect(statements).toHaveLength(20);
+        // Pin the service path independently of the browser fixture and transport middleware. One of them names the
+        // rows' assignees, for all rows at once (#6133).
+        expect(statements).toHaveLength(21);
       }
     } finally {
       await meter.close();
