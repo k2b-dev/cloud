@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs } from "../../test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 import { describeV2Page, measureV2Layout } from "./testing";
 
 const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
@@ -80,3 +80,45 @@ test("Canvas content is free", async () => {
     await page.close();
   }
 });
+
+for (const wrapped of [true, false]) {
+  test(`a form ${wrapped ? "between" : "above"} the v2 parts ${wrapped ? "loses" : "keeps"} field spacing`, async () => {
+    const page = await browser.newPage();
+    const field = '<div class="k2-field" data-k2-part="Field">Field</div>';
+    const content = `<section class="k2-sec" data-k2-part="Section">${field}${wrapped ? `<form>${field}</form>` : field}</section>`;
+    try {
+      await page.setContent(
+        `<!doctype html><style>${css}</style><body class="k2-ui">${wrapped ? content : `<form>${content}</form>`}</body>`,
+      );
+      await settled(page);
+      const { wrappers } = await measureV2Layout(page);
+      expect(wrappers).toHaveLength(wrapped ? 1 : 0);
+      const spacing = await page
+        .locator(".k2-field")
+        .last()
+        .evaluate((field) => {
+          const style = getComputedStyle(field);
+          return [style.marginTop, style.paddingLeft];
+        });
+      expect(spacing).toEqual(wrapped ? ["0px", "0px"] : ["12px", "20px"]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`a row-end button ${wrapped ? "in a span loses" : "without a span keeps"} its edge alignment`, async () => {
+    const page = await browser.newPage();
+    const button = '<button class="k2-btn" data-k2-part="Button" data-variant="ghost" data-icon-only>Remove</button>';
+    try {
+      await page.setContent(`<style>${css}</style><body class="k2-ui">
+        <div class="k2-row" data-k2-part="Row" data-lines="1" data-end>
+          <span class="k2-row-l1">Entry</span><span class="k2-row-end">${wrapped ? `<span>${button}</span>` : button}</span>
+        </div></body>`);
+      await settled(page);
+      expect((await measureV2Layout(page)).wrappers).toHaveLength(wrapped ? 1 : 0);
+      expect(await page.locator("button").evaluate((button) => getComputedStyle(button).marginRight)).toBe(wrapped ? "0px" : "-10px");
+    } finally {
+      await page.close();
+    }
+  });
+}
