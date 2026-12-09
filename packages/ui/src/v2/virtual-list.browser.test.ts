@@ -616,7 +616,6 @@ test("a reveal keeps a scroll made right after it", async () => {
     expect(await scroller(page).evaluate((list) => [list.scrollTop, list.contains(document.activeElement)])).toEqual([went, true]);
   });
 });
-  });
 
 // The published phone failure had a separator through its text and a Retry outside its slot.
 for (const mode of ["list", "table", "tree"] as const)
