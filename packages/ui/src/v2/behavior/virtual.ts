@@ -205,7 +205,9 @@ export const VIRTUAL_PREFETCH_PX = 600;
  */
 export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 
-// The status-height failure owns its compact control and touch target; loading reserves three real rows.
+// The status-height failure owns its compact control and touch target; loading reserves three real rows. The end is the
+// list's last box and stands at least this tall (`min-height`): a failure whose words wrap in a narrow pane grows it, and
+// nothing after it moves, so the engine needs no measure of it (#6131).
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
 export type VirtualOptions = {

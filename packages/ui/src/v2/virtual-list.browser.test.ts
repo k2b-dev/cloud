@@ -649,8 +649,9 @@ for (const mode of ["list", "table", "tree"] as const)
               totalHeight: (slot.closest("tbody, .k2-list") ?? slot.parentElement!).getBoundingClientRect().height,
               border: getComputedStyle(state).borderBottomWidth,
               hitHeight: button.getBoundingClientRect().height - (Number.parseFloat(hit.top) || 0) - (Number.parseFloat(hit.bottom) || 0),
-              // The slot renders its inline height from the SDK snapshot (including tree itemHeight), not the data-row estimate.
-              size: Number.parseFloat((slot.matches("tr") ? slot.querySelector("td")! : slot).style.height),
+              // The slot renders its inline height (a least height on a list's end, #6131) from the SDK snapshot (including
+              // tree itemHeight), not the data-row estimate.
+              size: Number.parseFloat(slot.matches("tr") ? slot.querySelector("td")!.style.height : slot.style.minHeight),
               index: slot.dataset.virtualIndex,
               top: row.top,
             };

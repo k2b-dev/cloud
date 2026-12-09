@@ -22,7 +22,9 @@ const toEnd = async (page: Page) => {
 /** The end that shows (a list's end, a phone table's, or a table's row of more) and its height. */
 const endHeight = (page: Page) =>
   page.evaluate(() => {
-    const end = [...document.querySelectorAll<HTMLElement>(".k2-virtual-end, tr[data-more]")].find((each) => each.getClientRects().length > 0);
+    const end = [...document.querySelectorAll<HTMLElement>(".k2-virtual-end, tr[data-more]")].find(
+      (each) => each.getClientRects().length > 0,
+    );
     return Math.round(end?.getBoundingClientRect().height ?? 0);
   });
 
@@ -71,10 +73,23 @@ for (const mode of ["list", "table"] as const)
       const shown = await failure(page);
       expect([mode, shown]).toEqual([
         mode,
-        { lines: shown?.lines ?? 0, height: shown?.height ?? 0, textInState: true, retryInState: true, stateInEnd: true, inView: true, lastLineShown: true },
+        {
+          lines: shown?.lines ?? 0,
+          height: shown?.height ?? 0,
+          textInState: true,
+          retryInState: true,
+          stateInEnd: true,
+          inView: true,
+          lastLineShown: true,
+        },
       ]);
       // the words wrap here, so the end grows past the status height, and still no taller than the loading rows were
-      expect([mode, (shown?.lines ?? 0) > 1, (shown?.height ?? 0) > heights.status, await endHeight(page) <= loading]).toEqual([mode, true, true, true]);
+      expect([mode, (shown?.lines ?? 0) > 1, (shown?.height ?? 0) > heights.status, (await endHeight(page)) <= loading]).toEqual([
+        mode,
+        true,
+        true,
+        true,
+      ]);
     });
   }, 30_000);
 
