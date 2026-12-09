@@ -114,6 +114,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const [pages, setPages] = createSignal(0);
   const [page, setPage] = createSignal(0);
   const [title, setTitle] = createSignal<string | null>(null);
+  // a file that could not load has nothing to zoom or page through; its stage says so
+  const [failed, setFailed] = createSignal(false);
   const [pull, setPull] = createSignal(0);
   // the renderers, read once as the Lightbox opens; they draw only where the page has the full stylesheet, read before
   // the first file mounts from the page and confirmed by the dialog once it stands in the page
@@ -148,8 +150,12 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       setPages(0);
       setPage(0);
       setTitle(null);
+      setFailed(false);
     }),
   );
+  /** Zoom and the page counter serve a file that is drawn or still loading, never one that failed. */
+  const zooms = () => zoomable(kind()) && !failed();
+  const paged = () => pages() > 1 && !failed();
   // the film strip keeps the shown file in its middle
   createEffect(
     on(index, (shown) => {
@@ -187,7 +193,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (next >= 0 && next < props.items.length) props.onIndexChange(next);
   };
   const zoomBy = (direction: 1 | -1) => {
-    if (!zoomable(kind())) return;
+    if (!zooms()) return;
     const value = zoom();
     const next =
       direction > 0
@@ -375,6 +381,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                         onPages={setPages}
                         onPage={setPage}
                         onTitle={setTitle}
+                        onFailed={setFailed}
                       />
                     )}
                   </Show>
@@ -457,27 +464,28 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
           <Button variant="ghost" icon="x" label={t().close} onClick={close} />
         </div>
       </div>
-      {/* The pill keeps its place for every file, so nothing moves; files without zoom or pages leave it hidden. */}
-      <div class="k2-lightbox-bar" style={{ visibility: zoomable(kind()) || pages() > 1 ? "visible" : "hidden" }}>
+      {/* The pill keeps its place for every file, so nothing moves; files without zoom or pages, and files that could
+          not load, leave it hidden. */}
+      <div class="k2-lightbox-bar" style={{ visibility: zooms() || paged() ? "visible" : "hidden" }}>
         <div class="k2-lightbox-tools k2-floatbar k2-floatbar-plain" data-k2-part="Lightbox.Tools" role="group" aria-label={t().view}>
           <Button
             variant="ghost"
             icon="minus"
             label={t().zoomOut}
-            disabled={!zoomable(kind()) || zoom() <= ZOOM_STEPS[0]}
+            disabled={!zooms() || zoom() <= ZOOM_STEPS[0]}
             onClick={() => zoomBy(-1)}
           />
           <span class="k2-lightbox-percent" aria-live="polite">
-            {zoomable(kind()) ? t().percent({ value: Math.round(zoom() * 100) }) : ""}
+            {zooms() ? t().percent({ value: Math.round(zoom() * 100) }) : ""}
           </span>
           <Button
             variant="ghost"
             icon="plus"
             label={t().zoomIn}
-            disabled={!zoomable(kind()) || zoom() >= ZOOM_STEPS[ZOOM_STEPS.length - 1]!}
+            disabled={!zooms() || zoom() >= ZOOM_STEPS[ZOOM_STEPS.length - 1]!}
             onClick={() => zoomBy(1)}
           />
-          <Show when={pages() > 1}>
+          <Show when={paged()}>
             <span class="k2-lightbox-separator" aria-hidden="true" />
             <span class="k2-lightbox-page">{pageLabel()}</span>
           </Show>
@@ -527,6 +535,8 @@ const LightboxStage = (props: {
   onPages: (pages: number) => void;
   onPage: (page: number) => void;
   onTitle: (title: string | null) => void;
+  /** The file could not load (true), or loads again or is drawn (false). */
+  onFailed: (failed: boolean) => void;
 }): JSX.Element => {
   const t = useLightboxMessages();
   // Each attempt mounts the content anew; "Try again" starts the next one.
@@ -534,6 +544,7 @@ const LightboxStage = (props: {
   const [views, setViews] = createSignal<Views | null>(null);
   const [state, setState] = createSignal<"loading" | "ready" | "failed">(props.kind === "none" ? "ready" : "loading");
   const placeholder = createDelayedLoading(() => state() === "loading");
+  createEffect(() => props.onFailed(state() === "failed"));
   const [document_, setDocument] = createSignal<Blob | null>(null);
   const [Pdf, setPdf] = createSignal<PdfView | null>(null);
   // The address the browser reads; a resolver runs once per attempt, so a retry asks for a fresh signed address.
