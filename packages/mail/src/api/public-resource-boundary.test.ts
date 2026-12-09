@@ -65,7 +65,7 @@ describe("Mail public response projection", () => {
     }
   });
 
-  test("shows the provider's login failure detail with a German invalid-input error", async () => {
+  test("a German connection failure says why in German, then the mail server's own answer", async () => {
     const password = "correct horse battery staple";
     const imapFailure = Object.assign(new Error("Command failed"), {
       authenticationFailed: true,
@@ -102,7 +102,7 @@ describe("Mail public response projection", () => {
     expect(await response.json()).toEqual({
       code: "BAD_INPUT",
       message:
-        "Die Eingabe ist ungültig: IMAP: Authentication failed: AUTHENTICATIONFAILED Invalid credentials for [redacted] (Failure); SMTP: Verified",
+        "Mail konnte die Verbindung zum Mailserver nicht bestätigen. Antwort des Mailservers: IMAP: Authentication failed: AUTHENTICATIONFAILED Invalid credentials for [redacted] (Failure); SMTP: Verified",
     });
   });
 

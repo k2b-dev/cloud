@@ -181,12 +181,8 @@ const requestContext = (context: CapabilityExecutionContext): MailRequestContext
   requestId: context.requestId,
 });
 
-const localizeCapabilityError = <T extends { code: string; status: number; message: string }>(
-  error: T,
-  locale: string | undefined,
-  includeInputDetails = true,
-): T => {
-  const localized = localizeMailError(error, locale, { includeInputDetails });
+const localizeCapabilityError = <T extends { code: string; status: number; message: string }>(error: T, locale: string | undefined): T => {
+  const localized = localizeMailError(error, locale);
   if (error.code !== "DRAFT_REPLY_BOX_OCCUPIED" || !("revision" in error) || typeof error.revision !== "number") return localized;
   // Name only the step Mail chose as able to succeed; a scheduled or sending draft has none.
   const t = draftAdoptionMessages.resolve([locale ?? "en"]).t;
@@ -208,18 +204,17 @@ const localizeCapabilityErrors = <T extends CapabilityDefinitions>(definitions: 
       return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
   }
-  for (const [name, definition] of Object.entries(definitions.actions ?? {})) {
-    const includeInputDetails = name !== "draft.create" && name !== "draft.send";
+  for (const definition of Object.values(definitions.actions ?? {})) {
     const run = definition.run;
     definition.run = async (input, context) => {
       const result = await run(input, context);
-      return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale, includeInputDetails) };
+      return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
     if (definition.review) {
       const review = definition.review;
       definition.review = async (input, context) => {
         const result = await review(input, context);
-        return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale, includeInputDetails) };
+        return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
       };
     }
   }

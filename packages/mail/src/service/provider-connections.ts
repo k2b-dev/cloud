@@ -10,6 +10,7 @@ import { storedJmapDetection, withJmapDetection } from "./connectors/connection-
 import { EndpointPolicyError } from "./connectors/endpoint-policy";
 import { logDatabaseFailure } from "./database-errors";
 import { enqueueMailInvalidation, mailLive } from "./live";
+import { providerConnectionFailure } from "./provider-connection-errors";
 import { isTemporaryLoginFailure, providerErrorDetail } from "./provider-errors";
 import { providerBusy, recordProviderReachable, withMailboxProviderOperationBarrier } from "./provider-operation-lock";
 
@@ -97,7 +98,8 @@ const mapConnection = (row: DbProviderConnection): ProviderConnection => ({
 
 const normalizeProviderError = (error: unknown, secrets: readonly string[] = []): ServiceError => {
   if (isServiceError(error)) return error;
-  if (error instanceof EndpointPolicyError) return err.badInput(error.message);
+  if (error instanceof EndpointPolicyError)
+    return providerConnectionFailure(error.message, error.code === "ENDPOINT_DNS_TIMEOUT" ? "endpointLookup" : "endpoint");
   const value = error as {
     code?: unknown;
     responseCode?: unknown;
@@ -108,22 +110,24 @@ const normalizeProviderError = (error: unknown, secrets: readonly string[] = [])
   if (value?.code === "PROVIDER_TRANSPORT_VERIFICATION_FAILED" && value.diagnostics) {
     const imap = typeof value.diagnostics.imap?.message === "string" ? value.diagnostics.imap.message : "Verification failed";
     const smtp = typeof value.diagnostics.smtp?.message === "string" ? value.diagnostics.smtp.message : "Verification failed";
-    return err.badInput(`IMAP: ${imap}; SMTP: ${smtp}`);
+    const answer = `IMAP: ${imap}; SMTP: ${smtp}`;
+    return providerConnectionFailure(answer, "verification", answer);
   }
   const detail = providerErrorDetail(error, secrets);
-  const withDetail = (message: string): ServiceError => err.badInput(detail ? `${message}: ${detail}` : message);
+  const withDetail = (message: string, reason: Parameters<typeof providerConnectionFailure>[1]): ServiceError =>
+    providerConnectionFailure(detail ? `${message}: ${detail}` : message, reason, detail);
   const code = typeof value?.code === "string" ? value.code.toUpperCase() : "";
-  if (isTemporaryLoginFailure(error)) return withDetail("The provider could not complete the login for now");
+  if (isTemporaryLoginFailure(error)) return withDetail("The provider could not complete the login for now", "loginUnavailable");
   if (value?.authenticationFailed === true || code === "EAUTH" || code.includes("AUTH")) {
-    return withDetail("Provider authentication failed");
+    return withDetail("Provider authentication failed", "authentication");
   }
   if (value?.tlsFailed === true || code.includes("CERT") || code.includes("TLS")) {
-    return withDetail("Provider TLS verification failed");
+    return withDetail("Provider TLS verification failed", "tls");
   }
   if (["ETIMEDOUT", "ETIMEOUT", "ECONNREFUSED", "ECONNECTION", "ESOCKET", "EHOSTUNREACH", "ENETUNREACH", "EDNS"].includes(code)) {
-    return withDetail("Could not connect to the provider endpoint");
+    return withDetail("Could not connect to the provider endpoint", "connect");
   }
-  return err.badInput("Provider verification failed");
+  return providerConnectionFailure("Provider verification failed", "verification");
 };
 
 const requireCredentialAdminScope = (context: MailRequestContext): Result<void> => {
