@@ -184,6 +184,25 @@
   font-size: 14px;
   line-height: 22px;
 }
+/* The resting line (`rest="line"`, cloud-dev/mail-v3-study v3, V1): one line of the band in place of its resting room,
+   the placeholder in the band's text size (so the open text starts in the same type), the head's end beside it. The
+   placeholder takes the line's free room, so a click anywhere but on the ways at its end starts writing. */
+.k2-ui .k2-composer[data-variant="band"][data-rest="line"] .k2-composer-line {
+  min-height: 0;
+  padding: 13px calc(var(--k2-edge) - 8px) 13px var(--k2-edge);
+  border-bottom: 0;
+  gap: 10px;
+}
+.k2-ui .k2-composer[data-rest="line"] .k2-composer-line > .k2-composer-start {
+  flex: 1 1 0;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-composer[data-variant="band"][data-rest="line"] .k2-composer-start {
+  display: block;
+  min-height: 0;
+  font-size: 15.5px;
+  line-height: 26px;
+}
 /* the foot stays above a phone's keyboard too: Composer.tsx raises it by what the keyboard covers */
 .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot {
   position: sticky;

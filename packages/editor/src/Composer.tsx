@@ -49,6 +49,14 @@ export type ComposerProps = {
    * window, with no frame of its own; the rows and the foot keep their place and only the text scrolls between them.
    */
   variant?: "card" | "band" | "fill";
+  /**
+   * How the composer rests. `room` (the default) rests as it writes, without `children`: the head, the room to write
+   * in, the signature and the foot, so starting moves nothing. `line` rests as one line: `head` (such as the reply's
+   * symbol), the placeholder that starts writing, and `headEnd` (other ways to start, such as "Reply all" and
+   * "Forward"); `children`, the fields, the signature, the tools and the actions wait. Once writing starts, the app
+   * drops `rest="line"` and the composer opens in the line's place.
+   */
+  rest?: "room" | "line";
 };
 
 /** What takes its own click in the writing room: the text itself and every control. */
@@ -98,8 +106,45 @@ export function Composer(props: ComposerProps) {
       viewport.removeEventListener("scroll", update);
     });
   });
+  const line = () => props.rest === "line";
+  const start = () => (
+    <button type="button" class="k2-composer-start" onClick={() => props.onStart?.()}>
+      {props.placeholder}
+    </button>
+  );
   return (
-    <section ref={section} class="k2-composer" data-k2-part="Composer" data-variant={props.variant ?? "card"} aria-label={props.label}>
+    <section
+      ref={section}
+      class="k2-composer"
+      data-k2-part="Composer"
+      data-variant={props.variant ?? "card"}
+      data-rest={line() ? "line" : undefined}
+      aria-label={props.label}
+    >
+      <Show when={!line()} fallback={<RestLine head={props.head} headEnd={props.headEnd} start={start()} />}>
+        <Room {...props} start={start} />
+      </Show>
+    </section>
+  );
+}
+
+/** The resting line: the head's parts, the placeholder that starts writing, and the head's end. */
+function RestLine(props: { head: JSX.Element; headEnd: JSX.Element; start: JSX.Element }) {
+  return (
+    <div class="k2-composer-head k2-composer-line">
+      {props.head}
+      {props.start}
+      <Show when={props.headEnd !== undefined}>
+        <div class="k2-composer-head-end">{props.headEnd}</div>
+      </Show>
+    </div>
+  );
+}
+
+/** The composer as it writes, or rests in the room it will write in. */
+function Room(props: ComposerProps & { start: () => JSX.Element }) {
+  return (
+    <>
       <Show when={props.head !== undefined || props.headEnd !== undefined}>
         <div class="k2-composer-head">
           {props.head}
@@ -135,14 +180,7 @@ export function Composer(props: ComposerProps) {
           act();
         }}
       >
-        <Show
-          when={props.children !== undefined}
-          fallback={
-            <button type="button" class="k2-composer-start" onClick={() => props.onStart?.()}>
-              {props.placeholder}
-            </button>
-          }
-        >
+        <Show when={props.children !== undefined} fallback={props.start()}>
           {props.children}
         </Show>
         <Show when={props.signature !== undefined}>
@@ -153,6 +191,6 @@ export function Composer(props: ComposerProps) {
         <div class="k2-composer-tools">{props.tools}</div>
         <div class="k2-composer-actions">{props.actions}</div>
       </div>
-    </section>
+    </>
   );
 }
