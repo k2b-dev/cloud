@@ -322,7 +322,7 @@ export const revokeBaseAccess = (params: { baseId: string; accessId: string; cal
  * the platform), kept when their effective permission is Manage. Core asks for them to resolve who may grant access.
  */
 export async function listV2BaseManagers(input: { id: string; afterId?: string; userId?: string; limit: number }, signal: AbortSignal) {
-  if (!/^[0-9a-f-]{36}$/.test(input.id)) return [];
+  if (!z.uuid().safeParse(input.id).success) return [];
   const ids = await accessIds(input.id, sql);
   const result: string[] = [];
   let afterId = input.afterId ?? "00000000-0000-0000-0000-000000000000";

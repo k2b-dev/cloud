@@ -69,7 +69,8 @@ records and settings stay. Clients of the preview change these names:
   `grids.base(id).records.list`.
 - Events and audit actions drop the prefix: `grids.v2_record.saved` is
   `grids.record.saved`, and `grids.v2_base.*` and `grids.v2_retention.*`
-  are `grids.base.*` and `grids.retention.*`.
+  are `grids.base.*` and `grids.retention.*`. The audit target type
+  `grids_v2_base` stays, so filter old and new audit entries by that name.
 - The admin setting `grids.v2_base_bytes` is `grids.base_bytes`; the
   upgrade carries a stored value over.
 - API keys bound to one base of the preview no longer match their base;

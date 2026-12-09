@@ -2193,8 +2193,8 @@ describe("Grids v2 retention foundations", () => {
     expect(events?.n).toBe(2);
     // No broker is bound in this suite: the domain commits with durable, content-free invalidations pending.
     const pending = await sql<{ payload: unknown }[]>`SELECT payload FROM events.outbox WHERE app_id='grids' AND kind='live'
-      AND ordering_key=${`base:${id}`} AND payload->'d'->>'type'='v2.retention.changed'`;
-    expect(pending).toEqual(Array.from({ length: 2 }, () => ({ payload: { v: 1, k: `base:${id}`, d: { type: "v2.retention.changed" } } })));
+      AND ordering_key=${`base:${id}`} AND payload->'d'->>'type'='retention.changed'`;
+    expect(pending).toEqual(Array.from({ length: 2 }, () => ({ payload: { v: 1, k: `base:${id}`, d: { type: "retention.changed" } } })));
     const withExpiry = { ...holdInput(), expiresAt: "2027-01-01T00:00:00Z" };
     expect(await createHold(id, withExpiry, caller)).toMatchObject({ ok: false, error: { status: 400 } });
     expect(await createHold(id, { ...holdInput(), reason: "  " }, caller)).toMatchObject({ ok: false, error: { status: 400 } });

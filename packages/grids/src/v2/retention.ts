@@ -125,7 +125,7 @@ async function announce(tx: SQL, baseId: string, caller: BaseCaller, action: str
     },
     tx,
   );
-  await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "v2.retention.changed" } });
+  await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "retention.changed" } });
 }
 
 async function tableMatches(tx: SQL, baseId: string, table: string, tableId: string): Promise<Result<void>> {

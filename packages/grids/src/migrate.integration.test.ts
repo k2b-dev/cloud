@@ -109,6 +109,53 @@ dbTest("the migration moves the old Grids aside also where the preview never ran
   }
 });
 
+// A running preview that holds a table lock: the rename gives up after the migration lock wait instead of queueing
+// every Grids query behind it, keeps the preview's names, and succeeds on the next start.
+dbTest("the migration gives up on a held table lock and renames on the next start", async () => {
+  const database = await createMigratedDatabase("grids_migrate_locked");
+  const db = new SQL(database.url);
+  const holder = new SQL(database.url);
+  let release = () => {};
+  try {
+    await db`DROP SCHEMA IF EXISTS grids CASCADE`.simple();
+    await db`CREATE SCHEMA grids`.simple();
+    await definePreviewSchema(db);
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked = () => {};
+    const lockTaken = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holding = holder.begin(async (tx) => {
+      await tx`LOCK TABLE grids.v2_bases IN ACCESS SHARE MODE`.simple();
+      locked();
+      await released;
+    });
+    await lockTaken;
+    const started = performance.now();
+    await expect(migrate(db)).rejects.toThrow(/lock timeout/);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    // One transaction: the tables renamed before the wait are back under their preview names too.
+    expect(
+      (await db`SELECT to_regclass('grids.v2_bases') IS NOT NULL AND to_regclass('grids.v2_sql_runs') IS NOT NULL AS kept`)[0],
+    ).toEqual({
+      kept: true,
+    });
+    release();
+    await holding;
+    await migrate(db);
+    expect((await db`SELECT to_regclass('grids.v2_bases') IS NULL AND to_regclass('grids.bases') IS NOT NULL AS renamed`)[0]).toEqual({
+      renamed: true,
+    });
+  } finally {
+    release();
+    await holder.close();
+    await db.close();
+    await database.drop();
+  }
+});
+
 // A new installation and one that already has the final names: the migration creates nothing in grids_legacy.
 dbTest("the migration leaves an installation with the final names alone", async () => {
   const database = await createMigratedDatabase("grids_migrate_final");

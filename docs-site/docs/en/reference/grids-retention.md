@@ -280,7 +280,7 @@ returns `PURGE_GUARD_UNAVAILABLE` (503). The trash screen explains these
 refusals without offering a retry for an unchanged policy or hold. This guard
 never schedules removal or erases audit images.
 
-Domain state, audit and the `v2.retention.changed` live invalidation commit
+Domain state, audit and the `retention.changed` live invalidation commit
 in one transaction. The invalidation carries no reasons or policy contents.
 A broker outage leaves the durable outbox pending. A failed audit or outbox
 write rolls back the domain change.
