@@ -7,6 +7,7 @@ import { CALENDAR_SOURCE_MAX_RANGE_MS, CalendarEventsDataSchema, CalendarListDat
 import type { AuthContext } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { dates } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { islandProps } from "../../../../scripts/fixtures/island-props";
@@ -25,8 +26,16 @@ import * as estimate from "../service/estimate-suggestion";
 import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
-import { itemInView, itemKey, parseCloudCalendarRoute, type SourcedCalendarItem, viewWindow } from "./calendar/calendar-model";
+import {
+  itemInView,
+  itemKey,
+  nextTodayItem,
+  parseCloudCalendarRoute,
+  type SourcedCalendarItem,
+  viewWindow,
+} from "./calendar/calendar-model";
 import { snapshotItem } from "./calendar/calendar-snapshot";
+import { planCloudFirstPicture } from "./calendar/first-picture";
 
 // Every Spaces page on its real path: the route, the page loader, the Cloud layout and the islands' props in the HTML.
 // Each first view costs a pinned number of statements, the same for a small and a large fixture (no read per row,
@@ -270,9 +279,9 @@ const CALENDAR_PAGES = {
  * +11 B (worst). The Cloud calendar carries what its
  * first picture draws (#4637): the days in view (the week; the month's grid), each entry's title, time and state, and
  * each calendar's name and colour; an opened entry reads its detail. Its worst week holds 508 entries of 100 Spaces
- * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Fewer
- * entries per day need the shared month's public layout budget and a way to load the full +N day list (#4996).
- * Until those exist, the compact snapshot restores the same complete drawn items before SSR and client mount.
+ * (840,552 B with four weeks of whole entries; 143,769 B when the stand-in read only the first 100 entries). Its month
+ * carries of a crowded day only what the cell draws and counts the rest for "+N" (#6092, FIRST_PICTURES); before, worst:
+ * calendar month 316,271 B.
  * The shell no longer serializes the removed Help prop: each page carries 21 B less.
  * The v2 frame entry takes no app id (the layout's mark names the cookie it kept): each page carries 20 B less (#5104).
  * The admin bar gained its "Sign-in" group (People, Groups, and Settings in the place of "Sign-in & security"): the
@@ -327,7 +336,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_267,
     calendar: 179_129,
-    "calendar month": 316_271,
+    "calendar month": 138_919,
     admin: 74_132,
   },
 };
@@ -335,18 +344,22 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
 /**
  * What a Space calendar's first HTML carries (#4487): the entries of the days it shows, and of a crowded day in the month
  * only what its cell draws, with the rest counted for its "+N"; the browser loads the whole window after it took over.
+ * The Cloud calendar's month does the same (#6092); its browser reads the cut days again.
  */
 const FIRST_PICTURES: Record<"usual" | "worst", Record<string, { items: number; omitted: number }>> = {
   usual: {
     month: { items: 48, omitted: 0 },
     week: { items: 14, omitted: 0 },
     day: { items: 1, omitted: 0 },
+    "calendar month": { items: 59, omitted: 0 },
   },
   // the month's busiest days draw what their cells can and count 285 entries for "+N"
   worst: {
     month: { items: 455, omitted: 285 },
     week: { items: 229, omitted: 0 },
     day: { items: 32, omitted: 0 },
+    // the Cloud calendar's month of 977 entries carries 369 (the status row's next entry among them) and counts the rest (#6092)
+    "calendar month": { items: 369, omitted: 608 },
   },
 };
 
@@ -429,12 +442,23 @@ const measure = async (fixture: Fixture, admin: string) => {
         const expected = [...new Map(sourceItems.map((item) => [itemKey(item), item])).values()].filter((item) =>
           itemInView(item, range, route.view, DATE_CONTEXT),
         );
-        // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week.
-        // Month keeps the full set until the shared Calendar can load a complete +N day list on demand.
+        // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week. The
+        // month carries of a crowded day what its cell draws and counts the rest for "+N" (#6092); the week carries all.
+        // the entry the status row names stays in the picture, so the row says the same before and after the read
+        const next = nextTodayItem(expected, NOW, dates.formatDateKey(new Date(NOW), DATE_CONTEXT), DATE_CONTEXT);
+        const picture = planCloudFirstPicture(expected, route.view, route.date, range, DATE_CONTEXT, next ? [next.item] : []);
         expect(islandProps(html).islands.map((island) => island.props)).toContainEqual(
-          expect.objectContaining({ snapshot: expected.map(snapshotItem) }),
+          expect.objectContaining({
+            snapshot: picture.items.map(snapshotItem),
+            ...(picture.omittedByDay ? { omittedByDay: picture.omittedByDay } : {}),
+          }),
         );
         calendarItems[target.name] = expected.length;
+        if (route.view === "month")
+          firstPictures[target.name] = {
+            items: picture.items.length,
+            omitted: Object.values(picture.omittedByDay ?? {}).reduce((sum, count) => sum + count, 0),
+          };
       }
       if (target.name.startsWith("kanban")) {
         type Board = { state?: { kanbanBuckets?: { items: unknown[]; total: number }[] } };
