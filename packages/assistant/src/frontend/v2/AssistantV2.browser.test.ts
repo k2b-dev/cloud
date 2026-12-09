@@ -1896,6 +1896,8 @@ describe("Assistant on v2", () => {
         expect(await pane.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
         // The Code of places follows once all own Code stands, so no page ever comes above the rows a person reads.
         expect(await table.locator("tr.cp-grp").count()).toBe(1);
+        // While a further page of own Code is to come, its group counts with "+", as the head does.
+        expect(await table.locator("tr.cp-grp").textContent()).toMatch(/^Dein Code \d+\+$/);
 
         // The retry: while the page loads, three rows in a Code's shape stand where the Code will come.
         let release = () => {};
@@ -1924,6 +1926,7 @@ describe("Assistant on v2", () => {
         release();
         // The last page came: the places' Code follows the own Code, and nothing more is asked for.
         await table.locator("tr.cp-grp").nth(1).waitFor();
+        expect(await table.locator("tr.cp-grp").first().textContent()).toMatch(/^Dein Code \d+$/);
         expect(await table.locator("tr.cp-loading").count()).toBe(0);
         expect(await failed.count()).toBe(0);
         expect(await table.getAttribute("aria-rowcount")).toBeNull();
@@ -2922,6 +2925,49 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 90_000);
+
+  test(`${phone.name}: a Project's stacked chat rows stand where they were first drawn; only the list's estimate corrects`, async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant?project=Prj09", { state: "worst", open: false });
+    try {
+      // The rows as they are first put into the page, before any observer or measurement of the browser ran: the picture
+      // the server draws, since the server draws the same markup with the same styles.
+      await context.addInitScript(() => {
+        const seen = new MutationObserver(() => {
+          const rows = [...document.querySelectorAll<HTMLElement>(".gp-chats .k2-virtual-item[data-virtual-index]")];
+          if (rows.length === 0) return;
+          seen.disconnect();
+          Object.assign(window, {
+            firstRows: rows.map((row) => {
+              const rect = row.getBoundingClientRect();
+              return { index: row.dataset.virtualIndex, top: rect.top, height: rect.height };
+            }),
+          });
+        });
+        seen.observe(document, { childList: true, subtree: true });
+      });
+      await page.reload();
+      const list = page.locator(".gp-chats");
+      await list.locator("[data-virtual-index]").first().waitFor();
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.waitForTimeout(300);
+      const { first, now, viewport } = await page.evaluate(() => ({
+        first: (window as unknown as { firstRows: { index: string; top: number; height: number }[] }).firstRows,
+        now: [...document.querySelectorAll<HTMLElement>(".gp-chats .k2-virtual-item[data-virtual-index]")].map((row) => {
+          const rect = row.getBoundingClientRect();
+          return { index: row.dataset.virtualIndex, top: rect.top, height: rect.height };
+        }),
+        viewport: window.innerHeight,
+      }));
+      // the Project is narrower than 600 px here, so its rows stack: 50 px and their line from the first picture on
+      const shown = first.filter((row) => row.top < viewport);
+      expect(shown.length).toBeGreaterThan(0);
+      expect([...new Set(shown.map((row) => row.height))]).toEqual([51]);
+      for (const row of shown) expect(now.find((after) => after.index === row.index)).toEqual(row);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
