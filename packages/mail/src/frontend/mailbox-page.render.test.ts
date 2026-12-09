@@ -310,6 +310,7 @@ const mailboxSnapshot = (): MailboxPageData => ({
   selectedConversationId: null,
   selectedMessageId: null,
   listItems: [],
+  listPeople: {},
   listCursor: null,
   nextListCursor: null,
   listError: null,

@@ -199,6 +199,33 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // The mailbox's assignable people come with an open conversation only; each row brings its own assignees, so a list
+  // with no conversation open names them too, on the server and after a route in place (#6133).
+  test("a row names its assignee with no conversation open, from the server on and after a view opened in place", async () => {
+    const html = await (await fetch(`${server.url}${MAIL_V2_PATH}`)).text();
+    expect(html).toContain('aria-label="Frieda Thal"');
+    expect(html).not.toContain("Unbekannte Person");
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await settled(page);
+      expect(await row(page, "Petra Lindqvist").getByRole("img", { name: "Frieda Thal" }).count()).toBe(1);
+      expect(await row(page, "Holzwerk Brandt").getByRole("img", { name: "Mira Solberg" }).count()).toBe(1);
+      await page.evaluate(() => Object.assign(window, { stayed: true }));
+      await page
+        .locator('[data-k2-workspace] [data-k2-part="Tabs"]')
+        .getByRole("link", { name: /^Wartet/ })
+        .click();
+      await page.waitForURL(/view=waiting/);
+      await settled(page);
+      expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+      expect(await row(page, "Petra Lindqvist").getByRole("img", { name: "Frieda Thal" }).count()).toBe(1);
+      expect(await page.getByRole("img", { name: "Unbekannte Person" }).count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // One page per test: a whole Mail page boots in about 2 s in WebKit, so two in one test left no room in its 5 s (#5595).
   test("a failed list says what failed in words and offers to try again", async () => {
     const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
