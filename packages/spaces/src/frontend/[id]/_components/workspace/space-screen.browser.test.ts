@@ -789,10 +789,16 @@ describe("a Space on v2", () => {
         expect([label, await section.getAttribute("data-port")]).toEqual([label, ""]);
         expect([label, await section.evaluate((element) => element.closest("[data-k2-canvas]") !== null)]).toEqual([label, true]);
       }
-      await tab.goto(new URL("/app/spaces/Space1?view=list&item=Item06&mail", tab.url()).href);
-      const invitations = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
-      await invitations.waitFor();
-      expect(await invitations.getAttribute("data-port")).toBe("");
+      await tab.goto(new URL("/app/spaces/Space1?view=list&item=Item06", tab.url()).href);
+      await detail.getByRole("button", { name: "More item actions" }).first().click();
+      await tab.getByRole("menuitem", { name: "Show details, access and history" }).click();
+      await detail.locator('.it-sec[aria-label="History"]').waitFor();
+      for (const label of ["Links", "Comments", "History"]) {
+        const section = detail.locator(`.it-sec[aria-label="${label}"]`);
+        expect(await section.count()).toBe(1);
+        expect([label, await section.getAttribute("data-port")]).toEqual([label, ""]);
+        expect([label, await section.evaluate((element) => element.closest("[data-k2-canvas]") !== null)]).toEqual([label, true]);
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();
