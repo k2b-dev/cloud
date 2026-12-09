@@ -1862,6 +1862,46 @@ describe("Grids v2 base directory", () => {
     expect(named.get(`service_account:${code}`)).toMatchObject({ kind: "code" });
     expect(named.get(`service_account:${code}`)!.name).not.toContain("Geheime Basis");
   });
+  // Core resolves who may grant access from these managers: groups count through their nesting as they stand now, a grant
+  // to everyone signed in pages by user ID, and a person's own lower grant takes Manage away from them.
+  baseTest("a base's managers follow nested groups, page by user ID and drop a person whose own grant is lower", async () => {
+    const base = await createBase({ name: "Gruppen" }, anna.caller);
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const managers = (input: { afterId?: string; userId?: string; limit: number }) =>
+      listV2BaseManagers({ id: base.data.id, ...input }, new AbortController().signal);
+    const link = async (accessId: string) =>
+      sql`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${base.data.id}::uuid, ${accessId}::uuid)`;
+    const suffix = testUuid().slice(0, 8);
+    const [parent] = await sql<{ id: string }[]>`
+      INSERT INTO auth.groups (cn, name, provider) VALUES (${`managers-parent-${suffix}`}, ${`managers-parent-${suffix}`}, 'local') RETURNING id`;
+    const [child] = await sql<{ id: string }[]>`
+      INSERT INTO auth.groups (cn, name, provider) VALUES (${`managers-child-${suffix}`}, ${`managers-child-${suffix}`}, 'local') RETURNING id`;
+    await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent!.id}::uuid, ${child!.id}::uuid)`;
+    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${ben.user.id}::uuid, ${child!.id}::uuid)`;
+    const [group] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (group_id, permission) VALUES (${parent!.id}::uuid, 'admin') RETURNING id`;
+    await link(group!.id);
+    expect((await managers({ limit: 50 })).sort()).toEqual([anna.user.id, ben.user.id].sort());
+    await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${ben.user.id}::uuid AND group_id = ${child!.id}::uuid`;
+    expect(await managers({ limit: 50 })).toEqual([anna.user.id]);
+
+    const [everyone] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'admin') RETURNING id`;
+    await link(everyone!.id);
+    expect(await managers({ limit: 50, userId: ben.user.id })).toEqual([ben.user.id]);
+    const [first] = await managers({ limit: 1 });
+    const [second] = await managers({ limit: 1, afterId: first });
+    expect(first! < second!).toBe(true);
+
+    const [own] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (user_id, permission) VALUES (${ben.user.id}::uuid, 'read') RETURNING id`;
+    await link(own!.id);
+    expect(await managers({ limit: 50, userId: ben.user.id })).toEqual([]);
+  });
   baseTest("a change that waited for the base counts Manage as it stands when the base is its turn", async () => {
     const created = await createBase({ name: "Warten" }, anna.caller);
     if (!created.ok) throw new Error(created.error.message);
