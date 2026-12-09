@@ -373,7 +373,7 @@ describe("cloud CLI OAuth session handling", () => {
     const configPath = join(dir, "config.json");
     const [accounts, grids, mail, tools] = await Promise.all([
       runCli(configPath, ["accounts", "help"]),
-      runCli(configPath, ["grids", "v2", "help"]),
+      runCli(configPath, ["grids", "records", "help"]),
       runCli(configPath, ["mail", "admin", "security", "help"]),
       runCli(configPath, ["tools", "help"]),
     ]);

@@ -312,9 +312,17 @@ export type {
   ObjectVisibility,
   ObjectWriteData,
   ObjectWriteOptions,
+  ObjectReadOptions,
+  ObjectCopyOptions,
+  ObjectWriteOutcome,
+  ObjectWriteErrorCode,
   ObjectPresignOptions,
   ObjectListOptions,
   ObjectListResult,
+  ObjectVerifyEntry,
+  ObjectVerifyFinding,
+  ObjectVerifyOptions,
+  ObjectVerifyResult,
 } from "./object-store";
 
 export { links } from "./links";

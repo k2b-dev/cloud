@@ -30,7 +30,7 @@ const Config = z.object({
     .number()
     .int()
     .min(1)
-    .max(5 * 1024 ** 3),
+    .max(64 * 1024 ** 3),
 });
 const Credentials = z.object({ accessKeyId: z.string().min(1), secretAccessKey: z.string().min(1) });
 export type ObjectStoreErrorCode =

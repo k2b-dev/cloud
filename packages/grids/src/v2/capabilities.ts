@@ -18,35 +18,41 @@ import { RecordFilterSchema } from "./record-filter";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
 
 /**
- * The Grids base as a Cloud resource type (`grids.v2_base`): Core reads it to show and link a base and resolves its
+ * The Grids base as a Cloud resource type (`grids.base`): Core reads it to show and link a base and resolves its
  * managers for the access dialog; resource-bound keys name it.
  */
-export const V2BaseReadInputSchema = z.object({ id: z.string().uuid().describe("Base ID.") }).strict();
+// The old Grids named its bases `grids.base` too, with short IDs that Core still holds in stored references (Code owners,
+// recent searches, links). Such an ID reads as a missing base, not as invalid input, so Core shows it as gone.
+const BaseId = z.string().uuid();
+export const V2BaseReadInputSchema = z
+  .object({ id: z.string().min(1).max(200).describe("Base ID; an ID that names no base, such as one of the old Grids, is not found.") })
+  .strict();
 export const V2BaseReaderDataSchema = z.object({ id: z.string().uuid(), name: z.string(), view: CloudResourceReaderViewSchema }).strict();
 
 const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, context: CapabilityExecutionContext) => {
   const missing = () => fail(err.notFound("Base"));
+  if (!BaseId.safeParse(input.id).success) return missing();
   const [base] = await sql<
     { id: string; name: string }[]
-  >`SELECT id, name FROM grids.v2_bases WHERE id = ${input.id}::uuid AND deleted_at IS NULL`;
+  >`SELECT id, name FROM grids.bases WHERE id = ${input.id}::uuid AND deleted_at IS NULL`;
   if (!base) return missing();
   const permission = await basePermission(base.id, { actor: context.actor, accessSubject: context.accessSubject });
   if (permission === "none") return missing();
   return ok({
     data: { id: base.id, name: base.name, view: { title: base.name, permission } },
     summary: base.name,
-    refs: [{ type: "grids.v2_base", id: base.id }],
+    refs: [{ type: "grids.base", id: base.id }],
     links: [{ rel: "open" as const, href: v2Paths.base(base.id) }],
   });
 };
 
 export const v2CapabilityTypes = {
-  v2_base: {
+  base: {
     title: "Grids base",
     codeAccount: { name: "Code of a Grids base", description: "Service account of a Grids base" },
     description: "A Grids base with its tables.",
     icon: "ti ti-table",
-    reader: "v2.base.read",
+    reader: "base.read",
     access: {
       managers: (input: { id: string; afterId?: string; userId?: string; limit: number }, context: { signal: AbortSignal }) =>
         listV2BaseManagers(input, context.signal),
@@ -69,7 +75,7 @@ export const v2CapabilityQueries = {
         data: {
           items: rows
             .slice(0, CODE_LIST_MAX_ITEMS)
-            .map((row) => ({ ref: { type: "grids.v2_base", id: row.id }, title: row.name.slice(0, 500) })),
+            .map((row) => ({ ref: { type: "grids.base", id: row.id }, title: row.name.slice(0, 500) })),
           hasMore: rows.length > CODE_LIST_MAX_ITEMS,
         },
       });
@@ -83,22 +89,20 @@ export const v2CapabilityQueries = {
     code: false as const,
     openWorld: false,
     run: async (input: z.infer<typeof codeOwnerRead.input>, context: CapabilityExecutionContext) => {
-      const ids = input.owners
-        .filter((ref) => ref.type === "grids.v2_base" && V2BaseReadInputSchema.shape.id.safeParse(ref.id).success)
-        .map((ref) => ref.id);
+      const ids = input.owners.filter((ref) => ref.type === "grids.base" && BaseId.safeParse(ref.id).success).map((ref) => ref.id);
       const rows = await managedV2Bases(ids, { actor: context.actor, accessSubject: context.accessSubject });
-      return ok({ data: { items: rows.map((row) => ({ ref: { type: "grids.v2_base", id: row.id }, title: row.name.slice(0, 500) })) } });
+      return ok({ data: { items: rows.map((row) => ({ ref: { type: "grids.base", id: row.id }, title: row.name.slice(0, 500) })) } });
     },
   },
-  "v2.base.read": {
+  "base.read": {
     title: "Read Grids base",
-    description: "Read one grids.v2_base ref: its name and the caller's permission.",
+    description: "Read one grids.base ref: its name and the caller's permission.",
     input: V2BaseReadInputSchema,
     data: V2BaseReaderDataSchema,
     openWorld: false,
     codeResourceTitle: async (tx: SQL, id: string) => {
-      if (!V2BaseReadInputSchema.shape.id.safeParse(id).success) return null;
-      const [base] = await tx<{ name: string }[]>`SELECT name FROM grids.v2_bases WHERE id=${id}::uuid AND deleted_at IS NULL`;
+      if (!BaseId.safeParse(id).success) return null;
+      const [base] = await tx<{ name: string }[]>`SELECT name FROM grids.bases WHERE id=${id}::uuid AND deleted_at IS NULL`;
       return base?.name ?? null;
     },
     run: runV2BaseRead,
@@ -124,7 +128,7 @@ const Revision = z
   .int()
   .min(0)
   .max(Number.MAX_SAFE_INTEGER)
-  .describe("The record's revision the change is made from, from v2.record.read; a record changed since is refused.");
+  .describe("The record's revision the change is made from, from record.read; a record changed since is refused.");
 const Values = z
   .record(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), z.unknown())
   .describe("Field values keyed by field name; only the named fields change. The table's rules check them.");
@@ -135,7 +139,7 @@ const Person = z.object({
   kind: z.enum(["user", "code", "service_account", "group"]),
   avatarHash: z.string().optional(),
 });
-/** What a write answers: enough to read the record again or change it next; its values come from v2.record.read. */
+/** What a write answers: enough to read the record again or change it next; its values come from record.read. */
 const Written = z.object({ id: z.number(), revision: z.number(), state: z.enum(["draft", "final"]).optional() }).strict();
 
 /** Records a list call brings at most: a page a person or model can read whole. */
@@ -188,7 +192,7 @@ const V2RecordFinalizeInputSchema = z
       .min(1)
       .max(64)
       .optional()
-      .describe("The number from v2.record.next-number; refused when the record would receive another."),
+      .describe("The number from record.next-number; refused when the record would receive another."),
   })
   .strict();
 
@@ -224,10 +228,10 @@ async function writeReview(
 }
 
 export const v2RecordQueries = {
-  "v2.records.list": {
+  "records.list": {
     title: "List Grids records",
     description: `Read one page of a Grids table's records with every field, newest first unless sorted; at most ${LIST_MAX} per call. matching counts all records the search finds: read on with offset.`,
-    target: "v2_base",
+    target: "base",
     input: V2RecordsListInputSchema,
     data: V2RecordsListDataSchema,
     openWorld: false,
@@ -240,10 +244,10 @@ export const v2RecordQueries = {
       }));
     },
   },
-  "v2.record.read": {
+  "record.read": {
     title: "Read Grids record",
     description: "Read one record of a Grids table with every field, its revision for a change, and the names of the people it names.",
-    target: "v2_base",
+    target: "base",
     input: V2RecordReadInputSchema,
     data: V2RecordReadDataSchema,
     openWorld: false,
@@ -257,11 +261,11 @@ export const v2RecordQueries = {
       }));
     },
   },
-  "v2.record.next-number": {
+  "record.next-number": {
     title: "Preview next Grids number",
     description:
-      "Read the number the table's next finalising draws, without reserving it; pass it to v2.record.finalize as expectNumber. Needs Write.",
-    target: "v2_base",
+      "Read the number the table's next finalising draws, without reserving it; pass it to record.finalize as expectNumber. Needs Write.",
+    target: "base",
     input: V2NextNumberInputSchema,
     data: V2NextNumberDataSchema,
     openWorld: false,
@@ -273,11 +277,11 @@ export const v2RecordQueries = {
 } as const;
 
 export const v2RecordActions = {
-  "v2.record.create": {
+  "record.create": {
     title: "Create Grids record",
     description:
       "Create one record in a Grids table with values keyed by field name; the table's rules check them. Returns its ID and revision. Reuse the idempotency key only to retry the same create.",
-    target: "v2_base",
+    target: "base",
     input: V2RecordCreateInputSchema,
     data: Written,
     destructive: false,
@@ -295,11 +299,11 @@ export const v2RecordActions = {
       }));
     },
   },
-  "v2.record.update": {
+  "record.update": {
     title: "Change Grids record",
     description:
-      "Change the named fields of one record at the revision from v2.record.read; a record changed since is refused (RECORD_CHANGED): read it again. A finalised record cannot change.",
-    target: "v2_base",
+      "Change the named fields of one record at the revision from record.read; a record changed since is refused (RECORD_CHANGED): read it again. A finalised record cannot change.",
+    target: "base",
     input: V2RecordUpdateInputSchema,
     data: Written,
     destructive: false,
@@ -319,11 +323,11 @@ export const v2RecordActions = {
       return answered(updated, ({ record: row }) => ({ data: written(row) }));
     },
   },
-  "v2.record.finalize": {
+  "record.finalize": {
     title: "Finalise Grids record",
     description:
-      "Finalise one draft at its revision: it draws the table's next number and locks the record for good; a correction is then a reversal. Pass expectNumber from v2.record.next-number. Always asks.",
-    target: "v2_base",
+      "Finalise one draft at its revision: it draws the table's next number and locks the record for good; a correction is then a reversal. Pass expectNumber from record.next-number. Always asks.",
+    target: "base",
     input: V2RecordFinalizeInputSchema,
     data: Written,
     destructive: true,

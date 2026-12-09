@@ -9,7 +9,7 @@ export class TransferCallFailed extends Error {
   }
 }
 
-const PATH = "/api/grids/v2/transfers";
+const PATH = "/api/grids/transfers";
 const client = hc<typeof v2TransfersApi>(PATH);
 
 /** The answer of a call; an abort stays an abort, anything else that brings no answer fails with status 0. */

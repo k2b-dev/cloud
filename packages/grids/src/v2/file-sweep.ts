@@ -5,9 +5,9 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { FILE_STAGING_IDLE_MS, FILE_SWEEP_ACTOR, FileMaintenanceBudgetError } from "../engine/files";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { getMaxFileSizeBytes } from "../service/file-limits";
 import { fileSweepBasePage, fileSweepStart } from "./bases";
 import { sweepFileUploads } from "./file-capabilities";
+import { getMaxFileSizeBytes } from "./file-limits";
 import { PlatformHost } from "./platform-store";
 
 const actor = FILE_SWEEP_ACTOR;
@@ -66,7 +66,7 @@ export async function sweepV2Files(context: SweepContext, now = new Date(), slot
   const maxBytes = await getMaxFileSizeBytes();
   const input = { maxBytes, olderThan: new Date(now.getTime() - FILE_STAGING_IDLE_MS).toISOString() };
   // Opening existing objects needs no quota lookup; no create/import is performed by maintenance.
-  const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+  const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")));
   const start = await fileSweepStart(slot, context.signal);
   const ranges = [{ after: start, through: undefined }, ...(start ? [{ after: undefined, through: start }] : [])];
   for (const range of ranges) {

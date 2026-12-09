@@ -12,7 +12,7 @@ const ANNA = { id: "account:11111111-1111-4111-8111-111111111111", name: "Anna R
 const CODE = { id: "service_account:66666666-6666-4666-8666-666666666666", name: "Code von Werkstatt", kind: "code" } as const;
 
 /**
- * Stored bases as `GET /api/grids/v2/bases/:id?since=` answers them, for the render and browser tests of the base
+ * Stored bases as `GET /api/grids/bases/:id?since=` answers them, for the render and browser tests of the base
  * pages: "Werkstatt" with the six tables and three groups of mockup v20 and the figures of the approved home
  * (w4-grids-home v3), an empty base, and the switcher's list.
  */

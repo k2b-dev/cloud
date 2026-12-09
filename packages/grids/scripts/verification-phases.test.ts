@@ -11,7 +11,7 @@ test("every Grids test file runs in exactly one certification phase", async () =
   expect(phase("files").files).toContain(resolve(import.meta.dir, "../src/v2/file-capabilities.integration.test.ts"));
   expect(phase("files").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   for (const candidate of phases) {
-    expect(candidate.flags.includes("./packages/grids/test/app-events-preload.ts")).toBe(candidate.name !== "workflow-kernel");
+    expect(candidate.flags.includes("./packages/grids/test/app-events-preload.ts")).toBe(true);
   }
 });
 

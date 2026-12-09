@@ -19,9 +19,10 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,125 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
-    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x195"],
+    // without a row of its own for who reads along (cloud-dev/mail-v3-study v3, V4)
+    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x140"],
     // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,252 692x100"],
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,197 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -911,7 +912,7 @@ describe("Mail on the v2", () => {
           headButtons: [...head.querySelectorAll("button")]
             .filter((button) => !button.closest(".k2b-floating-window__heading"))
             .map((button) => ({ label: button.getAttribute("aria-label"), words: button.textContent?.trim() ?? "" })),
-          // the bar as the mockup: Calendar right before Discard, then "Mehr", "Später senden"; Send at the end
+          // the bar as the mockup: Calendar right before Discard, then "Mehr"; Send at the end with its chevron (V8)
           tools: [...body.querySelectorAll<HTMLButtonElement>(".k2-composer-foot button")].map(
             (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
           ),
@@ -935,7 +936,8 @@ describe("Mail on the v2", () => {
       const calendar = frame.tools.indexOf("Kalendereinladung");
       expect(calendar).toBeGreaterThan(0);
       expect(frame.tools[calendar + 1]).toBe("Entwurf verwerfen");
-      expect(frame.tools.at(-1)).toBe("Senden");
+      expect(frame.tools.slice(-2)).toEqual(["Senden", "Weitere Sendeoptionen"]);
+      expect(frame.tools).not.toContain("Später senden");
       // one quiet "Cc · Bcc": two words around a dot, spaced by the row end's gap
       expect(frame.toEnd).toBe("Cc·Bcc");
       if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-1440.png` });
@@ -949,8 +951,9 @@ describe("Mail on the v2", () => {
 
   // A window can be made as narrow as 420 px. At every width its bar keeps the tools and Send whole and runs nothing
   // sideways: the save state takes the room left and ends in "…", also with the longest state Mail shows (a table
-  // change waiting for its confirmation). Below 600 px of the composer's own width, Send later and the save state show
-  // their symbol alone (their words stay their names). The composer measures itself, not the screen.
+  // change waiting for its confirmation). Below 600 px of the composer's own width the save state shows its symbol alone
+  // (its words stay its name). The composer measures itself, not the screen. Send is one button with a chevron; Send
+  // later waits in its menu (cloud-dev/mail-v3-study v3, V8).
   test("a new message's window keeps Send whole at every width, also with the longest save state", async () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
@@ -986,15 +989,17 @@ describe("Mail on the v2", () => {
             const foot = body.querySelector<HTMLElement>(".k2-composer-foot")!;
             const buttons = [...foot.querySelectorAll<HTMLButtonElement>("button")];
             const send = buttons.find((button) => button.textContent?.trim() === "Senden")!.getBoundingClientRect();
-            const later = buttons.find((button) => button.textContent?.includes("Später senden"))!;
+            const options = buttons.find((button) => button.getAttribute("aria-label") === "Weitere Sendeoptionen")!;
+            const chevron = options.getBoundingClientRect();
             const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!.getBoundingClientRect();
             return {
               frameWidth: Math.round(box.width),
-              sendInside: send.width > 0 && send.left >= box.left - 0.5 && send.right <= box.right + 0.5,
+              sendInside: send.width > 0 && send.left >= box.left - 0.5 && chevron.right <= box.right + 0.5,
+              chevronBesideSend: Math.round(chevron.left - send.right),
               statusBeforeSend: status.right <= send.left,
               sideways: foot.scrollWidth - foot.clientWidth,
-              laterWidth: Math.round(later.getBoundingClientRect().width),
-              laterName: later.textContent?.trim(),
+              optionsWidth: Math.round(chevron.width),
+              laterButton: buttons.some((button) => button.textContent?.includes("Später senden")),
               statusName: text.textContent,
               formattingPressed: buttons
                 .find((button) => button.getAttribute("aria-label") === "Formatierung")
@@ -1017,16 +1022,71 @@ describe("Mail on the v2", () => {
         });
         expect({ width, sideways: measured.sideways <= 0 }).toEqual({ width, sideways: true });
         // the words stay the names
-        expect(measured.laterName).toBe("Später senden");
         expect(measured.statusName).toBe(longest);
-        // below 600 px symbols alone; from 600 px Send later has its words
-        if (width < 600) expect(measured.laterWidth).toBeLessThanOrEqual(32);
-        else expect(measured.laterWidth).toBeGreaterThan(32);
+        // one Send: its chevron joins it, Send later has no button of its own at any width
+        expect({ width, beside: measured.chevronBesideSend, later: measured.laterButton }).toEqual({ width, beside: 1, later: false });
+        expect(measured.optionsWidth).toBeLessThanOrEqual(32);
         if (width === 600 && process.env.MAIL_V2_SCREENSHOTS)
           await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-600.png` });
         if (width === 420 && process.env.MAIL_V2_SCREENSHOTS)
           await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-420.png` });
       }
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // One Send (cloud-dev/mail-v3-study v3, V8): Tab goes from Send to its chevron, Enter opens "Später senden" with its
+  // times, Escape gives the focus back, and a time chosen by keys sends the draft for then.
+  test("a new message's Send carries Später senden in its menu, by keys too, and a chosen time sends for then", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    const api = await answerReplyApi(page);
+    // the new message goes to someone, so it can be sent
+    await page.route("**/api/mail/mailboxes/Box001/draft-seeds/materialize", (route) => {
+      const body = route.request().postDataJSON();
+      return route.fallback({
+        postData: JSON.stringify({ ...body, draft: { ...body.draft, to: [{ name: null, address: "lea@example.org" }] } }),
+      });
+    });
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
+    await waitForMailV2(page);
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      // a few words to send
+      await window.locator('[contenteditable="true"]').first().click();
+      await page.keyboard.type("Hallo Lea, anbei der Plan.");
+      const foot = window.locator(".k2-composer-foot");
+      expect(await foot.getByRole("button", { name: "Später senden" }).count()).toBe(0);
+      await foot.getByRole("button", { name: "Senden", exact: true }).focus();
+      await page.keyboard.press("Tab");
+      const options = foot.getByRole("button", { name: "Weitere Sendeoptionen", exact: true });
+      expect(await options.evaluate((button) => button === document.activeElement)).toBe(true);
+      await page.keyboard.press("Enter");
+      const menu = page.getByRole("menu", { name: "Weitere Sendeoptionen" });
+      await menu.waitFor();
+      expect(await menu.textContent()).toContain("Später senden");
+      expect(await menu.getByRole("menuitem").allTextContents()).toEqual([
+        expect.stringContaining("Morgen früh"),
+        expect.stringContaining("Montag früh"),
+        expect.stringContaining("Zeitpunkt wählen"),
+      ]);
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-send-menu-light-1440.png` });
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Weitere Sendeoptionen");
+      await page.keyboard.press("Enter");
+      await menu.waitFor();
+      const sent = api.nextSend();
+      await menu.getByRole("menuitem", { name: /Morgen früh/ }).focus();
+      await page.keyboard.press("Enter");
+      const command = (await sent) as { draftId?: string; scheduledAt?: string };
+      expect(command.draftId).toBe("DrfNew");
+      expect(Date.parse(command.scheduledAt ?? "")).toBeGreaterThan(Date.parse(MAIL_V2_NOW));
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1290,7 +1350,15 @@ describe("Mail on the v2", () => {
         scrollHeight: height,
       });
       // the reply's foot holds only at the bottom (Send while writing): at the top it goes with its band, under the
-      // line and away, and nothing of the band stays under the line's edge once the band is past
+      // line and away, and nothing of the band stays under the line's edge once the band is past. The resting line has
+      // no foot (cloud-dev/mail-v3-study v3, V1), so the reply opens first.
+      await answerReplyApi(page);
+      await page.locator(".k2-composer-start").click();
+      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      await page.evaluate((pane) => {
+        document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 0;
+      }, pane);
+      await settled(page);
       const place = (into: "half" | "past") =>
         page.evaluate(
           ({ pane, into }) => {
@@ -1403,16 +1471,27 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // In a shared mailbox "Liest mit" always stands, "–" while nobody else reads along: a reader who comes or goes
-  // changes its value, never the head's size, so the thread does not move. The server counts this person too.
+  // Who else reads along stands as faces at the start of the head's deeds (cloud-dev/mail-v3-study v3, V4), no row of
+  // its own: a reader who comes or goes changes neither the head's size nor where its deeds stand, so the thread does
+  // not move. The phone's head keeps only Erledigt and "…". The server counts this person too.
   for (const width of [1440, 390])
-    test(`at ${width} px someone who starts or stops reading along never changes the head's size`, async () => {
+    test(`at ${width} px someone who starts or stops reading along moves nothing in the head`, async () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
       try {
         const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
         await head.waitFor();
         await settled(page);
-        const size = () => head.evaluate((element) => Math.round(element.getBoundingClientRect().height));
+        // the head's height, where Erledigt stands, and the faces of who reads along with their name
+        const size = () =>
+          head.evaluate((element) => {
+            const done = [...element.querySelectorAll<HTMLElement>(".k2-btn")].find((button) => button.textContent?.trim() === "Erledigt");
+            const faces = element.querySelector<HTMLElement>('[data-k2-part="Avatar.Stack"]');
+            return {
+              height: Math.round(element.getBoundingClientRect().height),
+              done: done?.checkVisibility() ? Math.round(done.getBoundingClientRect().x) : null,
+              reading: faces?.checkVisibility() ? faces.getAttribute("aria-label") : null,
+            };
+          });
         const person = (userId: string, displayName: string) => ({
           userId,
           displayName,
@@ -1434,25 +1513,39 @@ describe("Mail on the v2", () => {
           await settled(page);
         };
         const alone = await size();
+        expect(alone.reading).toBeNull();
+        // no row of its own: the facts are where it stands, who has it, what is linked and the tags
+        expect(await head.locator(".k2-ohead-fact > dt").allTextContents()).not.toContain("Liest mit");
         await beat();
-        expect(await size()).toBe(alone);
+        expect(await size()).toEqual({ ...alone, reading: width < 768 ? null : "Ada Renz liest mit" });
         others = [];
         await beat();
-        expect(await size()).toBe(alone);
+        expect(await size()).toEqual(alone);
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
         await page.close();
       }
     }, 60_000);
 
-  test("the reply rests as the mockup's composer and starts Mail's reply box on a click", async () => {
+  test("the reply rests as one line and starts Mail's reply box on a click", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       const composer = page.locator('[data-k2-part="Composer"]');
       await composer.waitFor();
-      expect(await composer.textContent()).toContain("Holzwerk Brandt");
-      // The sender's signature, as the server renders it, under the text.
-      await composer.locator(".k2-composer-signature").getByText("Tischlerei Solberg & Kramer").waitFor();
+      // one line (cloud-dev/mail-v3-study v3, V1): the words and the other ways, no sender, signature or foot yet
+      expect(await composer.getAttribute("data-rest")).toBe("line");
+      expect(await composer.locator(".k2-composer-start").textContent()).toBe("Antwort an Holzwerk Brandt schreiben …");
+      const ways = await composer.locator(".k2-composer-head-end .k2-btn").allTextContents();
+      expect(ways.at(-2)).toBe("Weiterleiten");
+      expect(ways.at(-1)).toStartWith("Antworten");
+      expect(
+        await composer
+          .getByRole("button", { name: /^Antworten/ })
+          .locator('[data-k2-part="Kbd"]')
+          .count(),
+      ).toBe(1);
+      expect(await composer.locator(".k2-composer-signature, .k2-composer-foot").count()).toBe(0);
+      expect(Math.round((await composer.boundingBox())?.height ?? 0)).toBe(55);
       await composer.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box-frame]').waitFor();
       // Mail's own composer writes there, in the same frame: its editor takes text, the head and the foot stay v2's.
@@ -1596,11 +1689,13 @@ describe("Mail on the v2", () => {
       await settled(page);
       if (process.env.MAIL_V2_SCREENSHOTS)
         await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/send-failed-toast-light-1440.png` });
-      // The failure's toast lands 8 px above Send, never on it, so Send stays in reach for the next try; and the stack
-      // stays folded with no close button fading in while the page settles, since no pointer came to it.
+      // The failure's toast keeps 8 px from Send, never on it, so Send stays in reach for the next try (above it where
+      // the foot holds at the window's bottom, below it where the band ends higher); and the stack stays folded with no
+      // close button fading in while the page settles, since no pointer came to it.
       const sendBox = (await send.boundingBox())!;
       const toastBox = (await page.locator(".k2b-toast").first().boundingBox())!;
-      expect(toastBox.y + toastBox.height + 8).toBeLessThanOrEqual(sendBox.y + 0.5);
+      const apart = toastBox.y + toastBox.height + 8 <= sendBox.y + 0.5 || toastBox.y >= sendBox.y + sendBox.height + 8 - 0.5;
+      expect(apart).toBe(true);
       expect(await page.locator("[data-k2b-toast-container]").getAttribute("data-expanded")).toBe("false");
       const again = api.nextSend();
       await send.click();
@@ -1726,21 +1821,59 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
-  test(`"Groß schreiben" of the resting reply starts the reply straight in the large window`, async () => {
+  // The resting line's other ways (cloud-dev/mail-v3-study v3, V1): Forward starts the reply box as a forward, and R
+  // answers from the keyboard; a letter typed in a text field or in an open menu stays there.
+  test("the resting line's Weiterleiten forwards, and R starts the reply where no field or menu takes the key", async () => {
+    // the open reply's head shows its mode by its symbol: forward or reply
+    const mode = async (target: Page) => {
+      const head = target.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"] .k2-composer-head').first();
+      await head.waitFor();
+      return head.evaluate((element) =>
+        element.querySelector('[class*="arrow-forward-up"]')
+          ? "forward"
+          : element.querySelector('[class*="arrow-back-up"]')
+            ? "reply"
+            : null,
+      );
+    };
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const api = await answerReplyApi(page);
-      await page.locator('[data-k2-part="Composer"]').getByRole("button", { name: "Groß schreiben" }).click();
-      await page.locator('[data-mail-compose-window="DrfNew"] [contenteditable="true"]').first().waitFor();
-      await page.waitForFunction(() => document.querySelector(".k2b-floating-window")?.getAttribute("data-state") === "maximized");
-      expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+      await answerReplyApi(page);
+      await page.locator('[data-k2-part="Composer"]').getByRole("button", { name: "Weiterleiten" }).click();
+      await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      expect(await mode(page)).toBe("forward");
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }
+    const keys = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      await answerReplyApi(keys);
+      const resting = keys.locator('[data-k2-part="Composer"][data-rest="line"]');
+      await resting.waitFor();
+      // an open menu keeps its keys: R there answers nothing
+      await keys
+        .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')
+        .getByRole("button", { name: "Weitere Aktionen" })
+        .first()
+        .click();
+      await keys.getByRole("menu").first().waitFor();
+      await keys.keyboard.press("r");
+      await settled(keys);
+      expect(await resting.count()).toBe(1);
+      await keys.keyboard.press("Escape");
+      await keys.getByRole("menu").first().waitFor({ state: "detached" });
+      await keys.keyboard.press("r");
+      await keys.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
+      expect(await mode(keys)).toBe("reply");
+      expect(await resting.count()).toBe(0);
+      expect(errorsOf.get(keys)).toEqual([]);
+    } finally {
+      await keys.close();
+    }
   }, 60_000);
 
-  test("opening the reply moves nothing in its row: the mode, To, the recipient and the sender keep their place", async () => {
+  test("opening the reply keeps the mode's symbol and the words' type where the resting line had them", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       await answerReplyApi(page);
@@ -1775,10 +1908,11 @@ describe("Mail on the v2", () => {
       await page.locator('[data-k2-part="Canvas"] .cm-placeholder').waitFor();
       await settled(page);
       const opened = await row();
-      // every part is there, so equal places compare numbers, not two missing parts
-      for (const [part, value] of Object.entries(resting)) expect(value, part).not.toBeNull();
-      for (const [part, value] of Object.entries(resting)) expect(value, part).not.toBeUndefined();
-      expect(opened).toEqual(resting);
+      // the open head has every part, so equal places compare numbers, not two missing parts
+      for (const [part, value] of Object.entries(opened)) expect(value, part).not.toBeNull();
+      for (const [part, value] of Object.entries(opened)) expect(value, part).not.toBeUndefined();
+      // the resting line is the symbol and the words: both stay as they were
+      expect({ mode: opened.mode, placeholder: opened.placeholder }).toEqual({ mode: resting.mode, placeholder: resting.placeholder });
       // The name alone, whole while there is room; the address is the chip's hint.
       const chip = page.locator('[data-k2-part="Canvas"] .mail-recipient-pill');
       expect(await chip.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -2604,45 +2738,21 @@ describe("Mail on the v2 in its live states", () => {
     }
   }, 60_000);
 
-  test("the open composer keeps the place of the resting one and draws no second line", async () => {
+  test("the open composer starts where the resting line stood and draws no second line", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
-      await page.locator(".k2-composer-signature").getByText("Tischlerei Solberg & Kramer").waitFor();
-      const resting = await page.locator('[data-k2-part="Composer"]').boundingBox();
-      const restingSignature = await page.locator(".k2-composer-signature").boundingBox();
-      // the words at rest stand on the line the text starts on once the reply is open
-      const restingWords = await page.locator(".k2-composer-start").evaluate((start) => start.getBoundingClientRect().top);
+      const line = page.locator('[data-k2-part="Composer"][data-rest="line"]');
+      await line.waitFor();
+      await settled(page);
+      const resting = await line.boundingBox();
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
-      // The seed carries the sender's signature, as the server derives it; the frame shows it once it loaded.
-      const signature = page.locator('[data-k2-part="Canvas"] [data-mail-draft-signature]');
-      await signature.getByText("Tischlerei Solberg & Kramer").waitFor();
+      // The seed carries the sender's signature, as the server derives it; the open frame shows it once it loaded.
+      await page.locator('[data-k2-part="Canvas"] [data-mail-draft-signature]').getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
       const open = await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').boundingBox();
-      // The signature stands where it stood at rest: the same edge, the same height of the line it starts on, and the
-      // same two quiet lines, no block of its own. The resting band keeps the open band's six lines to write in.
-      const openSignature = await signature.boundingBox();
-      const firstLine = await page
-        .locator('[data-k2-part="Canvas"] .cm-line')
-        .first()
-        .evaluate((line) => line.getBoundingClientRect().top);
-      expect(Math.abs(firstLine - restingWords)).toBeLessThanOrEqual(1);
-      expect({ left: openSignature?.x, top: openSignature?.y, height: openSignature?.height }).toEqual({
-        left: restingSignature?.x,
-        top: restingSignature?.y,
-        height: restingSignature?.height,
-      });
-      // The band across the reader, 12 px below the summary, like the resting one. Head and foot keep their height;
-      // the only room opening adds is the quote of the answered message, under the signature.
+      // The band across the reader, right under the summary, where the line stood.
       expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
-      // what the quote adds: from the signature's last line to the quote's, with the room around it
-      const quote = ((await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.y ?? 0) - (openSignature?.y ?? 0);
-      const quoteBottom = await page
-        .locator('[data-k2-part="Canvas"] .mail-quote-card')
-        .evaluate((card) => card.getBoundingClientRect().bottom + Number.parseFloat(getComputedStyle(card).marginBottom));
-      const added = quoteBottom - ((openSignature?.y ?? 0) + (openSignature?.height ?? 0));
-      expect(quote).toBeGreaterThan(0);
-      expect(Math.abs((open?.height ?? 0) - (resting?.height ?? 0) - added)).toBeLessThanOrEqual(1);
       const parts = (scope: string) =>
         page.evaluate((selector) => {
           const composer = document.querySelector(selector)!;

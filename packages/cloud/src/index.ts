@@ -80,4 +80,4 @@ export {
   type PlatformConnections,
   type PlatformConnectionValues,
 } from "./runtime/connections";
-export { storage } from "./services/object-store";
+export { ObjectWriteError, type ObjectWriteErrorCode, type ObjectWriteOutcome, storage } from "./services/object-store";

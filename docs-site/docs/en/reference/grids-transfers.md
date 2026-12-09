@@ -10,7 +10,7 @@ updated: 2026-12-05
 
 # Grids v2 transfers
 
-Use `/api/grids/v2/transfers` to export a Grids v2 base or import a SQLite
+Use `/api/grids/transfers` to export a Grids v2 base or import a SQLite
 snapshot as a new base. These routes require authentication.
 
 An export requires current Read access to its source. Only its requesting
@@ -50,15 +50,15 @@ action holds the file in browser memory.
 The size shown before preparation is the base's current storage use.
 
 
-Send `POST /api/grids/v2/transfers` with a fresh UUID `key`:
+Send `POST /api/grids/transfers` with a fresh UUID `key`:
 
 ```json
 { "kind": "export", "key": "cf446685-c9c3-4782-a55b-e4f7bd4c8ad3", "baseId": "5f3042dd-82bd-45db-aac0-f434d09e431a" }
 ```
 
-Keep the returned `id`. Read `GET /api/grids/v2/transfers/:id` until its
+Keep the returned `id`. Read `GET /api/grids/transfers/:id` until its
 `status` is `ready`, then download the SQLite file from
-`GET /api/grids/v2/transfers/:id/download`. This is a consistent database
+`GET /api/grids/transfers/:id/download`. This is a consistent database
 snapshot, including its schema, active records, record trash, history and
 the base's attachment chunks. Import preserves trashed records as deleted.
 
@@ -70,16 +70,16 @@ chunks and revokes running export workers in the same directory transaction.
 
 ## Upload and import a snapshot
 
-1. Send `POST /api/grids/v2/transfers` with `kind: "import"`, a UUID `key`,
+1. Send `POST /api/grids/transfers` with `kind: "import"`, a UUID `key`,
    the new base's `name`, `fileName` and the file's exact `bytes`.
 2. Upload binary chunks with
-   `PUT /api/grids/v2/transfers/:id/chunks/:part`. Parts start at zero and
+   `PUT /api/grids/transfers/:id/chunks/:part`. Parts start at zero and
    contain exactly 1,048,576 bytes, except the final part. Repeating an
    existing part with identical bytes is safe. Different bytes or an
    unexpected part number return 409.
 3. After an interrupted upload, read the transfer and continue at `nextPart`.
    The response includes accepted `bytes` and the announced `expectedBytes`.
-4. Send `POST /api/grids/v2/transfers/:id/finish` after the complete file has
+4. Send `POST /api/grids/transfers/:id/finish` after the complete file has
    been accepted. Repeating this request is safe.
 5. Read its status. Open the returned `baseId` only when `status` is `ready`.
 
@@ -128,7 +128,7 @@ keeps the `schema` code.
 
 ## Read progress and recover
 
-`GET /api/grids/v2/transfers` returns the requester's latest 100 visible
+`GET /api/grids/transfers` returns the requester's latest 100 visible
 transfers. Individual responses expose `status`, `stage`, `attempt`, `bytes`,
 `maxBytes`, `expectedBytes`, `nextPart`, `checks`, `error`, `baseId`,
 `createdAt` and `expiresAt`. `error` and check `code` values are stable
@@ -210,7 +210,7 @@ parse diagnostic text or infer a new error code from a failed check's name.
 | `cancelled` | Retry while its files remain available. |
 | `expired` | Start a new transfer with a new key. |
 
-Send `POST /api/grids/v2/transfers/:id/cancel` to cancel unfinished work.
+Send `POST /api/grids/transfers/:id/cancel` to cancel unfinished work.
 Cancellation fences publication immediately; processing stops at its next
 checkpoint. SQLite validation and rebuilding run in a separate Bun subprocess.
 HTTP requests and lease renewal remain responsive during this work. On abort
@@ -219,7 +219,7 @@ before releasing the job or removing files. This also stops a long individual
 SQLite statement. Cancellation does not
 undo an already published base.
 
-Send `POST /api/grids/v2/transfers/:id/retry` after a failure or cancellation.
+Send `POST /api/grids/transfers/:id/retry` after a failure or cancellation.
 Retry increments `attempt`. A partial upload resumes at its existing part;
 an interrupted export restarts its snapshot; an import that finished its
 checks resumes publication from its verified private candidate. Repeated job
@@ -252,7 +252,7 @@ independent of this file retention and keeps its `baseId`. Successful import
 publication removes its uploaded chunks immediately.
 
 Each requesting principal has two open transfer slots and retained artifact
-reservations totalling at most twice `grids.v2_base_bytes`. Imports reserve
+reservations totalling at most twice `grids.base_bytes`. Imports reserve
 their announced input size; running exports reserve the source namespace quota.
 Ready exports reduce their reservation to their actual stored bytes in the
 same update that marks them ready. Each reservation has a minimum of 1 MiB
@@ -298,7 +298,7 @@ maintenance drain releases the claim without consuming a stale takeover.
 
 The worker uses local concurrency one and global `maxInFlight: 1`. Upload and
 download buffers are at most 1 MiB per chunk. An import's input is bounded by
-`grids.v2_base_bytes` at creation (default 1 GiB); an export uses its source
+`grids.base_bytes` at creation (default 1 GiB); an export uses its source
 namespace's actual quota. Oversized files return 413. The engine rebuilds
 SQLite from private temporary files, copying and checking rows individually.
 The main process writes input one chunk at a time and streams the rebuilt
