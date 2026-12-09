@@ -435,6 +435,46 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // V9 on the phone: the head's search folds into the shell's bar, and with it the filter at its end. The head's "…"
+  // carries the filter there, so Kept and the sort by activity stay in reach, by touch and by keys.
+  test("on the phone the head's … carries the filter, which reaches Kept and the sort", async () => {
+    const page = await open(`${MAIL_V2_PATH}?rail=1`, 390);
+    try {
+      await settled(page);
+      const more = page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" });
+      await more.click();
+      await page.getByRole("menuitem", { name: "Filter", exact: true }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Letzte Aktivität zuerst" }).waitFor();
+      await page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" }).click();
+      await page.waitForURL(/\?view=kept$/);
+      await settled(page);
+      // a tick keeps the menu open; Escape steps back out of the filter and closes the menu
+      while ((await more.getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");
+      // by keys: the "…", then the filter, which counts its one active filter, shows Kept chosen
+      await more.focus();
+      await page.keyboard.press("Enter");
+      const filter = page.getByRole("menuitem", { name: "Filter, 1 aktiv" });
+      await filter.focus();
+      await page.keyboard.press("ArrowRight");
+      const kept = page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" });
+      await kept.waitFor();
+      expect(await kept.getAttribute("aria-checked")).toBe("true");
+      await page.keyboard.press("Escape");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+    // a wide screen keeps the filter at its search field only
+    const wide = await open(MAIL_V2_PATH);
+    try {
+      await wide.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await wide.getByRole("menuitem", { name: /^Ereignisse/ }).waitFor();
+      expect(await wide.getByRole("menuitem", { name: "Filter", exact: true }).count()).toBe(0);
+    } finally {
+      await wide.close();
+    }
+  }, 60_000);
+
   // A right click and Shift+F10 on a row offer v1's row menu (mailConversationRowMenuItems); a deed acts on that row's
   // conversation and leaves the list where it is.
   test("a row's right click and Shift+F10 offer the conversation's menu, and a deed acts on that row without opening it", async () => {
@@ -1278,16 +1318,16 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // At 1024 px "Wartet auf Antwort" has no room: it leads "Weitere", which counts it, and opens in place like the tab.
+  // At 1024 px the views without room lead "Weitere", which counts them, and open in place like a tab.
   test("at 1024 px the tabs that have room show, and the first view without room leads the Weitere menu and opens in place", async () => {
     const page = await open(MAIL_V2_PATH, 1024);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
       // the main action stands in the sidebar (HEAD RULE), so the head holds the four views and folds the rest
-      await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).waitFor({ state: "visible" });
+      await tabs.getByRole("link", { name: /^Wartet/ }).waitFor({ state: "visible" });
       const more = tabs.getByRole("button", { name: /Weitere/ });
-      expect(await more.textContent()).toContain("+8");
+      expect(await more.textContent()).toContain("+5");
       await more.click();
       const first = page.getByRole("menuitem").first();
       const view = await first.getAttribute("href");
@@ -1300,6 +1340,79 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  // Fewer views (cloud-dev/mail-v3-study v3, V9): "Wartet" is the tab's name; Recent activity sorts All and Kept filters
+  // it from the filter menu; Events is a log in the mailbox's "…". The old view URLs stay what they were.
+  test("V9: nine views, the sort and Kept in the filter menu by keys, Events in the mailbox's …, old view URLs keep working", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await page.evaluate(() => Object.assign(window, { stayed: true }));
+      const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
+      const current = tabs.locator('[aria-current="page"]');
+      await tabs.getByRole("link", { name: /^Wartet/ }).waitFor({ state: "visible" });
+      expect(await tabs.getByText("Wartet auf Antwort").count()).toBe(0);
+      const more = tabs.getByRole("button", { name: /Weitere/ });
+      expect(await more.textContent()).toContain("+5");
+      await more.click();
+      const further = (await page.getByRole("menuitem").allTextContents()).map((name) => name.replace(/\d+$/, "").trim());
+      expect(further).toEqual(["Nicht zugewiesen", "Später", "Erledigt", "Wichtig", "Team"]);
+      await page.keyboard.press("Escape");
+
+      // the filter menu sorts All by last activity, by keys: the URL of old, All stays the current tab
+      const filter = page.locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Input"]').getByRole("button", { name: "Filter" });
+      await filter.focus();
+      await page.keyboard.press("Enter");
+      const newest = page.getByRole("menuitemcheckbox", { name: "Neueste Mail zuerst" });
+      expect(await newest.getAttribute("aria-checked")).toBe("true");
+      expect(await page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" }).getAttribute("aria-checked")).toBe("false");
+      await page.getByRole("menuitemcheckbox", { name: "Letzte Aktivität zuerst" }).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL(/\?view=recently_active$/);
+      await settled(page);
+      expect(await current.textContent()).toContain("Alle");
+      // a tick keeps the menu open, as the other filters do, and it follows the list it chose
+      expect(await page.getByRole("menuitemcheckbox", { name: "Letzte Aktivität zuerst" }).getAttribute("aria-checked")).toBe("true");
+      expect(await newest.getAttribute("aria-checked")).toBe("false");
+      // Kept is a filter: it counts on the button, and Reset leads back to All
+      await page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" }).click();
+      await page.waitForURL(/\?view=kept$/);
+      await settled(page);
+      expect(await current.textContent()).toContain("Alle");
+      expect(await newest.getAttribute("aria-checked")).toBe("true");
+      await page.keyboard.press("Escape");
+      const active = page
+        .locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Input"]')
+        .getByRole("button", { name: "Filter, 1 aktiv" });
+      await active.click();
+      await page.getByRole("menuitem", { name: "Filter zurücksetzen" }).click();
+      await page.waitForURL((url) => url.search === "");
+      await settled(page);
+
+      // Events opens from the mailbox's "…", in place
+      await page.locator('[data-k2-workspace] .k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: /^Ereignisse/ }).click();
+      await page.waitForURL(/\?view=events$/);
+      await settled(page);
+      expect(await current.count()).toBe(0);
+      expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+    // an old link to Kept, with whatever it carries, opens as it did, with All current and the filter counted
+    const html = await (await fetch(`${server.url}${MAIL_V2_PATH}?view=kept&conversation=Demo01`)).text();
+    expect(html).toContain("Filter, 1 aktiv");
+    const kept = await open(`${MAIL_V2_PATH}?view=kept&conversation=Demo01`);
+    try {
+      await settled(kept);
+      expect(await kept.locator('[data-k2-workspace] [data-k2-part="Tabs"] [aria-current="page"]').textContent()).toContain("Alle");
+      await kept.locator('[data-k2-part="Pane"][data-detail] article').first().waitFor();
+      expect(kept.url()).toContain("?view=kept&conversation=Demo01");
+      expect(errorsOf.get(kept)).toEqual([]);
+    } finally {
+      await kept.close();
+    }
+  }, 90_000);
 
   // v1's sidebar deeds: archive, bin and spam fold under "Mehr"; the group's "…" holds a new mailbox and the deleted
   // ones; each mailbox's "…" pins or releases and hides it. The head's "Weitere" lists the views that wait behind it.
