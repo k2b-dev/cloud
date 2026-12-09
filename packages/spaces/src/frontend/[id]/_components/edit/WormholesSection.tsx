@@ -310,9 +310,7 @@ export function WormholesSection(props: {
       </Show>
       <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
         {/* A card on the column's edge, where its facts and its empty state start too. */}
-        <Notice inset tone="note">
-          {m.noWormholeDestination}
-        </Notice>
+        <Notice tone="note">{m.noWormholeDestination}</Notice>
       </Show>
       <Show when={wormholes().length > 0} fallback={<Empty icon="arrow-bounce" text={m.noWormholes} />}>
         <For each={wormholes()}>

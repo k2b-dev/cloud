@@ -1286,13 +1286,14 @@ export const StatusRow = (incoming: StatusRowProps) => {
 
 type NoticeBase = {
   /**
-   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
-   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   * What it is: a calm hint or a note of a person (`note`), words to read that are no warning such as an internal note
+   * (`neutral`; both on the quiet grey ground with a sign in the ink of the words), a summary by AI, something wrong,
+   * something waiting (`warn`, the one warm tone).
    */
   tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
-   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   * whose title says what it is: its words then start at the notice's inner edge.
    */
   icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
@@ -1302,9 +1303,8 @@ type NoticeBase = {
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
   /**
-   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
-   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
-   * notice is a band from edge to edge with a line under it.
+   * @deprecated A notice is always a band from line to line: its tint from edge to edge, its words on the text edge,
+   * no frame and no line of its own. `inset` changes nothing.
    */
   inset?: boolean;
   /**
@@ -1367,7 +1367,6 @@ export const Notice = (props: NoticeProps) => {
       data-k2-part="Notice"
       data-tone={props.tone}
       data-title={props.title ? "" : undefined}
-      data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
       data-deeds={deeds().length ? "" : undefined}
       role={props.tone === "bad" && props.announce !== false ? "alert" : "note"}
@@ -1787,6 +1786,12 @@ export type RecordHeadProps = {
    * (the phone), measured as a `Steps` is. A head in its one line (`condense`) leaves it out whole.
    */
   steps?: StepsProps;
+  /**
+   * As a pane's `head`: the record's deeds that stand with their words under the facts (after its way), at the name's
+   * edge, such as "Widerrufen" of a shared link: buttons that never fold into "…", on every width and on the phone.
+   * A head in its one line (`condense`) leaves the row out; its deeds are then in the "…", after the folded `actions`.
+   */
+  deeds?: JSX.Element;
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
   problem?: JSX.Element;
   /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
@@ -2078,6 +2083,8 @@ const RecordHeadBlock = (
     tabsAfter: boolean;
   },
 ) => {
+  // the deeds under the facts, made once (#5378): they stand with their words and never fold
+  const deeds = resolveChildren(() => <BarFold.Provider value={undefined}>{props.deeds}</BarFold.Provider>);
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
     {
@@ -2085,7 +2092,17 @@ const RecordHeadBlock = (
       end: ":scope > .k2-ohead-end",
       name: ":scope > .k2-ohead-name > .k2-record-title",
     },
-    () => props.actions,
+    // A head in its one line (`condense`) keeps its deeds under the facts in its "…": copies of them after its own
+    // deeds, which v2.css shows only in that line, where every deed but the primary folds (`data-k2-fold-all`).
+    () =>
+      props.condense && deeds() ? (
+        <>
+          {props.actions}
+          <span class="k2-ohead-twins">{props.deeds}</span>
+        </>
+      ) : (
+        props.actions
+      ),
   );
   const actions = head.deeds;
   // a head that condenses while a column under it scrolls (record-head-condense.ts), loaded only for such a head
@@ -2159,15 +2176,20 @@ const RecordHeadBlock = (
           </For>
         </dl>
       </Show>
-      {/* what stands under the facts at the name's edge, in one rhythm: the record's way */}
-      <Show when={props.steps}>
-        {(steps) => (
-          <div class="k2-ohead-under">
-            <div class="k2-ohead-steps">
-              <Steps {...steps()} />
-            </div>
-          </div>
-        )}
+      {/* what stands under the facts at the name's edge, in one rhythm: the record's way, then its deeds */}
+      <Show when={props.steps || deeds()}>
+        <div class="k2-ohead-under">
+          <Show when={props.steps}>
+            {(steps) => (
+              <div class="k2-ohead-steps">
+                <Steps {...steps()} />
+              </div>
+            )}
+          </Show>
+          <Show when={deeds()}>
+            <div class="k2-ohead-deeds">{deeds()}</div>
+          </Show>
+        </div>
       </Show>
       <Show when={props.made.problem()}>
         <p class="k2-ohead-problem">

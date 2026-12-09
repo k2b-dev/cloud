@@ -51,7 +51,6 @@ for (const kind of ["untitled", "titled"] as const)
               id: item.getAttribute("data-case"),
               titled: notice.hasAttribute("data-title"),
               bare: notice.hasAttribute("data-bare"),
-              inset: notice.hasAttribute("data-inset"),
               height: notice.getBoundingClientRect().height,
               text: words,
               line,
@@ -66,7 +65,7 @@ for (const kind of ["untitled", "titled"] as const)
             };
           }),
         );
-        expect(metrics).toHaveLength(192);
+        expect(metrics).toHaveLength(96);
         for (const found of metrics) {
           if (found.titled !== (kind === "titled")) continue;
           if (found.titled) {
@@ -88,7 +87,7 @@ for (const kind of ["untitled", "titled"] as const)
                 expect(Math.abs(deed.y + deed.height / 2 - (found.text.y + found.line / 2))).toBeLessThanOrEqual(0.5);
             } else expect(found.end.y).toBeGreaterThanOrEqual(found.text.y + found.text.height);
           }
-          if (!found.inset && (!found.end || width >= 768 || found.bare) && found.text.height <= found.line + 0.5) {
+          if ((!found.end || width >= 768 || found.bare) && found.text.height <= found.line + 0.5) {
             expect(found.height).toBe(Math.max(52, (found.end?.height ?? 0) + 17));
             expect(Math.abs(found.text.y + found.line / 2 - found.height / 2)).toBeLessThanOrEqual(0.5);
           }

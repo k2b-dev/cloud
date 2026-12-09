@@ -23,8 +23,7 @@ import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { gridsLive, gridsLiveKey } from "../service/live";
-import { permissionFromCredentialScopes } from "../service/permission-resolver";
+import { gridsLive, gridsLiveKey } from "./live";
 
 /** The resource as a resource-bound API key names it. */
 export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "v2_base" } as const;
@@ -34,6 +33,13 @@ export type BaseCaller = { actor: RequestActor; accessSubject: AccessSubject; lo
 
 const RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK[a] <= RANK[b] ? a : b);
+/** The most a credential's scopes allow. */
+const permissionFromCredentialScopes = (scopes: readonly string[]): PermissionLevel => {
+  if (scopes.includes("admin") || scopes.includes("grids:admin") || scopes.includes("grids:*")) return "admin";
+  if (scopes.includes("write") || scopes.includes("grids:write")) return "write";
+  if (scopes.includes("read") || scopes.includes("grids:read")) return "read";
+  return "none";
+};
 /** A service account that does not act as its person is capped by its credential scopes; scopes never grant. */
 export const scopeCap = (actor: RequestActor): PermissionLevel =>
   actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"

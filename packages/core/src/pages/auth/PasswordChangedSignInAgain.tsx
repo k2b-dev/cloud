@@ -10,7 +10,7 @@ export function PasswordChangedSignInAgain(props: { redirectTo?: string }) {
   const t = () => authMessages.resolve([locale()]).t;
   return (
     <VisitGap>
-      <Notice tone="warn" inset actions={[{ label: t().signIn, icon: "login-2", href: signInAgainHref(props.redirectTo) }]}>
+      <Notice tone="warn" actions={[{ label: t().signIn, icon: "login-2", href: signInAgainHref(props.redirectTo) }]}>
         <span role="alert">{t().passwordChangedSignInAgain}</span>
       </Notice>
     </VisitGap>

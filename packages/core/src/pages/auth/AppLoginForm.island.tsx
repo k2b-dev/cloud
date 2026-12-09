@@ -179,7 +179,7 @@ export default function AppLoginForm(props: {
       <Show when={message()}>
         {(key) => (
           <VisitGap>
-            <Notice tone="warn" inset>
+            <Notice tone="warn">
               <span role="status">{t()[key()]}</span>
             </Notice>
           </VisitGap>
@@ -189,7 +189,7 @@ export default function AppLoginForm(props: {
         when={!signedIn()}
         fallback={
           <VisitGap>
-            <Notice tone="note" icon="circle-check" inset>
+            <Notice tone="note" icon="circle-check">
               <span role="status">{t().signedIn}</span>
             </Notice>
           </VisitGap>

@@ -2,7 +2,7 @@ import { connections, readAppRegistrySnapshot } from "@k2b/cloud";
 import { listGatewayRouteSnapshots } from "@k2b/cloud/services";
 import { AI_LIVE_FUNCTION_OUTDATED_SIGNAL, aiLiveFunctionOutdated } from "./ai-live-health";
 import { buildAppRuntimeStatuses } from "./app-runtime-status";
-import { getGridsOperationalSnapshot, gridsSloStatus, listAppSloWindows } from "./grids-operational-health";
+import { gridsSloStatus, listAppSloWindows } from "./grids-operational-health";
 import { getNatsInventorySummary } from "./observability/nats/service";
 import { listRegisteredAppStatus } from "./registered-apps";
 import { buildSyncOperationalHealth, type SyncOperationalHealth } from "./sync-operational-health";
@@ -73,10 +73,9 @@ export const scopeGatewayHealth = (health: GatewayHealth, scopeAppIds?: readonly
 
 export const buildGatewayHealth = async (scopeAppIds?: readonly string[]): Promise<GatewayHealth> => {
   const checkedAt = new Date();
-  const [registry, snapshots, gridsOperations, gridsSlo, natsInventory, aiLiveOutdated] = await Promise.all([
+  const [registry, snapshots, gridsSlo, natsInventory, aiLiveOutdated] = await Promise.all([
     readAppRegistrySnapshot(),
     listGatewayRouteSnapshots(),
-    getGridsOperationalSnapshot(),
     listAppSloWindows("grids"),
     getNatsInventorySummary(),
     aiLiveFunctionOutdated(),
@@ -104,10 +103,8 @@ export const buildGatewayHealth = async (scopeAppIds?: readonly string[]): Promi
     signals.push(...(syncStatus?.signals ?? []));
     if (app.id === "grids" && app.isOnline) {
       const sloStatus = gridsSloStatus(gridsSlo);
-      if (gridsOperations?.status === "error" || sloStatus === "error") status = "error";
-      else if (status === "ok" && (gridsOperations?.status === "warn" || sloStatus === "warn")) status = "warn";
-      if (gridsOperations?.status === "error") signals.push("Grids processing needs intervention");
-      else if (gridsOperations?.status === "warn") signals.push("Grids processing is delayed");
+      if (sloStatus === "error") status = "error";
+      else if (status === "ok" && sloStatus === "warn") status = "warn";
       if (sloStatus === "error") signals.push("Grids request availability is burning error budget quickly");
       else if (sloStatus === "warn") signals.push("Grids request availability is burning error budget");
     }
