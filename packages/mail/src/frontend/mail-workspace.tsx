@@ -20,8 +20,13 @@ import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCle
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { apiClient } from "../api/client";
 import type { MailContactDirectory } from "../contact-directory";
-import type { MailDraft, MailDraftSeed } from "../contracts";
-import { isAggregatedListing, mailListingExcludesTrashAndJunk, mailRowLeavesListing } from "../folder-display-rules";
+import type { ConversationWorkStatus, MailDraft, MailDraftSeed } from "../contracts";
+import {
+  isAggregatedListing,
+  mailListingExcludesTrashAndJunk,
+  mailRowLeavesListing,
+  mailWorkChangeLeavesListing,
+} from "../folder-display-rules";
 import { mailFolderNames } from "../folder-names";
 import { mailFolderPaths } from "../folder-tree";
 import { parseMailLiveEvent } from "../live-event";
@@ -1726,16 +1731,21 @@ export function createMailboxController(props: MailboxControllerProps) {
 
   const requireWorkspaceReconcile = () => requireMailWorkspaceRefresh(() => replaceWorkspaceRoute(requestPath()), t().refreshMailboxFailed);
 
-  const reconcileWorkspaceForActions = async (): Promise<boolean> => {
+  /** Reloads the workspace; `fresh` says whether its snapshot is the one shown now, not one a newer route replaced. */
+  const reconcileWorkspaceFresh = async (): Promise<{ fresh: boolean; error: Error | null }> => {
     let fresh = false;
-    const refreshError = await captureMailWorkspaceRefreshError(() =>
+    const error = await captureMailWorkspaceRefreshError(() =>
       requireMailWorkspaceRefresh(async () => {
         const result = await replaceWorkspaceRoute(requestPath());
         fresh = result === "applied";
         return result;
       }, t().refreshMailboxFailed),
     );
-    if (refreshError) toast.error(refreshError.message);
+    return { fresh, error };
+  };
+  const reconcileWorkspaceForActions = async (): Promise<boolean> => {
+    const { fresh, error } = await reconcileWorkspaceFresh();
+    if (error) toast.error(error.message);
     return fresh;
   };
   const reconcileWorkspace = async (): Promise<void> => {
@@ -2914,19 +2924,96 @@ export function createMailboxController(props: MailboxControllerProps) {
     const state = data.collaborationState;
     return state?.conversationId === data.selectedConversationId ? state.workStatus : (selectedListItem()?.workStatus ?? null);
   };
-  /** Marks one conversation done or reopens it, through the same path as the details panel's button. */
+  /**
+   * Takes the rows a work change takes out of the shown list out at once, before the server answers (#3730), with the
+   * triage actions' leave. `rollback` gives rows back where the server refused; `settle` lets its next list decide.
+   */
+  const leaveForWorkChange = (changes: ReadonlyMap<string, { workStatus: ConversationWorkStatus | "open"; snoozed: boolean }>) => {
+    const owner = Symbol("mail-work-change");
+    const listing = { activeView: data.activeView, openOnly: data.listOpenOnly };
+    const scope = mailListScope(requestPath());
+    const rows = selectableRows();
+    const added = rows.flatMap((item, index): MailListRemoval[] => {
+      const next = item.conversationId ? changes.get(item.conversationId) : undefined;
+      if (!item.conversationId || !next || !mailWorkChangeLeavesListing(listing, next)) return [];
+      return [
+        {
+          rowKey: mailListRowKey(item),
+          conversationId: item.conversationId,
+          scope,
+          item: structuredClone(unwrap(item)),
+          before: rows.slice(0, index).map(mailListRowKey),
+          sourceFolderIds: [],
+          destinationFolderId: null,
+          phase: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "hidden" : "leaving",
+        },
+      ];
+    });
+    const drop = (conversationIds?: ReadonlySet<string>) => {
+      if (disposed || added.length === 0) return;
+      setRemovals((current) =>
+        current.filter((removal) => removalOwners.get(removal) !== owner || (conversationIds && !conversationIds.has(removal.conversationId))),
+      );
+    };
+    if (added.length > 0) {
+      for (const removal of added) removalOwners.set(removal, owner);
+      const keys = new Set(added.map((removal) => removal.rowKey));
+      const focused = rows.find((item) => dom.entry(item)?.contains(document.activeElement));
+      batch(() => {
+        setRemovals((current) => [...current, ...added]);
+        if (focused && keys.has(mailListRowKey(focused)))
+          focusConversation(
+            findMailFocusAfterRemoval({ orderedRowKeys: rows.map(mailListRowKey), activeRowKey: mailListRowKey(focused), removedRowKeys: keys }),
+            "row",
+          );
+      });
+      if (added.some((removal) => removal.phase === "leaving")) {
+        const timer = setTimeout(() => {
+          leaveTimers.delete(timer);
+          if (disposed) return;
+          setRemovals((current) =>
+            current.map((removal) => {
+              if (removalOwners.get(removal) !== owner || removal.phase !== "leaving") return removal;
+              const next = { ...removal, phase: "hidden" as const };
+              removalOwners.set(next, owner);
+              return next;
+            }),
+          );
+        }, MAIL_ROW_LEAVE_MS);
+        leaveTimers.add(timer);
+      }
+    }
+    return {
+      rollback: drop,
+      settle: (fresh: boolean) => (fresh ? drop() : void releasesOnNextSnapshot.add(() => drop())),
+    };
+  };
   /** Marks conversations done or reopens them; resolves with the ones whose status changed, throws when any did not. */
   const submitCompletion = async (conversationIds: string[], completion: "done" | "open"): Promise<string[]> => {
     const before = new Map(data.listItems.map((item) => [item.conversationId, item.workStatus]));
-    const response = await apiClient.mailboxes[":mailboxId"].conversations.completion.$post({
-      param: { mailboxId },
-      json: { conversationIds, completion },
-    });
-    if (!response.ok) throw new Error(await readApiError(response, conversationText().completionFailed));
+    // Completion ends a snooze, on the server too.
+    const leave = leaveForWorkChange(new Map(conversationIds.map((id) => [id, { workStatus: completion, snoozed: false }])));
+    const readCompletion = async () => {
+      const response = await apiClient.mailboxes[":mailboxId"].conversations.completion.$post({
+        param: { mailboxId },
+        json: { conversationIds, completion },
+      });
+      if (!response.ok) throw new Error(await readApiError(response, conversationText().completionFailed));
+      return (await response.json()).results;
+    };
+    let results: Awaited<ReturnType<typeof readCompletion>>;
+    try {
+      results = await readCompletion();
+    } catch (error) {
+      // the rows come back where they stood, and the error says why
+      leave.rollback();
+      throw error;
+    }
     // A selection may hold a conversation that left the mailbox meanwhile: the others still change.
+    leave.rollback(new Set(results.flatMap((result) => (result.status === "ok" ? [] : [result.conversationId]))));
     let failed = 0;
     const changed: string[] = [];
-    for (const result of (await response.json()).results) {
+    for (const result of results) {
       if (result.status !== "ok") {
         failed += 1;
         continue;
@@ -2937,7 +3024,8 @@ export function createMailboxController(props: MailboxControllerProps) {
       setConversationListState(result.conversationId, patch);
       setData("collaborationState", (current) => (current?.conversationId === result.conversationId ? { ...current, ...patch } : current));
     }
-    const refreshError = await captureMailWorkspaceRefreshError(requireWorkspaceReconcile);
+    const { fresh, error: refreshError } = await reconcileWorkspaceFresh();
+    leave.settle(fresh);
     if (refreshError) reportRefreshFailure(refreshError, conversationText().completionFailed);
     if (failed > 0) throw new Error(conversationText().completionFailed);
     return changed;
@@ -3002,6 +3090,10 @@ export function createMailboxController(props: MailboxControllerProps) {
     if (!canWrite() || structurePending() || laterPending() || items.length === 0) return;
     setLaterPending(true);
     let failed = 0;
+    const snoozed = Date.parse(until) > Date.now();
+    const leave = leaveForWorkChange(
+      new Map(items.map((item) => [item.conversationId!, { workStatus: item.workStatus ?? "open", snoozed }] as const)),
+    );
     try {
       for (const item of items) {
         if (disposed) return;
@@ -3018,12 +3110,15 @@ export function createMailboxController(props: MailboxControllerProps) {
           setConversationListState(conversationId, patch);
         } catch {
           failed += 1;
+          // the row comes back where it stood, and the toast below counts it
+          leave.rollback(new Set([conversationId]));
         }
       }
       if (failed > 0) toast.error(remainingText().bulkLaterFailed({ failed, total: items.length }));
       setConversationSelection(emptyMailConversationSelection());
       setSelectionMode(false);
-      const refreshError = await captureMailWorkspaceRefreshError(requireWorkspaceReconcile);
+      const { fresh, error: refreshError } = await reconcileWorkspaceFresh();
+      leave.settle(fresh);
       if (refreshError) reportRefreshFailure(refreshError, remainingText().bulkLater);
     } finally {
       setLaterPending(false);

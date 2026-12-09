@@ -76,6 +76,7 @@ const listFields = [
   "nextListCursor",
   "listError",
   "hiddenDone",
+  "listOpenOnly",
   // Assigned to me's group headings belong to its list, as the done line does.
   "assignedGroups",
   "listTitle",

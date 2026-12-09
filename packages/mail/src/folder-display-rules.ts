@@ -1,4 +1,4 @@
-import type { ConversationView, FolderDisplay, MailSearchExpression } from "./contracts";
+import type { ConversationView, ConversationWorkStatus, FolderDisplay, MailSearchExpression } from "./contracts";
 import { buildMailFolderTree, type MailFolderTreeEntry, type MailFolderTreeNode } from "./folder-tree";
 import { guaranteedMailSearchFolderIds } from "./search-folder-scope";
 
@@ -145,6 +145,36 @@ export const mailListingOpenOnly = (scope: {
   !scope.explicitStatus &&
   !scope.textSearch &&
   !scope.folderRoles.some((role) => FILING_FOLDER_ROLES.includes(role));
+
+/**
+ * Whether a conversation leaves a listing once its work changes, as far as the change decides it: the open-work rule
+ * (`openOnly`, from the server's `mailListingOpenOnly`) and the work views' status conditions
+ * (`conversationViewCondition`). `open` is a reopened conversation whose new status the server picks; it never decides
+ * a view that tells needing action from waiting. A change that does not decide keeps the row until the server's list.
+ */
+export const mailWorkChangeLeavesListing = (
+  listing: { activeView: ConversationView | null; openOnly: boolean },
+  next: { workStatus: ConversationWorkStatus | "open"; snoozed: boolean },
+): boolean => {
+  const done = next.workStatus === "done";
+  switch (listing.activeView) {
+    case null:
+      return listing.openOnly && (done || next.snoozed);
+    case "needs_action":
+      return done || next.workStatus === "waiting" || next.snoozed;
+    case "waiting":
+      return done || next.workStatus === "needs_action" || next.snoozed;
+    case "mine":
+    case "unassigned":
+      return done || next.snoozed;
+    case "done":
+      return !done;
+    case "snoozed":
+      return !next.snoozed;
+    default:
+      return false;
+  }
+};
 
 /** The open-work rule (`isOpenConversation`) as a search condition, for listings that run through search. */
 const OPEN_WORK_EXPRESSION_TERMS: MailSearchExpression[] = [

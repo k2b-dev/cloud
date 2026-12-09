@@ -72,6 +72,7 @@ export const composeMailListSnapshot = (frame: MailWorkspaceFrame, list: Mailbox
   nextListCursor: list.nextListCursor,
   listError: list.listError,
   hiddenDone: list.hiddenDone,
+  listOpenOnly: list.listOpenOnly,
   assignedGroups: list.assignedGroups,
   listTitle: list.listTitle,
   scheduledCount: list.scheduledPage ? list.scheduledPage.total : frame.scheduledCount,

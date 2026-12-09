@@ -240,6 +240,8 @@ export type MailboxPageData = {
   listError: MailListError | null;
   /** The done conversations the list leaves out, named at its end; null while more pages follow or when it leaves none out. */
   hiddenDone: MailHiddenDone | null;
+  /** The list leaves out done and snoozed conversations (`mailListingOpenOnly`), so a row marked so leaves it at once. */
+  listOpenOnly: boolean;
   /** Assigned to me's two groups, counted for the whole view; null in every other list and when they could not be counted. */
   assignedGroups: MailAssignedGroups | null;
   listTitle: string;
@@ -887,6 +889,7 @@ export type MailboxListView = Pick<
   | "nextListCursor"
   | "listError"
   | "hiddenDone"
+  | "listOpenOnly"
   | "assignedGroups"
   | "listTitle"
 > & { scheduledCount?: number };
@@ -1048,6 +1051,7 @@ const buildMailboxListView = async (
     nextListCursor: list.nextCursor,
     listError: list.error,
     hiddenDone,
+    listOpenOnly: "openOnly" in list && list.openOnly,
     assignedGroups,
     listTitle: scheduledMode
       ? t.scheduled
