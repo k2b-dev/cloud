@@ -21,7 +21,7 @@ export type Destination = { baseId: string; folder: string };
 type Location = { baseId: string | null; folder: string };
 
 /** Phones, where the picker is a bottom sheet with detents, as `@k2b/ui` sheets switch. */
-const PHONE_QUERY = "(max-width: 47.999rem)";
+const PHONE_QUERY = "(max-width: 63.999rem)";
 
 /**
  * Folder picker for move and copy. Storage locations are the first level of folders; another location always means a

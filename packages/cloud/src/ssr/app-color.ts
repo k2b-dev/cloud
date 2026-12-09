@@ -104,18 +104,14 @@ export const appCanvasTone = (accent: HexColor, grounds: Record<keyof typeof app
   dark: readableTone(accent, grounds.dark, "dark", graphicContrast),
 });
 
-/** Derive selection fills, the shell's open-app fill, and the nearest AA-readable app ink in each theme. */
+/** Derive selection fills and the nearest AA-readable app ink in each theme. */
 export const appColors = (accent: HexColor) => {
   const forTheme = (theme: keyof typeof appColorSurfaces) => {
     const surfaces = appColorSurfaces[theme];
     const selected = mixHex(accent, surfaces.surface, fillShares[theme].selected);
     const selectedNav = mixHex(accent, surfaces.sidebar, fillShares[theme].selectedNav);
-    // Cloud's shell marks the open app on its app-colored bar (global.css):
-    // with the surface in light, and in dark with the navigation share over the
-    // muted surface, which stays apart from the dark bar.
-    const shellSelected = theme === "light" ? surfaces.surface : mixHex(accent, surfaces.muted, fillShares.dark.selectedNav);
-    const backgrounds = [...Object.values(surfaces), selected, selectedNav, shellSelected];
-    return { ink: readableTone(accent, backgrounds, theme, minimumContrast), selected, selectedNav, shellSelected };
+    const backgrounds = [...Object.values(surfaces), selected, selectedNav];
+    return { ink: readableTone(accent, backgrounds, theme, minimumContrast), selected, selectedNav };
   };
   return { light: forTheme("light"), dark: forTheme("dark") };
 };

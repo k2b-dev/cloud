@@ -14,7 +14,9 @@ const WINDOW_FILES = new Set([
   "packages/cloud/src/browser/panel-slot.ts",
   "packages/cloud/src/browser/spotlight-position.ts",
 ]);
-const width = /\b(?:min|max)-width\s*:\s*(?:64rem|63\.99\d*rem|80rem|79\.99\d*rem|1024px|1023px|1280px|1279px)\b/i;
+// 64rem (1024 px) is the phone boundary, a window mode every layer shares (phone-boundary); wider viewport steps are
+// layout decisions that belong to the host.
+const width = /\b(?:min|max)-width\s*:\s*(?:80rem|79\.99\d*rem|1280px|1279px)\b/i;
 const inScope = (file: string) =>
   /^packages\/[^/]+\/src\//.test(file) &&
   /\.(?:css|ts|tsx)$/.test(file) &&
@@ -38,7 +40,7 @@ const isViewportDisplay = (token: string): boolean => {
   }
   const utility = token.slice(start).replace(/^!|!$/g, "");
   return (
-    parts.some((part) => /^(?:lg|xl|max-lg|max-xl)$/.test(part)) &&
+    parts.some((part) => /^(?:xl|max-xl)$/.test(part)) &&
     /^(?:hidden|block|inline-block|flex|inline-flex|grid|inline-grid|contents)$/.test(utility)
   );
 };

@@ -27,7 +27,7 @@ afterAll(async () => {
 /** `before`: the fixture's settings on `window` before it mounts (`__selNested`, `__selHead`, `__selStart`). */
 type Before = { __selNested?: boolean; __selHead?: boolean; __selStart?: { chosen: number; unsaved: boolean } };
 const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, before: Before = {}) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
@@ -83,7 +83,7 @@ for (const width of [1440, 390])
       expect(after.still).toEqual(before.still);
       const [left, top, barWidth, barHeight] = after.bar!;
       const [paneLeft, paneTop, paneWidth, paneHeight] = after.pane!;
-      if (width < 768) {
+      if (width < 1024) {
         expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 56, "14px"]);
         expect(paneTop! + paneHeight! - (top! + barHeight!)).toBe(16);
         // the floating main action gives way
@@ -211,12 +211,12 @@ test("1024 and 390: actions without room go into “…” from the end; in a na
         .evaluateAll((buttons) =>
           buttons.map((button) => [button.getAttribute("aria-label"), getComputedStyle(button.querySelector(".k2-btn-label")!).display]),
         );
-      if (width < 768) for (const [, display] of shown) expect(display).toBe("none");
+      if (width < 1024) for (const [, display] of shown) expect(display).toBe("none");
       await page.getByRole("button", { name: "Weitere Aktionen" }).click();
       const entries = await page.getByRole("menuitem").allTextContents();
       const folded = 4 - shown.length;
       // at 1024 the words do not all fit; on the phone the symbols do
-      if (width >= 768) expect(folded).toBeGreaterThan(0);
+      if (width >= 1024) expect(folded).toBeGreaterThan(0);
       // the folded actions first, in their order, then the rare deeds
       expect(entries.at(-1)).toContain("Löschen");
       expect(entries.length).toBe(folded + 2);

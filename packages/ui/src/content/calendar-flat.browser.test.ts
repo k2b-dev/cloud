@@ -50,7 +50,7 @@ afterAll(async () => {
 });
 
 const open = async (view: "month" | "week", width: number, canvas: boolean): Promise<Page> => {
-  const touch = width < 768;
+  const touch = width < 1024;
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch && browserName === "chromium" });
   page.setDefaultTimeout(4000);
   await page.clock.install({ time: new Date("2026-11-05T10:20:00+01:00") });

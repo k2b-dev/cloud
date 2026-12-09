@@ -568,7 +568,7 @@ for (const width of [1440, 390])
         const name = await wrapped(page);
         expect({ text: name.text, cut: name.cut, seen: await seen(page) }).toEqual({ text: longest, cut: false, seen: before! });
         // more lines than it kept before it wrapped: one on desktop, two on the phone
-        expect(name.lines).toBeGreaterThan(width < 768 ? 2 : 1);
+        expect(name.lines).toBeGreaterThan(width < 1024 ? 2 : 1);
       },
       {
         prepaint: true,

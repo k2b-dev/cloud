@@ -86,7 +86,7 @@ for (const width of [320, 390, 1440])
           };
         }),
       );
-      const phone = width < 768;
+      const phone = width < 1024;
       expect(figures.map((figure) => figure.label)).toEqual(["Anfragen", "Abgleich", "Läufe"]);
       for (const figure of figures) expect({ [figure.label ?? ""]: figure.outside }).toEqual({ [figure.label ?? ""]: [] });
       // the long value breaks between its words where its column is too narrow; in a wide pane every value is one line

@@ -97,7 +97,7 @@ export const createFrameMotion = (dialog: HTMLDialogElement): FrameMotion => {
     if (dialog.style.position === "fixed") return "fixed";
     if (!dialog.classList.contains("k2b-bottom-sheet-frame")) return "center";
     const asDialog =
-      dialog.classList.contains("is-adaptive") && typeof matchMedia === "function" && matchMedia("(min-width: 48rem)").matches;
+      dialog.classList.contains("is-adaptive") && typeof matchMedia === "function" && matchMedia("(min-width: 64rem)").matches;
     return asDialog ? "center" : "bottom";
   };
   /** Following content also respects a caller's stylesheet that anchors the top edge (translateX only), as setPosition does inline. */

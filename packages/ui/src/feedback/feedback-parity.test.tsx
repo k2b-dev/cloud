@@ -334,7 +334,7 @@ describe("@k2b/ui Cloud feedback parity", () => {
     expect(rule(".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame")).toMatch(/bottom:\s*0;/);
     expect(rule(".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame")).toMatch(/border-bottom:\s*0;/);
     const adaptive =
-      indexCss.match(/@media \(min-width: 48rem\) \{\s*(\.k2b-ui \.k2b-dialog\.k2b-bottom-sheet-frame\.is-adaptive[\s\S]*?)\n\}/)?.[1] ??
+      indexCss.match(/@media \(min-width: 64rem\) \{\s*(\.k2b-ui \.k2b-dialog\.k2b-bottom-sheet-frame\.is-adaptive[\s\S]*?)\n\}/)?.[1] ??
       "";
     expect(adaptive).toMatch(/\.k2b-dialog\.k2b-bottom-sheet-frame\.is-adaptive \{[^}]*top:\s*50%;/);
     expect(adaptive).toMatch(/\.k2b-bottom-sheet-frame\.is-adaptive \.k2b-bottom-sheet__handle \{\s*display:\s*none;/);

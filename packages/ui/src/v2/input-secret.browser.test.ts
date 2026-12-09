@@ -226,7 +226,7 @@ for (const theme of ["light", "dark"] as const)
     }, 30_000);
 
 for (const width of [1440, 390])
-  test(`at ${width} px the same holds in the real dialog${width < 768 ? ", a sheet on the phone" : ""}, the focus kept inside it`, async () => {
+  test(`at ${width} px the same holds in the real dialog${width < 1024 ? ", a sheet on the phone" : ""}, the focus kept inside it`, async () => {
     await withPage({ width, dialog: true }, async (page) => {
       // the dialog is modal and holds the fields
       const place = await page.evaluate(() => {
@@ -242,7 +242,7 @@ for (const width of [1440, 390])
         };
       });
       expect(place).toMatchObject({ role: "dialog", modal: "true", holdsValue: true });
-      if (width < 768) expect(place).toMatchObject({ presentation: "sheet", bottom: 800, width });
+      if (width < 1024) expect(place).toMatchObject({ presentation: "sheet", bottom: 800, width });
       else expect(place.presentation).not.toBe("sheet");
       await exercise(page, { inForm: false });
       expect(await page.evaluate(() => document.querySelector(".k2-dialog")!.contains(document.activeElement))).toBe(true);

@@ -16,7 +16,7 @@ afterAll(async () => {
 });
 
 const open = async (scene: string, width: number, theme: "light" | "dark" = "light", motion: "reduce" | "no-preference" = "reduce") => {
-  const context = await browser.newContext({ viewport: { width, height: width < 768 ? 780 : 900 }, reducedMotion: motion });
+  const context = await browser.newContext({ viewport: { width, height: width < 1024 ? 780 : 900 }, reducedMotion: motion });
   const page = await context.newPage();
   await page.goto(`${gallery.url}?scene=${scene}&theme=${theme}`);
   await page.waitForSelector("body[data-ready]", { state: "attached" });
@@ -224,7 +224,7 @@ for (const width of [1440, 390])
       const whole = await page.locator(`${line} .ai-turn-work__steps`).evaluate((node) => node.scrollWidth <= node.clientWidth + 0.5);
       expect(whole).toBe(true);
       const meta = (await page.locator(`${line} .ai-turn-work__steps`).innerText()).replace(/\s+/g, " ").trim();
-      expect(meta).toBe(width < 768 ? "1 ohne Zugriff" : "5 Schritte · 1 ohne Zugriff");
+      expect(meta).toBe(width < 1024 ? "1 ohne Zugriff" : "5 Schritte · 1 ohne Zugriff");
       const warning = await page.locator(`${line} .ai-turn-work__steps [data-tone="warning"]`).evaluate((node) => {
         const probe = document.createElement("span");
         probe.style.color = "var(--k2b-warning-text)";
@@ -248,7 +248,7 @@ for (const width of [1440, 390])
       expect(await page.locator(`${line} .ai-app-tile`).count()).toBe(0);
       // One row of 32 px (44 px on a phone): the sentence in 13 px, meta and time in 12 px tabular figures.
       const row = await box(page, line);
-      expect(row.height).toBe(width < 768 ? 44 : 32);
+      expect(row.height).toBe(width < 1024 ? 44 : 32);
       expect(await page.locator(`${line} .ai-turn-work__sentence`).evaluate((node) => getComputedStyle(node).fontSize)).toBe("13px");
       const time = page.locator(`${line} .k2b-chat-activity__duration`);
       expect(await time.evaluate((node) => [getComputedStyle(node).fontSize, getComputedStyle(node).fontVariantNumeric])).toEqual([

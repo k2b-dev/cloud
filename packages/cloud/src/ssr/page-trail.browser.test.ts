@@ -316,7 +316,7 @@ describe("the rule decides the form by depth", () => {
         expect(history.shellRow?.display).toBe("flex");
         expect(history.shellRow?.borders).toEqual(none);
         expect(history.title?.text).toBe("Delivery history");
-        if (device.width < 768) expect(history.arrow?.label).toBe("Back to Notifications");
+        if (device.width < 1024) expect(history.arrow?.label).toBe("Back to Notifications");
         else expect(history.back).toMatchObject({ text: "Notifications", href: "/me/notifications" });
 
         await page.goto(`${origin}/app/timetrack/entries/e1`);
@@ -327,7 +327,7 @@ describe("the rule decides the form by depth", () => {
         expect(entry.title).toMatchObject({ text: "Homepage: agree on drafts", tag: "h1" });
         const inHeader = await page.evaluate(() => !!document.querySelector(".timetrack-head .k2b-page-title"));
         expect(inHeader).toBe(true);
-        if (device.width < 768) expect(entry.arrow?.label).toBe("Back to Website relaunch");
+        if (device.width < 1024) expect(entry.arrow?.label).toBe("Back to Website relaunch");
         else expect(entry.back).toMatchObject({ text: "Website relaunch", href: "/app/timetrack/projects/web" });
         expect(await page.locator(".timetrack-head .k2b-page-title__subtitle").textContent()).toBe("2:15 h");
 
@@ -345,7 +345,7 @@ describe("the rule decides the form by depth", () => {
         await settle(page);
         const next = await trail(page);
         expect(next.title).toMatchObject({ text: "Second entry", tag: "h1" });
-        if (device.width < 768) expect(next.arrow).toMatchObject({ label: "Back to Other project", href: "/app/timetrack/projects/other" });
+        if (device.width < 1024) expect(next.arrow).toMatchObject({ label: "Back to Other project", href: "/app/timetrack/projects/other" });
         else expect(next.back).toMatchObject({ text: "Other project", href: "/app/timetrack/projects/other" });
         expect(await page.locator(".timetrack-head .k2b-page-title__subtitle").textContent()).toBe("2:15 h");
         expect(await page.evaluate(() => document.querySelector(".timetrack-head")!.firstElementChild!.className)).toContain(
@@ -618,7 +618,7 @@ describe("workspace title beside exact-current navigation", () => {
           expect(await head.locator(".k2b-page-title").evaluate((element) => getComputedStyle(element).display)).toBe("none");
           expect(await page.locator(".k2b-page-title__up:visible,.k2b-page-title__back:visible").count()).toBe(0);
         } else {
-          expect(await head.locator(device.width < 768 ? ".k2b-page-title__back" : ".k2b-page-title__up").isVisible()).toBe(true);
+          expect(await head.locator(device.width < 1024 ? ".k2b-page-title__back" : ".k2b-page-title__up").isVisible()).toBe(true);
         }
         const main = () => page.locator(".k2b-app-workspace__main").evaluate((element) => element.getBoundingClientRect().toJSON());
         const initial = await page.evaluate(() => (window as unknown as { initialMainRect: unknown }).initialMainRect);
@@ -653,7 +653,7 @@ describe("workspace title beside exact-current navigation", () => {
           // The page has no h1 of its own, so the head's heading still names it for assistive technology.
           expect(await page.getByRole("heading", { level: 1, name: "Engineering", exact: true }).count()).toBe(1);
         } else {
-          const back = head.locator(device.width < 768 ? ".k2b-page-title__back" : ".k2b-page-title__up");
+          const back = head.locator(device.width < 1024 ? ".k2b-page-title__back" : ".k2b-page-title__up");
           expect(await back.isVisible()).toBe(true);
           expect(await back.getAttribute("href")).toBe("/app/accounts/teams");
         }

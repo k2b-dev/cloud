@@ -107,12 +107,12 @@ const load = async (width: number, mode: Mode) => {
     (value) => {
       (window as unknown as { fixtureParams: string }).fixtureParams = value;
     },
-    width < 768 ? "stacked=1" : "",
+    width < 1024 ? "stacked=1" : "",
   );
   await page.addScriptTag({ content: script });
   await page.locator(".k2b-app-workspace__sidebar-item").first().waitFor({ state: "attached" });
   if (width === 1000) await page.locator(".k2b-app-workspace__head-toggle").click();
-  if (width < 768) {
+  if (width < 1024) {
     await page.locator(".k2b-app-workspace__sidebar-all").click();
     await page.locator(".k2b-app-workspace__sidebar-sheet").waitFor();
     // The sheet slides in with a Web Animation, which the stylesheet above does not stop.
@@ -157,12 +157,12 @@ describe(`@k2b/ui sidebar inset (${browserName})`, () => {
     try {
       const rest = await read(page);
       // The sheet's list grows with its rows and the sheet scrolls instead.
-      if (width >= 768) expect(rest.overflowing).toBe(true);
+      if (width >= 1024) expect(rest.overflowing).toBe(true);
       expect(rest.rows).toHaveLength(33);
-      const inset = width >= 768 ? 8 : 0;
+      const inset = width >= 1024 ? 8 : 0;
       expect(rest.rows.filter(({ left, right }) => left !== inset || right !== inset)).toEqual([]);
 
-      const scope = width < 768 ? page.locator(".k2b-app-workspace__sidebar-sheet") : page;
+      const scope = width < 1024 ? page.locator(".k2b-app-workspace__sidebar-sheet") : page;
       const row = scope.locator(".k2b-app-workspace__sidebar-item", { has: page.getByText("Hover action and preview", { exact: true }) });
       const box = (await row.boundingBox())!;
       await page.mouse.move(box.x + 12, box.y + box.height / 2);

@@ -31,13 +31,13 @@ const ruleBody = (css: string, selector: string): string => {
 export function codeKitTokens(v2: string): string {
   const light = declarations(ruleBody(v2, "\n.k2-ui"));
   const dark = declarations(ruleBody(v2, '  .k2-ui[data-theme="dark"]'));
-  const phone = declarations(ruleBody(v2.slice(v2.indexOf("@media not all and (min-width: 768px)")), "\n  .k2-ui"));
+  const phone = declarations(ruleBody(v2.slice(v2.indexOf("@media not all and (min-width: 1024px)")), "\n  .k2-ui"));
   if (!light.includes("--k2-surface:") || !dark.includes("--k2-surface:") || !phone.includes("--k2-edge:"))
     throw new Error("v2.css changed its token blocks; update codeKitTokens");
   return (
     `:root{color-scheme:light;${light}font:var(--k2-t-row);color:var(--k2-text)}` +
     `@media screen{:root[data-theme="dark"]{color-scheme:dark;${dark}}}` +
-    `@media not all and (min-width:768px){:root{${phone}}}`
+    `@media not all and (min-width:1024px){:root{${phone}}}`
   );
 }
 

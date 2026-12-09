@@ -138,7 +138,7 @@ describe("a pane's head and its status row are one block", () => {
           if (oneRow) expect((await boxOf(page, '.k2-pane > [data-slot="head"] > .k2-bar'))?.height).toBe(49);
           // two rows: the status row under the head; from 768 px close together (a head of 48 px over a row of 44)
           else expect(gap).toBeGreaterThan(30);
-          if (!oneRow && width >= 768) expect(gap).toBeLessThan(52);
+          if (!oneRow && width >= 1024) expect(gap).toBeLessThan(52);
           expect(await linesOf(page)).toBe(1);
           if (width > 390) expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
         });

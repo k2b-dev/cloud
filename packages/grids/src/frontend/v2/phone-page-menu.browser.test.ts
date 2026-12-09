@@ -146,7 +146,7 @@ for (const page of pages)
       const { context, tab, errors } = await page.open({ width, height: 800, touch: false, name: String(width) }, configure);
       try {
         const where = configure ? `${width} px at 12 px` : `${width} px`;
-        const shell = await tab.evaluate(() => matchMedia("not all and (min-width: 48rem)").matches);
+        const shell = await tab.evaluate(() => matchMedia("not all and (min-width: 64rem)").matches);
         expect({ where, dots: await dots(tab) }).toEqual({ where, dots: [`${shell ? "shell" : "page"}: ${page.label}`] });
         expect(errors).toEqual([]);
       } finally {

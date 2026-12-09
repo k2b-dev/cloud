@@ -72,7 +72,7 @@ test("signed-in phones keep the gradient, tablets use neutral canvas, and anonym
           authenticated,
           theme,
           width,
-          background: authenticated ? (width >= 768 && width < 1024 ? "canvas" : "gradient") : width < 768 ? "surface" : "gradient",
+          background: authenticated ? (width >= 1024 && width < 1024 ? "canvas" : "gradient") : width < 1024 ? "surface" : "gradient",
         })),
       ),
     ),
@@ -84,10 +84,10 @@ test("signed-in phones keep the gradient, tablets use neutral canvas, and anonym
 const loadShell = async (width: number, height: number, workspace = false, authenticated = true) => {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
   await page.setContent(`<!doctype html><html><head><style>${insetCss}</style></head><body>
-    <div ${authenticated ? 'data-layout-authenticated="true"' : ""} class="cloud-app-canvas relative flex w-full min-h-dvh md:h-dvh md:overflow-hidden">
+    <div ${authenticated ? 'data-layout-authenticated="true"' : ""} class="cloud-app-canvas relative flex w-full min-h-dvh lg:h-dvh lg:overflow-hidden">
       ${
         authenticated
-          ? `<aside class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex">
+          ? `<aside class="layout-rail w-14 shrink-0 flex-col max-lg:hidden lg:flex">
         <div class="layout-rail-logo flex h-[2.875rem] shrink-0 items-center justify-center">
           <a href="/" aria-label="Home"><span class="block h-5 w-5"></span></a>
         </div>
@@ -99,7 +99,7 @@ const loadShell = async (width: number, height: number, workspace = false, authe
           : ""
       }
       <div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col">
-        <main class="layout-content-main min-h-0 min-w-0 flex-1 md:overflow-auto md:[scrollbar-gutter:stable]">
+        <main class="layout-content-main min-h-0 min-w-0 flex-1 lg:overflow-auto lg:[scrollbar-gutter:stable]">
           ${
             workspace
               ? `<div class="k2b-ui h-full"><div class="k2b-app-workspace" data-sidebar-overlay="open">

@@ -94,7 +94,7 @@ for (const width of [1440, 390])
           buttonsEnd: right(box('[data-slot="foot"] .k2-btn[data-variant="primary"]').right),
         };
       });
-      const edge = width < 768 ? 16 : 20;
+      const edge = width < 1024 ? 16 : 20;
       expect(edges).toEqual({
         title: edge,
         search: edge,

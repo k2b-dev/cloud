@@ -182,7 +182,7 @@ test("a focus ring is never cut: no container of a statement clips it, on the de
           });
         expect(clipped).toEqual([]);
       },
-      { width, touch: width < 768 },
+      { width, touch: width < 1024 },
     );
   }
 });

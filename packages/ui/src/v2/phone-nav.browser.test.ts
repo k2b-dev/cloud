@@ -62,7 +62,7 @@ for (const { scope, marker } of scopes)
             };
           });
         const sent = await shape();
-        expect(sent.head.height).toBe(width < 768 && !hosted ? 44 : 56);
+        expect(sent.head.height).toBe(width < 1024 && !hosted ? 44 : 56);
         const tabShape = () =>
           page.evaluate(() => {
             const head = document.querySelector('.k2-ws-main > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
@@ -72,24 +72,24 @@ for (const { scope, marker } of scopes)
           });
         const tabs = await tabShape();
         expect(Math.abs(tabs.marker - tabs.line)).toBeLessThanOrEqual(0.5);
-        expect(tabs.gap).toBe(width < 768 ? 16 : 12);
-        expect(sent.toggle.width > 0).toBe(width < 1280 && (width >= 768 || !hosted));
+        expect(tabs.gap).toBe(width < 1024 ? 16 : 12);
+        expect(sent.toggle.width > 0).toBe(width < 1280 && (width >= 1024 || !hosted));
         expect(sent.side.width > 0).toBe(width >= 1280);
         await page.addScriptTag({ content: client });
         await page.waitForFunction(() => window.__mounted === true);
         await settled(page);
         expect(await shape()).toEqual(sent);
         expect(await tabShape()).toEqual(tabs);
-        if (width < 1280 && (width >= 768 || !hosted)) {
+        if (width < 1280 && (width >= 1024 || !hosted)) {
           const toggle = page.getByRole("button", { name: "Seitenleiste zeigen" });
           await toggle.click();
           const panel = page.getByRole("dialog", { name: "Seitenleiste", exact: true });
           await panel.waitFor();
           await settled(page);
-          expect(await panel.getAttribute("data-presentation")).toBe(width < 768 ? "sheet" : null);
+          expect(await panel.getAttribute("data-presentation")).toBe(width < 1024 ? "sheet" : null);
           const bounds = await panel.boundingBox();
           expect(bounds).not.toBeNull();
-          if (width < 768) {
+          if (width < 1024) {
             expect(bounds!.width).toBe(width);
             expect(Math.abs(bounds!.y + bounds!.height - 900)).toBeLessThanOrEqual(1);
           }
@@ -256,7 +256,7 @@ for (const state of ["collapsible", "collapsed"] as const)
           });
         await settled(page);
         const sent = await room();
-        const phone = width < 768;
+        const phone = width < 1024;
         expect(sent.shown).toBe(phone);
         if (phone) expect(sent.gap).toBeGreaterThanOrEqual(0);
         // where the columns leave the sidebar no room it is its rail, on the phone the menu button's sheet

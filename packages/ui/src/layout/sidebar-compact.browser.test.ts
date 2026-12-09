@@ -259,7 +259,7 @@ describe("compact workspace sidebar", () => {
       try {
         const shape = await read(page);
         expect(shape.bar?.display).toBe("none");
-        expect(shape.sidebar.display).toBe(width < 768 ? "none" : "flex");
+        expect(shape.sidebar.display).toBe(width < 1024 ? "none" : "flex");
         if (width >= 1024) expect(shape.sidebar.visibility).toBe("visible");
       } finally {
         await page.close();

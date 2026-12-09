@@ -160,7 +160,7 @@ type Page = Awaited<ReturnType<Browser["newPage"]>>;
  * another container (CI's WebKit through `TEST_BROWSER_ENDPOINT`), which sees none of this machine's files.
  */
 const show = async (name: keyof typeof screens, width: number, scale = 1): Promise<Page> => {
-  const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 }, deviceScaleFactor: scale });
+  const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 }, deviceScaleFactor: scale });
   const html = renderToString(() => createComponent(V2ScreenPage, { name: screens[name] }));
   const markup =
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/onest.css">` +
@@ -197,7 +197,7 @@ describe("v2 demo screens keep the mockup", () => {
           try {
             // This frame already supplies the Cloud phone bar; the Workspace must not add another trigger.
             expect(await page.locator(".ui-v2-screen[data-k2-host-navigation]").count()).toBe(1);
-            if (width < 768) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
+            if (width < 1024) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
             expect(layout.problems).toEqual([]);
             const boxes = await page.evaluate((parts) => {

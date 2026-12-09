@@ -140,7 +140,7 @@ const server = Bun.serve({
       '<!doctype html><html class="light" lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css">' +
         // The reading pane: 760px beside the list at 1440, the full phone width with a 16px inset at 390.
-        "<style>#pane{box-sizing:border-box;width:min(760px,100%);padding:12px 24px 24px}@media (max-width:47.99rem){#pane{padding:4px 16px 16px}}</style>" +
+        "<style>#pane{box-sizing:border-box;width:min(760px,100%);padding:12px 24px 24px}@media (max-width:63.99rem){#pane{padding:4px 16px 16px}}</style>" +
         '</head><body class="k2b-ui" style="margin:0;background:#fff"><main id="pane">' +
         '<h1 style="font-size:20px;font-weight:600;line-height:1.25;margin:8px 0 12px">Herbst-Sale: 30 % auf alles bis Sonntag</h1>' +
         `<p style="font-size:14px;margin:0 0 14px"><b>Beispiel-Shop</b> <span style="color:#45454e">&lt;${SENDER}&gt; · an mich</span></p>` +

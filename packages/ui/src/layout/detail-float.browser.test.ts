@@ -157,8 +157,8 @@ const load = async (width: number, height: number, params = "", options: Browser
     }${
       new URLSearchParams(params).has("responsive-control")
         ? `
-      @media (min-width:48rem){#reader-access{display:none}}
-      @media not all and (min-width:48rem){#app [data-app-workspace-detail-toggle]{display:none}}
+      @media (min-width:64rem){#reader-access{display:none}}
+      @media not all and (min-width:64rem){#app [data-app-workspace-detail-toggle]{display:none}}
     `
         : ""
     }</style></head><body class="k2b-ui" style="margin:0"><div id="app" style="height:100vh"></div></body></html>`,
@@ -1577,7 +1577,7 @@ for (const width of [834, 390]) {
             });
             element.dispatchEvent(event);
           },
-          { type, phone: width < 768 },
+          { type, phone: width < 1024 },
         );
       }
       await settlePanel(page);

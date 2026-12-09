@@ -555,7 +555,7 @@ for (const view of [
           expect(sentence).toBe(de ? "Gearbeitet" : "Worked");
           // On a phone the plain count gives way beside a status.
           const failed = de ? "1 fehlgeschlagen" : "1 failed";
-          expect(steps).toBe(view.width < 768 ? failed : `${de ? "2 Schritte" : "2 steps"} · ${failed}`);
+          expect(steps).toBe(view.width < 1024 ? failed : `${de ? "2 Schritte" : "2 steps"} · ${failed}`);
           expect(await page.locator(".ai-turn-work__steps [data-tone]").getAttribute("data-tone")).toBe("danger");
         } else {
           expect(sentence).toBe(de ? "Dateien gelesen" : "Read files");

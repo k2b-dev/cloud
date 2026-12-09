@@ -32,9 +32,9 @@ const verifyPanelGeometry = async (page: Page, width: number) => {
   await settled(page);
   const box = await page.locator("#cloud-panel").boundingBox();
   expect(box).not.toBeNull();
-  expect(box!.width).toBe(width >= 1280 ? 416 : width >= 768 ? 344 : width);
+  expect(box!.width).toBe(width >= 1280 ? 416 : width >= 1024 ? 344 : width);
   // On a phone the panel sheet opens at full height: it reaches the bottom edge and leaves only the top bar above it.
-  if (width < 768) {
+  if (width < 1024) {
     expect(box!.y + box!.height).toBe(900);
     expect(box!.height).toBeGreaterThan(900 * 0.9);
   }
@@ -566,7 +566,7 @@ for (const width of [1440, 390]) {
       await page.goto(fixture.url + "app/fixture/board/Bay-9");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
       // A phone does not keep the sheet open across pages.
-      if (width < 768) await page.locator("#open-chat").click();
+      if (width < 1024) await page.locator("#open-chat").click();
       const start = panel.getByRole("region", { name: "About Halle Süd", exact: true });
       await start.getByText("Nobody has written here yet.", { exact: true }).waitFor();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();

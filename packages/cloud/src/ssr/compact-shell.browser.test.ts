@@ -20,7 +20,6 @@ import {
   open,
   phone,
   smallLaptop,
-  tabletBoundary,
 } from "./compact-shell.browser-harness";
 
 installCompactShellHarness(launchBrowser);
@@ -137,8 +136,6 @@ const geometry = (page: Page, rounded = true): Promise<Geometry> =>
   }, rounded);
 
 const none = [0, 0, 0, 0];
-const tablet = (device: Device) => device.width >= 768 && device.width < 1024;
-const compact = (device: Device) => device.width >= 768 && device.width < 1024;
 
 describe("signed-in shell", () => {
   for (const device of devices) {
@@ -147,8 +144,8 @@ describe("signed-in shell", () => {
         const { context, page } = await open(device, "/app/mail/inbox", { theme });
         try {
           const shape = await geometry(page);
-          if (device.width < 768) {
-            // Phones keep the title row above a soft content card.
+          if (device.width < 1024) {
+            // Phones, an iPad upright among them, keep the title row above a soft content card.
             expect(shape.header).not.toBe("none");
             expect(shape.rail?.display).toBe("none");
             expect(shape.bar?.display).toBe("none");
@@ -182,9 +179,9 @@ describe("signed-in shell", () => {
           expect(shape.header).toBe("none");
           expect(await page.locator(".cloud-tab-bar").count()).toBe(0);
           expect(shape.rail?.display).toBe("flex");
-          expect(shape.rail?.box.left).toBe(tablet(device) ? 8 : 0);
-          expect(shape.rail?.box.width).toBe(tablet(device) ? 60 : 56);
-          expect(shape.rail?.box.right).toBe(tablet(device) ? 68 : 56);
+          expect(shape.rail?.box.left).toBe(0);
+          expect(shape.rail?.box.width).toBe(56);
+          expect(shape.rail?.box.right).toBe(56);
           // Nothing draws the rail/app boundary: no border on either side and no divider element.
           expect(shape.rail?.borders).toEqual(none);
           expect(shape.shell?.borders).toEqual(none);
@@ -194,41 +191,26 @@ describe("signed-in shell", () => {
           expect(shape.avatar!.box.left).toBeGreaterThanOrEqual(0);
           expect(shape.avatar!.box.right).toBeLessThanOrEqual(shape.rail!.box.right);
           expect(shape.rail!.box.bottom - shape.avatar!.box.bottom).toBeLessThanOrEqual(12);
-          if (tablet(device)) {
-            expect(shape.shell?.box).toMatchObject({ left: 76, top: 8, right: device.width - 8, bottom: device.height - 8 });
-            expect(shape.rail?.box).toMatchObject({ top: 8, bottom: device.height - 8 });
-            expect(shape.workspace?.box).toMatchObject({ left: 76, top: 8, right: device.width - 8, bottom: device.height - 8 });
-            expect(shape.workspace?.radius).toBe("20px");
-            expect(shape.workspace?.borders).toEqual([1, 1, 1, 1]);
-            expect(shape.workspace?.shadow).not.toBe("none");
-            const rail = await page.locator(".layout-rail").evaluate((element) => ({
-              radius: getComputedStyle(element).borderRadius,
-              image: getComputedStyle(element).backgroundImage,
-            }));
-            expect(rail.radius).toBe("20px");
-            expect(rail.image).toContain("gradient");
-          } else {
-            // From 1024 px the card's spacing and radius grow until 1440 px.
-            const precise = await geometry(page, false);
-            const box = precise.workspace!.box;
-            const gaps = [box.top, device.width - box.right, device.height - box.bottom];
-            const radius = Number.parseFloat(precise.workspace!.radius);
-            expect(box.left).toBe(56);
-            for (const gap of gaps) expect(Math.abs(gap - cardInset(device.width))).toBeLessThanOrEqual(0.5);
-            expect(Math.abs(radius - cardRadius(device.width))).toBeLessThanOrEqual(0.05);
-            if (device.width === 1024) {
-              for (const gap of gaps) expect(gap).toBe(4);
-              expect(radius).toBe(10);
-            } else if (device.width >= 1440) {
-              for (const gap of gaps) expect(gap).toBe(8);
-              expect(radius).toBe(14);
-            } else if (device.width === 1194) {
-              // The dense tablet mockup's card: 6 px spacing and a 12 px radius.
-              for (const gap of gaps) expect(gap).toBe(6);
-              expect(radius).toBe(12);
-            }
-            expect(shape.workspace?.shadow).not.toBe("none");
+          // From 1024 px the card's spacing and radius grow until 1440 px.
+          const precise = await geometry(page, false);
+          const box = precise.workspace!.box;
+          const gaps = [box.top, device.width - box.right, device.height - box.bottom];
+          const radius = Number.parseFloat(precise.workspace!.radius);
+          expect(box.left).toBe(56);
+          for (const gap of gaps) expect(Math.abs(gap - cardInset(device.width))).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(radius - cardRadius(device.width))).toBeLessThanOrEqual(0.05);
+          if (device.width === 1024) {
+            for (const gap of gaps) expect(gap).toBe(4);
+            expect(radius).toBe(10);
+          } else if (device.width >= 1440) {
+            for (const gap of gaps) expect(gap).toBe(8);
+            expect(radius).toBe(14);
+          } else if (device.width === 1194) {
+            // An iPad on its side: 6 px spacing and a 12 px radius.
+            for (const gap of gaps) expect(gap).toBe(6);
+            expect(radius).toBe(12);
           }
+          expect(shape.workspace?.shadow).not.toBe("none");
           // Sidebar, Main, and the detail draw no lines. List and reader
           // panes are apart by 12 px of space: a transparent edge, not a line.
           expect(shape.sidebar?.borders).toEqual(none);
@@ -244,20 +226,9 @@ describe("signed-in shell", () => {
           // List and reader stay side by side; the detail spans the workspace.
           expect(shape.pane!.box.right).toBeLessThanOrEqual(shape.detail!.box.left);
           expect(shape.detail!.box.top).toBe(shape.workspace!.box.top + shape.workspace!.borders[0]! + 8);
-          if (compact(device)) {
-            expect(shape.bar?.display).toBe("flex");
-            expect(shape.bar?.borders).toEqual(none);
-            // The 320 px detail and its 8 px right inset still reserve a 328 px track.
-            expect(shape.detail!.box.width).toBe(320);
-            expect(shape.bar?.box).toMatchObject({ left: 77, top: 9, right: device.width - 8 - 1 - (320 + 8), height: 46 });
-            expect(shape.bar?.title).toBe("Inbox");
-            expect(shape.sidebar?.visibility).toBe("hidden");
-            expect(shape.pane!.box.top).toBe(55);
-          } else {
-            expect(shape.bar?.display).toBe("none");
-            expect(shape.sidebar?.visibility).toBe("visible");
-            expect(shape.sidebar!.box.right).toBeLessThanOrEqual(shape.pane!.box.left);
-          }
+          expect(shape.bar?.display).toBe("none");
+          expect(shape.sidebar?.visibility).toBe("visible");
+          expect(shape.sidebar!.box.right).toBeLessThanOrEqual(shape.pane!.box.left);
         } finally {
           await context.close();
         }
@@ -265,8 +236,8 @@ describe("signed-in shell", () => {
     }
   }
 
-  test("a notice above the app is a card with shell spacing from 768 px", async () => {
-    for (const device of [ipadPortrait, tabletBoundary, ipadLandscape]) {
+  test("a notice above the app is a card with shell spacing from 1024 px", async () => {
+    for (const device of [smallLaptop, ipadLandscape]) {
       const { context, page } = await open(device, "/app/mail/inbox?notice=1");
       try {
         const notice = await page.evaluate(() => {
@@ -281,22 +252,11 @@ describe("signed-in shell", () => {
             border: style.borderTopWidth,
           };
         });
-        expect(notice.left).toBe(tablet(device) ? 76 : 56);
-        if (tablet(device)) {
-          expect(notice).toMatchObject({ left: 76, right: device.width - 8, top: 8, border: "1px" });
-          expect(Number.parseFloat(notice.radius)).toBeGreaterThan(0);
-          const gap = await page.evaluate(
-            () =>
-              document.querySelector(".layout-content-main")!.getBoundingClientRect().top -
-              document.querySelector(".k2b-notice-card")!.getBoundingClientRect().bottom,
-          );
-          expect(gap).toBe(8);
-        } else {
-          expect(Math.abs(notice.top - cardInset(device.width))).toBeLessThanOrEqual(0.5);
-          expect(Math.abs(device.width - notice.right - cardInset(device.width))).toBeLessThanOrEqual(0.5);
-          expect(Number.parseFloat(notice.radius)).toBeGreaterThan(0);
-          expect(notice.border).toBe("1px");
-        }
+        expect(notice.left).toBe(56);
+        expect(Math.abs(notice.top - cardInset(device.width))).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(device.width - notice.right - cardInset(device.width))).toBeLessThanOrEqual(0.5);
+        expect(Number.parseFloat(notice.radius)).toBeGreaterThan(0);
+        expect(notice.border).toBe("1px");
       } finally {
         await context.close();
       }
@@ -343,29 +303,24 @@ describe("signed-in shell", () => {
     });
   }
 
-  for (const device of [ipadPortrait, smallLaptop, ipadLandscape, laptop, desktop]) {
+  for (const device of [smallLaptop, ipadLandscape, laptop, desktop]) {
     test(`${device.name}: a page without a workspace follows the card rule`, async () => {
       const { context, page } = await open(device, "/app/mail/inbox?cards=1");
       try {
         const shape = await geometry(page, false);
         expect(shape.workspace).toBeNull();
-        expect(shape.shell!.box.left).toBe(tablet(device) ? 76 : 56);
-        if (tablet(device)) {
-          expect(shape.shell!.box).toMatchObject({ top: 8, right: device.width - 8, bottom: device.height - 8 });
-          expect(shape.shell!.background).toBe("rgba(0, 0, 0, 0)");
-        } else {
-          const box = shape.shell!.box;
-          for (const gap of [box.top, device.width - box.right, device.height - box.bottom])
-            expect(Math.abs(gap - cardInset(device.width))).toBeLessThanOrEqual(0.5);
-          expect(shape.shell!.background).toBe("rgba(0, 0, 0, 0)");
-        }
+        expect(shape.shell!.box.left).toBe(56);
+        const box = shape.shell!.box;
+        for (const gap of [box.top, device.width - box.right, device.height - box.bottom])
+          expect(Math.abs(gap - cardInset(device.width))).toBeLessThanOrEqual(0.5);
+        expect(shape.shell!.background).toBe("rgba(0, 0, 0, 0)");
       } finally {
         await context.close();
       }
     });
   }
 
-  for (const device of [{ name: "rail boundary", width: 768, height: 1024, touch: true }, ipadPortrait, ipadLandscape, laptop, desktop]) {
+  for (const device of [smallLaptop, ipadLandscape, laptop, desktop]) {
     test(`${device.width}×${device.height}: rail controls are 44 px targets inside the responsive rail`, async () => {
       const { context, page } = await open(device, "/app/mail/inbox");
       try {
@@ -390,7 +345,7 @@ describe("signed-in shell", () => {
             avatarSize: avatar.querySelector(".k2b-avatar")!.getBoundingClientRect().width,
           };
         });
-        expect(controls.rail).toEqual(tablet(device) ? { left: 8, right: 68 } : { left: 0, right: 56 });
+        expect(controls.rail).toEqual({ left: 0, right: 56 });
         expect(controls.items.length).toBeGreaterThanOrEqual(3);
         expect(controls.icons).toEqual(controls.items.map(() => "20px"));
         expect(controls.avatarSize).toBe(32);
@@ -609,25 +564,6 @@ describe("the app card keeps its rounded corners", () => {
     });
   }
 
-  for (const device of [tabletBoundary, ipadPortrait]) {
-    test(`${device.width}×${device.height}: flat and framed workspaces share the rounded tablet card`, async () => {
-      let framed: CardGeometry | undefined;
-      for (const { path } of pages) {
-        const { context, page } = await open(device, path);
-        try {
-          const shape = await cardGeometry(page);
-          expect(shape.radii).toEqual(Array(4).fill("20px"));
-          expect(shape.shadow).not.toBe("none");
-          expect(shape.box).toMatchObject({ left: shape.railRight! + 8, top: 8, right: device.width - 8, bottom: device.height - 8 });
-          if (framed) expect(shape.box).toEqual(framed.box);
-          else framed = shape;
-        } finally {
-          await context.close();
-        }
-      }
-    });
-  }
-
   test("phone: a flat overview keeps square corners and no shadow", async () => {
     const { context, page } = await open(phone, "/app/mail/inbox?overview=1");
     try {
@@ -745,86 +681,6 @@ describe("a page that scrolls its content in a ScrollArea", () => {
   });
 });
 
-describe("compact workspace navigation", () => {
-  const state = (page: Page) =>
-    page.evaluate(() => {
-      const sidebar = document.getElementById("mail-navigation")!;
-      const toggle = document.querySelector<HTMLElement>("[data-app-workspace-sidebar-toggle]")!;
-      const rect = sidebar.getBoundingClientRect();
-      return {
-        open: getComputedStyle(sidebar).visibility === "visible",
-        expanded: toggle.getAttribute("aria-expanded"),
-        controls: toggle.getAttribute("aria-controls"),
-        label: toggle.getAttribute("aria-label"),
-        focus: document.activeElement?.textContent?.trim() || document.activeElement?.getAttribute("aria-label") || "",
-        contentInert: document.querySelector(".k2b-app-workspace__content")!.hasAttribute("inert"),
-        sidebar: { left: Math.round(rect.left), width: Math.round(rect.width), borders: getComputedStyle(sidebar).borderRightWidth },
-        main: Math.round(document.querySelector(".k2b-app-workspace__main")!.getBoundingClientRect().left),
-      };
-    });
-
-  for (const language of ["en", "de"] as const) {
-    test(`iPad portrait (${language}): the bar's button opens the navigation over the app and every way out returns focus`, async () => {
-      const { context, page } = await open(ipadPortrait, "/app/mail/inbox", { language });
-      try {
-        const closed = await state(page);
-        expect(closed).toMatchObject({ open: false, expanded: "false", controls: "mail-navigation", contentInert: false });
-        expect(closed.label).toBe(language === "de" ? "Navigation anzeigen" : "Show navigation");
-
-        // A tap opens it over the app; the work area does not move.
-        await page.locator("[data-app-workspace-sidebar-toggle]").tap();
-        const opened = await state(page);
-        expect(opened).toMatchObject({ open: true, expanded: "true", contentInert: true, focus: "Inbox", main: closed.main });
-        expect(opened.sidebar.left).toBe(77);
-        expect(opened.sidebar.width).toBe(280);
-        expect(opened.sidebar.borders).toBe("0px");
-
-        // Tab stays in the navigation; Escape closes it and returns to the button.
-        await page.keyboard.press("Tab");
-        await page.keyboard.press("Tab");
-        expect((await state(page)).focus).toBe("Sent");
-        await page.keyboard.press("Tab");
-        expect((await state(page)).focus).toBe("Inbox");
-        await page.keyboard.press("Shift+Tab");
-        expect((await state(page)).focus).toBe("Sent");
-        await page.keyboard.press("Escape");
-        expect(await state(page)).toMatchObject({ open: false, expanded: "false", contentInert: false, focus: closed.label });
-
-        // The keyboard opens it too; the scrim closes it.
-        await page.keyboard.press("Enter");
-        expect((await state(page)).open).toBe(true);
-        await page.mouse.click(ipadPortrait.width - 40, ipadPortrait.height / 2);
-        expect(await state(page)).toMatchObject({ open: false, focus: closed.label });
-
-        // Choosing a mailbox closes it.
-        await page.locator("[data-app-workspace-sidebar-toggle]").click();
-        await page.getByText("Archive").click();
-        expect(await state(page)).toMatchObject({ open: false, expanded: "false", contentInert: false });
-      } finally {
-        await context.close();
-      }
-    });
-  }
-
-  test("leaving the compact range closes the navigation", async () => {
-    const { context, page } = await open(ipadPortrait, "/app/mail/inbox");
-    try {
-      await page.locator("[data-app-workspace-sidebar-toggle]").click();
-      expect((await state(page)).open).toBe(true);
-      await page.setViewportSize({ width: ipadLandscape.width, height: ipadLandscape.height });
-      await page.waitForFunction(
-        () => document.querySelector("[data-app-workspace-sidebar-toggle]")?.getAttribute("aria-expanded") === "false",
-      );
-      expect(await state(page)).toMatchObject({ expanded: "false", contentInert: false });
-      await page.setViewportSize({ width: ipadPortrait.width, height: ipadPortrait.height });
-      await page.waitForFunction(() => getComputedStyle(document.querySelector(".k2b-app-workspace__head")!).display === "flex");
-      expect((await state(page)).open).toBe(false);
-    } finally {
-      await context.close();
-    }
-  });
-});
-
 describe("profile menu in the rail", () => {
   test("on a fine pointer the menu opens beside the rail, upward from the avatar, with every profile action", async () => {
     for (const language of ["en", "de"] as const) {
@@ -896,8 +752,8 @@ describe("profile menu in the rail", () => {
     }
   });
 
-  test("on an iPad the avatar is the menu button, and the menu would open upward beside the rail", async () => {
-    for (const device of [ipadPortrait, ipadLandscape]) {
+  test("on an iPad on its side the avatar is the menu button, and the menu would open upward beside the rail", async () => {
+    for (const device of [ipadLandscape]) {
       const { context, page } = await open(device, "/app/mail/inbox");
       try {
         const trigger = page.locator(".layout-profile-preferences__dropdown-trigger");
@@ -910,7 +766,7 @@ describe("profile menu in the rail", () => {
         expect(avatar.width).toBe(44);
         expect(avatar.height).toBe(44);
         expect(avatar.left).toBeGreaterThanOrEqual(0);
-        expect(avatar.right).toBeLessThanOrEqual(tablet(device) ? 68 : 56);
+        expect(avatar.right).toBeLessThanOrEqual(56);
         expect(menu.left).toBeGreaterThanOrEqual(avatar.right);
         expect(menu.top + 260).toBeLessThanOrEqual(device.height - 8);
         expect(menu.top).toBeLessThan(avatar.top);
@@ -1010,7 +866,7 @@ describe("workspace detail", () => {
     });
   }
 
-  test("iPad portrait: a server-rendered panel with its own close control overlays Main as a drawer", async () => {
+  test("iPad portrait: a server-rendered panel with its own close control leaves Main the whole width", async () => {
     const { context, page } = await open(ipadPortrait, "/app/mail/inbox?list=page");
     try {
       const widths = await page.evaluate(() =>
@@ -1034,8 +890,8 @@ describe("workspace phone title menu before hydration", () => {
           const title = page.locator(".layout-header-title");
           const menu = page.locator(".layout-header-title-menu");
           expect(await page.locator("script[data-cloud-workspace-navigation]").count()).toBe(navigation ? 1 : 0);
-          expect(await title.isVisible()).toBe(device.width === 390 && !navigation);
-          expect(await menu.isVisible()).toBe(device.width === 390 && navigation);
+          expect(await title.isVisible()).toBe(device.width < 1024 && !navigation);
+          expect(await menu.isVisible()).toBe(device.width < 1024 && navigation);
           expect(await menu.getAttribute("aria-haspopup")).toBe("dialog");
           expect(await menu.textContent()).toContain("Mail");
           expect(await title.textContent()).toBe("Mail");
@@ -1047,75 +903,9 @@ describe("workspace phone title menu before hydration", () => {
   }
 });
 
-describe("soft tablet and phone shell", () => {
-  // Keyboard focus must paint a whole ring through every ancestor that clips it.
-  const focusRing = async (page: Page, selector: string) => {
-    await page.keyboard.press("Tab");
-    await page.locator(selector).first().focus();
-    const ring = await page
-      .locator(selector)
-      .first()
-      .evaluate((element) => {
-        const style = getComputedStyle(element);
-        const expansion = Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth);
-        const rect = element.getBoundingClientRect();
-        const clipped: string[] = [];
-        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-          const css = getComputedStyle(parent);
-          const box = parent.getBoundingClientRect();
-          if (css.overflowX !== "visible" && (rect.left - expansion < box.left - 0.01 || rect.right + expansion > box.right + 0.01))
-            clipped.push(`${parent.className}:x`);
-          if (css.overflowY !== "visible" && (rect.top - expansion < box.top - 0.01 || rect.bottom + expansion > box.bottom + 0.01))
-            clipped.push(`${parent.className}:y`);
-        }
-        return { visible: element.matches(":focus-visible"), width: Number.parseFloat(style.outlineWidth), clipped };
-      });
-    expect(ring.visible).toBe(true);
-    expect(ring.width).toBeGreaterThan(0);
-    expect(ring.clipped).toEqual([]);
-  };
-
+describe("soft phone shell", () => {
   for (const theme of ["light", "dark"] as const) {
-    for (const device of [ipadPortrait, { name: "tablet boundary", width: 768, height: 1024, touch: true }]) {
-      test(`${device.width} ${theme}: gradient rail and card keep 8 px spacing outside safe areas`, async () => {
-        for (const insets of [
-          { top: 0, right: 0, bottom: 0, left: 0 },
-          { top: 24, right: 12, bottom: 20, left: 16 },
-        ]) {
-          const { context, page } = await open(device, "/app/mail/inbox", { theme, insets });
-          try {
-            const shape = await geometry(page, false);
-            expect(shape.rail!.box).toMatchObject({
-              left: insets.left + 8,
-              top: insets.top + 8,
-              width: 60,
-              bottom: device.height - insets.bottom - 8,
-            });
-            expect(shape.workspace!.box).toMatchObject({
-              left: insets.left + 76,
-              top: insets.top + 8,
-              right: device.width - insets.right - 8,
-              bottom: device.height - insets.bottom - 8,
-            });
-            expect(shape.workspace!.box.left - shape.rail!.box.right).toBe(8);
-            expect(shape.workspace!.radius).toBe("20px");
-            expect(shape.workspace!.shadow).not.toBe("none");
-            const rail = await page.locator(".layout-rail").evaluate((element) => ({
-              radius: getComputedStyle(element).borderRadius,
-              background: getComputedStyle(element).backgroundImage,
-            }));
-            expect(rail.radius).toBe("20px");
-            expect(rail.background).toContain("gradient");
-            expect(await page.locator(".cloud-tab-bar").isVisible()).toBe(false);
-            if (device.width === 834) await focusRing(page, ".layout-rail [data-cloud-rail-apps] a");
-          } finally {
-            await context.close();
-          }
-        }
-      });
-    }
-
-    for (const device of [phone, ipadSplitView]) {
+    for (const device of [phone, ipadSplitView, ipadPortrait]) {
       test(`${device.width} ${theme}: the soft card reaches the bottom edge, scrolls while the window stays put, and rows clear the home indicator`, async () => {
         // A regular page scrolls `main`, a workspace its Main, a page with a ScrollArea that area.
         for (const [path, scroller, row] of [
@@ -1233,10 +1023,10 @@ describe("soft tablet and phone shell", () => {
     });
   }
 
-  // The header and the rail switch with `md` (48rem), so a larger default font size, which moves that switch above
-  // 768 px, leaves the app menu reachable. Chromium alone can set the default font size.
-  test.skipIf(browserName === "webkit")("a 20 px default font size keeps the app menu reachable up to the md switch", async () => {
-    const { context, page } = await open({ name: "large font", width: 800, height: 900, touch: false }, "/app/mail/inbox?overview=1");
+  // The header and the rail switch with `lg` (64rem), so a larger default font size, which moves that switch above
+  // 1024 px, leaves the app menu reachable. Chromium alone can set the default font size.
+  test.skipIf(browserName === "webkit")("a 20 px default font size keeps the app menu reachable up to the lg switch", async () => {
+    const { context, page } = await open({ name: "large font", width: 1100, height: 900, touch: false }, "/app/mail/inbox?overview=1");
     try {
       const cdp = await context.newCDPSession(page);
       await cdp.send("Page.setFontSizes", { fontSizes: { standard: 20 } });

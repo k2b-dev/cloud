@@ -208,7 +208,7 @@ describe("App access through real browser controls and same-origin transport", (
           permissionFontSize: "15px",
           borderVisible: true,
           twoRows: width === 390,
-          ...(width >= 768 ? { permissionWidth: 176 } : {}),
+          ...(width >= 1024 ? { permissionWidth: 176 } : {}),
         });
         expect(geometry.rowHeight).toBeGreaterThanOrEqual(52);
       } finally {
@@ -511,7 +511,7 @@ describe("App access through real browser controls and same-origin transport", (
           const content = element.querySelector("h2")!.parentElement!.getBoundingClientRect();
           return { bottom: frame.bottom, width: frame.width, contentWidth: content.width, viewportHeight: innerHeight };
         });
-        if (width >= 768) expect(geometry.contentWidth).toBe(440);
+        if (width >= 1024) expect(geometry.contentWidth).toBe(440);
         else {
           expect(geometry.width).toBe(width);
           expect(geometry.bottom).toBe(geometry.viewportHeight);
@@ -651,7 +651,7 @@ for (const width of [390, 768, 1440]) {
           height: innerHeight,
         };
       });
-      if (width >= 768) expect(geometry.contentWidth).toBe(440);
+      if (width >= 1024) expect(geometry.contentWidth).toBe(440);
       else expect(geometry).toMatchObject({ width, bottom: geometry.height });
       await expectFits(page);
       await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
@@ -783,13 +783,13 @@ for (const width of [390, 768, 1440]) {
         expect(data.apps.map((app: { id: string }) => app.id).sort()).toEqual(allowed ? ["admin", "home", "invoices"] : ["admin", "home"]);
         expect(data.theme).toBe("dark");
         // Phones have no bottom dock: the app menu below is their way to the apps.
-        if (width >= 768) {
+        if (width >= 1024) {
           const navigation = page.locator(".layout-rail");
           expect(await navigation.getByRole("link", { name: "Invoices", exact: true }).count()).toBe(allowed ? 1 : 0);
           expect(await navigation.locator('a[href^="/fictional/hidden"]').count()).toBe(0);
         } else expect(await page.locator(".cloud-tab-bar").count()).toBe(0);
         // Open via the real shell control, including the phone menu variant.
-        const chrome = page.locator(width >= 768 ? ".layout-rail" : ".layout-header");
+        const chrome = page.locator(width >= 1024 ? ".layout-rail" : ".layout-header");
         await chrome.getByRole("button", { name: "Open apps", exact: true }).click();
         const launcher = page.locator("dialog[open]");
         await launcher.waitFor();

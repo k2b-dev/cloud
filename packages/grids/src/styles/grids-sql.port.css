@@ -628,7 +628,7 @@
 }
 
 /* ── the phone: one column, the side behind the bar's "…" ── */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .sq {
     grid-template-columns: minmax(0, 1fr);
   }

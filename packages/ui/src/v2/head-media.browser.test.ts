@@ -314,7 +314,7 @@ for (const width of [1440, 1024, 390])
     await withPage(
       "list",
       async (page) => {
-        if (width < 768) {
+        if (width < 1024) {
           await page.evaluate(() => document.querySelector(".k2-pane[data-detail]")?.remove());
           await settled(page);
         }
@@ -851,7 +851,7 @@ for (const which of ["path", "path-chip"] as const)
         async (page) => {
           // on the phone the path gives way to the phone bar of the shell, which names the page: wholly, never a cut
           // remnant such as "Werk"
-          if (width < 768) {
+          if (width < 1024) {
             expect(
               await page.locator(".k2-path[aria-label='Ort']").evaluateAll((paths) => paths.map((path) => path.getClientRects().length)),
             ).toEqual([0]);

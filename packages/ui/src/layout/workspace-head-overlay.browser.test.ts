@@ -60,7 +60,7 @@ const DESKTOP = 1440;
 const PHONE = 390;
 
 const load = async (options: HeadOverlayOptions, width: number, mount = false) => {
-  const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 768, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 1024, reducedMotion: "reduce" });
   const markup = renderToString(() => headOverlayTree(components, options));
   await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head>
     <body class="k2b-ui" style="margin:0" data-options='${JSON.stringify(options)}'>

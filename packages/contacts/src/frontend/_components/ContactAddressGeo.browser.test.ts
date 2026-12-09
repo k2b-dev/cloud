@@ -77,7 +77,7 @@ test.each([1440, 768, 390].flatMap((width) => (["light", "dark"] as const).map((
       const reader = page.locator('[data-workspace-main-region="contacts-reader"]');
       await reader.getByRole("heading", { name: "Jana Berger", exact: true }).waitFor();
       expect(await page.locator(".k2b-app-workspace__detail").count()).toBe(0);
-      expect(await page.locator('[data-workspace-main-region="contacts-list"]').isVisible()).toBe(width >= 768);
+      expect(await page.locator('[data-workspace-main-region="contacts-list"]').isVisible()).toBe(width >= 1024);
       if (width === 1440) expect(await page.locator("#contacts-book-navigation").isVisible()).toBe(true);
       expect(await reader.locator(".k2b-avatar[data-size=lg]").count()).toBe(1);
       const sections = reader.locator("article > div > section");
@@ -586,7 +586,7 @@ test.each([1440, 768, 390].flatMap((width) => (["light", "dark"] as const).map((
     try {
       const form = addressForm(page);
       await form.waitFor();
-      expect(await page.getByRole("button", { name: "Zurück zum Kontakt", exact: true }).isVisible()).toBe(width < 768);
+      expect(await page.getByRole("button", { name: "Zurück zum Kontakt", exact: true }).isVisible()).toBe(width < 1024);
       const geometry = await form.evaluate((element) => {
         const style = getComputedStyle(element);
         const inputs = [...element.querySelectorAll("input")].map((input) => input.getBoundingClientRect().toJSON());
@@ -606,9 +606,9 @@ test.each([1440, 768, 390].flatMap((width) => (["light", "dark"] as const).map((
       expect(geometry.top).toBe("18px");
       expect(geometry.gap).toBe("22px");
       expect(geometry.controls.map((control) => control.height)).toEqual([38, 38, 38, 38, 38]);
-      expect(geometry.left).toBe(width < 768 ? "16px" : "28px");
+      expect(geometry.left).toBe(width < 1024 ? "16px" : "28px");
       expect(geometry.width).toBeLessThanOrEqual(760);
-      if (width >= 768) {
+      if (width >= 1024) {
         const row = page.locator("a[data-contact-row]");
         expect(await row.isVisible()).toBe(true);
         expect(await row.locator(".contacts-list__contact-points").isVisible()).toBe(false);
@@ -622,7 +622,7 @@ test.each([1440, 768, 390].flatMap((width) => (["light", "dark"] as const).map((
         expect(formBox!.x).toBeGreaterThanOrEqual(readerBox!.x);
         expect(listBox!.x + listBox!.width).toBeLessThanOrEqual(formBox!.x);
       }
-      if (width < 768) {
+      if (width < 1024) {
         expect(geometry.width).toBeLessThanOrEqual(width);
         expect(geometry.controls[0]!.left).toBeGreaterThanOrEqual(16);
         const panel = await page.locator('[data-workspace-main-region="contacts-reader"]').boundingBox();
@@ -650,12 +650,12 @@ test.each([1440, 768, 390])("reloading and closing an address editor restores th
     await page.waitForFunction(() => "clientHeight" in window);
     await page.bringToFront();
     await addressForm(page).waitFor({ state: "visible" });
-    if (width >= 768) {
+    if (width >= 1024) {
       const listBox = await page.locator("a[data-contact-row]").boundingBox();
       const formBox = await addressForm(page).boundingBox();
       expect(listBox!.x + listBox!.width).toBeLessThanOrEqual(formBox!.x);
     }
-    await page.getByRole("button", { name: width < 768 ? "Zurück zum Kontakt" : "Abbrechen", exact: true }).click();
+    await page.getByRole("button", { name: width < 1024 ? "Zurück zum Kontakt" : "Abbrechen", exact: true }).click();
     await page.getByRole("heading", { name: "Jana Berger", exact: true }).waitFor();
     expect(new URL(page.url()).searchParams.has("address")).toBe(false);
     const action = page.locator(`[data-contact-address-edit="${jana().addresses[0]!.id}"]`);

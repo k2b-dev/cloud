@@ -991,7 +991,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
 
 /** A `Menu hosted` as its host sees it (`hostedMenus`). */
 export type HostedMenu = {
-  /** The "…" in the page's head; under 48rem, where the host's bar shows, it has left the head. */
+  /** The "…" in the page's head; under 64rem, where the host's bar shows, it has left the head. */
   trigger: HTMLElement;
   /**
    * Opens the menu itself, with every entry as in the head (the head's folded buttons first, submenus, ticks, choices
@@ -1016,7 +1016,7 @@ const hostButton = () =>
   [...document.querySelectorAll<HTMLElement>("[data-k2-host-menu-button]")].find((button) => button.getClientRects().length > 0);
 
 /**
- * A hosted "…" that has the focus as it leaves the head (the window narrows under 48rem) hands it to the host's "…".
+ * A hosted "…" that has the focus as it leaves the head (the window narrows under 64rem) hands it to the host's "…".
  * The browser drops the focus of a button that stops showing, now or with its next frame: both ways are caught.
  */
 const handOnLeaving = (own: HTMLElement) => {

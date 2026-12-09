@@ -100,7 +100,7 @@ export type RichSelectProps = ValueFieldProps<string | null> & {
 
 /** Search and section headings appear from this many options. */
 export const RICH_SELECT_SEARCH_FROM = 8;
-const PHONE_QUERY = "(max-width: 47.999rem)";
+const PHONE_QUERY = "(max-width: 63.999rem)";
 const PLACEHOLDER_ROWS = 4;
 
 type Row = { kind: "heading"; id: string; label: string } | { kind: "item"; item: RichSelectItem; index: number };

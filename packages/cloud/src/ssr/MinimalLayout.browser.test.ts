@@ -181,7 +181,7 @@ const cards = {
 } as const;
 
 const measureCard = async (width: number, card: keyof typeof cards, surface: string, theme: "light" | "dark") => {
-  const tab = await browser.newPage({ viewport: { width, height: 664 }, isMobile: width < 768, hasTouch: width < 768 });
+  const tab = await browser.newPage({ viewport: { width, height: 664 }, isMobile: width < 1024, hasTouch: width < 1024 });
   try {
     const context = {
       get: (key: string) => (key === "page" ? {} : key === "runtime" ? { apps: [legalApp] } : undefined),
