@@ -523,10 +523,6 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       preview,
       latestMessageAt: minutesAgo(now, minutes),
       ...overrides,
-      // as the server: a row brings the people it is assigned to (#6133)
-      ...(overrides.assigneeUserIds?.length
-        ? { assignees: overrides.assigneeUserIds.flatMap((id) => people.filter((person) => person.id === id)) }
-        : {}),
       // the answer `?delivery=` adds is one more message of the first conversation
       ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
     }),
@@ -577,6 +573,12 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       data.eventsMode
         ? []
         : items,
+    // as the server: the page names the people its rows are assigned to (#6133)
+    listPeople: Object.fromEntries(
+      people
+        .filter((person) => items.some((item) => item.assigneeUserIds.includes(person.id)))
+        .map((person) => [person.id, { displayName: person.displayName }]),
+    ),
     nextListCursor: null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },

@@ -35,7 +35,6 @@ import type {
   MailActivityEvent,
   MailActivityPerson,
   MailAssignableUser,
-  MailCollaborator,
   MailDropAssignees,
 } from "./collaboration";
 import * as collaboration from "./collaboration";
@@ -103,11 +102,6 @@ export type MailListItem = {
   messageCount: number;
   workStatus: "needs_action" | "waiting" | "done" | null;
   assigneeUserIds: string[];
-  /**
-   * The people `assigneeUserIds` names, in its order, so a row names them without an open conversation (#6133). Left
-   * out when the row has none.
-   */
-  assignees?: MailCollaborator[];
   snoozedUntil: string | null;
   sourceFolderId: string | null;
   unreadFolderIds: string[];
@@ -242,6 +236,11 @@ export type MailboxPageData = {
   selectedConversationId: string | null;
   selectedMessageId: string | null;
   listItems: MailListItem[];
+  /**
+   * The people the rows are assigned to, once for the page, so a row names them with no conversation open (#6133); the
+   * browser joins the pages' people as it joins their rows.
+   */
+  listPeople: MailListPeople;
   listCursor: string | null;
   nextListCursor: string | null;
   listError: MailListError | null;
@@ -375,8 +374,15 @@ const conversationToListItem = (conversation: ConversationSummary): MailListItem
 /** Why the list could not load. Codes stay untranslated; the list shows a localized, actionable message. */
 export type MailListError = "invalid_search" | "search_failed" | "load_failed";
 
+/** A person a list's rows are assigned to, with only what a row shows of them. */
+export type MailListPerson = { displayName: string; avatarHash?: string };
+/** The people a list page's rows are assigned to, once per page, by ID (`MailListItem.assigneeUserIds`). */
+export type MailListPeople = Record<string, MailListPerson>;
+
 type MailListPage = {
   items: MailListItem[];
+  /** Left out where the page holds no rows of its own (an invalid search, Drafts, the Outbox, Events). */
+  people?: MailListPeople;
   nextCursor: string | null;
   error: MailListError | null;
   /** The list leaves out done and snoozed conversations (`mailListingOpenOnly`). */
@@ -428,30 +434,25 @@ const namesOnlyItsSender = (item: MailListItem, participants: MailConversationPa
 /** The page's local tags, participants and image attachments, read for the chosen rows only. */
 /**
  * The people and service accounts a page's rows are assigned to, named as a conversation's collaboration names its
- * assignees (`loadCollaboration` in collaboration.ts), so a row names them with no conversation open (#6133). It takes
- * only rows the list already read with the person's access, never bare IDs, and reads all of them in one statement; a
- * page without assignees reads nothing. An ID that names no one any more is left out.
+ * assignees (`loadCollaboration` in collaboration.ts), so a row names them with no conversation open (#6133). Once per
+ * page, with only what a row shows. It takes only rows the list already read with the person's access, never bare IDs,
+ * and reads all of them in one statement; a page without assignees reads nothing. An ID that names no one any more is
+ * left out.
  */
-const loadRowAssignees = async (rows: readonly MailListItem[]): Promise<Map<string, MailCollaborator>> => {
+const loadRowAssignees = async (rows: readonly MailListItem[]): Promise<MailListPeople> => {
   const ids = [...new Set(rows.flatMap((row) => row.assigneeUserIds))];
-  if (ids.length === 0) return new Map();
-  const people = await sql<MailCollaborator[]>`
-    SELECT
-      p.id,
-      COALESCE(u.uid, account.name) AS uid,
-      COALESCE(NULLIF(u.display_name, ''), u.uid, account.name) AS "displayName",
-      u.avatar_hash AS "avatarHash",
-      CASE WHEN account.id IS NULL THEN NULL ELSE 'service_account' END AS type,
-      account.kind AS "serviceAccountKind"
+  if (ids.length === 0) return {};
+  const people = await sql<{ id: string; display_name: string; avatar_hash: string | null }[]>`
+    SELECT p.id, COALESCE(NULLIF(u.display_name, ''), u.uid, account.name) AS display_name, u.avatar_hash
     FROM jsonb_array_elements_text(${ids}::jsonb) AS p(id)
     LEFT JOIN auth.users u ON u.id = p.id::uuid
     LEFT JOIN auth.service_accounts account ON account.id = p.id::uuid
     WHERE u.id IS NOT NULL OR account.id IS NOT NULL
   `;
-  return new Map(
-    people.map(({ type, serviceAccountKind, ...person }) => [
+  return Object.fromEntries(
+    people.map((person) => [
       person.id,
-      type ? { ...person, type, ...(serviceAccountKind ? { serviceAccountKind } : {}) } : person,
+      { displayName: person.display_name, ...(person.avatar_hash ? { avatarHash: person.avatar_hash } : {}) },
     ]),
   );
 };
@@ -480,13 +481,12 @@ const attachRowDetails = async (
     error: null,
     nextCursor,
     ...rule,
+    people: assignees,
     items: items.map((item) => {
       const written = item.selectionKind === "conversation" && item.conversationId ? participants.data.get(item.conversationId) : undefined;
       const shown = images.get(item.id);
-      const named = item.assigneeUserIds.flatMap((id) => assignees.get(id) ?? []);
       return {
         ...item,
-        ...(named.length ? { assignees: named } : {}),
         ...(shown
           ? {
               imageAttachments: shown.imageAttachments,
@@ -923,6 +923,7 @@ export type MailboxListView = Pick<
   | "query"
   | "search"
   | "listItems"
+  | "listPeople"
   | "listCursor"
   | "nextListCursor"
   | "listError"
@@ -1084,6 +1085,7 @@ const buildMailboxListView = async (
     query,
     search: params.publicSearch,
     listItems: list.items,
+    listPeople: ("people" in list && list.people) || {},
     listCursor,
     nextListCursor: list.nextCursor,
     listError: list.error,

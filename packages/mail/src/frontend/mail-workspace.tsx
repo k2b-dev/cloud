@@ -820,6 +820,7 @@ export function createMailboxController(props: MailboxControllerProps) {
         next = {
           ...next,
           listItems: merged.items,
+          listPeople: { ...next.listPeople, ...reconciled.listPeople },
           nextListCursor: merged.nextCursor,
           listError: reconciled.listError,
           // The last page names the done conversations the whole list leaves out.
@@ -1496,13 +1497,14 @@ export function createMailboxController(props: MailboxControllerProps) {
   // Who is responsible only matters where more than one person can be assigned.
   const sharedMailbox = () =>
     data.assignableUsers.length > 1 || (data.dropAssignees?.people.length ?? 0) > 1 || (data.dropAssignees?.more ?? false);
-  // Whom the reader already sees named: the mailbox's assignable people (loaded with an open conversation), the assignees
-  // each row brought with its page, and those an assignment or the open conversation named, so a row names its
+  // Whom the reader already sees named: the mailbox's assignable people (loaded with an open conversation), the people
+  // the list's pages are assigned to, and those an assignment or the open conversation named, so a row names its
   // assignees with no conversation open too (#6133).
   const [assignedPeople, setAssignedPeople] = createSignal<ReadonlyMap<string, MailCollaborator>>(new Map());
   const knownPeople = createMemo(() => {
     const people = new Map<string, Pick<MailCollaborator, "id" | "displayName" | "avatarHash">>(assignedPeople());
-    for (const item of data.listItems) for (const person of item.assignees ?? []) people.set(person.id, person);
+    for (const [id, person] of Object.entries(data.listPeople ?? {}))
+      people.set(id, { id, displayName: person.displayName, avatarHash: person.avatarHash ?? null });
     for (const person of data.collaborationState?.assignees ?? []) people.set(person.id, person);
     for (const user of data.assignableUsers) people.set(user.id, user);
     return people;

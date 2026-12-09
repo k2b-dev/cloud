@@ -285,12 +285,11 @@ suite("large mailbox fixture persistence", () => {
           if (!result.ok) throw new Error(result.error.message);
           expect(result.data.listItems).toHaveLength(50);
           expect(result.data.listError).toBeNull();
-          // each row names its assignees itself, in their order, so no open conversation is needed for them (#6133)
-          expect(result.data.listItems.some((item) => item.assigneeUserIds.length > 0)).toBe(true);
-          for (const item of result.data.listItems) {
-            expect(item.assignees?.map((person) => person.id) ?? []).toEqual(item.assigneeUserIds);
-            for (const person of item.assignees ?? []) expect(person.displayName).not.toBe("");
-          }
+          // the page names every person its rows are assigned to, once, so no open conversation is needed for them (#6133)
+          const assigned = new Set(result.data.listItems.flatMap((item) => item.assigneeUserIds));
+          expect(assigned.size).toBeGreaterThan(0);
+          expect(new Set(Object.keys(result.data.listPeople))).toEqual(assigned);
+          for (const person of Object.values(result.data.listPeople)) expect(person.displayName).not.toBe("");
         });
 
         // Includes folder resolution, authorization and the complete 50-row list projection.
