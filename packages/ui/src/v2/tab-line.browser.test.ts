@@ -25,7 +25,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, which: Case, run: (page: Page) => Promise<void>) => {
+/**
+ * A window of `width` px, its workspace `host` px wide (by default the whole window): in a desktop window a column beside
+ * the workspace (the panel) takes the rest, so a narrow workspace keeps the desktop's form.
+ */
+const withPage = async (width: number, which: Case, run: (page: Page) => Promise<void>, host = width) => {
   const page = await browser.newPage({ viewport: { width, height: 700 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -35,7 +39,7 @@ const withPage = async (width: number, which: Case, run: (page: Page) => Promise
       if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+        body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0 ${width - host}px 0 0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
       });
     });
     await page.goto("http://tab-line.test/");
@@ -275,46 +279,61 @@ const wholeLinkedFact = (width: number, which: "stated" | "statedLink") =>
   });
 
 /** What stands above the list stays while the list switches; each switch round-trips to the start. */
-const switchesStay = (width: number) =>
-  withPage(width, "live", async (page) => {
-    const start = await aboveList(page);
-    expect(start.end.length).toBeGreaterThan(0);
-    const switches: [string, Partial<LiveState>, (keyof AboveList)[]][] = [
-      ["a selection", { selecting: true }, ["tabs", "end", "list"]],
-      // the set filters take a row of their own under the head: only the list moves down
-      ["a filter", { filtered: true }, ["tabs", "end"]],
-      ["loading", { loading: true }, ["tabs", "end", "list"]],
-      ["a count that gains a digit", { count: 10 }, ["end", "list"]],
-    ];
-    for (const [name, next, stays] of switches) {
-      const now = await switched(page, next);
-      for (const part of stays) expect({ switch: name, [part]: now[part] }).toEqual({ switch: name, [part]: start[part] });
-      expect(await switched(page, { selecting: false, filtered: false, loading: false, count: 9 })).toEqual(start);
-    }
-  });
+const switchesStay = (width: number, host = width) =>
+  withPage(
+    width,
+    "live",
+    async (page) => {
+      const start = await aboveList(page);
+      expect(start.end.length).toBeGreaterThan(0);
+      const switches: [string, Partial<LiveState>, (keyof AboveList)[]][] = [
+        ["a selection", { selecting: true }, ["tabs", "end", "list"]],
+        // the set filters take a row of their own under the head: only the list moves down
+        ["a filter", { filtered: true }, ["tabs", "end"]],
+        ["loading", { loading: true }, ["tabs", "end", "list"]],
+        ["a count that gains a digit", { count: 10 }, ["end", "list"]],
+      ];
+      for (const [name, next, stays] of switches) {
+        const now = await switched(page, next);
+        for (const part of stays) expect({ switch: name, [part]: now[part] }).toEqual({ switch: name, [part]: start[part] });
+        expect(await switched(page, { selecting: false, filtered: false, loading: false, count: 9 })).toEqual(start);
+      }
+    },
+    host,
+  );
 
 /** #5898: the selection takes the quiet toolbar's place in the head's one row (48 px) and moves nothing above the list. */
-const selectionJoins = (width: number, which: "live" | "split" = "live") =>
-  withPage(width, which, async (page) => {
-    const start = await aboveList(page);
-    const head = () =>
-      page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
-    const height = await head();
-    expect(await switched(page, { selecting: true })).toEqual(start);
-    expect(await head()).toBe(height);
-    // the quiet head's 48 px (`--k2-h-block`), its line within
-    if (width >= textEdge.phoneBelow) expect(height).toBe(48);
-  });
+const selectionJoins = (width: number, which: "live" | "split" = "live", host = width) =>
+  withPage(
+    width,
+    which,
+    async (page) => {
+      const start = await aboveList(page);
+      const head = () =>
+        page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
+      const height = await head();
+      expect(await switched(page, { selecting: true })).toEqual(start);
+      expect(await head()).toBe(height);
+      // the quiet head's 48 px (`--k2-h-block`), its line within
+      if (width >= textEdge.phoneBelow) expect(height).toBe(48);
+    },
+    host,
+  );
 
-// Panes between the phone and 1080 px (the window is the pane and its two edge lines): the quiet head is one row there
-// too, so a selection takes its place without a second row.
+/** The desktop window that holds a workspace of `host` px: the host itself, or the narrowest desktop with a column beside it. */
+const desktop = (host: number) => Math.max(textEdge.phoneBelow, host);
+
+// Panes between the phone and 1080 px in a desktop window (the workspace is the pane and its two edge lines): the quiet
+// head is one row there too, so a selection takes its place without a second row.
 describe.each([768, 900, 1079])("%i px of pane", (pane) => {
-  test("live: a selection, a filter, loading and a count leave what stands above the list in place", () => switchesStay(pane + 2));
-  test("live: a selection that joins the head's row moves nothing above the list", () => selectionJoins(pane + 2));
+  test("live: a selection, a filter, loading and a count leave what stands above the list in place", () =>
+    switchesStay(desktop(pane + 2), pane + 2));
+  test("live: a selection that joins the head's row moves nothing above the list", () =>
+    selectionJoins(desktop(pane + 2), "live", pane + 2));
 });
 
 // The quiet head is one row by the window, not by the pane, so a selection joins it there too: a list beside the room
-// of its detail, in a pane narrower than 768 px of a wide window, with an end and without one (`splitBare`). Where the
+// of its detail, in a pane narrower than 768 px of a desktop window, with an end and without one (`splitBare`). Where the
 // quiet toolbar's place holds the selection (a window of 1440 px, 719 px of pane) nothing moves. In a narrower pane the
 // start gives way, its other tabs into "Mehr", as beside the quiet toolbar: the toolbar in the row keeps its least
 // (`--k2-quiet-least`, which the head's fold writes for a quiet toolbar and for a selection, with an end or without),
@@ -411,37 +430,42 @@ const apart = (frame: Frame) => {
  * the toolbar its row, and the start, the toolbar and the end stand apart within the bar; once the selection ended,
  * all is as it was, `--k2-quiet-least` too.
  */
-const splitSelects = (width: number, which: "split" | "splitBare" | "splitQuick", room: "fits" | "gives way" | "own row") =>
-  withPage(width, which, async (page) => {
-    expect(await paneWidth(page)).toBeLessThan(768);
-    const start = await aboveList(page);
-    const before = await least(page);
-    const [quiet] = await frames(page, {});
-    // the head's one row (48 px) and its line in every case: the toolbar in it or in the status row under its line
-    expect({ height: quiet!.height, row: quiet!.row, least: before !== "" }).toEqual({
-      height: 48,
-      row: room !== "own row",
-      least: room !== "own row",
-    });
-    const same = (frame: Frame) => [frame.height, frame.list, frame.row];
-    for (const frame of await frames(page, { selecting: true })) {
-      expect({ selecting: same(frame) }).toEqual({ selecting: [quiet!.height, start.list, quiet!.row] });
-      expect({ selecting: apart(frame), frame }).toEqual({ selecting: { ordered: true, toolbar: true }, frame });
-    }
-    await settled(page);
-    const now = await aboveList(page);
-    if (room === "gives way") expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
-    else expect(now).toEqual(start);
-    // the open tab stays where it stood (RV5921b: with a quick filter at 1024 px it moved from 156 to 21)
-    if (which === "splitQuick") expect(now.open).toEqual(start.open);
-    for (const frame of await frames(page, { selecting: false })) {
-      expect({ cleared: same(frame) }).toEqual({ cleared: [quiet!.height, start.list, quiet!.row] });
-      expect({ cleared: apart(frame), frame }).toEqual({ cleared: { ordered: true, toolbar: true }, frame });
-    }
-    await settled(page);
-    expect(await aboveList(page)).toEqual(start);
-    expect(await least(page)).toBe(before);
-  });
+const splitSelects = (host: number, which: "split" | "splitBare" | "splitQuick", room: "fits" | "gives way" | "own row") =>
+  withPage(
+    desktop(host),
+    which,
+    async (page) => {
+      expect(await paneWidth(page)).toBeLessThan(768);
+      const start = await aboveList(page);
+      const before = await least(page);
+      const [quiet] = await frames(page, {});
+      // the head's one row (48 px) and its line in every case: the toolbar in it or in the status row under its line
+      expect({ height: quiet!.height, row: quiet!.row, least: before !== "" }).toEqual({
+        height: 48,
+        row: room !== "own row",
+        least: room !== "own row",
+      });
+      const same = (frame: Frame) => [frame.height, frame.list, frame.row];
+      for (const frame of await frames(page, { selecting: true })) {
+        expect({ selecting: same(frame) }).toEqual({ selecting: [quiet!.height, start.list, quiet!.row] });
+        expect({ selecting: apart(frame), frame }).toEqual({ selecting: { ordered: true, toolbar: true }, frame });
+      }
+      await settled(page);
+      const now = await aboveList(page);
+      if (room === "gives way") expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
+      else expect(now).toEqual(start);
+      // the open tab stays where it stood (RV5921b: with a quick filter at 1024 px it moved from 156 to 21)
+      if (which === "splitQuick") expect(now.open).toEqual(start.open);
+      for (const frame of await frames(page, { selecting: false })) {
+        expect({ cleared: same(frame) }).toEqual({ cleared: [quiet!.height, start.list, quiet!.row] });
+        expect({ cleared: apart(frame), frame }).toEqual({ cleared: { ordered: true, toolbar: true }, frame });
+      }
+      await settled(page);
+      expect(await aboveList(page)).toEqual(start);
+      expect(await least(page)).toBe(before);
+    },
+    host,
+  );
 
 describe.each([
   [1440, "split", "fits"],
@@ -452,7 +476,8 @@ describe.each([
   [1440, "splitQuick", "fits"],
   [1024, "splitQuick", "gives way"],
   [962, "splitQuick", "own row"],
-  // the boundary, panes of 480, 479.5 and 479 px: a pane of a fraction under 480 px is narrow too (RV5897j)
+  // the boundary, panes of 480, 479.5 and 479 px: a pane of a fraction under 480 px is narrow too (RV5897j); a workspace
+  // narrower than 1024 px stands in a desktop window of 1024 px beside a column of its own (the panel)
   [963, "split", "gives way"],
   [963, "splitBare", "gives way"],
   [962, "split", "own row"],
@@ -465,21 +490,26 @@ describe.each([
   [800, "splitBare", "own row"],
   [768, "split", "own row"],
   [768, "splitBare", "own row"],
-] as const)("%i px beside a detail, %s", (width, which, room) => {
+] as const)("a workspace of %i px beside a detail, %s", (host, which, room) => {
   const boundary: Record<number, number> = { 961: 479, 962: 479.5, 963: 480 };
-  if (boundary[width] !== undefined)
-    test(`the pane is ${boundary[width]} px`, () =>
-      withPage(width, which, async (page) => expect(await paneWidth(page)).toBe(boundary[width]!)));
+  if (boundary[host] !== undefined)
+    test(`the pane is ${boundary[host]} px`, () =>
+      withPage(desktop(host), which, async (page) => expect(await paneWidth(page)).toBe(boundary[host]!), host));
   test("the quiet toolbar stands apart from the start and the end, in their row from a pane of 480 px", () =>
-    withPage(width, which, async (page) => {
-      expect((await least(page)) !== "").toBe(room !== "own row");
-      for (const frame of await frames(page, {})) {
-        expect({ row: frame.row, height: frame.height }).toEqual({ row: room !== "own row", height: 48 });
-        expect({ apart: apart(frame), frame }).toEqual({ apart: { ordered: true, toolbar: true }, frame });
-      }
-    }));
+    withPage(
+      desktop(host),
+      which,
+      async (page) => {
+        expect((await least(page)) !== "").toBe(room !== "own row");
+        for (const frame of await frames(page, {})) {
+          expect({ row: frame.row, height: frame.height }).toEqual({ row: room !== "own row", height: 48 });
+          expect({ apart: apart(frame), frame }).toEqual({ apart: { ordered: true, toolbar: true }, frame });
+        }
+      },
+      host,
+    ));
   test("a selection starts and ends without a frame that moves the head or the list or lays one part over another", () =>
-    splitSelects(width, which, room));
+    splitSelects(host, which, room));
 });
 
 // The boundary: a window of 1082 px gives the fixture's pane 1080 px (its two edge lines), where a StatusRow joins the

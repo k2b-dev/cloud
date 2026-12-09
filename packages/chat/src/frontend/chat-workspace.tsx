@@ -2338,7 +2338,7 @@ export function ChatWorkspaceView(
     window.addEventListener("storage", storageChanged);
     onCleanup(() => window.removeEventListener("storage", storageChanged));
     setListPredecessor(listDepth() > 0);
-    phone = window.matchMedia("(max-width: 47.999rem)");
+    phone = window.matchMedia("(max-width: 63.999rem)");
     const live = createChatStore({
       viewerId: props.viewerId,
       cursor: props.cursor,

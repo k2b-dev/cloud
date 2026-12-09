@@ -203,7 +203,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
               iconText: textLeft(".k2-list > .k2-row .k2-row-title") - list.left,
               // flow text in a band of the reader on a wide screen; the lead of the status row on the phone
               bandText:
-                window.innerWidth >= 768
+                window.innerWidth >= 1024
                   ? textLeft(".k2-band[data-tone] > .k2-text") - document.querySelector(".k2-band[data-tone]")!.getBoundingClientRect().left
                   : document.querySelector('[data-k2-part="StatusRow"] .k2-mark')!.getBoundingClientRect().left -
                     document.querySelector('[data-k2-part="StatusRow"]')!.getBoundingClientRect().left,
@@ -312,7 +312,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
   // is never cut, it takes a second line and the head grows; on a wide screen it stays one line in a head of 52 px.
   for (const width of [390, 1440])
     test(
-      `${width} px: the title of an open entry ${width < 768 ? "wraps beside the actions instead of being cut" : "stays one line"}`,
+      `${width} px: the title of an open entry ${width < 1024 ? "wraps beside the actions instead of being cut" : "stays one line"}`,
       async () => {
         const page = await open("layout", { width });
         try {

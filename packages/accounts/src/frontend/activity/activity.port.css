@@ -175,7 +175,7 @@ a.acp-row:hover {
 }
 
 /* ── the phone: the sentence wraps, the code leaves, the time stays at the end ── */
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   /* the quick filters take the line under the filter button, so neither is cut */
   .acp-tool {
     flex-wrap: wrap;

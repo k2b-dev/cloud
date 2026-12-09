@@ -147,7 +147,7 @@
 }
 /* on the phone the details are a sheet over the note with its grip above the head (Pane phone="sheet", #4915): the
    head's close x stays, it is the sheet's way out */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .nb-dhead {
     padding: 20px 8px 14px var(--k2-edge);
   }
@@ -646,7 +646,7 @@
 .nb-details .nb-phone {
   display: none;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .nb-details.nb-desk {
     display: none;
   }

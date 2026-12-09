@@ -175,7 +175,7 @@ for (const { width, which, extra, pane } of cases)
           // showed "Liste" alone beside an item, the open "Tabelle" cut, and then jumped to "Tabelle · Mehr +3")
           expect({ side, open: head.open, tabs: head.tabs }).toMatchObject({ side, open: true });
           // on the phone the floating button stands for the primary (`floats`)
-          if (width >= 768) expect(head.shown.some((name) => name.includes("Neue Aufgabe"))).toBe(true);
+          if (width >= 1024) expect(head.shown.some((name) => name.includes("Neue Aufgabe"))).toBe(true);
         }
         expect(live.current).toBe(true);
         // one "Filter" in sight on every width (W3: two side by side at 390); beside an item in a pane of 400 px it

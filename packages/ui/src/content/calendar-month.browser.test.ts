@@ -116,12 +116,12 @@ const pinPageClock = (at: number) => {
   }
   globalThis.Date = PinnedDate as DateConstructor;
 };
-const open = async (motion: "reduce" | "no-preference" = "reduce", tablet = false) => {
+const open = async (motion: "reduce" | "no-preference" = "reduce", touch = false) => {
   const page = await browser.newPage({
-    viewport: tablet ? { width: 820, height: 1180 } : { width: 1280, height: 800 },
+    viewport: touch ? { width: 1024, height: 768 } : { width: 1280, height: 800 },
     // Chromium's mobile mode scrolls like a touch device; WebKit has no such mode.
-    isMobile: tablet && browserName === "chromium",
-    hasTouch: tablet,
+    isMobile: touch && browserName === "chromium",
+    hasTouch: touch,
     timezoneId: "Europe/Berlin",
     reducedMotion: motion,
   });
@@ -327,7 +327,7 @@ describe(`continuous month in ${browserName}`, () => {
       await page.close();
     }
   }, 30_000);
-  test("a step keeps gliding on a touch tablet while weeks load below it", async () => {
+  test("a step keeps gliding on a 1024 px touch screen while weeks load below it", async () => {
     const page = await open("no-preference", true);
     try {
       // The reader's own scroll near the last weeks asks for more; they arrive while the step glides.
@@ -490,7 +490,7 @@ const crowdedScript = await crowdedBuild.outputs[0]!.text();
 describe(`crowded month in ${browserName}`, () => {
   for (const viewport of [
     { width: 1440, height: 900 },
-    { width: 820, height: 1180 },
+    { width: 1024, height: 768 },
     { width: 390, height: 844 },
   ]) {
     test(`a day with nine entries keeps its row's height at ${viewport.width} px and counts what does not fit`, async () => {

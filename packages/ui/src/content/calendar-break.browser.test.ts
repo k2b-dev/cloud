@@ -40,7 +40,7 @@ afterAll(async () => {
 });
 
 const open = async (view: "week" | "day", width: number, height: number, empty: boolean, dir: "ltr" | "rtl" = "ltr"): Promise<Page> => {
-  const touch = width < 768;
+  const touch = width < 1024;
   const page = await browser.newPage({
     viewport: { width, height },
     hasTouch: touch,

@@ -25,7 +25,7 @@ afterAll(async () => {
 
 /** The selection in a column of `column` px, in a window of `width` px (a phone below 768). */
 const withPage = async (width: number, column: number, run: (page: Page) => Promise<void>) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(2000);

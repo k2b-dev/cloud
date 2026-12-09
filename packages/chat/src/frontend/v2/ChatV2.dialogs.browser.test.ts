@@ -327,7 +327,7 @@ for (const [width, height] of [
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
       };
       // edit a message
-      if (width < 768) {
+      if (width < 1024) {
         await holdMessage(page, "The delivery comes");
         await page.getByRole("menuitem", { name: "Edit message", exact: true }).click();
       } else await messageMenu(page, "The delivery comes", "Edit message");

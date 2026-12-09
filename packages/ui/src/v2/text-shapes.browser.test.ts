@@ -75,7 +75,7 @@ for (const width of [1440, 390])
       expect(heads[0]).toEqual({ height: heights.status, whole: true, lines: 1, inside: true });
       expect(heads[1]!.whole).toBe(true);
       expect(heads[1]!.inside).toBe(true);
-      if (width < 768) {
+      if (width < 1024) {
         expect(heads[1]!.lines).toBeGreaterThan(1);
         expect(heads[1]!.height).toBeGreaterThan(heights.status);
       }
@@ -102,7 +102,7 @@ for (const width of [1440, 390])
           cut: text.scrollWidth > text.clientWidth + 1,
         };
       });
-      expect(note).toEqual({ besideSign: true, insideColumn: true, wraps: width < 768, cut: false });
+      expect(note).toEqual({ besideSign: true, insideColumn: true, wraps: width < 1024, cut: false });
     });
   });
 

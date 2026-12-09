@@ -534,7 +534,7 @@
   display: none;
 }
 /* the phone, by the viewport as the calendar's own phone rules: a desktop pane beside an open item keeps the grid */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .sp-cal[data-view="month"] > .sp-cal-main,
   .sp-cal[data-view="week"] > .sp-cal-main {
     flex: none;

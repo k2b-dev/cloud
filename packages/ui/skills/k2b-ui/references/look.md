@@ -501,7 +501,7 @@ stacked one under the other.
   tint, its facts follow rule 5.
 - An open object is the page, with its way back.
 
-Between 768 and 1280 px, while navigation is a drawer or collapsed, creating
+Between 1024 and 1280 px, while navigation is a drawer or collapsed, creating
 stays reachable in the existing head row, without a second toolbar:
 `Workspace primary` stands as an icon button right after the drawer's
 button there, as in the sidebar's name row. Draw it so in a mockup.

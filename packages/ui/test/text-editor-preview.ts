@@ -23,7 +23,7 @@ const server = Bun.serve({
       return new Response(Bun.file(new URL(`../dist/${name}`, import.meta.url)));
     }
     return new Response(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/global.css"><style>body{margin:0}.fixture{max-width:1000px;margin:24px auto;padding:20px 32px;background:var(--k2b-surface);border-radius:16px;min-height:750px}h1{font-size:18px}#root{max-width:760px}@media(max-width:767px){.fixture{margin:0;padding:16px;border-radius:0}}</style></head><body class="k2b-ui"><main class="fixture"><h1>Re: Angebot Visitenkarten 2026</h1><div id="root"></div></main><script src="/editor.js"></script></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/assets/global.css"><style>body{margin:0}.fixture{max-width:1000px;margin:24px auto;padding:20px 32px;background:var(--k2b-surface);border-radius:16px;min-height:750px}h1{font-size:18px}#root{max-width:760px}@media(max-width:1023px){.fixture{margin:0;padding:16px;border-radius:0}}</style></head><body class="k2b-ui"><main class="fixture"><h1>Re: Angebot Visitenkarten 2026</h1><div id="root"></div></main><script src="/editor.js"></script></body></html>`,
       { headers: { "content-type": "text/html" } },
     );
   },

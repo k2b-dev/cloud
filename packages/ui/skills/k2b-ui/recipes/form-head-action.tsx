@@ -1,7 +1,7 @@
 // Recipe: a form whose main action stands in the page's head on a wide screen and in the fixed foot on the phone. On a
 // wide screen "Speichern" stays at the top right whatever scrolls (`Button wideOnly`); on the phone the head has no
 // room for it, so the pane's foot holds it at the bottom of the window (`Pane footPhoneOnly footFixed`). Each width shows the
-// action once, and the stylesheet chooses, so nothing moves when the page comes alive or the window crosses 768 px.
+// action once, and the stylesheet chooses, so nothing moves when the page comes alive or the window crosses 1024 px.
 import { Band, Bar, Button, Field, Input, Pane, Select, Text, Workspace } from "@k2b/ui/v2";
 
 type Props = { saving?: boolean };

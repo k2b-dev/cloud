@@ -56,9 +56,9 @@ function ConversationThread(props: { composer: JSX.Element; replies: readonly st
           .chat-recipe { display:flex; flex-direction:column; min-height:0; height:100%; }
           .chat-recipe .thread-head { flex:none; }
           .chat-recipe .thread-head .k2-bar { height:56px; padding-inline:var(--k2-edge); }
-          @media (max-width:767px) { .chat-recipe .thread-head .k2-bar { height:44px; } }
+          @media (max-width:1023px) { .chat-recipe .thread-head .k2-bar { height:44px; } }
           /* the way back only where the list is not beside the thread */
-          @media (min-width:768px) { .chat-recipe .thread-head [href="/chat"] { display:none; } }
+          @media (min-width:1024px) { .chat-recipe .thread-head [href="/chat"] { display:none; } }
           .chat-recipe .history { display:flex; flex-direction:column-reverse; flex:1; min-height:0; overflow:auto; overflow-anchor:none; }
           .chat-recipe .entries { flex:none; display:grid; gap:12px; padding:16px var(--k2-edge); }
           .chat-recipe .message { display:flex; align-items:flex-start; gap:8px; }

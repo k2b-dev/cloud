@@ -183,7 +183,8 @@ test(`a deed with the focus that the line folds hands it to the line's "…", an
     middle,
     async (page) => {
       // a width where the line, of one line beside its facts, folds a deed that the head, whose name takes two lines
-      // before a deed folds, still shows (the other way round no longer happens: the line folds first)
+      // before a deed folds, still shows (the other way round no longer happens: the line folds first); the window stays
+      // a desktop's and a column beside the head's room (the panel) takes the rest
       const folded = (selector: string) =>
         page.evaluate(
           (selector) =>
@@ -200,7 +201,9 @@ test(`a deed with the focus that the line folds hands it to the line's "…", an
       let width = 1440;
       while (width > 800 && ((await folded(".k2-ohead-line")).length === 0 || (await folded(".k2-ohead-top")).length > 0)) {
         width -= 16;
-        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate((beside) => {
+          document.getElementById("root")!.style.right = `${beside}px`;
+        }, 1440 - width);
         await settled(page);
       }
       const [held = ""] = await folded(".k2-ohead-line");
@@ -568,7 +571,7 @@ for (const width of [1440, 390])
         const name = await wrapped(page);
         expect({ text: name.text, cut: name.cut, seen: await seen(page) }).toEqual({ text: longest, cut: false, seen: before! });
         // more lines than it kept before it wrapped: one on desktop, two on the phone
-        expect(name.lines).toBeGreaterThan(width < 768 ? 2 : 1);
+        expect(name.lines).toBeGreaterThan(width < 1024 ? 2 : 1);
       },
       {
         prepaint: true,

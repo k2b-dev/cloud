@@ -96,7 +96,7 @@ const Parts = (props: {
       aside.append(body);
       // the drawer closed because its button left: the focus it held goes to the column's current entry where the
       // window grew, or to the host's own button for the navigation where the host's bar took it (a hosted workspace
-      // under 48rem, `data-k2-host-navigation-button`)
+      // under 64rem, `data-k2-host-navigation-button`)
       if (!refocus) return;
       refocus = false;
       requestAnimationFrame(() => {
@@ -112,7 +112,7 @@ const Parts = (props: {
 
   // When the window grows while the drawer is open, the sidebar is a column again and the drawer closes. Its button is
   // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there. Where a
-  // host's bar takes the navigation instead (a hosted workspace under 48rem), it goes to the host's button for it.
+  // host's bar takes the navigation instead (a hosted workspace under 64rem), it goes to the host's button for it.
   // The same holds for a context column's drawer: where its split no longer stacks it, its button is gone, and the
   // column stands beside again.
   const sizes = new ResizeObserver(() => {

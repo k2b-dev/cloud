@@ -463,7 +463,7 @@ button.fp-row-face:focus-visible {
 
 
 /* ── the phone (the mockup's 390 frame): the head's action wraps under it, across the column ── */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .fp-head {
     flex-wrap: wrap;
   }

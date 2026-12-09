@@ -877,8 +877,8 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
     }
     syncDetailRequestControls();
   };
-  const phone = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 47.999rem)") : null;
-  const wide = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 48rem)") : null;
+  const phone = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 63.999rem)") : null;
+  const wide = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 64rem)") : null;
   const detailSelector = ".k2b-app-workspace__detail";
   const grabberSelector = ".k2b-app-workspace__detail-grabber";
   type RememberedItem = {

@@ -60,7 +60,7 @@ const measure = (page: Page) =>
   });
 
 test("the resting line is one line of 54 px without a foot; the placeholder fills the room up to the ways", async () => {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const page = await browser.newPage({ viewport: { width: 1024, height: 700 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
@@ -90,7 +90,7 @@ test("the resting line is one line of 54 px without a foot; the placeholder fill
 });
 
 test("keyboard: Tab reaches the placeholder, then the ways; Enter on the placeholder starts writing", async () => {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const page = await browser.newPage({ viewport: { width: 1024, height: 700 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {

@@ -58,7 +58,7 @@ const deeds = (page: Page) =>
         return {
           inHead: head.contains(button),
           // from the name's edge (on the phone, from the sign's: v2.css puts what follows the name under the sign)
-          edge: Math.round(box.left - (window.innerWidth < 768 ? head.querySelector(".k2-mk")!.getBoundingClientRect().left : name.left)),
+          edge: Math.round(box.left - (window.innerWidth < 1024 ? head.querySelector(".k2-mk")!.getBoundingClientRect().left : name.left)),
           gap: Math.round(box.top - facts.bottom),
           words: !!words && words.getClientRects().length > 0 && words.getBoundingClientRect().width > 20,
         };
@@ -88,7 +88,7 @@ const scroll = (page: Page, top: number) =>
   }, top);
 
 for (const width of [1440, 390]) {
-  const gap = width < 768 ? 14 : 16;
+  const gap = width < 1024 ? 14 : 16;
 
   test(`${width} px: the deed stands once with its words under the facts, at the name's edge`, async () => {
     const { page, errors } = await open(width);
@@ -105,7 +105,7 @@ for (const width of [1440, 390]) {
     const { page, errors } = await open(width, { name: LONG });
     try {
       expect(await deeds(page)).toEqual([{ inHead: true, edge: 0, gap, words: true }]);
-      if (width < 768) {
+      if (width < 1024) {
         // the phone shows the head's own deeds as symbols, so two fit beside the wrapped name and none fold
         expect(await page.locator(".k2-ohead-top .k2-btn[aria-label='Weitere Aktionen']:visible").count()).toBe(0);
         return;

@@ -240,7 +240,7 @@ const watchTwin = () => {
     if (event.target === twin && twin.getClientRects().length > 0) twin = undefined;
   });
   // after the layout of a new width; a bar's own fold pass checks too (`fold`)
-  matchMedia("not all and (min-width: 768px)").addEventListener("change", () => requestAnimationFrame(handTwin));
+  matchMedia("not all and (min-width: 1024px)").addEventListener("change", () => requestAnimationFrame(handTwin));
 };
 
 /**

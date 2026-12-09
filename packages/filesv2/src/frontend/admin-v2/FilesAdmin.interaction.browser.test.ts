@@ -316,7 +316,7 @@ test.each([1440, 390])(
       expect(textShape.width).toBeLessThanOrEqual(textShape.available + 1);
       expect(textShape.cells.every((cell) => cell.fits)).toBe(true);
       // The port keeps date, size and comment on one text line; on the phone a row takes two (comment over author).
-      expect(textShape.cells.every((cell) => cell.height <= (width < 768 ? 37 : 21))).toBe(true);
+      expect(textShape.cells.every((cell) => cell.height <= (width < 1024 ? 37 : 21))).toBe(true);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
@@ -689,7 +689,7 @@ test.each([1440, 390])(
       expect(path).toBe(
         "homes/mira.sommer/Projekte/Kundenprojekte_2026_Nord/Kueche_Lindqvist_Umbau_Erdgeschoss_mit_Kochinsel_und_Speisekammer/Angebot_2026-118_Kueche_Lindqvist_Eiche_Front_final_v3_unterschrieben_und_gegengezeichnet.pdf",
       );
-      const edge = width < 768 ? 16 : 20;
+      const edge = width < 1024 ? 16 : 20;
       const geometry = () =>
         dialog.evaluate((node, edge) => {
           const box = node.getBoundingClientRect();

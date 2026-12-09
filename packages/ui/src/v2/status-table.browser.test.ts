@@ -315,7 +315,7 @@ for (const [width, column] of [
         });
         await settled(page);
         const found = await page.evaluate(statusRow);
-        if (width < 768) {
+        if (width < 1024) {
           // on the phone the figures and filters have left, so only the lead is measured there
           expect(found.lead).toEqual({ cut: true, ellipsis: true, word: true });
           return;

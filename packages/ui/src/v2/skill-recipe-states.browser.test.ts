@@ -26,7 +26,7 @@ let bundle: string;
 let listed: Record<string, Record<string, readonly string[]>> = {};
 
 const open = async (width: number, recipe?: { name: string; state?: string }): Promise<{ page: Page; errors: string[] }> => {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 1024, isMobile: width < 1024 });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   await page.setContent(
@@ -226,7 +226,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         const ink = async (cell: number) => {
           const area = (await row.locator(".k2-rowbox-c").nth(cell).boundingBox())!;
           // below a floor's label, inside the cell's edges
-          const label = width < 768 && cell > 0 ? 22 : 2;
+          const label = width < 1024 && cell > 0 ? 22 : 2;
           const png = await page.screenshot({
             clip: { x: area.x + 2, y: area.y + label, width: area.width - 4, height: area.height - label - 2 },
           });
@@ -434,7 +434,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
       try {
         const head = page.locator('[data-v2="Thread.Head"]');
         // the way back only where the list does not stand beside the thread
-        expect(await head.getByRole("link", { name: "Chats", exact: true }).count()).toBe(width < 768 ? 1 : 0);
+        expect(await head.getByRole("link", { name: "Chats", exact: true }).count()).toBe(width < 1024 ? 1 : 0);
         expect(await page.locator('[data-k2-part="Back"]').count()).toBe(0);
         expect(await page.locator(".k2-fab").count()).toBe(0);
         if (width === 390) expect((await head.boundingBox())?.height).toBe(44);

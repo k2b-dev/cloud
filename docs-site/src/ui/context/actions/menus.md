@@ -71,7 +71,7 @@ and 12rem minimum width. Trigger styling is configured separately.
 ```
 
 Set `phone="sheet"` on `Dropdown.Root` to open the same items in a bottom sheet
-below 48rem. The default `phone="menu"` keeps the menu beside its trigger.
+below 64rem. The default `phone="menu"` keeps the menu beside its trigger.
 `SplitButton` takes the same `phone` prop and passes it to its menus.
 Use `sheetTop={(close) => ...}` for a contextual heading or a visible Done
 button above those items. Call `close` to dismiss through the same history and
@@ -339,7 +339,7 @@ Interactive menus close synchronously; `@k2b/ui` does not inherit a host's
 generic `[popover]` exit transition. Animate decorative surfaces such as
 tooltips separately instead of delaying an action menu's dismissal.
 
-`ContextMenu` opens from the pointer context-menu event, the Context Menu key, or Shift+F10. From the keyboard it opens beside the focused element inside it, such as a row of a tree, and otherwise beside the wrapper. Inside an open dialog the menu stays in that dialog and shows in the top layer, so it opens at the pointer and works in a modal dialog too. Pair it with a visible `Dropdown` when the same actions must remain discoverable without knowing the shortcut. For touch, [`GestureMenu`](../actions/gestures) adds swipe, double-tap, and long-press shortcuts to the same item model and opens the menu as a bottom sheet on phones and at the finger from 48rem.
+`ContextMenu` opens from the pointer context-menu event, the Context Menu key, or Shift+F10. From the keyboard it opens beside the focused element inside it, such as a row of a tree, and otherwise beside the wrapper. Inside an open dialog the menu stays in that dialog and shows in the top layer, so it opens at the pointer and works in a modal dialog too. Pair it with a visible `Dropdown` when the same actions must remain discoverable without knowing the shortcut. For touch, [`GestureMenu`](../actions/gestures) adds swipe, double-tap, and long-press shortcuts to the same item model and opens the menu as a bottom sheet on phones and at the finger from 64rem.
 
 Labels must describe the action without relying on their icons. External links open in a new tab with the appropriate relationship attributes.
 

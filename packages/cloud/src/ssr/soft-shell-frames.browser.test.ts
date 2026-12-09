@@ -124,7 +124,7 @@ requestAnimationFrame(() => { window.serverFrame = window.measureShell(); });
             expect(frames.server.some((rect) => rect.selector === ".layout-rail .rail-item")).toBe(true);
             // Phones have no bottom dock: the card takes its place in the server's first frame already.
             expect(frames.server.some((rect) => rect.selector === ".layout-header button")).toBe(true);
-            if (device.width < 768) {
+            if (device.width < 1024) {
               const main = frames.server.find((rect) => rect.selector === "main.layout-content-main");
               expect(main?.bottom).toBe(device.height);
             }

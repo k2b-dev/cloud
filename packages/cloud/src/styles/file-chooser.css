@@ -9,7 +9,7 @@
    start at --cloud-file-dialog-text-x; the close button, the filter, the rows, and Add end --cloud-file-dialog-inset
    before the right edge. The first source, the toolbar row, and the drop zone
    share one top edge, and a source is as high as the filter (--cloud-file-dialog-row). */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-dialog.k2b-panel-dialog-frame.cloud-file-chooser-dialog {
     width: min(42.5rem, calc(100vw - 2rem), var(--k2b-dialog-available-width));
     height: min(30rem, calc(100dvh - 2rem), var(--k2b-dialog-available-height));
@@ -616,7 +616,7 @@
 
 /* Phone: a full-height sheet. The sources become a row of tabs; title, tabs,
    path, row content, status, and buttons share one 16 px edge. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .cloud-file-chooser-dialog {
     --cloud-file-dialog-inset: 1rem;
     --cloud-file-dialog-text-x: 1rem;
