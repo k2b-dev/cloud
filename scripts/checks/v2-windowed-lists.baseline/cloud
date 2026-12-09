@@ -1,0 +1,6 @@
+# v2 screens whose lists grow by a load-more button instead of drawing only the rows in view (#5064): <file> | <count>.
+# Every package has its own list. The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts v2-windowed-lists --fix` lowers or removes entries whose findings are gone.
+packages/cloud/src/access/PermissionEditorV2.tsx | 1
+packages/cloud/src/ssr/code-page/v2/CodeProjectVersions.tsx | 1
+packages/cloud/src/ssr/global-search.port.tsx | 1

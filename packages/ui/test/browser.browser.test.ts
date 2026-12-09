@@ -788,7 +788,9 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       let pid: number | undefined;
       try {
         const before = childPids();
+        const firstLaunching = performance.now();
         hung = await launchBrowser();
+        const firstLaunchMs = performance.now() - firstLaunching;
         const added = [...childPids()].filter((child) => !before.has(child));
         pid = added[0];
         const browserPid = pid;
@@ -825,7 +827,9 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
 
         const launching = performance.now();
         next = await launchBrowser();
-        expect(performance.now() - launching).toBeLessThan(4000);
+        // CI's ~25,000 measured launches reached 4.9 s (#3874). Allow a rounded 5 s of startup variation over
+        // this runner's first launch; a long wait left by the killed browser must still fail (#5955).
+        expect(performance.now() - launching).toBeLessThan(firstLaunchMs + 5_000);
         const nextPage = await next.newPage();
         await nextPage.setContent("<p>ready after the kill</p>");
         expect(await nextPage.locator("p").textContent()).toBe("ready after the kill");

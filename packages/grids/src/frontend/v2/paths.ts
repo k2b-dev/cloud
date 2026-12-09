@@ -1,10 +1,7 @@
 import { ART } from "./views/view-address";
 
-/**
- * Where Grids v2 lives while it is built beside the old Grids (bauplan §14: one route base, so the cutover in slice
- * 12 changes one value). Every page of v2 answers 404 while the admin switch `grids.v2_preview` is off.
- */
-export const GRIDS_V2_BASE = "/app/grids/v2";
+/** Where Grids lives (bauplan §14: one route base). The preview's addresses under `/app/grids/v2` redirect here. */
+export const GRIDS_V2_BASE = "/app/grids";
 
 /** The areas of a table's configuration, in the order of its tabs. */
 export const CONFIG_TABS = ["felder", "regeln", "darstellung"] as const;

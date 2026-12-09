@@ -462,6 +462,66 @@ test("a person is added or removed alone, so a change by someone else meanwhile 
   expect(dom!.document.body.textContent).toContain("Each choice applies at once. The sheet stays open.");
 });
 
+/** Invented person who works on the task: assigned, and holding its claim. */
+const lena = {
+  id: "22222222-2222-4222-8222-222222222222",
+  kind: "user",
+  displayName: "Lena Example",
+  avatarHash: null,
+  uid: "lena",
+} as const;
+const lenaClaim = {
+  id: "5c1d7e9a-2b4f-4a6c-8e0d-1f3a5b7c9d2e",
+  actor: { kind: "user", id: lena.id },
+  displayName: lena.displayName,
+  avatarHash: null,
+  claimedAt: "2026-12-01T09:00:00.000Z",
+} as const;
+const question = () => dom!.document.querySelector<HTMLElement>('[data-k2-part="Dialog"][data-alert]');
+const answer = (label: string) =>
+  [...question()!.querySelectorAll("button")].find((button) => button.textContent?.trim() === label)!.click();
+/** Unticks Lena in the people sheet and waits for the take-over question; returns the Assigned row. */
+const removeLena = async () => {
+  extra = { onRefresh: async () => {} };
+  const root = mount({ kind: "ready", task: { ...task, people: [lena], claim: lenaClaim } });
+  answers.push(Response.json([lena]));
+  const trigger = picker(root, 2).querySelector<HTMLButtonElement>("button")!;
+  trigger.dispatchEvent(new FocusEvent("focus"));
+  trigger.click();
+  await waitFor(() => menuItem("Lena Example") !== undefined, "the people");
+  const row = () => picker(root, 2).textContent ?? "";
+  expect(row()).not.toContain("Nobody");
+  menuItem("Lena Example")!.click();
+  await waitFor(() => question() !== null, "the take-over question");
+  return row;
+};
+
+test("removing the person who works on the task asks once in the v2 question, then ends their claim with it", async () => {
+  const row = await removeLena();
+  expect(question()!.textContent).toContain("Take over task");
+  expect(question()!.textContent).toContain("Lena Example");
+  expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  // While the question is open, the row still names nobody new: Lena stays until the reader answers.
+  expect(row()).not.toContain("Nobody");
+  expect(menuItem("Lena Example")!.getAttribute("aria-checked")).toBe("true");
+  answer("Take over");
+  await waitFor(() => calls.some((call) => call.method === "PATCH"), "the removal");
+  expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ removeAssigneeIds: [lena.id], claimId: lenaClaim.id, force: true });
+  // Take over shows the new list while it saves.
+  expect(row()).toContain("Nobody");
+  pending?.(Response.json({}));
+});
+
+test("Cancel on the take-over question keeps the person in the row and saves nothing", async () => {
+  const row = await removeLena();
+  answer("Cancel");
+  await waitFor(() => question() === null, "the question to close");
+  await Bun.sleep(20);
+  expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  expect(row()).not.toContain("Nobody");
+  expect(menuItem("Lena Example")!.getAttribute("aria-checked")).toBe("true");
+});
+
 test("the title saves with the title it started from; a change meanwhile keeps the text and offers the new title", async () => {
   let shown = task;
   extra = { onRefresh: async () => update({ kind: "ready", task: shown }) };

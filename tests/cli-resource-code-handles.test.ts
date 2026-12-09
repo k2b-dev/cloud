@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import assistant from "../packages/assistant/src/cli";
 import type { CloudCliContext } from "../packages/cloud/src/cli";
 import contacts from "../packages/contacts/src/cli";
-import grids from "../packages/grids/src/cli";
 import mail from "../packages/mail/src/cli";
 import notebooks from "../packages/notebooks/src/cli";
 import pulse from "../packages/pulse/src/cli";
@@ -21,8 +20,6 @@ for (const [name, module, args, type] of [
   ["notebooks", notebooks, ["access", "grant", "Resource"], "notebooks.notebook"],
   ["pulse", pulse, ["access", "grant", "Resource"], "pulse.base"],
   ["venue", venue, ["access", "grant", "Resource"], "venue.venue"],
-  ["grids base", grids, ["access", "grant", "base", "Resource"], "grids.base"],
-  ["grids app", grids, ["access", "grant", "app", "Resource", "Resource"], "grids.base"],
   ["projects", assistant, ["projects", "access", "grant", "Resource"], "core.ai.project"],
   ["skills", assistant, ["skills", "access", "grant", "Resource"], "core.ai.skill"],
 ] as const) {

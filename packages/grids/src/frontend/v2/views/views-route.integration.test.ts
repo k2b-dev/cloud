@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,6 @@ import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 const root = mkdtempSync(join(tmpdir(), "grids-views-route-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { app } = await import("../../../config");
 const { v2PageRoutes } = await import("../index");
 const { GRIDS_V2_BASE } = await import("../paths");
 const { grantBaseAccess } = await import("../../../v2/access");
@@ -55,12 +54,7 @@ describe("Grids v2 views on the page route", () => {
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
     await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
-    const settings = app.settings;
-    const get = settings.get.bind(settings);
-    spies.push(
-      stubRailSnapshot(),
-      spyOn(settings, "get").mockImplementation((async (key: string) => (key === "grids.v2_preview" ? true : get(key as never))) as never),
-    );
+    spies.push(stubRailSnapshot());
   }, 120_000);
   afterAll(async () => {
     for (const spy of spies.splice(0)) spy.mockRestore();

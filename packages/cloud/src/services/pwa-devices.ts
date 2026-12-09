@@ -170,7 +170,7 @@ const initiatorValid = async (tx: SQL, pairing: PairingRow): Promise<boolean> =>
     JOIN auth.signing_keys sk ON sk.kid = sf.signing_kid AND sk.state <> 'revoked'
     WHERE sf.sid = ${pairing.initiator_sid}::uuid AND sf.user_id = ${pairing.initiator_user_id ?? pairing.user_id}::uuid
       AND sf.revoked_at IS NULL AND sf.expires_at > now() AND sf.auth_epoch = u.auth_epoch AND sf.pwa_device_id IS NULL
-      AND ${withinIdleLimit(sql`sf.last_input_at`, await sharedWorkstationIdleSeconds())}
+      AND ${withinIdleLimit(sql`sf.last_input_at`, await sharedWorkstationIdleSeconds({ cacheMissDb: tx }))}
       AND (${pairing.initiator_user_id === null} OR ${adminSql("u")})
       AND (${pairing.initiator_user_id === null} OR u.account_expires IS NULL OR u.account_expires > now())
   `;

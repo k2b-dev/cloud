@@ -141,7 +141,7 @@ export default function SigninSettings(props: Props) {
         </Cells>
         <Pane.Split>
           <Pane label="Einstellungen">
-            <Section icon="users-group" title="Kontoarten" count="3 · 192 Konten" actions={[{ label: "Konten ansehen" }]}>
+            <Section title="Kontoarten" count="3 · 192 Konten" actions={[{ label: "Konten ansehen" }]}>
               <Table
                 label="Kontoarten"
                 rows={kinds}
@@ -184,7 +184,7 @@ export default function SigninSettings(props: Props) {
                 ]}
               />
             </Section>
-            <Section icon="clock-hour-4" title="Sitzungen">
+            <Section title="Sitzungen">
               <Setting
                 label="Angemeldet bleiben"
                 hint="Danach muss man sich neu anmelden."
@@ -197,7 +197,7 @@ export default function SigninSettings(props: Props) {
                 <Input type="number" value="15" end={<Text type="meta">Min. ohne Eingabe</Text>} />
               </Setting>
             </Section>
-            <Section icon="device-mobile-check" title="App-Freigabe" count="6 Geräte gekoppelt">
+            <Section title="App-Freigabe" count="6 Geräte gekoppelt">
               <Setting label="Neue Apps fragen" hint="Apps auf Geräten brauchen eine Freigabe vor dem ersten Zugriff.">
                 <Check switch label="An" checked />
               </Setting>

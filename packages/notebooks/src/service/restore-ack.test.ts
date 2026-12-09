@@ -117,8 +117,11 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
   mock.module("@k2b/cloud", () => ({ lazySync: () => () => ({}), sql: fixtureSql }));
   mock.module("@k2b/cloud/server", () => ({ REQUEST_IDLE_TIMEOUT_MAX_SECONDS: 240 }));
   mock.module("@k2b/cloud/services", () => ({
+    withoutRequestSql: <T>(run: () => T): T => run(),
     logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
     get: async () => ({}),
+    // Every export the loaded service modules import, also those this restore never calls, such as a search's escaping.
+    escapeLikePattern: (value: string) => value,
     toPgTextArray: (value: unknown) => value,
     toPgUuidArray: (value: unknown) => value,
     trace: {},

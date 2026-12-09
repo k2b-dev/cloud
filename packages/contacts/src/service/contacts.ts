@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { type AccessSubject, buildAccessPrincipalCondition } from "@k2b/cloud/server";
+import { escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
 import { contactEventState, contactEventStates, publishContactCreated, publishContactsUpdated, publishContactUpdated } from "../app-events";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
@@ -281,7 +282,7 @@ const mapBankAccount = (row: DbBankAccount): ContactBankAccount => ({
 const buildSearchPattern = (query: string | undefined): string | null => {
   const trimmed = query?.trim().toLowerCase();
   if (!trimmed) return null;
-  return `%${trimmed}%`;
+  return `%${escapeLikePattern(trimmed)}%`;
 };
 
 const loadEmails = async (contactIds: string[]): Promise<Map<string, ContactEmail[]>> => {

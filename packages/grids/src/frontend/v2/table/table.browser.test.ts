@@ -40,7 +40,7 @@ beforeAll(async () => {
   werkstatt = await werkstattEngine();
 });
 
-const TABLE = "/app/grids/v2/werkstatt/rechnungen";
+const TABLE = "/app/grids/werkstatt/rechnungen";
 /**
  * The rows a table keeps in the page (VirtualTableBody): those in view (900 px over rows of 44, 844 over 58 on the
  * phone), four on either side and a focused one, never the hundreds it holds.
@@ -389,12 +389,12 @@ describe("Tabelle", () => {
 
   test("rows of records that name nothing still link to their records", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/notizen", view);
+      const { context, tab, errors } = await open("/app/grids/werkstatt/notizen", view);
       try {
         const links = await table(tab)
           .locator("a.gv-cust")
           .evaluateAll((all) => all.map((link) => link.getAttribute("href")));
-        expect(links).toEqual([3, 2, 1].map((id) => `/app/grids/v2/werkstatt/notizen/${id}`));
+        expect(links).toEqual([3, 2, 1].map((id) => `/app/grids/werkstatt/notizen/${id}`));
         await tab
           .getByRole("link", { name: /Notiz 3/ })
           .first()
@@ -438,7 +438,7 @@ describe("Tabelle", () => {
       } finally {
         await context.close();
       }
-      const config = await openV2(view, "/app/grids/v2/werkstatt/rechnungen/konfiguration");
+      const config = await openV2(view, "/app/grids/werkstatt/rechnungen/konfiguration");
       try {
         const hint = config.tab.getByText("Tabellen richtest du am Computer ein");
         await hint.waitFor({ state: view === wide ? "hidden" : "visible" });
@@ -455,7 +455,7 @@ describe("Tabelle", () => {
   }, 60_000);
 
   test("Ja/Nein groups by its value, with each group's head", async () => {
-    const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden?group=stammkunde");
+    const { context, tab, errors } = await open("/app/grids/werkstatt/kunden?group=stammkunde");
     try {
       const heads = await table(tab).locator("tr.gv-grp").allInnerTexts();
       expect(heads.map((head) => head.replace(/\s+/g, " ").trim())).toEqual(["Nein 6", "Ja 4"]);
@@ -499,7 +499,7 @@ describe("Tabelle", () => {
     const tint = (chip: Locator) => chip.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--k2-c"));
 
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", view, own.engine);
+      const { context, tab, errors } = await open("/app/grids/werkstatt/kunden", view, own.engine);
       try {
         if (view === phone) {
           // the phone row is the name and two quiet values in words, as the mockup draws it: no chip in that line
@@ -587,13 +587,13 @@ describe("Tabelle", () => {
     const lead = (tab: Page, option: string) => table(tab).locator("td.gv-c-lead a.gv-cust", { hasText: option });
 
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/zahlarten", view, own.engine);
+      const { context, tab, errors } = await open("/app/grids/werkstatt/zahlarten", view, own.engine);
       try {
         await lead(tab, "Art blue").waitFor();
         for (const [index, color] of BASE_COLORS.entries()) {
           const link = lead(tab, options[index]!);
           // the record link stays: the chip stands inside it
-          expect(await link.getAttribute("href")).toBe(`/app/grids/v2/werkstatt/zahlarten/${ids.get(options[index]!)}`);
+          expect(await link.getAttribute("href")).toBe(`/app/grids/werkstatt/zahlarten/${ids.get(options[index]!)}`);
           const chip = link.locator("[data-k2-part=Chip]");
           expect(await chip.filter({ visible: true }).count()).toBe(1);
           // the chip is the row's mark: no face beside it in a second colour
@@ -754,7 +754,7 @@ describe("Tabelle", () => {
     const own = await werkstattEngine();
     const before = (await tablePage(own.engine, "kunden", { limit: 1 })).matching;
     for (let n = before; n < 201; n++) await own.engine.insert({ id: "account:anna" }, "kunden", { name: `Kunde ${n}` });
-    const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", wide, own.engine);
+    const { context, tab, errors } = await open("/app/grids/werkstatt/kunden", wide, own.engine);
     try {
       const href = await rows(tab).first().locator("a[href*='/kunden/']").first().getAttribute("href");
       await own.engine.delete({ id: "account:anna" }, "kunden", Number(href!.split("/").at(-1)));
@@ -830,7 +830,7 @@ describe("Tabelle", () => {
       await settled(tab);
       expect(await place(tab)).toEqual(there);
       asked.length = 0;
-      await tab.goto(`${new URL(tab.url()).origin}/app/grids/v2/werkstatt/rechnungen/1`);
+      await tab.goto(`${new URL(tab.url()).origin}/app/grids/werkstatt/rechnungen/1`);
       // the record's page stands, its scripts loaded, before Back leaves it
       await tab.waitForLoadState("networkidle");
       await settled(tab);
@@ -846,7 +846,7 @@ describe("Tabelle", () => {
     const own = await werkstattEngine();
     const before = (await tablePage(own.engine, "kunden", { limit: 1 })).matching;
     for (let n = before; n < 2500; n++) await own.engine.insert({ id: "account:anna" }, "kunden", { name: `Kunde ${n}` });
-    const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", wide, own.engine);
+    const { context, tab, errors } = await open("/app/grids/werkstatt/kunden", wide, own.engine);
     try {
       await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 100);
       // 1,100 rows loaded and the view past the first 1,000 of them: the place a reload comes back to
@@ -935,7 +935,7 @@ describe("Tabelle", () => {
     for (let n = 0; n < 1200; n++)
       await own.engine.insert({ id: "account:anna" }, "kunden", { name: `${worst[n % worst.length]} ${n}`, stammkunde: n % 3 === 0 });
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", view, own.engine);
+      const { context, tab, errors } = await open("/app/grids/werkstatt/kunden", view, own.engine);
       try {
         // ten next pages: the first 1,100 customers, never more than a window of them in the page
         for (let next = 1; next <= 10; next++) {

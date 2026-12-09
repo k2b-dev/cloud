@@ -369,9 +369,10 @@ describe("account requests in the Cloud shell", () => {
     }
   }, 180_000);
 
-  test("load more waits while the list is read again, and a failed read again is tried again as one", async () => {
+  test("the next page loads at the list's end by itself, and a failed read again is tried again as one", async () => {
     const nav = JSON.parse(await firstHtml({ path: "/admin/freeipa/requests?nav", user: admin }));
     const list = await firstHtml({ path: "/admin/freeipa/requests", user: admin });
+    const later = request(5, { givenName: "Ada", familyName: "Lovelace", email: "ada@example.test" });
     const { context, tab, errors } = await openShellPage(browser, assets, {
       path: "/admin/freeipa/requests",
       html: list,
@@ -387,37 +388,46 @@ describe("account requests in the Cloud shell", () => {
             type: "application/json",
             body: JSON.stringify({ handle: "grace.hopper" }),
           },
+          // the next page, which the table asks for as soon as the list's end is in view
+          "GET /api/freeipa/requests": { type: "application/json", body: JSON.stringify({ requests: [later], next: null }) },
         },
       },
     });
-    // every read of the list, by its query; the first one (the read again after the decision) waits for the test
-    const reads: string[] = [];
-    let answer: (status: number) => void = () => {};
-    const held = new Promise<number>((resolve) => {
-      answer = resolve;
-    });
-    await tab.route(
-      (url) => url.pathname === "/api/freeipa/requests",
-      async (route) => {
-        reads.push(new URL(route.request().url()).search);
-        const status = reads.length === 1 ? await held : 200;
-        await route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ requests: waiting.slice(1), next: null }) });
-      },
-    );
     try {
-      const refreshing = tab.waitForRequest((request) => new URL(request.url()).pathname === "/api/freeipa/requests");
+      // the list's end is in view, so the next page comes without a button
+      await tab.getByRole("button", { name: "Ada Lovelace" }).filter({ visible: true }).first().waitFor();
+      expect(await tab.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
+      // every read of the whole list from here on, by its query; the first one (after the decision) waits for the test
+      const reads: string[] = [];
+      let answer: (status: number) => void = () => {};
+      const held = new Promise<number>((resolve) => {
+        answer = resolve;
+      });
+      await tab.route(
+        (url) => url.pathname === "/api/freeipa/requests",
+        async (route) => {
+          reads.push(new URL(route.request().url()).search);
+          const status = reads.length === 1 ? await held : 200;
+          await route.fulfill({
+            status,
+            contentType: "application/json",
+            body: JSON.stringify({ requests: waiting.slice(1), next: null }),
+          });
+        },
+      );
+      const listRead = (url: string) => (new URL(url).pathname === "/api/freeipa/requests" ? new URL(url).search : null);
+      const refreshing = tab.waitForRequest((request) => listRead(request.url()) === "");
       await tab.getByRole("button", { name: "Grace Hopper" }).filter({ visible: true }).first().click();
       await tab.getByRole("dialog").getByRole("button", { name: "Genehmigen" }).click();
       await refreshing;
-      // a click while the list is read again sends nothing and does not decide what a retry repeats
-      await tab.getByRole("button", { name: "Mehr laden" }).click({ force: true });
       answer(500);
       const retry = tab.getByRole("button", { name: "Erneut versuchen" });
       await retry.waitFor();
       expect(reads).toEqual([""]);
-      const again = tab.waitForRequest((request) => new URL(request.url()).pathname === "/api/freeipa/requests");
+      const again = tab.waitForRequest((request) => listRead(request.url()) === "");
       await retry.click();
       await again;
+      await retry.waitFor({ state: "detached" });
       expect(reads).toEqual(["", ""]);
       expect(errors).toEqual([]);
     } finally {

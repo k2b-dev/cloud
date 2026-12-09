@@ -8,6 +8,48 @@ import { layerOrigin } from "./layer-origin";
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
 
+/** What a `ref` of a `VirtualList` or a `Table` can do. */
+export type RowsHandle = {
+  /**
+   * Brings the loaded row with this `rowKey` into view, from however far outside the rows drawn, by the least scroll
+   * that shows it whole, and puts the focus on it: its chevron, link or button, else the row itself. A key of no loaded
+   * row changes nothing. Returns whether the row was found.
+   */
+  reveal: (rowKey: string) => boolean;
+};
+
+/**
+ * A revealed row takes the focus now, or once the window has drawn it: right after the current update (a reveal inside
+ * a batch or an effect, or one that scrolled first, whose window keeps its offset and focus until then), else in the
+ * next frame, unless the focus moved meanwhile to another place than the page.
+ */
+export const focusSoon = (focus: () => boolean) => {
+  if (focus()) return;
+  queueMicrotask(() => {
+    if (focus()) return;
+    const before = document.activeElement;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now === before || !now || now === document.body) focus();
+    });
+  });
+};
+
+/** The element shows, at least in part: inside the page's view and inside every ancestor that clips it. */
+export const shows = (element: Element | null | undefined) => {
+  if (!element?.isConnected) return false;
+  const box = element.getBoundingClientRect();
+  let top = Math.max(box.top, 0);
+  let bottom = Math.min(box.bottom, window.innerHeight);
+  for (let at = element.parentElement; at && bottom > top; at = at.parentElement) {
+    if (getComputedStyle(at).overflowY === "visible") continue;
+    const clip = at.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    bottom = Math.min(bottom, clip.bottom);
+  }
+  return bottom > top;
+};
+
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
 export const useVirtualPaging = <T>(options: {
   rows: () => readonly T[];
@@ -15,6 +57,12 @@ export const useVirtualPaging = <T>(options: {
   paging: () => VirtualPaging | undefined;
   restoring: () => boolean;
   loaded: (count: number) => string;
+  /**
+   * Focuses the first row a retry brought, in the frame after its page came: into view (the list's `reveal`) when the
+   * end row stood in view as the page came (`scroll`) and the row still `shows`, else only a drawn row, without
+   * scrolling. A person who scrolled in that moment keeps their place (#6026).
+   */
+  focus?: (rowKey: string, scroll: boolean) => void;
 }) => {
   const [waiting, setWaiting] = createSignal(false);
   const [stopped, setStopped] = createSignal(false);
@@ -29,6 +77,14 @@ export const useVirtualPaging = <T>(options: {
   let first: string | undefined;
   let recordedCount = 0;
   let replaced = false;
+  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes): `end`, the
+  // rows it waits behind, and whether the end row still stands in view (the person may have scrolled away).
+  let held: { end: HTMLElement; rows: number; view: boolean; seen: IntersectionObserver } | undefined;
+  const letGo = () => {
+    held?.seen.disconnect();
+    held?.end.removeAttribute("tabindex");
+    held = undefined;
+  };
   const cancelFrame = () => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -45,6 +101,7 @@ export const useVirtualPaging = <T>(options: {
       empty = 0;
       setStopped(false);
       cancelFrame();
+      letGo();
       if (pending) replaced = true;
     }
     previousPaging = paging;
@@ -77,8 +134,35 @@ export const useVirtualPaging = <T>(options: {
   });
   onCleanup(() => {
     if (frame) cancelAnimationFrame(frame);
+    held?.seen.disconnect();
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
+  // When the retried page fails again, the focus goes back to Retry; when it comes, to its first row, as Failed promises
+  // (what comes takes it).
+  createEffect(
+    on(
+      () => options.paging()?.loadingMore() ?? false,
+      (loading, was) => {
+        if (loading || !was || !held) return;
+        const { end, rows, view } = held;
+        if (failed()) {
+          if (document.activeElement === end) end.querySelector<HTMLElement>("button")?.focus();
+          letGo();
+          return;
+        }
+        const all = options.rows();
+        if (all.length <= rows) return;
+        letGo();
+        const first = options.key(all[rows]!, rows);
+        // in the next frame: the window draws the new rows in this update and keeps its offset in a microtask after it
+        requestAnimationFrame(() => {
+          const now = document.activeElement;
+          if (now === end || now === document.body || !now) options.focus?.(first, view);
+        });
+      },
+      { defer: true },
+    ),
+  );
   const load = () => {
     const paging = options.paging();
     if (!paging || paging.loadingMore() || waiting() || failed()) return;
@@ -88,13 +172,25 @@ export const useVirtualPaging = <T>(options: {
     failed,
     waiting,
     load,
-    retry: () =>
-      batch(() => {
+    /** Loads the failed page again; `end`, the end row, keeps the focus that stood on its Retry. */
+    retry: (end?: HTMLElement) => {
+      if (end?.contains(document.activeElement)) {
+        letGo();
+        const seen = new IntersectionObserver((entries) => {
+          if (held) held.view = entries.at(-1)!.isIntersecting;
+        });
+        seen.observe(end);
+        held = { end, rows: options.rows().length, view: true, seen };
+        end.tabIndex = -1;
+        end.focus({ preventScroll: true });
+      }
+      return batch(() => {
         cancelFrame();
         empty = 0;
         setStopped(false);
         return options.paging()?.loadMore();
-      }),
+      });
+    },
   };
 };
 
@@ -118,8 +214,10 @@ export type VirtualOptions = {
    * reload and Back. Derive it from everything that changes the rows, such as the route, a folder's ID or a filter: two
    * lists, or two states of one list, with the same key share one place. When it changes, the list keeps its last look
    * under the old key and comes back to the place under the new one. Session storage keeps the latest 50 places.
+   * Omit it for rows that exist only in the browser (what the person added on this page): a reload starts them anew, so
+   * a stored place would be one of other rows; without it the list neither stores nor restores a place.
    */
-  restoreKey: string;
+  restoreKey?: string;
 };
 
 /**

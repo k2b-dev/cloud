@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, buildAccessPrincipalCondition, type PermissionLevel } from "@k2b/cloud/server";
-import { serviceAccounts } from "@k2b/cloud/services";
+import { escapeLikePattern, serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
 import { withShortId } from "../lib/short-id";
 import {
@@ -224,7 +224,7 @@ export const listAdmin = async (params: {
   pagination: { limit: number; offset: number };
 }): Promise<{ items: ContactBookAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
 
   const rows = await sql<DbAdminBook[]>`
     SELECT
@@ -277,7 +277,7 @@ export const adminSummary = async (params: {
   totalContacts: number;
 }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
 
   const [row] = await sql<{ total: number; orphaned: number; total_permissions: number; total_contacts: number }[]>`
     WITH filtered AS (

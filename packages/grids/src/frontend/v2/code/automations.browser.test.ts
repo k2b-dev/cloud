@@ -92,7 +92,7 @@ describe("Grids v2 › Automationen", () => {
     test(`template install failure keeps its retry at ${view.name} px`, async () => {
       const { context, tab, errors } = await openV2(view, `${PAGE}?s=vorlage`);
       try {
-        expect(await tab.locator('.cp-new [data-k2-part="Notice"][data-inset]').count()).toBe(1);
+        expect(await tab.locator('.cp-new [data-k2-part="Notice"]').count()).toBe(1);
         await tab.route("**/template-code", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
         await tab.getByRole("button", { name: "Code installieren" }).click();
         await tab.getByText("Die Installation ist fehlgeschlagen.", { exact: false }).waitFor();

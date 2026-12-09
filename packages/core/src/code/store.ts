@@ -240,8 +240,8 @@ export const countCodeRunDays = async (input: { codeId: string; days: number; ti
     GROUP BY d.day ORDER BY d.day`;
   return { days: rows.map((row) => ({ day: row.day, succeeded: row.succeeded, failed: row.failed })) };
 };
-const setting = async (key: keyof typeof CODE_SETTINGS) => {
-  const value = await codeSettings.get(key);
+const setting = async (key: keyof typeof CODE_SETTINGS, db?: CodeDb) => {
+  const value = await codeSettings.get(key, db && db !== sql ? { cacheMissDb: db } : undefined);
   const definition = CODE_SETTINGS[key];
   if (!Number.isSafeInteger(value) || value < definition.min || value > definition.max) throw new Error(`Invalid Code setting: ${key}`);
   return value;
@@ -689,8 +689,8 @@ export const insertCodeRun = async (
   input: { codeId: string; versionId: string; trigger: CodeRun["trigger"]; entrypoint: string; input: CodeCall["result"] },
   db: CodeDb = sql,
 ): Promise<string> => {
-  const payloadBytes = await setting("core.code.payload_bytes");
-  const callsLimit = await setting("core.code.calls_per_run");
+  const payloadBytes = await setting("core.code.payload_bytes", db);
+  const callsLimit = await setting("core.code.calls_per_run", db);
   const encoded = jsonText(input.input, true);
   if ((await jsonbBytes(encoded, db)) > payloadBytes) throw new CodeDataError("BAD_INPUT", "Run input exceeds storage limit.");
   const [row] = await db<

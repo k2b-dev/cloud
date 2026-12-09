@@ -32,7 +32,7 @@ import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelecti
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/types";
-import { itemPeople } from "../list/ItemRow";
+import { itemFaces, itemPeople } from "../list/ItemRow";
 import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
 import { createMenuColumns, createMenuEntries } from "../shared/create-menu";
@@ -140,16 +140,11 @@ const cardWhen = (entry: SpaceItem, dateConfig: DateContext | undefined, allDay:
 };
 
 /** A card's people as faces: whoever works on it first, then the others assigned, as the list's rows show them. */
-const cardPeople = (item: SpaceItem) => {
-  const claim = item.claim;
-  const faces = [
-    ...(claim ? [{ name: claim.displayName, id: claim.actor.kind === "user" ? claim.actor.id : null, hash: claim.avatarHash }] : []),
-    ...(item.assignees ?? [])
-      .filter((assignee) => assignee.id !== claim?.actor.id)
-      .map((assignee) => ({ name: assignee.displayName, id: assignee.kind === "user" ? assignee.id : null, hash: assignee.avatarHash })),
-  ];
-  return faces.map((face) => ({ name: face.name, image: face.id && face.hash ? cloudAvatarSource(face.id, face.hash) : undefined }));
-};
+const cardPeople = (item: SpaceItem) =>
+  itemFaces(item).map((face) => ({
+    name: face.name,
+    image: face.userId && face.avatarHash ? cloudAvatarSource(face.userId, face.avatarHash) : undefined,
+  }));
 
 const buildItemUrl = (baseUrl: string, itemId: string) => {
   const sep = baseUrl.includes("?") ? "&" : "?";
@@ -308,10 +303,43 @@ export default function KanbanBoard(props: Props) {
     const order = columnOrder();
     return order ? [...list].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) : list;
   };
-  const buckets = () => inColumnOrder(optimisticBuckets() ?? canonicalBuckets());
+  /**
+   * A column a confirmed move drew that its reads do not show yet: the card is still missing where it landed, or still
+   * there where it left (another filter, a page that moved on). It keeps the drawn column until a read shows the move;
+   * every other column shows its reads, also changes of other people (#1388).
+   */
+  type HeldColumn = { bucket: KanbanBucketInitial; itemId: string; holds: boolean };
+  const [heldColumns, setHeldColumns] = createSignal<ReadonlyMap<string, HeldColumn>>(new Map());
+  /** Whether a column's read shows the move: the card where it landed, and gone where it left. */
+  const showsMove = (read: KanbanBucketInitial, held: Pick<HeldColumn, "itemId" | "holds">) =>
+    read.items.some((item) => item.id === held.itemId) === held.holds;
+  const shownBuckets = () => {
+    const held = heldColumns();
+    const read = canonicalBuckets();
+    return held.size === 0 ? read : read.map((bucket) => held.get(bucket.key)?.bucket ?? bucket);
+  };
+  // A read that shows the move releases its column.
+  createEffect(() => {
+    const held = heldColumns();
+    if (held.size === 0) return;
+    const reads = canonicalBuckets();
+    const still = new Map(
+      [...held].filter(([key, column]) => {
+        const read = reads.find((bucket) => bucket.key === key);
+        return read !== undefined && !showsMove(read, column);
+      }),
+    );
+    if (still.size < held.size) setHeldColumns(still);
+  });
+  const buckets = () => inColumnOrder(optimisticBuckets() ?? shownBuckets());
   const bucketKeys = createMemo(() => buckets().map((bucket) => bucket.key));
   const setBuckets = (update: KanbanBucketInitial[] | ((current: KanbanBucketInitial[]) => KanbanBucketInitial[])) =>
-    setOptimisticBuckets((current) => (typeof update === "function" ? update(current ?? canonicalBuckets()) : update));
+    setOptimisticBuckets((current) => (typeof update === "function" ? update(current ?? shownBuckets()) : update));
+  /** The board shows the columns Spaces holds, none of them drawn. */
+  const showReads = () => {
+    setHeldColumns(new Map());
+    setOptimisticBuckets(null);
+  };
   const [movingItemId, setMovingItemId] = createSignal<string | null>(null);
   const [selectedItemId, setSelectedItemId] = createSignal<string | null>(props.selectedItemId ?? null);
   let boardScrollContainer: HTMLDivElement | undefined;
@@ -568,9 +596,41 @@ export default function KanbanBoard(props: Props) {
     });
   });
 
-  /** Reconciles after a confirmed write; a failed refresh says the change was saved and retries the refresh. */
-  const refreshBoard = (failure: string): void =>
-    void invalidateSpacesData(["view"]).catch(() => retryToast(failure, () => refreshBoard(failure)));
+  /**
+   * Reconciles after a confirmed write: once the refresh has loaded, the board shows the columns as Spaces holds them,
+   * so later reloads show too, unless a newer write is under way or confirmed meanwhile: its own refresh releases its
+   * columns. A moved card's columns whose reads do not show the move yet stay as drawn (`heldColumns`). A failed
+   * refresh says the change was saved and retries the refresh.
+   */
+  let confirmedWrites = 0;
+  const refreshBoard = (failure: string, moved?: { itemId: string; sourceKey: string; landingKey: string }): void => {
+    const write = ++confirmedWrites;
+    void invalidateSpacesData(["view"])
+      .then(() => {
+        if (write !== confirmedWrites || movingItemId()) return;
+        const drawn = optimisticBuckets();
+        if (!drawn) return;
+        const held = new Map(heldColumns());
+        if (moved) {
+          const reads = canonicalBuckets();
+          // one expectation per column, the landing last: a move within one column holds the card there
+          const expected = new Map([
+            [moved.sourceKey, false],
+            [moved.landingKey, true],
+          ]);
+          for (const [key, holds] of expected) {
+            const read = reads.find((bucket) => bucket.key === key);
+            const bucket = drawn.find((entry) => entry.key === key);
+            if (read && bucket && !showsMove(read, { itemId: moved.itemId, holds })) held.set(key, { bucket, itemId: moved.itemId, holds });
+          }
+        }
+        withBoardScrollPreserved(() => {
+          setHeldColumns(held);
+          setOptimisticBuckets(null);
+        });
+      })
+      .catch(() => retryToast(failure, () => refreshBoard(failure, moved)));
+  };
   const refreshWorkspace = (failure: string): void =>
     void invalidateSpacesData().catch(() => retryToast(failure, () => refreshWorkspace(failure)));
 
@@ -766,21 +826,26 @@ export default function KanbanBoard(props: Props) {
     },
     onSuccess: (updated, ctx) => {
       withBoardScrollPreserved(() => {
+        // The transition can run its update after the refresh below has loaded and released the board's columns;
+        // those already show the move as Spaces stored it, so only columns still drawn take the stored card.
         withViewTransition(() => {
-          setBuckets((current) => {
-            return current.map((bucket) => {
-              const hadItem = bucket.items.some((item) => item.id === updated.id);
-              const nextItems = bucket.items.filter((item) => item.id !== updated.id);
-              let delta = hadItem ? -1 : 0;
+          setOptimisticBuckets((current) => {
+            return (
+              current &&
+              current.map((bucket) => {
+                const hadItem = bucket.items.some((item) => item.id === updated.id);
+                const nextItems = bucket.items.filter((item) => item.id !== updated.id);
+                let delta = hadItem ? -1 : 0;
 
-              if (bucket.key === ctx?.targetBucketKey) {
-                const insertIndex = clamp(ctx.targetIndex, 0, nextItems.length);
-                nextItems.splice(insertIndex, 0, updated);
-                delta += 1;
-              }
+                if (bucket.key === ctx?.targetBucketKey) {
+                  const insertIndex = clamp(ctx.targetIndex, 0, nextItems.length);
+                  nextItems.splice(insertIndex, 0, updated);
+                  delta += 1;
+                }
 
-              return { ...bucket, items: nextItems, ...shiftTotals(bucket, delta) };
-            });
+                return { ...bucket, items: nextItems, ...shiftTotals(bucket, delta) };
+              })
+            );
           });
         });
       });
@@ -791,7 +856,10 @@ export default function KanbanBoard(props: Props) {
             : t.movedStaysOverdue({ status: ctx.targetLabel }),
         );
       }
-      refreshBoard(t.moveRefreshFailed);
+      refreshBoard(
+        t.moveRefreshFailed,
+        ctx ? { itemId: updated.id, sourceKey: ctx.sourceBucketKey, landingKey: ctx.targetBucketKey } : undefined,
+      );
     },
     onError: (error, ctx) => {
       if (ctx) {
@@ -799,9 +867,7 @@ export default function KanbanBoard(props: Props) {
         // still show a neighbor someone else moved or deleted, and every retry would name it again.
         // The refresh is best effort; the failed move is the error to report.
         withBoardScrollPreserved(() => {
-          withViewTransition(() => {
-            setOptimisticBuckets(null);
-          });
+          withViewTransition(showReads);
         });
         void invalidateSpacesData(["view"]).catch(() => undefined);
       }
@@ -1189,7 +1255,7 @@ export default function KanbanBoard(props: Props) {
     mutation: ({ item, claim }) => setItemCompleted({ spaceId: props.spaceId, itemId: item.id, completed: true, ...claim }, t.updateFailed),
     // The shortcut moves the card away from where the user acted, often out of view, so it is confirmed with Undo.
     onSuccess: (changed, context) => {
-      setOptimisticBuckets(null);
+      showReads();
       refreshWorkspace(t.listRefreshFailed);
       if (context)
         confirmCompletion({ spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId }, t, toast);

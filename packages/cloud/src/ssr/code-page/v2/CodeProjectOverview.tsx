@@ -3,7 +3,7 @@ import { For, type JSX, Show } from "solid-js";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
 import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageLatestRun, CodePageReady, CodePageRun } from "../data";
-import { opensPage, pagesReachable, routeTitle, timing } from "../launch";
+import { opensPage, pagesReachable, routeKind, routeTitle, timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
 import { codeRoutes, routeAccessText } from "./CodeProjectRoutes";
@@ -35,7 +35,12 @@ export function CodeProjectOverview(props: {
   const toast = useToast();
   const editor = () => props.state.permission === "editor";
   const routes = () => codeRoutes(props.state);
-  const pages = () => routes().filter(opensPage);
+  // Download URLs come from the server's route projection only; the browser never builds one.
+  const downloadHref = (route: CodePageAutomation) =>
+    routeKind(route) === "download" ? props.state.routeLinks?.items.find((item) => item.entrypoint === route.entrypoint)?.href : undefined;
+  // What people open in the browser: pages and downloads with a URL (mockup v4: "Seite" and "Download"), in the
+  // manifest's order. A download without one (a named segment, or no URL for this viewer) stays on the Routes tab.
+  const pages = () => routes().filter((route) => opensPage(route) || Boolean(downloadHref(route)));
   const automations = () => (props.state.automations ?? []).filter((automation) => automation.kind !== "route" && !automation.isNew);
   // A run's live state over the loaded one.
   const withLive = (run: CodePageRun): CodePageRun => {
@@ -92,7 +97,11 @@ export function CodeProjectOverview(props: {
     props.state.chatBinding !== undefined &&
     (Boolean(missingCodeChat(props.state)) ||
       (props.state.words?.current?.mayDo.items ?? []).some((row) => row.target?.ref.type === "core.ai.chat"));
+  const ai = () => props.state.code.ai;
   const megabytes = (bytes: number) => (bytes / 1_000_000).toLocaleString(props.text.locale(), { maximumFractionDigits: 1 });
+  const usd = (amount: number) => amount.toLocaleString(props.text.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // A bar never vanishes below 2 %; a zero allowance (AI switched off for Code) reads as used up.
+  const share = (used: number, limit: number) => (limit > 0 ? Math.max(2, Math.min(100, (used / limit) * 100)) : 100);
   const runsAsText = () => {
     if (!personal(props.data)) return v().runsAsAccountText({ name: t().accountName({ name: props.data.owner.title }) });
     const other = props.data.owner.runsAs;
@@ -158,10 +167,26 @@ export function CodeProjectOverview(props: {
                       <td class="cp-hp">{routeAccessText(page, props.text)}</td>
                       <td class="cp-end">
                         <Show when={pagesReachable(props.state)}>
-                          <a class="cp-rowact" href={page.pageLink!.href}>
-                            <i class="ti ti-arrow-up-right" aria-hidden="true" />
-                            {v().open}
-                          </a>
+                          <Show
+                            when={downloadHref(page)}
+                            fallback={
+                              <Show when={page.pageLink}>
+                                {(link) => (
+                                  <a class="cp-rowact" href={link().href}>
+                                    <i class="ti ti-arrow-up-right" aria-hidden="true" />
+                                    {v().open}
+                                  </a>
+                                )}
+                              </Show>
+                            }
+                          >
+                            {(href) => (
+                              <a class="cp-rowact" href={href()} download="">
+                                <i class="ti ti-download" aria-hidden="true" />
+                                {v().download}
+                              </a>
+                            )}
+                          </Show>
                         </Show>
                       </td>
                     </tr>
@@ -360,28 +385,45 @@ export function CodeProjectOverview(props: {
             </dl>
           </Show>
         </section>
-        <Show when={database()}>
-          {(db) => (
-            <section class="cp-sec">
-              <h2>{v().quotaTitle}</h2>
-              <dl class="cp-kv">
-                <div>
-                  <dt>{v().database}</dt>
-                  <Show
-                    when={db().state === "ready" && db().bytes !== null}
-                    fallback={<dd class="cp-muted">{db().state === "unavailable" ? v().databaseUnavailable : v().databaseUnused}</dd>}
-                  >
-                    <dd>
-                      <span class="cp-prog" aria-hidden="true">
-                        <b style={{ width: `${Math.max(2, Math.min(100, ((db().bytes ?? 0) / Math.max(1, db().limit)) * 100))}%` }} />
-                      </span>
-                      {v().databaseOf({ used: megabytes(db().bytes ?? 0), limit: megabytes(db().limit) })}
-                    </dd>
-                  </Show>
-                </div>
-              </dl>
-            </section>
-          )}
+        <Show when={ai() || database()}>
+          <section class="cp-sec">
+            <h2>{v().quotaTitle}</h2>
+            <dl class="cp-kv">
+              <Show when={ai()}>
+                {(day) => (
+                  <div>
+                    <dt>{v().aiToday}</dt>
+                    <Show when={day().spentUsd !== null} fallback={<dd class="cp-muted">{v().aiUnmeasured}</dd>}>
+                      <dd>
+                        <span class="cp-prog" aria-hidden="true">
+                          <b style={{ width: `${share(day().spentUsd ?? 0, day().limitUsd)}%` }} />
+                        </span>
+                        {v().aiOf({ used: usd(day().spentUsd ?? 0), limit: usd(day().limitUsd) })}
+                      </dd>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+              <Show when={database()}>
+                {(db) => (
+                  <div>
+                    <dt>{v().database}</dt>
+                    <Show
+                      when={db().state === "ready" && db().bytes !== null}
+                      fallback={<dd class="cp-muted">{db().state === "unavailable" ? v().databaseUnavailable : v().databaseUnused}</dd>}
+                    >
+                      <dd>
+                        <span class="cp-prog" aria-hidden="true">
+                          <b style={{ width: `${share(db().bytes ?? 0, db().limit)}%` }} />
+                        </span>
+                        {v().databaseOf({ used: megabytes(db().bytes ?? 0), limit: megabytes(db().limit) })}
+                      </dd>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+            </dl>
+          </section>
         </Show>
         <Show when={editor()}>
           <section class="cp-sec">

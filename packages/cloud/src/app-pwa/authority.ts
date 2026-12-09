@@ -44,7 +44,7 @@ export const lockWebAuthority = async (tx: TransactionSQL, signIn: AppPwaWebSign
   const [user] = await tx<User[]>`SELECT auth_epoch, provider, profile, account_expires
     FROM auth.users WHERE id = ${signIn.userId}::uuid FOR NO KEY UPDATE`;
   if (!user) return pwaFail("WEB_SESSION_REQUIRED", 401);
-  const idleSeconds = await sharedWorkstationIdleSeconds();
+  const idleSeconds = await sharedWorkstationIdleSeconds({ cacheMissDb: tx });
   // A shared workstation's family also ends after its idle limit, also while nobody uses it to authenticate.
   const [family] = await tx<Family[]>`SELECT f.auth_epoch, f.expires_at, f.revoked_at, f.pwa_device_id, f.signing_kid, f.legal_pending,
       f.last_input_at + ${idleSeconds} * interval '1 second' AS idle_ends_at,

@@ -112,7 +112,7 @@ function CategoryDetail(props: { category: Category }) {
       label={props.category.name}
       head={<Bar start={<Text type="lead">{props.category.name}</Text>} end={<Button variant="primary">Übernehmen</Button>} />}
     >
-      <Section icon="package" title="Angaben">
+      <Section title="Angaben">
         <Facts
           items={[
             { label: "Pfad", value: path(props.category) },

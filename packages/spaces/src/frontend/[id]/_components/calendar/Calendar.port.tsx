@@ -38,6 +38,7 @@ import { invalidateSpacesData, requestSpacesDetailNavigation, requestSpacesRoute
 import { calendarItemColors, isCalendarFlagged, isCalendarTask } from "./colors";
 import { countCalendarEvents } from "./count";
 import type { CalendarColorBy, CalendarFilter } from "./filter";
+import { calendarEventTimes } from "./first-picture";
 import { CalendarItemContent } from "./ItemContent";
 import { buildCalendarHref, calendarCheckable } from "./links";
 import QuickCreate, {
@@ -50,24 +51,11 @@ import QuickCreate, {
 } from "./QuickCreate.port";
 import { CALENDAR_DAY_HOURS, countCalendarDays, isScrollingCalendarView } from "./range";
 import TaskTray from "./TaskTray.port";
-import { taskTrayFiltered, taskTrayFilters, taskTrayListHref } from "./tray";
+import { taskTrayFiltered, taskTrayFilters, taskTrayListHref, taskTrayPlanBlock } from "./tray";
 import type { CalendarProps, CalendarView } from "./types";
-
-const eventStart = (item: CalendarItem, dateConfig?: DateContext) =>
-  item.startsAt ??
-  (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayStart(item.deadline, dateConfig) : item.deadline) ??
-  calendar.today(dateConfig).toISOString();
-const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
-  item.endsAt ??
-  (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayEnd(item.deadline, dateConfig) : item.deadline) ??
-  eventStart(item, dateConfig);
 
 /** Spaces never shows the compact mobile month, so its links name the month view. */
 const asView = (view: CoreCalendarView): CalendarView => (view === "mobile-month" ? "month" : view);
-
-/** A deadline with a time of day is a moment in every view, so the month names its time before the title (mockup v7). */
-const isAllDayCalendarItem = (item: CalendarItem) =>
-  item.allDay || (!item.startsAt && (item.deadlineAllDay || (item.deadline !== null && isDateOnlyDeadline(item.deadline))));
 
 const toCalendarEvent = (
   item: CalendarItem,
@@ -80,18 +68,14 @@ const toCalendarEvent = (
 ): CalendarEvent => {
   const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
   const isDeadline = isCalendarTask(item);
-  // A deadline is a point in time: the day and week views place it at its hour, the month names that hour on its day.
   const detailItemId = item.isRecurringInstance ? (item.recurringEventId ?? item.id) : item.id;
   const occurrenceId = item.recurrenceId ?? undefined;
   return {
     id: item.id,
     title: item.title,
     description: item.descriptionPreview ?? undefined,
-    start: eventStart(item, dateConfig),
-    end: eventEnd(item, dateConfig),
-    allDay: isAllDayCalendarItem(item),
+    ...calendarEventTimes(item, dateConfig),
     colorHex: calendarItemColors(item, filter.colorBy, columns).color,
-    display: isDeadline ? "marker" : undefined,
     // a task done in the range stays on its day, struck through (the month and the week load them, mockup v7)
     checked: isDeadline && item.completedAt ? true : calendarCheckable(item) ? false : undefined,
     // The checkbox marker and the flag are visual only, so the accessible name says what they show.
@@ -195,7 +179,11 @@ const chooseRecurringEditScope = async (t: ReturnType<typeof useSpaceMessages>):
     panelDialogOptions,
   )) ?? null;
 
-type RouteCount = Pick<CalendarProps, "items" | "columns" | "baseUrl" | "view" | "date" | "filter" | "dateConfig">;
+type RouteCount = Pick<CalendarProps, "items" | "columns" | "baseUrl" | "view" | "date" | "filter" | "dateConfig" | "omittedByDay">;
+
+/** The entries a first picture left out on the days from `first` to `last`, both `YYYY-MM-DD` (#4487). */
+const omittedOn = (omittedByDay: Record<string, number> | undefined, first: string, last: string) =>
+  Object.entries(omittedByDay ?? {}).reduce((sum, [day, count]) => (day >= first && day <= last ? sum + count : sum), 0);
 
 /**
  * What the calendar counts before its view reports the days it shows, the same on the server and in the browser: the
@@ -204,12 +192,13 @@ type RouteCount = Pick<CalendarProps, "items" | "columns" | "baseUrl" | "view" |
 export const countOfRoute = (props: RouteCount, events?: readonly CalendarEvent[]) => {
   if (isScrollingCalendarView(props.view)) {
     const day = calendar.formatDateKey(props.date, props.dateConfig);
-    if (props.view === "day") return countCalendarDays(props.items, day, day, props.dateConfig);
+    if (props.view === "day") return countCalendarDays(props.items, day, day, props.dateConfig) + omittedOn(props.omittedByDay, day, day);
     // The calendar's weeks start on Monday unless the date context says otherwise.
     const context = { weekStartsOn: 1 as const, ...props.dateConfig };
     const start = calendar.startOfWeek(props.date, context);
     const last = calendar.formatDateKey(calendar.addDays(start, 6, context), context);
-    return countCalendarDays(props.items, calendar.formatDateKey(start, context), last, props.dateConfig);
+    const first = calendar.formatDateKey(start, context);
+    return countCalendarDays(props.items, first, last, props.dateConfig) + omittedOn(props.omittedByDay, first, last);
   }
   if (props.view !== "month") return props.items.length;
   const monthStart = calendar.startOfMonth(props.date, props.dateConfig);
@@ -218,7 +207,11 @@ export const countOfRoute = (props: RouteCount, events?: readonly CalendarEvent[
   const painted =
     events ??
     props.items.map((item) => toCalendarEvent(item, props.columns, props.baseUrl, props.view, props.date, props.filter, props.dateConfig));
-  return countCalendarEvents(painted, firstKey, endKey, props.dateConfig);
+  const lastKey = calendar.formatDateKey(
+    calendar.addDays(calendar.addMonths(monthStart, 1, props.dateConfig), -1, props.dateConfig),
+    props.dateConfig,
+  );
+  return countCalendarEvents(painted, firstKey, endKey, props.dateConfig) + omittedOn(props.omittedByDay, firstKey, lastKey);
 };
 
 export default function Calendar(props: CalendarProps) {
@@ -258,16 +251,19 @@ export default function Calendar(props: CalendarProps) {
   const shownCount = () => {
     const days = visibleDays();
     if (!days) return countOfRoute(props, events());
-    if (isScrollingCalendarView(props.view)) return countCalendarDays(props.items, days.first, days.last, props.dateConfig);
+    const omitted = omittedOn(props.omittedByDay, days.first, days.last);
+    if (isScrollingCalendarView(props.view)) return countCalendarDays(props.items, days.first, days.last, props.dateConfig) + omitted;
     if (props.view !== "month") return props.items.length;
-    return countCalendarEvents(
-      events(),
-      days.first,
-      calendar.formatDateKey(
-        calendar.addDays(calendar.parseCalendarDate(days.last, props.dateConfig), 1, props.dateConfig),
+    return (
+      countCalendarEvents(
+        events(),
+        days.first,
+        calendar.formatDateKey(
+          calendar.addDays(calendar.parseCalendarDate(days.last, props.dateConfig), 1, props.dateConfig),
+          props.dateConfig,
+        ),
         props.dateConfig,
-      ),
-      props.dateConfig,
+      ) + omitted
     );
   };
   const reconcileAfterWrite = (): void =>
@@ -284,6 +280,13 @@ export default function Calendar(props: CalendarProps) {
       if (!response.ok) throw new Error(await readResponseError(response, t.eventLoadFailed));
       return { source: itemId, item: await response.json() };
     },
+  });
+  const toEvent = (item: CalendarItem) =>
+    toCalendarEvent(item, props.columns, props.baseUrl, props.view, props.date, props.filter, props.dateConfig);
+  /** The whole list of a day the first picture cut, for its "+N" (#4487). */
+  const loadDay = createMemo(() => {
+    const load = props.loadDay;
+    return load ? (day: string, signal: AbortSignal) => load(day, signal).then((items) => items.map(toEvent)) : undefined;
   });
   const events = () =>
     props.items.map((item) => {
@@ -324,9 +327,9 @@ export default function Calendar(props: CalendarProps) {
       const item = items.find((candidate) => candidate.id === eventId);
       return (
         !item ||
-        (new Date(eventStart(item, props.dateConfig)).getTime() === optimistic.start.getTime() &&
-          new Date(eventEnd(item, props.dateConfig)).getTime() === optimistic.end.getTime() &&
-          Boolean(isAllDayCalendarItem(item)) === Boolean(optimistic.allDay))
+        (new Date(calendarEventTimes(item, props.dateConfig).start).getTime() === optimistic.start.getTime() &&
+          new Date(calendarEventTimes(item, props.dateConfig).end).getTime() === optimistic.end.getTime() &&
+          calendarEventTimes(item, props.dateConfig).allDay === Boolean(optimistic.allDay))
       );
     });
     if (settled.length === 0) return;
@@ -716,12 +719,26 @@ export default function Calendar(props: CalendarProps) {
     reconcileAfterWrite();
   };
 
+  /** Why the task cannot be planned as the server has it now, or null when it can or the read fails. */
+  const readPlanBlock = async (itemId: string) => {
+    try {
+      const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.spaceId, itemId } });
+      return response.ok ? taskTrayPlanBlock(await response.json()) : null;
+    } catch {
+      return null;
+    }
+  };
   /** Plans a task from the row below the day into the free time it was dropped on; its deadline stays. */
   const scheduleItem = async (item: SpaceItem, slot: CalendarEventTimeChange) => {
     try {
       await patchItemTime(item.id, { startsAt: slot.start.toISOString(), endsAt: slot.end.toISOString(), allDay: false });
     } catch (error) {
-      toast(error instanceof Error ? error.message : t.eventTimeUpdateFailed, { status: "bad" });
+      // A claim or an estimate set since the row was read refuses the plan: the task as it is now says which, and the
+      // toast says what to do first; the row then shows the same reason (#1701).
+      const block = await readPlanBlock(item.id);
+      const refusal = block === "claimed" ? t.taskPlanClaimed : block === "estimated" ? t.taskPlanEstimated : undefined;
+      toast(refusal?.({ title: item.title }) ?? (error instanceof Error ? error.message : t.eventTimeUpdateFailed), { status: "bad" });
+      if (block) reconcileAfterWrite();
       return;
     }
     const day = new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", {
@@ -791,6 +808,8 @@ export default function Calendar(props: CalendarProps) {
           endHour={20}
           dayHours={CALENDAR_DAY_HOURS}
           range={props.range}
+          omittedByDay={props.omittedByDay}
+          loadDay={loadDay()}
           onLoadEarlier={props.onLoadEarlier}
           onLoadLater={props.onLoadLater}
           onVisibleDateChange={(first, last, focus) => {

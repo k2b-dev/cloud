@@ -4,6 +4,8 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./my-work.css";
 @import "./space-list.port.css";
+/* The Markdown field of comments and items (@k2b/editor/field): one frame of one height, read or written. */
+@import "@k2b/editor/field.css";
 @import "./item.port.css";
 @import "./space-head.port.css";
 @import "./settings.port.css";
@@ -13,11 +15,6 @@
 @import "./admin.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
-
-/* Detail panel: a video attachment previews its first frame like an image, with a small play mark. */
-.spaces-attachment-video { position: relative; display: block; width: 100%; height: 100%; }
-.spaces-attachment-video video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.spaces-attachment-video__play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: .875rem; text-shadow: 0 0 .25rem rgb(0 0 0 / .6); }
 
 /* Mobile app, "My tasks": one column of flat rows that spacing alone separates. A task leads with its 44 px check
    button; an event keeps the same slot for its icon, so every title starts at the same edge. */
@@ -130,11 +127,12 @@
 .spaces-pwa-space__sk--head { width: 7rem; }
 
 /* One task: a column of at most 44 rem; on a wide screen its head lines up with it. Rows below the title start where
-   the title does, after the 2.75 rem check. */
+   the title does, after the 2.75 rem check. Its own .5 rem inset adds to the level body's, so its text keeps the list's
+   16 px edge on a phone (#6061). */
 @container k2b-app-area (min-width: 64rem) {
   .k2b-ui .spaces-pwa-workspace [data-workspace-main-region="task"] > .k2b-app-workspace__level-head { padding-inline: max(1.25rem, calc((100% - 44rem) / 2)); }
 }
-.spaces-pwa-task { display: flex; width: 100%; max-width: 44rem; flex-direction: column; gap: 1.5rem; margin: 0 auto; }
+.spaces-pwa-task { display: flex; width: 100%; max-width: 45rem; flex-direction: column; gap: 1.5rem; margin: 0 auto; padding-inline: .5rem; }
 .spaces-pwa-task__title { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); align-items: start; gap: .5rem; }
 .spaces-pwa-task__title h3 { margin: 0; padding-top: .5625rem; font-size: 1.125rem; font-weight: 600; line-height: 1.625rem; overflow-wrap: anywhere; }
 .spaces-pwa-task__title[data-done] h3 { color: var(--k2b-text-muted); }
@@ -153,7 +151,7 @@
 .spaces-pwa-task__props--edit dt { padding-top: .625rem; }
 .spaces-pwa-task__props--edit dd { min-height: 2.75rem; }
 .spaces-pwa-task__prop { display: grid !important; grid-template-columns: minmax(0, 1fr) 2.75rem; align-items: center; }
-.spaces-pwa-task__prop-value { display: flex; min-width: 0; align-items: center; }
+.spaces-pwa-task__prop-value { display: flex; min-width: 0; align-self: stretch; align-items: center; }
 .spaces-pwa-task__inline { display: inline-flex; min-width: 0; flex: none; align-items: center; gap: .5rem; white-space: nowrap; }
 .k2b-ui .spaces-pwa-task__picker .spaces-pwa-task__inline { flex: 0 1 auto; }
 .spaces-pwa-task__inline[data-overdue] { color: var(--k2b-danger-text); }

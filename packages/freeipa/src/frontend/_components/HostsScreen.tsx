@@ -23,7 +23,7 @@ import {
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createEffect, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { type IpaHost, normalizeMacAddress } from "@/contracts";
+import { DIRECTORY_ACCEPTED, type IpaHost, normalizeMacAddress } from "@/contracts";
 import { hostMessages } from "../messages";
 import {
   Band,
@@ -86,6 +86,11 @@ const MAC_ADDRESS = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
 const LOGS = "/admin/observability/logs?source=freeipa:sync";
 
 const byName = (a: IpaHost, b: IpaHost) => a.fqdn.localeCompare(b.fqdn);
+/** Whether a refused change still reached FreeIPA, read from the error's stable code. */
+const directoryAccepted = async (response: { json: () => Promise<unknown> }): Promise<boolean> => {
+  const body: unknown = await response.json().catch(() => null);
+  return typeof body === "object" && body !== null && "code" in body && body.code === DIRECTORY_ACCEPTED;
+};
 const system = (host: IpaHost) => [host.osVersion, host.platform].filter(Boolean).join(" · ");
 
 /**
@@ -330,19 +335,26 @@ export default function HostsScreen(props: HostsScreenProps) {
       const chosen = adding() ?? [];
       if (chosen.length === 0) return;
       const failed: string[] = [];
+      // FreeIPA added the host, only Cloud's copy lacks it: said as such, and a retry completes the copy
+      const notShown: string[] = [];
       for (const hostgroup of chosen) {
         const response = await apiClient[":fqdn"].hostgroups
           .$post({ param: { fqdn }, json: { hostgroup } }, { init: { signal: abortSignal } })
           .catch(() => null);
         if (response?.ok) setAdded((groups) => [...groups, hostgroup]);
+        else if (response && (await directoryAccepted(response))) notShown.push(hostgroup);
         else failed.push(hostgroup);
       }
-      if (failed.length === 0) {
+      if (failed.length === 0 && notShown.length === 0) {
         setAdding(null);
         return done();
       }
-      setAdding(failed);
-      throw new Error(t().notAddedTo({ groups: failed.join(", ") }));
+      setAdding([...failed, ...notShown]);
+      const messages = [
+        failed.length > 0 ? t().notAddedTo({ groups: failed.join(", ") }) : null,
+        notShown.length > 0 ? t().notShownYet({ groups: notShown.join(", ") }) : null,
+      ];
+      throw new Error(messages.filter(Boolean).join(" "));
     },
     onError: (error) => setFailure(error.message),
   });

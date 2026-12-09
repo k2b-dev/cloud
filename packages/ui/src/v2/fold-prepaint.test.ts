@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { measureBar, measureTabs, settleTabs } from "./fold-measure";
+import { measureBar, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { foldScript, prepaint } from "./fold-prepaint";
 
 // The page's script is the text of its functions (`Function.toString`): each of them must stand on its own, naming
@@ -14,7 +14,7 @@ test("the page's head script defines `k2Fold`, which does nothing with no worksp
 });
 
 test("the measuring functions name no import and no helper of a bundler", () => {
-  for (const part of [prepaint, measureBar, measureTabs, settleTabs]) {
+  for (const part of [prepaint, measureBar, measureTabs, settleTabs, measureSteps]) {
     const text = String(part);
     expect({ name: part.name, imports: /\b(require|import|__\w+|_[a-z]\w*\$\w*)\s*\(/.test(text) }).toEqual({
       name: part.name,

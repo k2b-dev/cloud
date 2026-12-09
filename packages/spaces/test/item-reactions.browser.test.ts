@@ -45,8 +45,7 @@ const open = (view: View, locale = "en") => {
         if (props.kind !== "ok") throw new Error("Expected fixture");
         if (url.pathname.endsWith("/detail")) {
           const detail = props.selectedItemDetail!;
-          detail.item.reactions = reactions;
-          return detail;
+          return { ...detail, item: { ...detail.item, reactions } };
         }
         if (url.pathname.endsWith("/view")) return { kind: "list", currentView: "list", itemsResult: props.itemsResult };
         if (url.pathname.endsWith("/activity")) return { data: [], nextCursor: null };

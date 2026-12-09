@@ -5,7 +5,7 @@ section: Reference
 order: 1245
 description: Use one English and one German term for each Cloud product concept in interface text.
 tags: [glossary, terminology, writing, english, german]
-updated: 2026-11-05
+updated: 2026-12-08
 ---
 
 # Cloud glossary
@@ -79,14 +79,10 @@ new interface text follows the glossary.
   key.
 - Notebooks labels who can delete and lock notes **Everyone who can write**,
   **Alle mit Schreibrechten**, and **Admins only**, **Nur Admins**.
-- The Assistant and the Grids equipment loan template use „Freigabe“ and
-  „freigeben“ for approvals, for example **Freigabe erforderlich**, **Immer
-  freigeben**, **Gespeicherte Freigaben**, and **Ausleihe freigeben**. Grids
-  labels the approver group **Freigabegruppe**.
+- The Assistant uses „Freigabe“ and „freigeben“ for approvals, for example
+  **Freigabe erforderlich**, **Immer freigeben**, and **Gespeicherte
+  Freigaben**.
 - Spaces labels “take over a claim” **Übernehmen**, the same word as the claim,
   and “release a claim” **Übernahme freigeben**.
 - The Mail editor labels “apply” **Übernehmen**.
-- Grids names Durable history **Dauerhafter Verlauf** in the table settings,
-  **Beständige Historie** in the Base settings, and **Nachweisbarer Verlauf**
-  in the record panel.
 - German sign-in messages ask people to contact „einen Administrator“.

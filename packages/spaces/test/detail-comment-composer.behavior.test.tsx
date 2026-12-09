@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
-import { installV2Globals } from "./v2-dom";
+import { buttonNamed, installV2Globals, writeMarkdownField } from "./v2-dom";
 
-// The comment composer of the open item on v2 is main's Markdown composer (v1's Discussion.Composer): Ctrl or Cmd with
-// Enter sends, Enter and Shift with Enter start a new line, a list goes on with Enter, and the formatting keys format.
+// The comment composer of the open item is the Markdown field of @k2b/editor: Ctrl or Cmd with Enter sends and empties
+// it, Enter and Shift with Enter start a new line and send nothing. Its lists and formatting keys are the editor's own
+// (packages/editor tests them).
 
 const posted: string[] = [];
 if (!isServer) {
@@ -85,63 +86,34 @@ describe("Spaces comment composer", () => {
         }),
       dom.root,
     );
-    // The field is named "Add comment", by its own name or by its label.
-    const field = [...dom.root.querySelectorAll<HTMLTextAreaElement>("textarea")].find(
-      (candidate) =>
-        candidate.getAttribute("aria-label") === "Add comment" ||
-        dom.root.querySelector(`label[for="${candidate.id}"]`)?.textContent?.trim().startsWith("Add comment"),
-    );
-    if (!field) throw new Error("No comment field named Add comment");
-    return field;
   };
-  /** Writes into the field as typing would, with the caret at the end. */
-  const write = (field: HTMLTextAreaElement, text: string, selection?: [number, number]) => {
-    field.focus();
-    field.value = text;
-    field.setSelectionRange(...(selection ?? [text.length, text.length]));
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  /** Presses a key in the field; true when the composer handled it instead of the browser. */
-  const press = (field: HTMLTextAreaElement, key: string, modifiers: KeyboardEventInit = {}) => {
-    const event = new KeyboardEvent("keydown", {
-      key,
-      code: key === "Enter" ? "Enter" : `Key${key.toUpperCase()}`,
-      bubbles: true,
-      cancelable: true,
-      ...modifiers,
-    });
-    field.dispatchEvent(event);
+  /** Presses a key in the editor; true when something handled it instead of the browser. */
+  const press = (content: HTMLElement, key: string, modifiers: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, ...modifiers });
+    content.dispatchEvent(event);
     return event.defaultPrevented;
   };
+  /** The draft is kept while "Post comment" can be pressed. */
+  const drafted = () => !buttonNamed(dom, "Post comment")?.disabled;
 
   test("Ctrl+Enter sends the comment and empties the field", async () => {
-    const field = await mount();
-    write(field, "Looks **good**");
-    expect(press(field, "Enter", { ctrlKey: true })).toBe(true);
+    await mount();
+    const content = await writeMarkdownField(dom, "Add comment", "Looks **good**");
+    expect(drafted()).toBe(true);
+    expect(press(content, "Enter", { ctrlKey: true })).toBe(true);
     await settle();
     expect(posted).toEqual(["Looks **good**"]);
     expect(updates).toBe(1);
-    expect(field.value).toBe("");
+    expect(drafted()).toBe(false);
   });
 
-  test("Enter and Shift+Enter start a new line and send nothing; Enter in a list starts its next entry", async () => {
-    const field = await mount();
-    write(field, "First line");
-    // The browser writes the new line: the composer leaves both keys to it.
-    expect(press(field, "Enter")).toBe(false);
-    expect(press(field, "Enter", { shiftKey: true })).toBe(false);
-    write(field, "- milk");
-    expect(press(field, "Enter")).toBe(true);
-    expect(field.value).toBe("- milk\n- ");
+  test("Enter and Shift+Enter send nothing and keep the draft", async () => {
+    await mount();
+    const content = await writeMarkdownField(dom, "Add comment", "First line");
+    press(content, "Enter");
+    press(content, "Enter", { shiftKey: true });
     await settle();
     expect(posted).toEqual([]);
-  });
-
-  test("the formatting keys format the selected words, as on main", async () => {
-    const field = await mount();
-    write(field, "ship it", [0, 4]);
-    // Ctrl here, Cmd on a Mac.
-    expect(press(field, "b", { ctrlKey: true, metaKey: navigator.platform.startsWith("Mac") })).toBe(true);
-    expect(field.value).toBe("**ship** it");
+    expect(drafted()).toBe(true);
   });
 });

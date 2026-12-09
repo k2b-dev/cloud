@@ -204,3 +204,38 @@ for (const code of ["empty", "no-access", "error"] as const)
       expect(text(html)).toContain("Für dieses Postfach ist keine Automation eingeschaltet.");
     });
   });
+
+// "Zugriff geben" opens the refused mailbox's own access dialog (`mail-code-access.ts`); without it the page could only
+// offer who manages the mailbox.
+test("a run refused at the mailbox: its right offers Zugriff geben instead of who manages it", () => {
+  const props = mailboxCodeV2Props({ locale: "de", tab: "code", code: "refused" });
+  const state = props.code.state;
+  if (state.kind !== "ready" || state.refusal?.kind !== "target_refused") throw new Error("Expected the refused fixture");
+  const own = state.targets?.find((row) => row.target.own)?.target;
+  if (!own) throw new Error("Expected the mailbox as a target");
+  const code = {
+    ...props.code,
+    tab: "rights" as const,
+    state: {
+      ...state,
+      account: {
+        principal: { type: "service_account" as const, serviceAccountId: "30000000-0000-4000-8000-000000000001" },
+        status: "active" as const,
+        display: {
+          displayName: "Code von Kontakt",
+          serviceAccountKind: "code" as const,
+          serviceAccountDescription: "Dienstkonto eines Postfachs",
+          serviceAccountHandle: "code-7k2q9m4xwt",
+        },
+      },
+      refusal: { ...state.refusal, call: { capability: "mail.conversation.tag", title: "Unterhaltungen markieren", target: own } },
+    },
+  };
+  // the refused right's own row; the head's notice links "Zugriff geben" to this tab on every host
+  const refused = renderProps("de", { ...props, code }).match(/<li class="cp-grant" data-refused="">([\s\S]*?)<\/li>/)?.[1] ?? "";
+  const row = text(refused);
+  expect(row).toContain("Unterhaltungen markieren Mail · info@moebel-beispiel.de");
+  expect(row).toContain("Zugriff fehlt");
+  expect(refused).toMatch(/<button[^>]*>[\s\S]*Zugriff geben/);
+  expect(row).not.toContain("Wer es verwaltet");
+});

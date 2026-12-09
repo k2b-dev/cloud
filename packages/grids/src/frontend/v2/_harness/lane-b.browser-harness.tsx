@@ -120,7 +120,7 @@ const viewPaths = (table: string, view: string) => ({
   week: (day: string) => `${table}?ansicht=${view}&woche=${day}`,
 });
 
-const base = "/app/grids/v2/werkstatt/ersatzteile";
+const base = "/app/grids/werkstatt/ersatzteile";
 const TilesPage = () => {
   const fixture = tilesFixture(pick<TilesVariant>(["plain", "worst", "many", "empty"]));
   const [state, setState] = createSignal(ersatzteileQuery.parse(params.has("lagerort") ? location.search : fixture.search).state);
@@ -158,7 +158,7 @@ const TilesPage = () => {
   );
 };
 
-const termine = "/app/grids/v2/werkstatt/termine";
+const termine = "/app/grids/werkstatt/termine";
 const CalendarPage = () => {
   const fixture = calendarFixture(pick<CalendarVariant>(["plain", "worst", "empty"]));
   const paths = viewPaths(termine, "woche");

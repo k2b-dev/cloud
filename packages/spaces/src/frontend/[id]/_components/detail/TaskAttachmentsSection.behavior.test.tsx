@@ -30,11 +30,9 @@ const attachment = (id: string, filename: string, mimeType: string): SpaceItemAt
   createdAt: "2026-10-08T09:00:00.000Z",
 });
 
-/** The list item of the named attachment: its open button and preview. */
+/** The tile of the named attachment: its open button and picture. */
 const item = (root: HTMLElement, filename: string) =>
-  [...root.querySelectorAll<HTMLElement>(".k2b-file-grid__item")].find(
-    (entry) => entry.querySelector(".k2b-file-grid__name")?.textContent === filename,
-  );
+  [...root.querySelectorAll<HTMLElement>(".k2-tile")].find((entry) => entry.querySelector(".k2-tile-title")?.textContent === filename);
 
 const waitFor = async (condition: () => boolean, label: string) => {
   for (let attempt = 0; attempt < 300; attempt += 1) {
@@ -73,10 +71,10 @@ domTest("Add image or video chooses through the shared chooser and uploads like 
     dom.root,
   );
   try {
-    // In the browser the preview names its video and reads only its start, so the first frame shows.
-    expect(item(dom.root, "tour.mp4")?.querySelector(".k2b-file-grid__preview video")?.getAttribute("src")).toBe(
-      "/api/spaces/Space1/items/Item01/attachments/Att001/content#t=0.001",
-    );
+    // In the browser the tile names its video and reads only its start, so the first frame shows.
+    const frame = () => item(dom.root, "tour.mp4")?.querySelector<HTMLVideoElement>('[data-k2-part="Mark"] video');
+    await waitFor(() => Boolean(frame()?.getAttribute("src")), "the video's address");
+    expect(frame()?.getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Att001/content#t=0.001");
 
     const add = () =>
       [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Add image or video"))!;
@@ -96,7 +94,7 @@ domTest("Add image or video chooses through the shared chooser and uploads like 
     add().click();
     await waitFor(() => changed === 1, "the upload");
     expect(uploads).toEqual(["POST /api/spaces/Space1/items/Item01/attachments walkthrough.mov video/quicktime"]);
-    expect(item(dom.root, "walkthrough.mov")?.querySelector(".k2b-file-grid__open")).not.toBeNull();
+    expect(item(dom.root, "walkthrough.mov")?.querySelector("button.k2-row-open")).not.toBeNull();
   } finally {
     dispose();
     fetchSpy.mockRestore();

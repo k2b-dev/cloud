@@ -42,6 +42,8 @@ import { renderAccountActionNotice } from "../../shared/account-action-notice";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import { accountLifecycle } from "../account-lifecycle";
 import { lifecycleJobs } from "../account-lifecycle/scheduler";
+import { ACCOUNT_SOURCE_OWNED } from "../account-source/fence";
+import { DIRECTORY_SOURCE } from "../account-source/operations";
 import { type AuditActor, type AuditTarget, audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { type LogEntry, logger, logging } from "../logging";
@@ -1784,15 +1786,28 @@ export const accountsAppService = {
         target: { type: "account_request", id: config.id },
       });
       if (adminError) return adminError;
-      const rows: DbRow[] = await sql`
-        UPDATE auth.account_requests r
-        SET status = 'denied', denied_reason = ${config.reason ?? null}, processed_at = now(), processed_by = ${config.actor.userId}
-        FROM auth.users u
-        WHERE r.id = ${config.id}
-          AND r.status = 'pending'
-          AND u.id = r.user_id
-        RETURNING r.id, r.user_id, r.status, u.mail AS email, u.given_name AS first_name
-      `;
+      // A request asks for a directory account: while an application owns the directory source, it decides requests,
+      // as accepting one already refuses (the directory operation's fence). The shared source lock lasts until commit.
+      const rows = await sql.begin(async (tx): Promise<DbRow[] | null> => {
+        const [fence] = await tx<{ owned: boolean }[]>`SELECT auth.account_source_owned(${DIRECTORY_SOURCE}) AS owned`;
+        if (fence?.owned) return null;
+        return tx`
+          UPDATE auth.account_requests r
+          SET status = 'denied', denied_reason = ${config.reason ?? null}, processed_at = now(), processed_by = ${config.actor.userId}
+          FROM auth.users u
+          WHERE r.id = ${config.id}
+            AND r.status = 'pending'
+            AND u.id = r.user_id
+          RETURNING r.id, r.user_id, r.status, u.mail AS email, u.given_name AS first_name
+        `;
+      });
+      if (rows === null)
+        return audit.recordResult({
+          action: "accounts.request.deny",
+          actor: auditActor(config.actor),
+          target: { type: "account_request", id: config.id },
+          result: fail({ code: ACCOUNT_SOURCE_OWNED.code, message: ACCOUNT_SOURCE_OWNED.error, status: ACCOUNT_SOURCE_OWNED.status }),
+        });
 
       if (rows.length === 0) {
         const currentRows: DbRow[] = await sql`

@@ -5,7 +5,7 @@ section: Operations
 order: 920
 description: Size and diagnose Code route requests in the shared runner pool.
 tags: [code, runner, limits]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Operate Code requests
@@ -78,6 +78,16 @@ generated SDKs and resubmit preview Code after upgrading. There are no aliases
 for the previous text-reader names; update external capability clients as
 described in [Deprecations](/en/docs/reference/deprecations-and-migrations#code-sdk-declarations-are-simpler).
 
+## Spaces task automation
+
+Spaces task creation and updates declare an explicit `silent: "shared"`
+Action policy. This lets an approved Code version run those operations under
+its version mandate and the target's current access grant. It does not change
+chat's first confirmation or remembered Space scope. Calls that require their
+own confirmation, deletes, sends, and Actions with `unattended: false` remain
+blocked unattended. Deploy the updated Spaces declaration with the platform;
+legacy `approval: "rememberable"` alone does not admit a Code Action.
+
 ## Private secret entry from Assistant
 
 Deploy Core and Assistant from the same release to use `code_secret` with
@@ -98,8 +108,7 @@ Handlers receive `{ runId, scheduledAt, input }`; retry attempts keep the same
 run ID and original scheduled instant. Action idempotency keys have the same
 principal/capability scope across runs for at least 24 hours, including chat delivery
 and chat turns. Include the intended occurrence in keys for recurring effects.
-Grids workflows retain their own schedules. Old Assistant routines are retired;
-rebuild them as Code.
+Old Assistant routines are retired; rebuild them as Code.
 
 All non-public Code routes now admit every signed-in person, including routes
 owned by a person. Handlers restrict access through the explicit `c.user`

@@ -3,6 +3,7 @@ import { hasPermission, type RequestActor } from "@k2b/cloud/server";
 import type { DateContext } from "@k2b/stdlib";
 import { z } from "zod";
 import type { ItemFilter, SpaceItem, SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";
+import { SIDEBAR_SPACES } from "@/frontend/[id]/_components/sidebar/spaces-navigation";
 import { getActorsSpacePermissions } from "@/service/access";
 import { spacesService } from "@/service/index";
 import { loadSpacesSidebar } from "@/service/overview";
@@ -257,31 +258,51 @@ export async function loadPwaGroupPage(params: {
   return readGroup({ spaceId: shape.resolved.spaceId, status, filter, tagIds, page: params.page, pages: 1, reader: params.reader });
 }
 
-/** Every Space the title switches to, pinned ones first in their order on the web, then as the web lists them. */
+/** A Space a new task may go to, as the field's Space chip lists it. */
+export type PwaSpaceChoice = Pick<PwaSpaceEntry, "shortId" | "name" | "color">;
+
+/**
+ * What the title's switcher and the field's Space chip list before a search, bounded as the web's sidebar: the pinned,
+ * the recent and the open Space and the first `SIDEBAR_SPACES` by name (pinned first, in their order on the web), and
+ * how many further Spaces a search finds (`more`). The chip lists the listed Spaces the person may write to and then
+ * the first writable ones by name, with how many further writable Spaces its search finds (`moreWritable`).
+ */
+export type PwaSpaceChoices = { entries: PwaSpaceEntry[]; more: number; writable: PwaSpaceChoice[]; moreWritable: number };
+
 export async function loadPwaSpaceEntries(params: {
   userId: string;
   cookieHeader?: string;
   myWorkCount: number;
+  /** The Space the list shows, listed wherever it stands. */
+  openSpaceId?: string;
   /** The ids of the Spaces the reader reaches, when the request resolved them already. */
   spaceIds?: ReachableSpaceIds;
-}): Promise<PwaSpaceEntry[]> {
-  const [sidebar, writable] = await Promise.all([
-    // The title's switcher lists every Space and finds among them; it has no "+n more" to the search of all Spaces.
-    loadSpacesSidebar({
-      userId: params.userId,
-      cookieHeader: params.cookieHeader,
-      myWorkCount: params.myWorkCount,
-      complete: true,
-      spaceIds: params.spaceIds,
+}): Promise<PwaSpaceChoices> {
+  const subject = { type: "user" as const, userId: params.userId };
+  const sidebar = await loadSpacesSidebar({
+    userId: params.userId,
+    cookieHeader: params.cookieHeader,
+    myWorkCount: params.myWorkCount,
+    openSpaceId: params.openSpaceId,
+    spaceIds: params.spaceIds,
+  });
+  // Both reads are bounded: write access for the listed Spaces, and the first writable Spaces for the chip.
+  const [listedWritable, firstWritable] = await Promise.all([
+    spacesService.space.listWithPermission({
+      subject,
+      requiredLevel: "write",
+      shortIds: sidebar.spaces.map((space) => space.id),
+      pagination: { page: 1, perPage: Math.max(1, sidebar.spaces.length) },
     }),
-    spacesService.space.list({ subject: { type: "user", userId: params.userId }, requiredLevel: "write" }),
+    spacesService.space.listWithPermission({ subject, requiredLevel: "write", pagination: { page: 1, perPage: SIDEBAR_SPACES } }),
   ]);
-  const writableIds = new Set((await spacesPublicResources.projectSpaces(writable.items)).map((space) => space.id));
+  const projected = await spacesPublicResources.projectSpaces([...listedWritable.items, ...firstWritable.items]);
+  const writableIds = new Set(projected.slice(0, listedWritable.items.length).map((space) => space.id));
   const pinRank = (id: string) => {
     const rank = sidebar.pinnedSpaceIds.indexOf(id);
     return rank < 0 ? sidebar.pinnedSpaceIds.length : rank;
   };
-  return sidebar.spaces
+  const entries = sidebar.spaces
     .map((space) => ({
       shortId: space.id,
       name: space.name,
@@ -291,4 +312,10 @@ export async function loadPwaSpaceEntries(params: {
       pinned: sidebar.pinnedSpaceIds.includes(space.id),
     }))
     .sort((a, b) => pinRank(a.shortId) - pinRank(b.shortId));
+  const writable: PwaSpaceChoice[] = entries
+    .filter((entry) => entry.canWrite)
+    .map(({ shortId, name, color }) => ({ shortId, name, color }));
+  for (const space of projected.slice(listedWritable.items.length))
+    if (!writable.some((entry) => entry.shortId === space.id)) writable.push({ shortId: space.id, name: space.name, color: space.color });
+  return { entries, more: sidebar.unlistedSpaceCount, writable, moreWritable: Math.max(0, firstWritable.total - writable.length) };
 }

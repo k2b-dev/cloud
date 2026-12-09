@@ -26,8 +26,8 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-const HOME = `/app/grids/v2/${WERKSTATT_BASE.id}`;
-const EMPTY = `/app/grids/v2/${EMPTY_BASE.id}`;
+const HOME = `/app/grids/${WERKSTATT_BASE.id}`;
+const EMPTY = `/app/grids/${EMPTY_BASE.id}`;
 const SETTINGS = `${HOME}/einstellungen`;
 const ACCESS = `${SETTINGS}/zugriff`;
 
@@ -49,7 +49,7 @@ const api = async (tab: Page, answer: (call: Call) => { status?: number; json?: 
 describe("Grids v2 › bases", () => {
   test("keeps the v2 rules and axe at 1440 and 390 px on every page", async () => {
     const pages: [string, string][] = [
-      ["/app/grids/v2", "bases-start"],
+      ["/app/grids", "bases-start"],
       [HOME, "bases-home"],
       [EMPTY, "bases-home-empty"],
       [SETTINGS, "bases-settings-allgemein"],
@@ -768,7 +768,7 @@ describe("Grids v2 › bases", () => {
       expect(calls).toEqual([]);
       await zone.getByRole("button", { name: "In den Papierkorb" }).click();
       await question.getByRole("button", { name: "Löschen" }).click();
-      await tab.waitForURL(`${origin}/app/grids/v2`);
+      await tab.waitForURL(`${origin}/app/grids`);
       expect(calls).toEqual([{ method: "DELETE", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`, body: null }]);
       expect(errors).toEqual([]);
     } finally {
@@ -843,7 +843,7 @@ describe("Grids v2 › bases", () => {
   }, 60_000);
 
   test("the first start makes a base and opens it; the switcher makes one from any base", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const calls = await api(tab, () => ({ json: EMPTY_BASE }));
       expect(await tab.getByText("Leg deine erste Base an").count()).toBe(1);
@@ -870,7 +870,7 @@ describe("Grids v2 › bases", () => {
 
   test("a template's card opens the dialog with it chosen, says what it makes and asks for its examples", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(view, "/app/grids");
       try {
         const calls = await api(tab, ({ body }) =>
           body !== null && typeof body === "object" && "template" in body && body.template === "inventar"
@@ -930,21 +930,21 @@ describe("Grids v2 › bases", () => {
   }, 90_000);
 
   test("the address keeps the open dialog and its template: a reload shows it again from either way in, Abbrechen clears it", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const dialog = tab.getByRole("dialog", { name: "Neue Base" });
       const choice = dialog.getByRole("radiogroup", { name: "Vorlage" });
       // the first start's card
       await tab.getByRole("button", { name: "Inventar" }).click();
-      await tab.waitForURL(`${origin}/app/grids/v2?new=base&template=inventar`);
+      await tab.waitForURL(`${origin}/app/grids?new=base&template=inventar`);
       await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
-      await tab.waitForURL(`${origin}/app/grids/v2?new=base&template=rechnungen`);
+      await tab.waitForURL(`${origin}/app/grids?new=base&template=rechnungen`);
       await tab.reload();
       await dialog.waitFor();
       expect(await choice.getByRole("radio", { name: /^Rechnungen/ }).isChecked()).toBe(true);
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "hidden" });
-      await tab.waitForURL(`${origin}/app/grids/v2`);
+      await tab.waitForURL(`${origin}/app/grids`);
       await tab.reload();
       await tab.getByText("Leg deine erste Base an").waitFor();
       expect(await dialog.count()).toBe(0);
@@ -970,7 +970,7 @@ describe("Grids v2 › bases", () => {
 
   for (const view of [wide, phone])
     test(`at ${view.name} Anlegen while its request runs makes one base and nothing closes the dialog; a failure and its retry move nothing`, async () => {
-      const { context, tab, errors } = await openV2(view, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(view, "/app/grids");
       try {
         const posts: unknown[] = [];
         const gate = () => {
@@ -1035,7 +1035,7 @@ describe("Grids v2 › bases", () => {
 
   test("a create the server never answers ends after the server's own budget and a margin; Grids looks whether the base came instead of a second create", async () => {
     for (const outcome of ["made", "not made", "look fails"] as const) {
-      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(wide, "/app/grids");
       try {
         const posts: unknown[] = [];
         let lists = 0;

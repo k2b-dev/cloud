@@ -57,6 +57,22 @@ timer, aborts `signal`, and waits for the run in flight. A run that fails
 goes to `onError`, also while `stop()` waits for it; only a run that ends
 with the abort of `stop()` is not reported.
 
+## Detach shared work from a request
+
+Platform task trackers, intervals, supervisors and Sync workers detach the
+HTTP caller's SQL acquire budget and disconnect signal. Raw timers and shared
+promises inherit the caller's scope unless their owner detaches them.
+
+Use `withoutRequestSql(run)` from `@k2b/cloud/services` around the creation of
+such work, including a timer or the first promise of a shared refresh. It
+returns `run()`'s result unchanged. Subsequent asynchronous work created there
+uses the process or workload's own SQL lifecycle, rather than one HTTP caller's
+limits. Other joined requests cannot cancel that shared work by disconnecting.
+
+Prefer the platform lifecycle helpers for ordinary background work. Detachment
+alone does not supply a deadline, retries, maintenance pause, shutdown draining
+or error reporting; the owner must provide those.
+
 ## Prevent overlapping work
 
 `startRuntimeInterval()` runs one pass at a time: a tick that arrives while the
@@ -66,6 +82,20 @@ This guard protects only one process. Use a
 [mutex](/en/docs/automation/coordination-primitives#use-a-distributed-mutex) or
 [scheduler](/en/docs/automation/schedulers) when several app instances must
 coordinate.
+
+## Renew a lease while work finishes
+
+Use `startRuntimeHeartbeat({ run, intervalMs, onError })` from
+`@k2b/cloud/services` for the lease of work already in flight. It runs first
+after `intervalMs`, skips overlapping ticks, detaches the request SQL scope,
+and keeps renewing while maintenance drains the owning work. Use
+`startRuntimeInterval()` for periodic work that should pause for maintenance.
+
+Call `stop()` in the owning work's `finally` block. It prevents future ticks
+without waiting for a renewal queued on the database; that renewal may settle
+after the work finishes. Its write must ignore an already-finished lease.
+The owner supplies lease expiry and SQL limits; renewal failures go to
+`onError`.
 
 ## Pause for maintenance
 

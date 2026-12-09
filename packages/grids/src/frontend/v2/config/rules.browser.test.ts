@@ -24,7 +24,7 @@ beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
 type Calls = { method: string; path: string; body: unknown }[];
-const RULES = "/app/grids/v2/werkstatt/rechnungen/konfiguration/regeln";
+const RULES = "/app/grids/werkstatt/rechnungen/konfiguration/regeln";
 const pick = async (tab: Page, combobox: string, option: string) => {
   await tab.getByRole("combobox", { name: combobox, exact: true }).click();
   await tab.getByRole("option", { name: option, exact: true }).click();

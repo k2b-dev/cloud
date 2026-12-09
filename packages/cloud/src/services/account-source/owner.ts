@@ -18,9 +18,10 @@ export class SourceOperationsRunning extends Error {
 }
 
 /**
- * Hands a source's writes to its application, or back to Core: the only code that changes `app_owned`, which the
- * switch trigger enforces. It takes the source's exclusive lock before the row, so it waits for running writers
- * without holding the row a writer may still update, and it takes no other lock in its own transaction. Every new writer
+ * Hands a source's writes to its application, or back to Core. With `switchSourceOwnerIn` and a takeover
+ * (`accountSource.takeOverSource`) the only code that changes `app_owned`, which the switch trigger enforces. It takes
+ * the source's exclusive lock before the row, so it waits for running writers without holding the row a writer may
+ * still update, and it takes no other lock in its own transaction. Every new writer
  * of the source queues behind that wait, so it ends after a source call's lock budget: a writer that runs longer (a
  * full sync) makes the switch fail and change nothing, and the queued writers go on.
  *
@@ -50,3 +51,27 @@ export const switchSourceOwner = async (source: string, owned: boolean, db: SQL 
     throw error;
   }
 };
+
+/**
+ * Hands a source back to Core inside the caller's transaction, which holds Core's administrator lock shared and no
+ * row of the source: the source's exclusive lock comes next, as in a takeover. It waits for running writers for a
+ * source call's lock budget, then fails with `SourceBusy`. False when Core already owned the source.
+ */
+export const switchSourceOwnerIn = async (tx: SQL, source: string): Promise<boolean> => {
+  try {
+    await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:' || ${source}, 0))`;
+  } catch (error) {
+    if (error instanceof SQL.PostgresError && error.errno === "55P03") throw new SourceBusy(source);
+    throw error;
+  }
+  const [returned] = await tx`UPDATE auth.sources SET app_owned = false WHERE id = ${source} AND app_owned RETURNING id`;
+  return returned !== undefined;
+};
+
+/** Another write of the source held its lock longer than a source call waits. */
+export class SourceBusy extends Error {
+  constructor(source: string) {
+    super(`Account source ${source} is being written; its owner did not change. Try again in a moment.`);
+  }
+}
