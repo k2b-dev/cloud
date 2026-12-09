@@ -86,6 +86,7 @@ the meantime and name the operation by hand before you roll forward again.
 
 ## Grids
 
-Grids declares revision 2 for `base.search`, which the old Grids used for its
-own bases. Mandates and Code that name `grids.base.search` pause at the first
-start of the new Grids.
+Grids declares revision 2 for `base.read`, `base.search`, `record.read`,
+`record.create`, and `record.update`, which the old Grids used for its own
+bases and records. Mandates and Code that name one of these operations, for
+example `grids.record.create`, pause at the first start of the new Grids.
