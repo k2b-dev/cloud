@@ -60,76 +60,70 @@ render(
               }}
             />
           </Field>
-          <form id="colours" onSubmit={(event) => event.preventDefault()}>
-            <Field label="Akzent">
+          <Field label="Akzent">
+            <ColorInput
+              custom={false}
+              none
+              name="akzent"
+              swatches={colours}
+              value={accent()}
+              onChange={(next) => {
+                setAccent(next);
+                window.__k2Accent = next;
+              }}
+              onCommit={(next) => window.__k2AccentCommits?.push(next)}
+            />
+          </Field>
+          <Field label="Hintergrund">
+            <fieldset id="grund" style={{ border: "0", margin: "0", padding: "0", "min-inline-size": "0" }}>
+              <ColorInput
+                none
+                name="hintergrund"
+                swatches={colours}
+                value={background()}
+                onChange={(next) => {
+                  setBackground(next);
+                  window.__k2Background?.push(next);
+                }}
+              />
+            </fieldset>
+          </Field>
+          <Field label="Rahmen">
+            <ColorInput custom={false} none disabled name="rahmen" swatches={colours} value="" onChange={() => {}} />
+          </Field>
+          {/* a caller that keeps none whatever is picked: each edit reaches it once */}
+          <Field label="Muster">
+            <ColorInput
+              none
+              name="muster"
+              swatches={colours}
+              value=""
+              onChange={(next) => window.__k2Declined?.push(`change ${next}`)}
+              onCommit={(next) => window.__k2Declined?.push(`commit ${next}`)}
+            />
+          </Field>
+          {/* colours the picker keeps itself (no onChange): a form's reset brings back where each began */}
+          <Field label="Schatten">
+            <ColorInput custom={false} none name="schatten" swatches={colours} />
+          </Field>
+          <Field label="Linie">
+            <ColorInput custom={false} none name="linie" swatches={colours} value="#dc2626" />
+          </Field>
+          <Field label="Kante">
+            <fieldset id="gesperrt">
               <ColorInput
                 custom={false}
                 none
-                name="akzent"
+                name="kante"
                 swatches={colours}
-                value={accent()}
+                value={edge()}
                 onChange={(next) => {
-                  setAccent(next);
-                  window.__k2Accent = next;
+                  setEdge(next);
+                  window.__k2Edge?.push(next);
                 }}
-                onCommit={(next) => window.__k2AccentCommits?.push(next)}
               />
-            </Field>
-            <fieldset id="grund" style={{ border: "0", margin: "0", padding: "0", "min-inline-size": "0" }}>
-              <Field label="Hintergrund">
-                <ColorInput
-                  none
-                  name="hintergrund"
-                  swatches={colours}
-                  value={background()}
-                  onChange={(next) => {
-                    setBackground(next);
-                    window.__k2Background?.push(next);
-                  }}
-                />
-              </Field>
             </fieldset>
-            <Field label="Rahmen">
-              <ColorInput custom={false} none disabled name="rahmen" swatches={colours} value="" onChange={() => {}} />
-            </Field>
-          </form>
-          {/* a caller that keeps none whatever is picked: each edit reaches it once */}
-          <form id="declines" onSubmit={(event) => event.preventDefault()}>
-            <Field label="Muster">
-              <ColorInput
-                none
-                name="muster"
-                swatches={colours}
-                value=""
-                onChange={(next) => window.__k2Declined?.push(`change ${next}`)}
-                onCommit={(next) => window.__k2Declined?.push(`commit ${next}`)}
-              />
-            </Field>
-          </form>
-          {/* colours the picker keeps itself (no onChange): a form's reset brings back where each began */}
-          <form id="own">
-            <Field label="Schatten">
-              <ColorInput custom={false} none name="schatten" swatches={colours} />
-            </Field>
-            <Field label="Linie">
-              <ColorInput custom={false} none name="linie" swatches={colours} value="#dc2626" />
-            </Field>
-            <fieldset id="gesperrt">
-              <Field label="Kante">
-                <ColorInput
-                  custom={false}
-                  none
-                  name="kante"
-                  swatches={colours}
-                  value={edge()}
-                  onChange={(next) => {
-                    setEdge(next);
-                    window.__k2Edge?.push(next);
-                  }}
-                />
-              </Field>
-            </fieldset>
-          </form>
+          </Field>
         </Section>
         <Dialog
           title="Farbe im Dialog"
