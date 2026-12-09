@@ -2,7 +2,7 @@ import { hc } from "hono/client";
 import type v2TransfersApi from "../../../api/v2-transfers";
 import { TransferSchema } from "../../../v2/transfer-contracts";
 
-const client = hc<typeof v2TransfersApi>("/api/grids/v2/transfers");
+const client = hc<typeof v2TransfersApi>("/api/grids/transfers");
 export class ExportFailure extends Error {
   constructor(readonly status: number) {
     super("Export request failed");
@@ -20,5 +20,5 @@ export const exportApi = {
     read(await client[":transfer"].$get({ param: { transfer } }, { init: { signal } })),
   retry: async (transfer: string, signal: AbortSignal) =>
     read(await client[":transfer"].retry.$post({ param: { transfer } }, { init: { signal } })),
-  download: (transfer: string) => `/api/grids/v2/transfers/${encodeURIComponent(transfer)}/download`,
+  download: (transfer: string) => `/api/grids/transfers/${encodeURIComponent(transfer)}/download`,
 };

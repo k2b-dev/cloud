@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getBaseBackupUsage } from "../v2/bases";
 import { v } from "./validator";
 
-/** What a Cloud administrator reads about a base without a grant on it, under `/api/grids/admin/v2`. */
+/** What a Cloud administrator reads about a base without a grant on it, under `/api/grids/admin`. */
 export const createV2AdminApi = (deps: { requireAdmin?: MiddlewareHandler<AuthContext> } = {}) =>
   new Hono<AuthContext>().use(deps.requireAdmin ?? auth.requireRole("admin")).get(
     "/bases/:baseId/backup-usage",

@@ -44,7 +44,7 @@ describe("Grids v2 › what Automationen asks Core", () => {
   // show every automation's runs.
   test("the v2 page's loading, the base as owner and this page as the Code's address", () => {
     expect(baseCodePageOptions({ id: BASE, name: "Werkstatt" }, true)).toEqual({
-      owner: { ref: { type: "grids.v2_base", id: BASE }, title: "Werkstatt" },
+      owner: { ref: { type: "grids.base", id: BASE }, title: "Werkstatt" },
       href: `/app/grids/${BASE}/-/automationen`,
       canManageOwner: true,
       ui: "v2",

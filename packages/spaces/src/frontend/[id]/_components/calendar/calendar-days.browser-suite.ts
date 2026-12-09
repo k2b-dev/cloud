@@ -335,8 +335,24 @@ beforeAll(async () => {
         return Response.json(body);
       }
       const item = /^\/api\/spaces\/Space1\/items\/(\w+)$/.exec(url.pathname);
-      if (item && request.method === "GET")
-        return Response.json({ ...trayTask(item[1]!, item[1]!), claim: claimedNow.has(item[1]!) ? claimOf("Jonas Weber") : null });
+      if (item && request.method === "GET") {
+        // An entry the calendar shows reads back with its own fields, as a copy of it needs them.
+        const shown = data?.items.find((entry) => entry.id === item[1]);
+        return Response.json({
+          ...trayTask(item[1]!, shown?.title ?? item[1]!),
+          ...(shown
+            ? {
+                startsAt: shown.startsAt,
+                endsAt: shown.endsAt,
+                allDay: shown.allDay,
+                deadline: shown.deadline,
+                location: shown.location,
+                tags: shown.tags,
+              }
+            : {}),
+          claim: claimedNow.has(item[1]!) ? claimOf("Jonas Weber") : null,
+        });
+      }
       if (request.method !== "GET" && url.pathname.startsWith("/api/spaces/Space1/items")) {
         const body = request.headers.get("content-type")?.includes("json") ? await request.json() : null;
         writes.push({ method: request.method, path: url.pathname, body });
@@ -357,6 +373,25 @@ beforeAll(async () => {
           if (shown) Object.assign(shown, patch);
           else if (waiting) data.items.push({ ...base, id, title: waiting.title, deadline: waiting.deadline, ...patch });
           return Response.json({ ...trayTask(id, id), ...patch });
+        }
+        if (request.method === "POST" && url.pathname === "/api/spaces/Space1/items" && data) {
+          // As the server stores it: a created entry with a time is in the next read of its range, with its tags.
+          const created = body as Partial<CalendarItem> & { tagIds?: string[] };
+          const id = `New${String(data.items.filter((entry) => entry.id.startsWith("New")).length + 1).padStart(3, "0")}`;
+          if (created.startsAt || created.deadline)
+            data.items.push({
+              ...base,
+              id,
+              title: created.title ?? "Neu",
+              columnId: created.columnId ?? base.columnId,
+              startsAt: created.startsAt ?? null,
+              endsAt: created.endsAt ?? null,
+              allDay: created.allDay ?? false,
+              deadline: created.deadline ?? null,
+              location: created.location ?? null,
+              tags: tags.filter((tag) => created.tagIds?.includes(tag.id)),
+            });
+          return Response.json(trayTask(id, created.title ?? "Neu"));
         }
         return Response.json(trayTask("New001", (body as { title?: string } | null)?.title ?? "Neu"));
       }
@@ -871,7 +906,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] plans a task from the row below into free time by dragging it there`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] plans a task from the row below into free time by dragging it there`, async () => {
     const page = await open(desktop);
     writes.splice(0);
     const chip = page.locator("[data-spaces-task-tray] a").filter({ hasText: "Regalbeschriftung erneuern" });
@@ -897,7 +932,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.context().close();
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] the row below the day ends in a fade over its own padding, so a cut task or hint never stops at the edge`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] the row below the day ends in a fade over its own padding, so a cut task or hint never stops at the edge`, async () => {
     const page = await open(desktop);
     try {
       const scroll = page.locator("[data-spaces-task-tray] .sp-tray-scroll");
@@ -924,7 +959,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] offers no drag for a task the server would refuse to plan, and says why on its row`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] offers no drag for a task the server would refuse to plan, and says why on its row`, async () => {
     const tray = sampleTray();
     tray.undated.items.push(
       trayTask("Open03", "Inventur vorbereiten", null, { estimatedDurationMinutes: 45 }),
@@ -965,7 +1000,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] a plan the server refuses says why and what to do first, never nothing`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] a plan the server refuses says why and what to do first, never nothing`, async () => {
     // Someone claimed the task after the page was read: the row still offers the drag, the server refuses the slot.
     refused.add("/api/spaces/Space1/items/Open02");
     claimedNow.add("Open02");
@@ -1305,6 +1340,169 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
+  test(`[${calendarDaysGroups.undo}] a moved entry offers Undo, which writes its times back and shows it there; Ctrl+Z does so while the toast stands`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const before = await box(page, call);
+      const hour = await hourHeight(page);
+      const back = { startsAt: at("10-09", "10:30"), endsAt: at("10-09", "11:15"), allDay: false };
+      const patches = () => writes.filter((write) => write.method === "PATCH" && write.path === "/api/spaces/Space1/items/Call09");
+      const toast = page.locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord verschoben" });
+
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      expect(await eventually(() => patches()[0]?.body)).toEqual({
+        startsAt: at("10-09", "11:30"),
+        endsAt: at("10-09", "12:15"),
+        allDay: false,
+      });
+      await withRefreshedCalendar(page, () => toast.getByRole("button", { name: "Rückgängig" }).click());
+      expect(patches().map((write) => write.body)).toHaveLength(2);
+      expect(patches()[1]!.body).toEqual(back);
+      expect(await box(page, call)).toEqual(before);
+
+      // the same with Ctrl+Z, which does nothing once the toast has gone
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      await toast.waitFor();
+      await withRefreshedCalendar(page, () => page.keyboard.press("Control+z"));
+      expect(patches()[3]!.body).toEqual(back);
+      expect(await box(page, call)).toEqual(before);
+      await toast.waitFor({ state: "detached" });
+      await page.keyboard.press("Control+z");
+      await settled(page);
+      expect(patches()).toHaveLength(4);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.undoMore}] a refused Undo leaves the entry where it was moved and says why, and Retry takes it back`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const before = await box(page, call);
+      const hour = await hourHeight(page);
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      const moved = await box(page, call);
+      refused.add("/api/spaces/Space1/items/Call09");
+      await page
+        .locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord verschoben" })
+        .getByRole("button", { name: "Rückgängig" })
+        .click();
+      const failed = page.locator(".k2-toast", { hasText: "Refused" });
+      await failed.waitFor();
+      await settled(page);
+      expect(await box(page, call)).toEqual(moved);
+      refused.clear();
+      await withRefreshedCalendar(page, () => failed.getByRole("button", { name: "Erneut versuchen" }).click());
+      expect(await box(page, call)).toEqual(before);
+      expect(writes.filter((write) => write.method === "PATCH").at(-1)!.body).toEqual({
+        startsAt: at("10-09", "10:30"),
+        endsAt: at("10-09", "11:15"),
+        allDay: false,
+      });
+    } finally {
+      refused.clear();
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.undoMore}] a moved deadline's Undo gives it its time back and leaves it a deadline`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const hour = await hourHeight(page);
+      await withRefreshedCalendar(page, () => dragBy(page, '.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-event', hour));
+      const deadline = page.locator(".k2-toast", { hasText: "Frachtbriefe prüfen verschoben" });
+      await withRefreshedCalendar(page, () => deadline.getByRole("button", { name: "Rückgängig" }).click());
+      expect(writes.filter((write) => write.method === "PATCH").at(-1)!.body).toEqual({
+        deadline: at("10-09", "16:00"),
+        startsAt: null,
+        endsAt: null,
+        allDay: false,
+      });
+      await page
+        .locator('.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-marker__time')
+        .filter({ hasText: "16:00" })
+        .waitFor();
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.copy}] an entry dragged with Alt is copied with its fields to the drop, and stays where it was`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const before = await box(page, call);
+      const hour = await hourHeight(page);
+      await page.keyboard.down("Alt");
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      await page.keyboard.up("Alt");
+      const created = await eventually(() => writes.find((write) => write.method === "POST" && write.path === "/api/spaces/Space1/items"));
+      expect(created.body).toMatchObject({
+        title: "Lieferantencall Spedition Nord",
+        columnId: "Col001",
+        location: "Telefon",
+        startsAt: at("10-09", "11:30"),
+        endsAt: at("10-09", "12:15"),
+        allDay: false,
+        tagIds: [einkauf.id],
+      });
+      expect(writes.filter((write) => write.method === "PATCH")).toEqual([]);
+      await page.locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord kopiert" }).waitFor();
+      expect(await box(page, call)).toEqual(before);
+      // the read after the write shows the copy an hour below the original, beside it in the same day
+      const copy = `${band("New001")} .k2b-calendar-event`;
+      await page.locator(copy).waitFor();
+      expect(await page.locator(copy).textContent()).toContain("Lieferantencall Spedition Nord");
+      const placed = await box(page, copy);
+      expect(placed.x).toBe(before.x);
+      expect(Math.abs(placed.y - before.y - hour)).toBeLessThanOrEqual(1);
+      expect(Math.abs(placed.height - before.height)).toBeLessThanOrEqual(1);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.copy}] at 390 the ghost of a copied 45-minute entry says "Kopie" in the line it always shows`, async () => {
+    const page = await open({ width: 390, height: 844, touch: false });
+    try {
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const from = await box(page, call);
+      const hour = await hourHeight(page);
+      const x = from.x + Math.min(from.width / 2, 40);
+      const y = from.y + from.height / 2;
+      await page.keyboard.down("Alt");
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + hour / 2, { steps: 4 });
+      await page.mouse.move(x, y + hour, { steps: 4 });
+      const title = page.locator(".k2b-calendar-ghost__title");
+      await title.waitFor();
+      expect(await title.textContent()).toBe("Kopie · Lieferantencall Spedition Nord");
+      // the mark's line lies inside the ghost, and the mark itself is drawn: nothing cuts it
+      const seen = await title.evaluate((element) => {
+        const line = element.getBoundingClientRect();
+        const ghost = element.closest(".k2b-calendar-ghost")!.getBoundingClientRect();
+        const range = document.createRange();
+        range.setStart(element.firstChild!, 0);
+        range.setEnd(element.firstChild!, "Kopie".length);
+        const mark = range.getBoundingClientRect();
+        return {
+          inside: line.top >= ghost.top && line.bottom <= ghost.bottom + 0.5 && line.left >= ghost.left,
+          mark: mark.width > 0 && mark.right <= line.right && mark.bottom <= ghost.bottom + 0.5,
+        };
+      });
+      expect(seen).toEqual({ inside: true, mark: true });
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
   test(`[${calendarDaysGroups.taskPlanning}] a task planned from the row below leaves it, and keeps its deadline when its slot moves`, async () => {
     const page = await open(desktop);
     try {
@@ -1554,9 +1752,10 @@ const titlePalette = [
     "#ffff00",
   ]),
 ];
+// the month runs in its own child: all six together came near the budget of one in WebKit
 for (const view of ["month", "week", "day"] as const)
   for (const theme of ["light", "dark"] as const)
-    test(`[${calendarDaysGroups.titleColors}] ${view} (${theme}): titles keep their colour and 4.7:1 on their tint`, async () => {
+    test(`[${view === "month" ? calendarDaysGroups.titleColorsMonth : calendarDaysGroups.titleColors}] ${view} (${theme}): titles keep their colour and 4.7:1 on their tint`, async () => {
       const page = await open(desktop, {
         href: hrefOf(TODAY, view),
         theme,

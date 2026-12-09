@@ -88,6 +88,7 @@ const catalogs = {
   V2Date: (await import("../v2/date-messages")).checkDateMessages,
   V2Workspace: (await import("../v2/workspace-messages")).checkWorkspaceMessages,
   V2Rail: (await import("../v2/rail-messages")).checkRailMessages,
+  V2Lightbox: (await import("../v2/lightbox-messages")).checkLightboxShellMessages,
   Refresh: (await import("../layout/refresh-messages")).checkRefreshMessages,
   Setting: (await import("../v2/setting-messages")).checkSettingMessages,
   V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,

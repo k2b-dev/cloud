@@ -9,6 +9,7 @@ import {
   Chip,
   Empty,
   Failed,
+  Hit,
   Icon,
   Illustration,
   List,
@@ -18,7 +19,7 @@ import {
   Row,
   Text,
 } from "@k2b/ui/v2";
-import { For, Match, Show, Switch } from "solid-js";
+import { For, type JSX, Match, Show, Switch } from "solid-js";
 import type { MailListError, MailListItem } from "../../../service/workspace";
 import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
@@ -30,12 +31,21 @@ import { mailV2RowTime } from "./mail-v2-time";
 /**
  * What the list is when it holds nothing: all mail of the mailbox (no folder) or its inbox, both with the new message
  * the floating button repeats when the person may write; another folder, a view, or a search or filter without a match.
+ * A search clears itself here only when the list's head row does not offer it already (`reset`): one way out, not two.
  */
 export type MailListEmpty =
-  | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean } }
+  | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean }; done?: { today: number; automated: number } }
   | { kind: "folder"; role: string | null }
   | { kind: "view" }
-  | { kind: "search"; query: string };
+  | { kind: "search"; query: string; reset: boolean };
+
+/** A line's words with each searched word marked where it stands, in any case (mail v3, V6). */
+const marked = (text: string, words: readonly string[]): JSX.Element => {
+  if (words.length === 0) return text;
+  const pattern = new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  const parts = text.split(pattern);
+  return parts.length === 1 ? text : <>{parts.map((part, at) => (at % 2 === 1 ? <Hit>{part}</Hit> : part))}</>;
+};
 
 /**
  * The conversation list of Mail's v2: one `Row` of three lines per conversation, as in the mockup. Each row is
@@ -54,8 +64,13 @@ export default function MailListV2(props: {
   assigneeNames: (userIds: readonly string[]) => string[];
   text: MailV2Text;
   label: string;
-  /** While conversations are being selected: each row's box, in the place of its lead. */
-  selection?: { selected: (item: MailListItem) => boolean; toggle: (item: MailListItem) => void };
+  /**
+   * Rows that can be chosen: each row's box in the place of its lead, under the pointer and the keyboard's focus, and on
+   * every row while `active` (a selection is under way). `range` is a choice with Shift.
+   */
+  /** The words a search looked for: each row marks them where they stand in its subject and preview (mail v3, V6). */
+  hits?: readonly string[];
+  selection?: { active: boolean; selected: (item: MailListItem) => boolean; toggle: (item: MailListItem, range: boolean) => void };
   /** The conversation's menu (v1's row menu), on a right click, a long press or Shift+F10 on the row; empty for none. */
   menu?: (item: MailListItem) => MenuEntry[];
   /** A plain click on a row opens its conversation in place; the row stays a link for a new tab. */
@@ -82,8 +97,18 @@ export default function MailListV2(props: {
         {(start) => (
           <Empty
             illustration={<Illustration name="inbox" />}
-            title={start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle}
-            text={start().kind === "inbox" ? props.text.emptyInbox : props.text.emptyAll}
+            // the empty inbox says what was done today, once (cloud-dev/mail-v3-study v3, V7); with nothing done today it
+            // says only that it is empty
+            title={
+              start().done?.today ? props.text.allDone : start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle
+            }
+            text={
+              start().done?.today
+                ? props.text.allDoneToday({ done: start().done!.today, automated: start().done!.automated })
+                : start().kind === "inbox"
+                  ? props.text.emptyInbox
+                  : props.text.emptyAll
+            }
             action={start().compose}
           />
         )}
@@ -106,7 +131,7 @@ export default function MailListV2(props: {
             illustration={<Illustration name="search" />}
             title={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
             text={search().query ? props.text.noResultsQuery : props.text.noResultsFilter}
-            action={{ label: listText().clearSearch, icon: "x", href: buildMailSearchClearHref(requestUrl()) }}
+            action={search().reset ? { label: listText().clearSearch, icon: "x", href: buildMailSearchClearHref(requestUrl()) } : undefined}
           />
         )}
       </Match>
@@ -189,14 +214,22 @@ export default function MailListV2(props: {
                   onNavigate={(nav) => props.onOpen(nav, item)}
                   // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
                   avatar={{ name: sender(item) }}
-                  lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
+                  lines={[
+                    sender(item),
+                    marked(item.subject || t().noSubject, props.hits ?? []),
+                    item.preview ? marked(item.preview, props.hits ?? []) : " ",
+                  ]}
                   meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
                   time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
                   unread={item.unread}
                   current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
                   select={
                     props.selection && item.conversationId
-                      ? { selected: props.selection.selected(item), onChange: () => props.selection?.toggle(item) }
+                      ? {
+                          selected: props.selection.selected(item),
+                          active: props.selection.active,
+                          onChange: (_selected, how) => props.selection?.toggle(item, how.range),
+                        }
                       : undefined
                   }
                   marks={marks(item)}

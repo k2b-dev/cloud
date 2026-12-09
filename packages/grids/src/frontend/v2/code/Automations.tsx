@@ -54,7 +54,7 @@ export default function Automations(props: AutomationsProps) {
     }
   };
   const access: CodeProjectAccess = {
-    types: ["grids.v2_base"],
+    types: ["grids.base"],
     open: ({ target, kind, account }) =>
       editBaseAccess({
         // the refused base is this one or another the Code calls; the switcher names every base the person sees

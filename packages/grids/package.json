@@ -4,12 +4,6 @@
   "private": true,
   "type": "module",
   "module": "src/index.ts",
-  "imports": {
-    "#barcode-drawing": {
-      "browser": "./src/barcode-drawing.browser.ts",
-      "default": "./src/barcode-drawing.ts"
-    }
-  },
   "exports": {
     ".": "./src/index.ts",
     "./cli": "./src/cli.ts"
@@ -23,31 +17,23 @@
     "test:part:rest": "bun test --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/v2/table/**' --path-ignore-patterns 'src/frontend/v2/record/**' --path-ignore-patterns 'src/frontend/v2/transfer/**' --path-ignore-patterns 'src/frontend/v2/trash/**' --path-ignore-patterns 'src/frontend/v2/views/**'"
   },
   "dependencies": {
-    "@xmldom/xmldom": "0.9.12",
-    "@bwip-js/generic": "4.11.4",
     "@k2b/rsql": "catalog:",
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",
     "@k2b/sync": "catalog:",
     "@k2b/ui": "workspace:*",
     "@k2b/cloud": "workspace:*",
-    "decimal.js": "10.6.0",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
     "ibantools": "4.5.4",
-    "juice": "catalog:",
-    "lean-qr": "catalog:",
     "libxml2-wasm": "0.7.2",
     "pdf-lib": "1.17.1",
     "postcss": "catalog:",
     "saxes": "6.0.0",
     "solid-js": "catalog:",
-    "yaml": "catalog:",
-    "zod": "catalog:",
-    "zxing-wasm": "3.1.6"
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@stackforge-eu/factur-x": "1.4.3",
     "@nats-io/jetstream": "catalog:",
     "@types/bun": "catalog:",
     "playwright": "catalog:",
