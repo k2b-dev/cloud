@@ -109,7 +109,7 @@ test("a partial first page keeps its notice after a complete further page; 'Try 
         ? Response.json(page([row("c_kont01", "Code von Kontakt")]))
         : Response.json(page([row("c_werk01", "Code von Werkstatt"), row("c_mess01", "Code von Messe Frühjahr")])),
   );
-  view.button("Mehr laden")!.click();
+  // The list asks for the next page by itself as its end comes into view.
   await view.until(() => view.text().includes("Code von Kontakt"));
   // Core skipped places on page 1; page 2 cannot bring them back, so the notice stays.
   expect(view.text()).toContain("Einige Orte haben nicht geantwortet");

@@ -1390,11 +1390,6 @@ a.cp-rrow:hover {
 .cp-inset > :last-child {
   border-bottom: 0;
 }
-.cp-more {
-  display: flex;
-  justify-content: center;
-  padding: 10px 16px;
-}
 .cp-none {
   padding: 16px 24px;
   color: var(--k2-n500);
