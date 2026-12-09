@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
+import { eraseAuditImages } from "./audit-erasure";
 import { auditImageInventory } from "./audit-images";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock } from "./engine.test-fixture";
@@ -13,6 +14,161 @@ export function auditImagesSuite(host: Host) {
     let serial = 0;
     const table: Table = { name: "entry", label: "Entries", fields: [{ name: "body", type: "text" }], rules: {} };
     const fresh = () => GridsBase.create(host, `auditimages${serial++}`, { version: 1, tables: [table] }, frozenClock());
+
+    test("image erasure preserves every event and ID floor, logs no content and replays without another receipt", async () => {
+      const base = await fresh();
+      const id = await base.insert(anna, "entry", { body: "First private contents" });
+      await base.update(ben, "entry", id, { body: "Second private contents" });
+      const page = await auditImageInventory(base.store);
+      const history = await base.audit("entry", id);
+      const input = {
+        jobId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        schemaVersion: 1,
+        throughAuditId: page.throughAuditId,
+        binding: page.binding,
+        items: [{ auditId: 1, tableId: page.entries[0]!.tableId!, before: false, after: true }],
+      };
+      let checked = 0;
+      const context = {
+        actor: anna.id,
+        now: "2026-12-09T12:00:00.000Z",
+        authorize: async () => {
+          checked++;
+        },
+      };
+      await eraseAuditImages(base.store, input, context);
+      const erased = await base.audit("entry", id);
+      expect(erased).toEqual(history.map((event, index) => (index ? event : { ...event, after: null })));
+      const trace = await base.store.query("SELECT * FROM grids_audit_erasures");
+      expect(trace).toEqual([
+        {
+          job_id: input.jobId,
+          audit_id: 1,
+          table_id: input.items[0]!.tableId,
+          actor: anna.id,
+          at: context.now,
+          erase_before: 0,
+          erase_after: 1,
+        },
+      ]);
+      expect(JSON.stringify(trace)).not.toContain("private contents");
+      await eraseAuditImages(base.store, input, { ...context, now: "2026-12-10T12:00:00.000Z" });
+      expect(checked).toBe(2);
+      expect(await base.store.query("SELECT * FROM grids_audit_erasures")).toEqual(trace);
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key='audit_erasure'")).toEqual([]);
+      await base.update(anna, "entry", id, { body: "Third private contents" });
+      expect((await base.audit("entry", id)).map((event) => event.id)).toEqual([1, 2, 3]);
+      const imported = await importBase(host, `auditimages_erased${serial++}`, await base.store.exportFile(), frozenClock(), {
+        bytes: 64 * 1024 * 1024,
+      });
+      expect(await imported.store.query("SELECT * FROM grids_audit_erasures")).toEqual(trace);
+      await expect(imported.store.transaction([{ sql: "DELETE FROM grids_audit_erasures" }])).rejects.toMatchObject({
+        code: "audit_append_only",
+      });
+    });
+
+    test("image erasure refuses denied authority, changed replay and arbitrary audit changes, and rolls back a failed batch", async () => {
+      const base = await fresh();
+      const id = await base.insert(anna, "entry", { body: "First private contents" });
+      await base.update(ben, "entry", id, { body: "Second private contents" });
+      const page = await auditImageInventory(base.store);
+      const input = {
+        jobId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        schemaVersion: 1,
+        throughAuditId: page.throughAuditId,
+        binding: page.binding,
+        items: [{ auditId: 1, tableId: page.entries[0]!.tableId!, before: false, after: true }],
+      };
+      const context = { actor: anna.id, now: "2026-12-09T12:00:00.000Z", authorize: async () => {} };
+      const original = await base.audit("entry", id);
+      await expect(
+        eraseAuditImages(base.store, input, {
+          ...context,
+          authorize: async () => {
+            throw new Error("held");
+          },
+        }),
+      ).rejects.toThrow("held");
+      expect(await base.audit("entry", id)).toEqual(original);
+      // The second item requests an image that never existed: no receipt may claim it was erased.
+      await expect(
+        eraseAuditImages(
+          base.store,
+          {
+            ...input,
+            items: [
+              { auditId: 2, tableId: input.items[0]!.tableId, before: true, after: true },
+              { ...input.items[0]!, before: true, after: false },
+            ],
+          },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "required" });
+      expect(await base.audit("entry", id)).toEqual(original);
+      expect(await base.store.query("SELECT * FROM grids_audit_erasures")).toEqual([]);
+      await expect(eraseAuditImages(base.store, { ...input, schemaVersion: 999 }, context)).rejects.toMatchObject({
+        code: "schema_changed",
+      });
+      await eraseAuditImages(base.store, input, context);
+      await expect(
+        eraseAuditImages(base.store, { ...input, items: [{ ...input.items[0]!, before: true }] }, context),
+      ).rejects.toMatchObject({ code: "required" });
+      for (const sql of [
+        "DELETE FROM grids_audit",
+        "UPDATE grids_audit SET actor='forged'",
+        "UPDATE grids_audit SET before=NULL,after=NULL",
+        "UPDATE grids_audit_erasures SET actor='forged'",
+        "DELETE FROM grids_audit_erasures",
+      ]) {
+        await expect(base.store.transaction([{ sql }])).rejects.toMatchObject({ code: "audit_append_only" });
+      }
+      await expect(
+        base.store.transaction([
+          { sql: "UPDATE grids_context SET actor=?,now=? WHERE id=1", params: [anna.id, context.now] },
+          { sql: "INSERT INTO grids_meta(key,value) VALUES ('audit_erasure',?)", params: [input.jobId] },
+          { sql: "UPDATE grids_audit SET actor='forged' WHERE id=1" },
+        ]),
+      ).rejects.toMatchObject({ code: "audit_append_only" });
+      await expect(base.tx(anna, [{ sql: "UPDATE grids_meta SET value='forged' WHERE key='audit_erasure'" }])).rejects.toMatchObject({
+        code: "statement",
+      });
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key='audit_erasure'")).toEqual([]);
+    });
+
+    test("image erasure upgrades an older unconditional audit guard atomically and refuses oversized selections", async () => {
+      const base = await fresh();
+      const id = await base.insert(anna, "entry", { body: "First" });
+      await base.update(ben, "entry", id, { body: "Second" });
+      await base.store.transaction([
+        { sql: "DROP TRIGGER grids_audit_no_update" },
+        {
+          sql: "CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT,'grids:audit_append_only'); END",
+        },
+        { sql: "DROP TABLE grids_audit_erasures" },
+      ]);
+      const page = await auditImageInventory(base.store);
+      const item = { auditId: 1, tableId: page.entries[0]!.tableId!, before: false, after: true };
+      const input = {
+        jobId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        schemaVersion: 1,
+        throughAuditId: page.throughAuditId,
+        binding: page.binding,
+        items: [item],
+      };
+      const context = { actor: anna.id, now: "2026-12-09T12:00:00.000Z", authorize: async () => {} };
+      await expect(
+        eraseAuditImages(
+          base.store,
+          { ...input, items: Array.from({ length: 21 }, (_, index) => ({ ...item, auditId: index + 1 })) },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "range" });
+      await eraseAuditImages(base.store, input, context);
+      expect((await base.audit("entry", id))[0]!.after).toBeNull();
+      await expect(base.store.transaction([{ sql: "UPDATE grids_audit SET before=NULL,after=NULL" }])).rejects.toMatchObject({
+        code: "audit_append_only",
+      });
+    });
 
     test("pages metadata and successor evidence at one audit head without returning images or changing history", async () => {
       const base = await fresh();

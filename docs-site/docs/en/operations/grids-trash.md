@@ -5,7 +5,7 @@ section: Operations
 order: 822
 description: Preserve deleted drafts and bases, and recover interrupted removals from trash.
 tags: [operations, grids, sqlite, retention]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Operate Grids v2 trash
@@ -97,6 +97,12 @@ New Grids bases enable RSQL's FTS overwriting at creation. Import candidates
 also enable it before publication. This storage setting does not authorize
 erasure or replace the retention checks. The storage-completion contract uses
 RSQL's bounded `purge()` operation; retained audit images and backups remain.
+New base files also contain an append-only, content-free receipt table for
+the internal audit-image destruction entry. That entry upgrades older audit
+guards atomically when invoked. It has no product route or scheduled worker;
+this upgrade starts no destruction. Receipts survive export/import, but do
+not establish deletion across copies or physical storage completion. See the
+[retention reference](/en/docs/reference/grids-retention#authorization-and-guard-checks).
 Earlier bases may contain FTS residue from before this setting was enabled.
 Imported FTS contents have
 unverified protection history; storage completion refuses them with

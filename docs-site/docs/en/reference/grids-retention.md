@@ -5,7 +5,7 @@ section: Reference
 order: 549
 description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Grids v2 retention
@@ -197,6 +197,27 @@ administrators can continue to inspect copies through the backup-usage
 endpoint described below.
 
 ## Authorization and guard checks
+
+The internal audit-image engine entry prepares selective destruction for
+future jobs. It has no HTTP, CLI, capability or UI entry. A confirmed batch
+names at most 20 audit IDs, their table incarnations, the selected image
+directions and the reviewed object/head. The service rechecks Manage,
+generation, current policies and base/table Holds under the base lock,
+including on replay. A missing or disabled period blocks destruction.
+
+A before image's period starts at its event; an after image's period starts
+at the next event for that record and incarnation within the confirmed head.
+An after image without that evidence remains blocked. Only the selected
+images become null. Audit IDs, times, actors, actions, tables and record IDs
+remain unchanged. A separate append-only receipt records image directions,
+audit and table IDs, job, actor and time, without retaining content. Repeating
+the same job selection preserves its receipt; changing a receipt's selection
+or actor is refused. Export/import preserves these receipts.
+
+This entry does not remove attachment bytes, backups or other generations,
+or confirm physical storage cleanup. Product access waits for the external
+destruction state, restore checks and durable job integration. Ordinary trash
+removal continues to preserve audit images.
 
 The internal `v2/retention.ts` services own validation and authorization.
 Changes lock platform authority first, then `grids.bases`, then their

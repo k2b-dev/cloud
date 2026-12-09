@@ -18,6 +18,7 @@ import { createV2AdminApi } from "../api/v2-admin";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
+import { auditImageInventory } from "../engine/audit-images";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
 import { applySchema, currentBackup } from "../engine/schema-change";
@@ -26,6 +27,7 @@ import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, updateBaseAccess } from "./access";
+import { eraseConfirmedAuditImages } from "./audit-erasure";
 import {
   cleanBaseBackups,
   createBase,
@@ -155,6 +157,103 @@ describe("Grids v2 retention foundations", () => {
   const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
   const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
+
+  retentionTest("audit-image erasure checks the live policy, exact expiry and Holds under the base lock", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const engine = new GridsBase(opened.data.store, opened.data.schema, frozenClock());
+    const record = await engine.insert({ id: `account:${anna.id}` }, "entry", { body: "First retained body" });
+    await engine.update({ id: `account:${anna.id}` }, "entry", record, { body: "Second retained body" });
+    const page = await auditImageInventory(engine.store);
+    const first = page.entries[0]!;
+    const selection = {
+      generation: 0,
+      schemaVersion: engine.schema.version,
+      jobId: testUuid(),
+      throughAuditId: page.throughAuditId,
+      binding: page.binding,
+      items: [{ auditId: first.auditId, tableId: first.tableId!, before: false, after: true }],
+    };
+    const boundary = Date.parse(first.successor!.at) + 86_400_000;
+    try {
+      setSystemTime(new Date(boundary));
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RETENTION_POLICY_REQUIRED" },
+      });
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      setSystemTime(new Date(boundary - 1));
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
+      setSystemTime(new Date(boundary));
+      for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: first.tableId! }]) {
+        const hold = { ...holdInput(), scope };
+        expect((await createHold(id, hold, caller)).ok).toBe(true);
+        expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "PURGE_HELD" } });
+        expect((await releaseHold(id, hold.id, { reason: "Review finished" }, caller)).ok).toBe(true);
+      }
+      expect((await engine.audit("entry", record))[0]!.after).not.toBeNull();
+      expect(await eraseConfirmedAuditImages(id, selection, callerOf(outsider))).toMatchObject({ ok: false, error: { status: 404 } });
+      expect(await eraseConfirmedAuditImages(id, { ...selection, generation: 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { status: 409 },
+      });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toEqual(ok());
+      expect((await engine.audit("entry", record))[0]!.after).toBeNull();
+      expect((await engine.audit("entry", record))[1]!.before).not.toBeNull();
+      const trace = await engine.store.query("SELECT * FROM grids_audit_erasures");
+      expect(trace).toHaveLength(1);
+      expect(JSON.stringify(trace)).not.toContain("retained body");
+      expect((await setPolicy(id, "entry", { revision: 1, minimumDays: 30 }, caller)).ok).toBe(true);
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
+      expect(await engine.store.query("SELECT * FROM grids_audit_erasures")).toEqual(trace);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  retentionTest("audit-image erasure refuses terminal images and pins its policy lookup independently of target count", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const engine = new GridsBase(opened.data.store, opened.data.schema, frozenClock());
+    const record = await engine.insert({ id: `account:${anna.id}` }, "entry", { body: "First retained body" });
+    await engine.update({ id: `account:${anna.id}` }, "entry", record, { body: "Second retained body" });
+    const page = await auditImageInventory(engine.store);
+    expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+    const selection = {
+      generation: 0,
+      schemaVersion: engine.schema.version,
+      jobId: testUuid(),
+      throughAuditId: page.throughAuditId,
+      binding: page.binding,
+      items: [{ auditId: page.entries[1]!.auditId, tableId: page.entries[1]!.tableId!, before: false, after: true }],
+    };
+    try {
+      setSystemTime(new Date("2026-12-09T12:00:00Z"));
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_UNRESOLVED" } });
+      const meter = await meterSql();
+      try {
+        for (const items of [
+          [{ ...selection.items[0]!, auditId: page.entries[0]!.auditId }],
+          [
+            { ...selection.items[0]!, auditId: page.entries[0]!.auditId },
+            { ...selection.items[0]!, before: true, after: false },
+          ],
+        ]) {
+          const statements = await meter.during(async () => {
+            expect(await eraseConfirmedAuditImages(id, { ...selection, items }, caller)).toEqual(ok());
+          });
+          const policyReads = statements.filter((statement) => statement.startsWith("SELECT selected.table_id,p.minimum_days"));
+          expect(policyReads).toHaveLength(1);
+        }
+      } finally {
+        await meter.close();
+      }
+    } finally {
+      setSystemTime();
+    }
+  });
 
   retentionTest(
     "the settings' summary groups periods, counts tables without one and names who set each hold, in five statements",

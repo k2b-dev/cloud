@@ -13,6 +13,7 @@ Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). The rou
 | `store.ts` | The seam: one base = atomic transactions plus export, import, duplicate |
 | `table-lifetimes.ts` | Stable table incarnation UUIDs and indexed historical attribution |
 | `audit-images.ts` | Bounded metadata inventory and successor evidence for retained audit images |
+| `audit-erasure.ts`, `audit-erasure-ddl.ts` | Trusted bounded image clearing, immutable event metadata and content-free job receipts |
 | `memory-store.ts`, `rsql-store.ts` | SQLite in process (tests), rsql through `@k2b/rsql` |
 
 Rules that hold here:

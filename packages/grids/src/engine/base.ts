@@ -1155,7 +1155,7 @@ export async function rebuildImport(
         copy("grids_meta", ["key", "value"]);
         // A file cannot bring a transaction capability, a retired fence or a delivery acknowledgement with it.
         out.run(
-          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','retired','trashed','events_sent','snapshot_at','snapshot_of')",
+          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','audit_erasure','retired','trashed','events_sent','snapshot_at','snapshot_of')",
         );
         out.run("DELETE FROM grids_meta WHERE key IN ('file_publish','file_maintenance','file_collection','file_install')");
         copy("grids_context", ["id"]);
@@ -1163,6 +1163,16 @@ export async function rebuildImport(
         copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
         copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
         copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+        if (isTable("grids_audit_erasures")) {
+          copy("grids_audit_erasures", ["job_id", "audit_id", "table_id", "actor", "at", "erase_before", "erase_after"]);
+          if (
+            out
+              .query(`SELECT 1 FROM grids_audit_erasures e LEFT JOIN grids_audit a ON a.id=e.audit_id
+            WHERE a.id IS NULL OR (e.erase_before AND a.before IS NOT NULL) OR (e.erase_after AND a.after IS NOT NULL) LIMIT 1`)
+              .get()
+          )
+            throw new GridsDbError("inconsistent imported image-erasure evidence", "import");
+        }
         if (isTable("grids_table_lifetimes")) {
           copy("grids_table_lifetimes", ["id", "name", "first_audit_id", "last_audit_id"]);
           for (const row of out.query<Row, []>("SELECT * FROM grids_table_lifetimes").iterate())
