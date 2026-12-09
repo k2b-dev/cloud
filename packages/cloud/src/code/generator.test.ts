@@ -7,6 +7,7 @@ import { capabilityCallDigest, normalizeCapabilityCall } from "../capabilities/c
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CodeHttp } from "./authoring-types";
 import { fileImportManifest } from "./file-ref.test-fixture";
+import { importGenerated } from "./generated-module.test-fixture";
 import { generateCodeSdk } from "./generator";
 import { schemaTypes } from "./schema-types";
 import { sdkFixture } from "./sdk.test-fixture";
@@ -56,10 +57,7 @@ type TestModule = {
 };
 async function runtime(mode: CodeSdkOptions = options, manifest = fixture): Promise<TestModule> {
   const sdk = generateCodeSdk([manifest], mode);
-  const dir = await temporaryDirectory("cloud-code-c15-runtime-");
-  const file = join(dir, "sdk.mjs");
-  await writeFile(file, sdk.runtime);
-  return import(file);
+  return importGenerated(await temporaryDirectory("cloud-code-c15-runtime-"), "sdk", sdk.runtime);
 }
 
 function callableFixture() {
@@ -131,10 +129,7 @@ describe("Code SDK generation", () => {
   });
   test("supports direct app methods beside a callable resource namespace", async () => {
     const sdk = generateCodeSdk([callableFixture()], { mode: "personal" });
-    const dir = await temporaryDirectory("cloud-code-c15-callable-");
-    const file = join(dir, "sdk.mjs");
-    await writeFile(file, sdk.runtime);
-    const loaded = await import(file);
+    const loaded = await importGenerated(await temporaryDirectory("cloud-code-c15-callable-"), "sdk", sdk.runtime);
     const calls: CodeSdkInvocation[] = [];
     loaded.__codeSdk.bind({
       async call(_operation: string, invocation: CodeSdkInvocation) {
@@ -173,10 +168,7 @@ describe("Code SDK generation", () => {
     const appFactory = { ...fixture, types: [...fixture.types, { ...fixture.types[0]!, localId: "app" }] };
     const sdk = generateCodeSdk([appFactory], { mode: "personal" });
     expect(sdk.declarations).toContain('readonly "app": (<const Id');
-    const dir = await temporaryDirectory("cloud-code-c15-app-factory-");
-    const file = join(dir, "sdk.mjs");
-    await writeFile(file, sdk.runtime);
-    const loaded = await import(file);
+    const loaded = await importGenerated(await temporaryDirectory("cloud-code-c15-app-factory-"), "sdk", sdk.runtime);
     loaded.__codeSdk.bind({
       async call() {
         return { data: [] };
@@ -211,10 +203,7 @@ describe("Code SDK generation", () => {
       names.map((name) => sdkFixture(name)),
       { mode: "personal" },
     );
-    const dir = await temporaryDirectory("cloud-code-c15-names-");
-    const file = join(dir, "sdk.mjs");
-    await writeFile(file, sdk.runtime);
-    const loaded = await import(file);
+    const loaded = await importGenerated(await temporaryDirectory("cloud-code-c15-names-"), "sdk", sdk.runtime);
     for (const app of sdk.manifest.apps) expect(loaded[app.exportName].id).toBe(app.appId);
     loaded.__codeSdk.bind({
       async call() {
