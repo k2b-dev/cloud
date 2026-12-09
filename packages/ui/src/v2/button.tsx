@@ -146,6 +146,13 @@ type ButtonBase = {
    */
   closes?: boolean;
   /**
+   * Opens the context column (`Pane side`) of the `Pane.Split` it stands in, while the split stacks it: the button is
+   * there only then, the column gives way, and its content opens as a drawer from the end (on the phone as a sheet). The
+   * button stands in the main column, in its head or its status row. The stylesheet chooses from the split's own room,
+   * so server and browser draw the same. Needs the `Workspace` around the split (it opens the drawer).
+   */
+  opensSide?: boolean;
+  /**
    * A hint under the pointer, for a button whose words give way to its symbol in a narrow place (the bar of a
    * selection). An icon button shows its label as the hint by itself.
    */
@@ -326,7 +333,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
       title={reason() ?? (iconOnly() ? props.label : props.title)}
-      aria-haspopup={props.menu ? "menu" : undefined}
+      aria-haspopup={props.menu ? "menu" : props.opensSide ? "dialog" : undefined}
       // a tip that could not load is asked for again by the next focus or press (below)
       onFocusIn={() => reason() !== undefined && loadTip()}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
@@ -361,6 +368,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       data-wide-only={props.wideOnly ? "" : undefined}
       data-danger={props.danger ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
+      data-opens-side={props.opensSide ? "" : undefined}
       data-flush={props.flush ? "" : undefined}
     >
       <>
