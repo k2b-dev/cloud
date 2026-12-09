@@ -10,7 +10,7 @@ import { AppAccessUnavailableError, appAccessAuthority, canUseApp } from "../../
 import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { createLoginRedirectUrl } from "../../shared/redirect";
 import { userFromActor } from "../actor";
-import { type AuthContext, auth, loadAuthenticatedActor, type RequestAuthority } from "./auth";
+import { type AuthContext, auth, isRequestCredentialCurrent, loadAuthenticatedActor, type RequestAuthority } from "./auth";
 
 type AccessApp = Pick<AppMeta, "id" | "access"> & { name?: string };
 export const APP_ACCESS_RECHECK_MS = 50_000;
@@ -263,7 +263,10 @@ export const guardAppAccessSocket = async (
           connections.delete(shutdown);
           denied = true;
           stopExpiry();
-          ws.close(1008, "app_access_denied");
+          // An ended session leads to sign-in; only a credential that still works lost the app.
+          void Promise.race([isRequestCredentialCurrent(c), Bun.sleep(APP_ACCESS_CHECK_TIMEOUT_MS).then(() => true)])
+            .catch(() => true)
+            .then((current) => ws.close(1008, current ? "app_access_denied" : "SESSION_EXPIRED"));
         },
       });
       return events.onOpen?.(event, ws);

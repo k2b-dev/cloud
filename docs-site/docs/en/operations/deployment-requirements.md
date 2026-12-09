@@ -2778,6 +2778,15 @@ reach open connections through these existing retained topics. See
 [Shared text documents](/en/docs/data/shared-text-documents#check-access-at-connect-or-join-revoke-through-events)
 for the event sources and application adapter contract.
 
+Core writes a heartbeat to its live topic every 20 seconds through its outbox:
+one statement per Core replica, and at most one heartbeat waits in the outbox,
+also while delivery stops. A process that hears nothing on that topic for 50
+seconds checks every open connection again against the database and reconnects
+its follower; sockets of ended sessions close, the others stay open. Upgrade
+Core before the applications. An application whose Core does not write the
+heartbeat yet checks its open connections every 50 seconds until Core runs the
+same release. No setting or migration is required.
+
 Core's outbox holds one future expiry event per account/session and one idle
 event per shared-workstation session; renewal replaces the deadline. Future
 rows are not delivery backlog until due. No new environment setting or bus is

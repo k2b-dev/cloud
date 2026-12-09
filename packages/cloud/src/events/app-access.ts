@@ -30,6 +30,19 @@ export const identityAccessAffects = (event: IdentityAccessSubject, subject: Ide
   (!event.serviceAccountId || event.serviceAccountId === subject.serviceAccountId);
 let active: AbortController | undefined;
 
+/**
+ * How long Core's live topic may stay silent before every listener checks
+ * again: the app access guard's periodic recheck (`APP_ACCESS_RECHECK_MS`).
+ * Core's heartbeat arrives at least every `IDENTITY_HEARTBEAT_MS` plus one
+ * safety scan, so one lost heartbeat still fits.
+ */
+export const IDENTITY_SILENCE_MS = 50_000;
+let silenceMs = IDENTITY_SILENCE_MS;
+/** @internal Shortens the silence budget for tests of the follower; no argument restores it. */
+export const setIdentitySilenceForTest = (ms: number = IDENTITY_SILENCE_MS): void => {
+  silenceMs = ms;
+};
+
 /** One follower per process, released as soon as the last live connection ends. */
 export const subscribeAppAccessChanged = (
   appId: string,
@@ -50,6 +63,18 @@ export const subscribeAppAccessChanged = (
       invalidateIdentityRuntimeConfig();
       for (const callbacks of listeners.values()) for (const callback of callbacks) callback.changed();
     };
+    const handle = (data: unknown) => {
+      const parsed = change.safeParse(data);
+      if (parsed.success) for (const callback of listeners.get(parsed.data.appId) ?? []) callback.changed();
+      else {
+        const identity = identityChange.safeParse(data);
+        if (!identity.success) return;
+        if (!identity.data.userId && !identity.data.sid && !identity.data.serviceAccountId) invalidateIdentityRuntimeConfig();
+        for (const callbacks of listeners.values())
+          for (const callback of callbacks)
+            if (!callback.subject || identityAccessAffects(identity.data, callback.subject)) callback.changed(identity.data);
+      }
+    };
     // runtime-timer: access invalidations reach open requests and sockets; they never pause.
     void superviseRuntimeTask({
       name: "App access invalidations",
@@ -60,18 +85,29 @@ export const subscribeAppAccessChanged = (
         if (signal.aborted) return;
         // Recheck after capturing the cursor to cover changes during subscription startup/reconnect.
         notifyAll();
-        for await (const event of source.follow({ after, signal })) {
-          const parsed = change.safeParse(event.data.d);
-          if (parsed.success) for (const callback of listeners.get(parsed.data.appId) ?? []) callback.changed();
-          else {
-            const identity = identityChange.safeParse(event.data.d);
-            if (!identity.success) continue;
-            if (!identity.data.userId && !identity.data.sid && !identity.data.serviceAccountId) invalidateIdentityRuntimeConfig();
-            for (const callbacks of listeners.values())
-              for (const callback of callbacks)
-                if (!callback.subject || identityAccessAffects(identity.data, callback.subject)) callback.changed(identity.data);
+        // Core's heartbeat keeps the topic busy. A silent topic counts as a failed follower:
+        // every listener checks again, and the follower reconnects.
+        const silence = new AbortController();
+        let quiet: ReturnType<typeof setTimeout> | undefined;
+        const heard = () => {
+          clearTimeout(quiet);
+          // runtime-timer: bounds how long open connections may miss Core's identity changes.
+          quiet = setTimeout(() => silence.abort(new Error(`Core's live topic was silent for ${silenceMs} ms`)), silenceMs);
+          quiet.unref?.();
+        };
+        heard();
+        try {
+          for await (const event of source.follow({ after, signal: AbortSignal.any([signal, silence.signal]) })) {
+            heard();
+            handle(event.data.d);
           }
+        } catch (error) {
+          if (silence.signal.aborted && !signal.aborted) throw silence.signal.reason;
+          throw error;
+        } finally {
+          clearTimeout(quiet);
         }
+        if (silence.signal.aborted && !signal.aborted) throw silence.signal.reason;
       },
       onError: ({ error }) => {
         notifyAll();

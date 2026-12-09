@@ -384,7 +384,7 @@ test("an event-only socket starts the 50-second app guard interval", async () =>
   expect((await server.request("/")).status).toBe(200);
 });
 
-test("an event-only socket checks credentials again between handshake and subscription", async () => {
+test("an event-only socket checks credentials again between handshake and subscription, and an ended one leads to sign-in", async () => {
   let current: RequestAuthority | null = authority();
   authenticate(() => current);
   spies.push(
@@ -419,5 +419,5 @@ test("an event-only socket checks credentials again between handshake and subscr
   });
   await server.request("/");
   await closed.promise;
-  expect(reason).toBe("app_access_denied");
+  expect(reason).toBe("SESSION_EXPIRED");
 });

@@ -1,5 +1,7 @@
 /** Transport event; the shell owns its visible recovery without coupling this client to UI. */
 export const APP_ACCESS_REVOKED_EVENT = "cloud:app-access-revoked";
+/** Lost app access, and an ended session from the app access guard or a live channel. */
+const RECOVERED_CLOSE_REASONS = new Set(["app_access_denied", "SESSION_EXPIRED", "session_expired"]);
 
 export type LiveWebSocketActivity = "always" | "visible";
 export type LiveWebSocketStatus = "connecting" | "open" | "reconnecting" | "paused" | "closed";
@@ -267,7 +269,8 @@ export const createLiveWebSocket = <TMessage>(options: LiveWebSocketOptions<TMes
       socket = null;
       clearConnectDeadline();
       if (disposed || terminated) return;
-      if (event.code === 1008 && event.reason === "app_access_denied")
+      // A reload leads to sign-in after an ended session, and to the app's notice after lost access.
+      if (event.code === 1008 && RECOVERED_CLOSE_REASONS.has(event.reason))
         window.dispatchEvent(new CustomEvent(APP_ACCESS_REVOKED_EVENT, { detail: next.url }));
       const closeError = classifyClose({ code: event.code, reason: event.reason.trim() });
       if (closeError) {
