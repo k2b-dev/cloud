@@ -1,0 +1,247 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { sql, storage } from "@k2b/cloud";
+import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
+import { FilegateError } from "@k2b/filegate";
+import { bindProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { assertPrivateDatabase } from "../../test/private-database";
+import { migrateS3Store } from "../data/s3-store-migration";
+import { S3RootClient } from "./s3-root";
+
+const failure = async (run: Promise<unknown>) => {
+  const error = await run.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof FilegateError)) throw new Error(`Expected a FilegateError, got ${String(error)}`);
+  return { status: error.status, code: error.code };
+};
+const blob = (text: string) => new Blob([text], { type: "text/plain" });
+const text = async (root: S3RootClient, path: string) => (await root.contentRaw(path)).text();
+const objectKeys = async (root: string) =>
+  (
+    await sql<{ object_key: string }[]>`
+      SELECT DISTINCT r.object_key FROM filesv2.s3_revisions r JOIN filesv2.s3_entries e ON e.id = r.entry_id WHERE e.root = ${root}`
+  )
+    .map((row) => row.object_key)
+    .sort();
+const queued = async (key: string) => (await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE object_key = ${key}`).length > 0;
+const keyOf = async (revision: string) =>
+  (await sql<{ object_key: string }[]>`SELECT object_key FROM filesv2.s3_revisions WHERE id = ${revision}`)[0]!.object_key;
+
+const suite = suiteFor("s3", "database", "valkey");
+suite("Files S3 versions, copies and moves against Postgres and S3", () => {
+  // Registered before the settings hooks, which need the table.
+  beforeAll(async () => {
+    await assertPrivateDatabase();
+    bindProcessApplicationId("filesv2");
+    await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS settings.entries (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid)`.simple();
+    await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
+    await migrateS3Store();
+  });
+  useTestSettings({
+    "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
+    "storage.region": process.env.CLOUD_TEST_S3_REGION,
+    "storage.bucket": process.env.CLOUD_TEST_S3_BUCKET,
+    "storage.access_key_id": process.env.CLOUD_TEST_S3_ACCESS_KEY_ID,
+    "storage.secret_access_key": process.env.CLOUD_TEST_S3_SECRET_ACCESS_KEY,
+    "storage.max_object_bytes": 32 * 1024 ** 2,
+    "storage.deleted_object_retention_days": 30,
+  });
+  let root: S3RootClient;
+  beforeEach(() => {
+    root = new S3RootClient(`s3-${crypto.randomUUID()}`);
+  });
+  /**
+   * S3 refuses requests signed with a shifted clock, so tests date a kept version back instead: a fixed time in the past
+   * also ends the cooldown it started.
+   */
+  const keptAt = (revision: string, iso: string) =>
+    sql`UPDATE filesv2.s3_revisions SET retired_at = ${new Date(iso)} WHERE id = ${revision}`;
+  afterAll(async () => {
+    const keys = (await sql<{ object_key: string }[]>`SELECT object_key FROM filesv2.s3_revisions`).map((row) => row.object_key);
+    await Promise.all(
+      keys.map((key) =>
+        storage
+          .file(key)
+          .delete()
+          .catch(() => {}),
+      ),
+    );
+  });
+
+  test("versions follow the cooldown; comments, pins, restore, download, copy and delete work like Filegate", async () => {
+    await root.mkdir("docs");
+    const first = await root.put("docs/plan.txt", blob("one"));
+    const second = await root.put("docs/plan.txt", blob("two"), { onConflict: "overwrite" });
+    // Within a minute of the last kept version, the replaced content is dropped and its object queued.
+    const secondKey = await keyOf(second.revision!);
+    const third = await root.put("docs/plan.txt", blob("three"), { onConflict: "overwrite" });
+    const versions = await root.versions("docs/plan.txt");
+    expect(versions.map((version) => version.id)).toEqual([first.revision!]);
+    expect(versions[0]).toMatchObject({ fileId: first.id, size: 3, pinned: false });
+    expect(Date.now() - Date.parse(versions[0]!.created)).toBeLessThan(60_000);
+    expect(await queued(secondKey)).toBe(true);
+    expect(await (await root.info()).versioning).toEqual({
+      enabled: true,
+      keep: { last: 10, hourly: 0, daily: 30, weekly: 0, monthly: 12 },
+    });
+
+    const commented = await root.updateVersion("docs/plan.txt", first.revision!, { pinned: true, metadata: { comment: "Kickoff" } });
+    expect(commented).toMatchObject({ id: first.revision, pinned: true, metadata: { comment: "Kickoff" } });
+    expect(await root.updateVersion("docs/plan.txt", first.revision!, { pinned: true })).toMatchObject({
+      metadata: { comment: "Kickoff" },
+    });
+    expect(
+      await failure(root.updateVersion("docs/plan.txt", first.revision!, { pinned: true, metadata: { note: "x".repeat(8200) } })),
+    ).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.updateVersion("docs/plan.txt", third.revision!, { pinned: true }))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+
+    // Restore skips the cooldown: the replaced content becomes a version, and the file keeps its identity.
+    const restored = await root.restore("docs/plan.txt", first.revision!);
+    expect(restored).toMatchObject({ id: first.id, path: "docs/plan.txt", size: 3 });
+    expect(restored.revision).not.toBe(first.revision);
+    expect(await text(root, "docs/plan.txt")).toBe("one");
+    expect((await root.versions("docs/plan.txt")).map((version) => version.id)).toEqual([third.revision!, first.revision!]);
+
+    const lease = await root.directVersionDownload("docs/plan.txt", third.revision!, { fileName: "Plan.txt" });
+    const download = await fetch(lease.url);
+    expect(await download.text()).toBe("three");
+    expect(download.headers.get("content-disposition")).toContain("Plan.txt");
+
+    // A version copy is a new file whose revision names the version's object.
+    const copy = await root.copyVersion("docs/plan.txt", third.revision!, root.name, "docs/plan (three).txt");
+    expect(copy.id).not.toBe(first.id);
+    expect(await text(root, "docs/plan (three).txt")).toBe("three");
+    expect(await root.versions("docs/plan (three).txt")).toEqual([]);
+    expect(await keyOf(copy.revision!)).toBe(await keyOf(third.revision!));
+    expect(await failure(root.copyVersion("docs/plan.txt", third.revision!, root.name, "docs/plan.txt"))).toEqual({
+      status: 400,
+      code: "invalid_argument",
+    });
+    expect(await failure(root.copyVersion("docs/plan.txt", third.revision!, "elsewhere", "docs/x.txt"))).toEqual({
+      status: 400,
+      code: "invalid_argument",
+    });
+    expect(await failure(root.copyVersion("docs/plan.txt", third.revision!, root.name, "docs/plan (three).txt"))).toEqual({
+      status: 409,
+      code: "path_conflict",
+    });
+
+    // Deleting a version queues its object, which the sweep keeps while the copy still names it.
+    const thirdKey = await keyOf(third.revision!);
+    await root.deleteVersion("docs/plan.txt", third.revision!);
+    expect((await root.versions("docs/plan.txt")).map((version) => version.id)).toEqual([first.revision!]);
+    expect(await queued(thirdKey)).toBe(true);
+    expect(await objectKeys(root.name)).toContain(thirdKey);
+    expect(await failure(root.deleteVersion("docs/plan.txt", third.revision!))).toEqual({ status: 404, code: "not_found" });
+    expect(await failure(root.restore("docs/plan.txt", crypto.randomUUID()))).toEqual({ status: 404, code: "not_found" });
+    expect(await failure(root.restore("docs/missing.txt", first.revision!))).toEqual({ status: 404, code: "not_found" });
+  });
+
+  test("the keep policy prunes unpinned versions after each kept one; pins survive", async () => {
+    let current = (await root.put("log.txt", blob("v0"))).revision!;
+    const revisions: string[] = [];
+    for (let index = 1; index <= 13; index++) {
+      const node = await root.put("log.txt", blob(`v${index}`), { onConflict: "overwrite" });
+      // Two minutes apart on a fixed day, so the day and month tiers do not depend on when the test runs.
+      await keptAt(current, new Date(Date.UTC(2026, 11, 1, 9, index * 2)).toISOString());
+      current = node.revision!;
+      revisions.push(node.revision!);
+      if (index === 1) {
+        const [oldest] = await root.versions("log.txt");
+        await root.updateVersion("log.txt", oldest!.id, { pinned: true });
+      }
+    }
+    const versions = await root.versions("log.txt");
+    // Ten newest, plus the pinned first one; the daily and monthly tiers pick versions the last ten already hold.
+    expect(versions).toHaveLength(11);
+    expect(versions.at(-1)).toMatchObject({ pinned: true, size: 2 });
+    expect(versions.slice(0, 10).map((version) => version.id)).toEqual(revisions.slice(1, 12).reverse().slice(0, 10));
+  });
+
+  test("moves keep identities and versions; copies share objects; conflicts follow Filegate", async () => {
+    await root.mkdir("a");
+    await root.mkdir("a/b");
+    await root.mkdir("a/b/📁");
+    const file = await root.put("a/b/📁/deep.txt", blob("deep"));
+    await root.put("a/b/📁/deep.txt", blob("deeper"), { onConflict: "overwrite" });
+    await root.mkdir("a_b");
+    await root.put("a_b/neighbour.txt", blob("stay"));
+    await root.mkdir("z");
+
+    expect(await failure(root.transfer("a", root.name, "a/b/inside", { move: true }))).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.transfer("a", root.name, "z", { move: true }))).toEqual({ status: 409, code: "path_conflict" });
+    expect(await failure(root.transfer("a", root.name, "a", { move: true }))).toEqual({ status: 409, code: "path_conflict" });
+    expect(
+      await failure(root.transfer("a/b/📁/deep.txt", root.name, "z/x.txt", { move: true, precondition: { ifNoneMatch: true } })),
+    ).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.transfer("a", "elsewhere", "z/a", { move: true }))).toEqual({ status: 400, code: "invalid_argument" });
+
+    const moved = await root.transfer("a/b", root.name, "z/b", { move: true });
+    expect(moved).toMatchObject({ state: "completed", node: { path: "z/b", directory: true } });
+    expect(await root.stat("z/b/📁/deep.txt")).toMatchObject({ id: file.id, size: 6 });
+    expect(await root.versions("z/b/📁/deep.txt")).toHaveLength(1);
+    expect((await root.list("z/b/📁")).items.map((item) => item.path)).toEqual(["z/b/📁/deep.txt"]);
+    expect(await failure(root.stat("a/b"))).toEqual({ status: 404, code: "not_found" });
+    expect(await root.stat("a_b/neighbour.txt")).toMatchObject({ size: 4 });
+    expect((await root.transfer("z/b", root.name, "z/b", { move: true, onConflict: "rename" })).node).toMatchObject({ path: "z/b (1)" });
+
+    // A file moved over a file replaces it with its history.
+    await root.put("z/old.txt", blob("old"));
+    const replacedKey = await keyOf((await root.stat("z/old.txt")).revision!);
+    const over = await root.transfer("a_b/neighbour.txt", root.name, "z/old.txt", { move: true, onConflict: "overwrite" });
+    expect(over.node).toMatchObject({ path: "z/old.txt", size: 4 });
+    expect(await text(root, "z/old.txt")).toBe("stay");
+    expect(await queued(replacedKey)).toBe(true);
+    expect(await failure(root.transfer("z/old.txt", root.name, "z/b (1)", { move: true, onConflict: "overwrite" }))).toEqual({
+      status: 409,
+      code: "path_conflict",
+    });
+
+    // Copies add entries and revisions that name the same objects; no object is written.
+    const keys = await objectKeys(root.name);
+    const tree = await root.transfer("z/b (1)", root.name, "copy", {});
+    expect(tree.node).toMatchObject({ path: "copy", directory: true });
+    const copied = await root.stat("copy/📁/deep.txt");
+    expect(copied.id).not.toBe(file.id);
+    expect(await text(root, "copy/📁/deep.txt")).toBe("deeper");
+    expect(await root.versions("copy/📁/deep.txt")).toEqual([]);
+    expect(await objectKeys(root.name)).toEqual(keys);
+    expect((await root.transfer("copy", root.name, "copy", { onConflict: "rename" })).node).toMatchObject({ path: "copy (1)" });
+    expect(await failure(root.transfer("copy", root.name, "copy/inner", {}))).toEqual({ status: 400, code: "invalid_argument" });
+
+    // A file copied over a file keeps the target's identity and keeps its content as a version.
+    const target = await root.put("z/target.txt", blob("target"));
+    const overwritten = await root.transfer("z/old.txt", root.name, "z/target.txt", { onConflict: "overwrite" });
+    expect(overwritten.node).toMatchObject({ id: target.id, size: 4 });
+    expect((await root.versions("z/target.txt")).map((version) => version.id)).toEqual([target.revision!]);
+  });
+
+  test("a folder move or copy costs the same statements for three or thirty entries", async () => {
+    const statements: number[][] = [];
+    for (const size of [3, 30]) {
+      const folder = `bulk-${size}`;
+      await root.mkdir(folder);
+      for (let index = 0; index < size; index++) await root.put(`${folder}/${index}.txt`, blob(String(index)));
+      const meter = await meterSql();
+      try {
+        statements.push([
+          (await meter.during(() => root.transfer(folder, root.name, `${folder}-moved`, { move: true }))).length,
+          (await meter.during(() => root.transfer(`${folder}-moved`, root.name, `${folder}-copy`, {}))).length,
+        ]);
+      } finally {
+        await meter.close();
+      }
+    }
+    expect(statements[1]).toEqual(statements[0]!);
+    // Move: begin, source, target, one rename, result, commit. Copy: the source check, then begin, source, count,
+    // target, one insert, result, commit.
+    expect(statements[0]).toEqual([6, 8]);
+  });
+});
