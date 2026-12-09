@@ -361,7 +361,7 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
       await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 'same' FOR SHARE`;
       return Promise.race([root.transfer("same", root.name, "same", { onConflict: "rename" }), Bun.sleep(5000).then(() => "waited")]);
     });
-    expect(node !== "waited" && node.node?.path).toBe("same (1)");
+    expect(typeof node === "string" ? node : node.node?.path).toBe("same (1)");
   });
 
   test("two moves into each other's folder: Postgres rolls one back, and it answers 409 conflict", async () => {
