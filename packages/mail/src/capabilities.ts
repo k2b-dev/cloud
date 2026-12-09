@@ -108,7 +108,7 @@ import { listAttachmentFiles } from "./service/attachment-files";
 import * as reviewReaders from "./service/capability-review-readers";
 import { previewMailCodeMessage, resolveMailCodeEvent, selectMailCodeMessages } from "./service/code-messages";
 import { keepError } from "./service/conversation-keep-rules";
-import { localizeMailError } from "./service/error-messages";
+import { localizedRejection, localizeMailError } from "./service/error-messages";
 import { isTerminalHydrationFailure } from "./service/message-hydration";
 import { waitForMessageHydration } from "./service/message-readiness";
 import type { ConversationSummary, MessageSummary } from "./service/messages";
@@ -181,12 +181,8 @@ const requestContext = (context: CapabilityExecutionContext): MailRequestContext
   requestId: context.requestId,
 });
 
-const localizeCapabilityError = <T extends { code: string; status: number; message: string }>(
-  error: T,
-  locale: string | undefined,
-  includeInputDetails = true,
-): T => {
-  const localized = localizeMailError(error, locale, { includeInputDetails });
+const localizeCapabilityError = <T extends { code: string; status: number; message: string }>(error: T, locale: string | undefined): T => {
+  const localized = localizeMailError(error, locale);
   if (error.code !== "DRAFT_REPLY_BOX_OCCUPIED" || !("revision" in error) || typeof error.revision !== "number") return localized;
   // Name only the step Mail chose as able to succeed; a scheduled or sending draft has none.
   const t = draftAdoptionMessages.resolve([locale ?? "en"]).t;
@@ -208,18 +204,17 @@ const localizeCapabilityErrors = <T extends CapabilityDefinitions>(definitions: 
       return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
   }
-  for (const [name, definition] of Object.entries(definitions.actions ?? {})) {
-    const includeInputDetails = name !== "draft.create" && name !== "draft.send";
+  for (const definition of Object.values(definitions.actions ?? {})) {
     const run = definition.run;
     definition.run = async (input, context) => {
       const result = await run(input, context);
-      return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale, includeInputDetails) };
+      return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
     if (definition.review) {
       const review = definition.review;
       definition.review = async (input, context) => {
         const result = await review(input, context);
-        return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale, includeInputDetails) };
+        return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
       };
     }
   }
@@ -4754,7 +4749,7 @@ const actionDefinitions = {
                 limit: input.assigneeUserIds.length,
               });
       if (input.mode !== "remove" && new Set(input.assigneeUserIds).size !== assignees.length)
-        return fail(err.badInput(t.invalidAssignees));
+        return fail(localizedRejection(t.invalidAssignees));
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: conversation.data.mailboxInternalId,
         conversationIds: [input.conversationId],
@@ -4763,7 +4758,7 @@ const actionDefinitions = {
         actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
       });
       // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
-      if (input.mode === "remove" && change.requested.length === 0) return fail(err.badInput(t.invalidAssignees));
+      if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(
         mailActionReviews["conversation.assign"](
@@ -4857,7 +4852,7 @@ const actionDefinitions = {
                 limit: input.assigneeUserIds.length,
               });
       if (input.mode !== "remove" && new Set(input.assigneeUserIds).size !== assignees.length)
-        return fail(err.badInput(t.invalidAssignees));
+        return fail(localizedRejection(t.invalidAssignees));
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: scope.data.id,
         conversationIds: input.conversationIds,
@@ -4866,7 +4861,7 @@ const actionDefinitions = {
         actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
       });
       // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
-      if (input.mode === "remove" && change.requested.length === 0) return fail(err.badInput(t.invalidAssignees));
+      if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(
         mailActionReviews["conversation.assign.batch"](

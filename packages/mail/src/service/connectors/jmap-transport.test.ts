@@ -149,7 +149,7 @@ test("rejects invalid budgets and redacts network errors", async () => {
 });
 
 const dnsTimeout = async (): Promise<never> => {
-  throw new EndpointPolicyError("Endpoint DNS lookup timed out", "ENDPOINT_DNS_TIMEOUT");
+  throw new EndpointPolicyError("Endpoint DNS lookup timed out", "timeout");
 };
 const noConnection: NonNullable<JmapTransportDependencies["request"]> = () => {
   throw new Error("must not connect");
