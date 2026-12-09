@@ -345,7 +345,8 @@ describe("the rule decides the form by depth", () => {
         await settle(page);
         const next = await trail(page);
         expect(next.title).toMatchObject({ text: "Second entry", tag: "h1" });
-        if (device.width < 1024) expect(next.arrow).toMatchObject({ label: "Back to Other project", href: "/app/timetrack/projects/other" });
+        if (device.width < 1024)
+          expect(next.arrow).toMatchObject({ label: "Back to Other project", href: "/app/timetrack/projects/other" });
         else expect(next.back).toMatchObject({ text: "Other project", href: "/app/timetrack/projects/other" });
         expect(await page.locator(".timetrack-head .k2b-page-title__subtitle").textContent()).toBe("2:15 h");
         expect(await page.evaluate(() => document.querySelector(".timetrack-head")!.firstElementChild!.className)).toContain(

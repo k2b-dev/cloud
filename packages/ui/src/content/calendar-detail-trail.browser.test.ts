@@ -99,8 +99,7 @@ const load = async (
     await page.locator(".k2b-app-workspace__detail").waitFor();
     await page.waitForFunction(() => document.querySelector(".k2b-app-workspace__detail")!.getAnimations().length === 0);
     await hoursSettled(page);
-    if (panel === "xl")
-      expect(await page.locator(".k2b-app-workspace__detail").getAttribute("data-workspace-detail-drawer")).toBe("open");
+    if (panel === "xl") expect(await page.locator(".k2b-app-workspace__detail").getAttribute("data-workspace-detail-drawer")).toBe("open");
     return { page, closed };
   }
   const closed = await columns(page);
@@ -109,8 +108,7 @@ const load = async (
   // animation to wait for. A frame requested now runs after that reveal, so every measurement sees its result.
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   await page.waitForFunction(() => document.querySelector(".k2b-app-workspace__detail")!.getAnimations().length === 0);
-  if (panel === "xl")
-    expect(await page.locator(".k2b-app-workspace__detail").getAttribute("data-workspace-detail-drawer")).toBe("open");
+  if (panel === "xl") expect(await page.locator(".k2b-app-workspace__detail").getAttribute("data-workspace-detail-drawer")).toBe("open");
   // The reveal's scroll event must reach the header and all-day row before measuring their alignment.
   await page.waitForFunction(() => {
     const hoursScroll = document.querySelector(".k2b-calendar-time-grid__scroll")!.scrollLeft;
@@ -309,9 +307,7 @@ describe("dayHours calendar beside the workspace detail", () => {
   });
 
   // On a small landscape window, 1024×768, xl waits beside the calendar.
-  for (const [width, height, panel] of [
-    [1024, 768, "xl"],
-  ] as const) {
+  for (const [width, height, panel] of [[1024, 768, "xl"]] as const) {
     test(`${width}×${height} touch, ${panel} drawer: the dayHours week keeps aligned days and settles Sunday beside the drawer`, async () => {
       const { page, closed } = await load(width, height, "week", touch, panel, true);
       try {
@@ -456,9 +452,7 @@ describe("dayHours calendar beside the workspace detail", () => {
     }
   });
   // A narrow lane ends well inside its day, so the nearest day edge would slide the strip back over it.
-  for (const [width, height, panel, lane] of [
-    [1024, 768, "xl", "Sunday meeting"],
-  ] as const) {
+  for (const [width, height, panel, lane] of [[1024, 768, "xl", "Sunday meeting"]] as const) {
     test(`${width}×${height} touch, ${panel} drawer: ${lane} in a lane of three settles whole beside the drawer`, async () => {
       const { page } = await load(width, height, "week", touch, panel, true, lane);
       try {
@@ -475,9 +469,7 @@ describe("dayHours calendar beside the workspace detail", () => {
 
 describe("calendar beside the workspace detail", () => {
   // On a small landscape window, 1024×768, xl waits beside the calendar.
-  for (const [width, height, panel] of [
-    [1024, 768, "xl"],
-  ] as const) {
+  for (const [width, height, panel] of [[1024, 768, "xl"]] as const) {
     test(`${width}×${height} touch, ${panel} drawer: the week keeps its days and scrolls Sunday out beside the drawer`, async () => {
       const { page, closed } = await load(width, height, "week", touch, panel);
       try {
