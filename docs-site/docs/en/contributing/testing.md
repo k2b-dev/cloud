@@ -163,9 +163,6 @@ Solid attaches its delegated event listeners, such as the one for `click`, to
 the document that exists while a module evaluates, here the temporary one. A
 test that clicks therefore calls `delegateEvents(["click"], dom.document)` for
 its own document.
-`packages/grids/src/frontend/_components/records-view/RecordsView.behavior.test.tsx`
-loads its component after module mocks and registers delegated events in each
-test.
 
 ## Build shared fixtures outside test deadlines
 

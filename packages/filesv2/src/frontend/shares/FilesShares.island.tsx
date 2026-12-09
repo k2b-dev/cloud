@@ -247,22 +247,18 @@ export default function FilesShares(props: FilesSharesProps) {
             { label: t().calls, value: calls(share) },
             { label: t().password, value: share.passwordProtected ? t().passwordSet : t().passwordNone },
           ]}
-          actions={
-            <>
-              <Menu variant="ghost" label={t().moreFor(share.title)} items={deeds(share).slice(1)} disabled={share.state !== "active"} />
-              <Button icon="x" variant="ghost" label={t().close} href={sharesUrl(props.tab, undefined, search())} closes />
-            </>
+          // the link's one deed under its facts, with its words, as in the mockup (#6056); an ended link has none
+          deeds={
+            share.state === "active" ? (
+              <Button danger icon="link-off" action={() => askRevoke(share)}>
+                {t().revoke}
+              </Button>
+            ) : undefined
           }
+          actions={<Button icon="x" variant="ghost" label={t().close} href={sharesUrl(props.tab, undefined, search())} closes />}
         />
       }
     >
-      <Show when={share.state === "active"}>
-        <Inline>
-          <Button icon="link-off" action={() => askRevoke(share)}>
-            {t().revoke}
-          </Button>
-        </Inline>
-      </Show>
       <Section title={t().accessesTitle} level={3} meta={t().accessesDays}>
         <Show when={props.access} fallback={<Text muted>{t().accessesFailed}</Text>}>
           <Inline>

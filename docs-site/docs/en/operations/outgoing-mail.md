@@ -5,7 +5,7 @@ section: Operations
 order: 945
 description: Configure senders, inspect the send log, and control outgoing mail retention.
 tags: [mail, smtp, administration, upgrades]
-updated: 2026-11-13
+updated: 2026-12-08
 ---
 
 # Outgoing mail operations
@@ -682,7 +682,7 @@ lease and without session-level locks, so the build also works behind a
 transaction pooler. A build that fails or is interrupted is logged as a warning
 from `core:outgoing-mail` and repeated on the next start of Core. The indexes
 use the PostgreSQL extension `pg_trgm`, which Core already requires for the
-Assistant; Grids, Mail, and Pulse use it too. No application can read another
+Assistant; Mail and Pulse use it too. No application can read another
 application's mail until you grant it. Rolling back leaves the table and
 indexes in place; older versions ignore them.
 

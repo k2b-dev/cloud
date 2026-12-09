@@ -111,8 +111,8 @@ describe("a new base from a file", () => {
               "In RE-2026-00103 passt „Netto“ nicht zu „Positionen“.",
             );
           await expect(tab.getByText("Grids hat nichts angelegt.")).toBeTruthy();
-          // the notice stands whole: its frame is drawn on all four sides, and its bottom edge lies inside the dialog's
-          // scroller, never cut by it
+          // the notice stands whole as a band from line to line (no line of its own, Valentin's rule of 08.12.), and its
+          // bottom edge lies inside the dialog's scroller, never cut by it
           const frame = await tab.evaluate(() => {
             const notice = document.querySelector("[role=dialog] [data-k2-part=Notice]");
             if (!notice) return null;
@@ -127,7 +127,7 @@ describe("a new base from a file", () => {
                 : true,
             };
           });
-          expect(frame?.widths).toEqual(["1px", "1px", "1px", "1px"]);
+          expect(frame?.widths).toEqual(["0px", "0px", "0px", "0px"]);
           expect(frame?.inside).toBe(true);
           expect(await tab.getByRole("textbox", { name: "Name" }).count()).toBe(0);
           await tab.getByRole("button", { name: "Andere Datei" }).waitFor();

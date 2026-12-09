@@ -47,29 +47,28 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
   });
 
 for (const view of [wide, phone])
-  test(`${view.name}: the Wormholes notice stands as a card on the edge of its column`, async () => {
+  test(`${view.name}: the Wormholes notice stands as a band across its column, its sign on the band's text edge`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
       url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
     );
     try {
       const notice = tab.locator('#wormholes .k2-notice[data-tone="note"]');
       await notice.waitFor();
-      await tab.locator("#wormholes [data-k2-part=Empty]").waitFor();
       const found = await notice.evaluate((element) => {
-        const empty = element.ownerDocument.querySelector("#wormholes [data-k2-part=Empty]")!;
-        const sign = empty.querySelector(".k2-sign")!.getBoundingClientRect();
+        const column = element.closest(".sp-content")!.getBoundingClientRect();
         const box = element.getBoundingClientRect();
         return {
-          inset: element.hasAttribute("data-inset"),
-          // the empty state below starts on the column's own edge, and so does the card
-          edge: Math.abs(box.left - sign.left),
-          column: Math.abs(box.left - element.closest(".sp-content")!.getBoundingClientRect().left),
+          // a band in a ported column (the library's port contract): its tint across the column, no line, its sign
+          // on its own text edge inside the tint
+          left: Math.abs(box.left - column.left),
+          right: Math.abs(column.right - box.right),
+          line: getComputedStyle(element).borderBottomWidth,
           sign: element.querySelector(":scope > .k2-icon")!.getBoundingClientRect().left - box.left,
         };
       });
-      expect(found.inset).toBe(true);
-      expect(found.edge).toBeLessThanOrEqual(1);
-      expect(found.column).toBeLessThanOrEqual(1);
+      expect(found.left).toBeLessThanOrEqual(1);
+      expect(found.right).toBeLessThanOrEqual(1);
+      expect(found.line).toBe("0px");
       expect(found.sign).toBeGreaterThanOrEqual(8);
       expect(await layoutProblems(tab)).toEqual([]);
     } finally {

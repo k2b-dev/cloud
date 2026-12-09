@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import "../../_components/ssr-test-plugin";
+import "../_harness/ssr-test-plugin";
 
 const { default: RulesScreen } = await import("./RulesScreen.island.tsx");
 const { TABLE_CONFIGS, WERKSTATT } = await import("../_fixtures/werkstatt");

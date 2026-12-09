@@ -897,6 +897,33 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.context().close();
   }, 20_000);
 
+  test(`[${calendarDaysGroups.dayCreation}] the row below the day ends in a fade over its own padding, so a cut task or hint never stops at the edge`, async () => {
+    const page = await open(desktop);
+    try {
+      const scroll = page.locator("[data-spaces-task-tray] .sp-tray-scroll");
+      const start = await scroll.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { overflows: element.scrollWidth > element.clientWidth, mask: style.maskImage || style.webkitMaskImage };
+      });
+      // At 1440 px the row holds more than fits, and its end fades out.
+      expect(start.overflows).toBe(true);
+      expect(start.mask).toContain("linear-gradient");
+      await scroll.evaluate((element) => {
+        element.scrollLeft = element.scrollWidth;
+      });
+      await settled(page);
+      // At the end of the scroll, the hint stands clear of the 24 px fade.
+      const gap = await page.evaluate(() => {
+        const row = document.querySelector("[data-spaces-task-tray] .sp-tray-scroll")!.getBoundingClientRect();
+        const hint = document.querySelector("[data-spaces-task-tray] .sp-tray-hint")!.getBoundingClientRect();
+        return Math.round(row.right - hint.right);
+      });
+      expect(gap).toBeGreaterThanOrEqual(24);
+    } finally {
+      await page.context().close();
+    }
+  }, 20_000);
+
   test(`[${calendarDaysGroups.dayCreation}] offers no drag for a task the server would refuse to plan, and says why on its row`, async () => {
     const tray = sampleTray();
     tray.undated.items.push(
