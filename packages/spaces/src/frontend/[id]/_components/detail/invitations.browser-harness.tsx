@@ -24,7 +24,7 @@ render(
                   : failed
                     ? null
                     : {
-                        mailboxes: [],
+                        accounts: [],
                         attendees: [{ name: "Alex Example", address: "alex@example.test" }],
                         canCancel: false,
                         lastDelivery: null,

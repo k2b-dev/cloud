@@ -31,7 +31,7 @@ test("an SSR deadline leaves the invitation section loading until the browser re
     expect(reads).toBe(1);
     answer(
       Response.json({
-        mailboxes: [],
+        accounts: [],
         attendees: [{ name: "Alex Example", address: "alex@example.test" }],
         canCancel: false,
         lastDelivery: null,
@@ -41,7 +41,7 @@ test("an SSR deadline leaves the invitation section loading until the browser re
     expect(await loading.count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
-    answer(Response.json({ mailboxes: [], attendees: [], canCancel: false, lastDelivery: null }));
+    answer(Response.json({ accounts: [], attendees: [], canCancel: false, lastDelivery: null }));
     await context.close();
   }
 }, 60_000);
@@ -89,7 +89,7 @@ test("a failed server invitation read waits for Retry, then shows loading in its
     expect(await failed.count()).toBe(0);
     answer(
       Response.json({
-        mailboxes: [],
+        accounts: [],
         attendees: [{ name: "Alex Example", address: "alex@example.test" }],
         canCancel: false,
         lastDelivery: null,
@@ -100,7 +100,7 @@ test("a failed server invitation read waits for Retry, then shows loading in its
     expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
-    answer(Response.json({ mailboxes: [], attendees: [], canCancel: false, lastDelivery: null }));
+    answer(Response.json({ accounts: [], attendees: [], canCancel: false, lastDelivery: null }));
     await context.close();
   }
 }, 60_000);

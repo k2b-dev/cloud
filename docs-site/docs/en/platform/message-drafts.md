@@ -113,7 +113,9 @@ Discover the providers per request with `messageDraftProviders(caller,
 catalog entry and the local IDs of `senders` and `create`. It has the same
 budget as the other role discoveries: 60 catalog pages, 4 MiB, and your
 deadline. It keeps no cache. When no provider is found, do not show the
-feature.
+feature. Discover when a person opens the feature, not on every page load:
+Spaces discovers when it reads the invitations of one event, so a Space without
+an open event makes no call to Core.
 
 Call the operations with the caller's request, as any other capability, and
 send an idempotency key with `create`. Link to the draft with

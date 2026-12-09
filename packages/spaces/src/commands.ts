@@ -25,7 +25,8 @@ export const spaceCommandMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      inviteDescription: ({ title }: { title: string }) => `Choose sender and recipients for “${title}”, then review the email in Mail.`,
+      inviteDescription: ({ title }: { title: string }) =>
+        `Choose sender and recipients for “${title}”, then review the draft before sending it.`,
       cancelDescription: ({ title }: { title: string }) => `Prepare a cancellation for “${title}”. Nothing is sent yet.`,
       invitationUnavailable: "This event or invitation is no longer available.",
       searchDescription: ({ name }: { name: string }) => `Find tasks and events in “${name}”.`,
@@ -53,7 +54,7 @@ export const spaceCommandMessages = i18n.define({
       complete: ({ title }: { title: string }) => `Mark “${title}” as done`,
     },
     de: {
-      inviteDescription: ({ title }) => `Absender und Empfänger für „${title}“ wählen, dann die E-Mail in Mail prüfen.`,
+      inviteDescription: ({ title }) => `Absender und Empfänger für „${title}“ wählen, dann den Entwurf vor dem Senden prüfen.`,
       cancelDescription: ({ title }) => `Eine Absage für „${title}“ vorbereiten. Es wird noch nichts gesendet.`,
       invitationUnavailable: "Dieser Termin oder diese Einladung ist nicht mehr verfügbar.",
       searchDescription: ({ name }) => `Aufgaben und Termine in „${name}“ finden.`,

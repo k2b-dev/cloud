@@ -68,7 +68,7 @@ if (!isServer)
           return denied
             ? Response.json({ code: "FORBIDDEN", message: "No access" }, { status: 403 })
             : Response.json({ data: { kind: "event", spaceId: "Space1", title: "Review" } });
-        if (String(url).endsWith("/invitation-context")) return Response.json({ mailboxes: [{ id: "Box001" }], canCancel: false });
+        if (String(url).endsWith("/invitation-context")) return Response.json({ accounts: [{ providerName: "Mail" }], canCancel: false });
         throw new Error(`Unexpected request ${url}`);
       },
       { preconnect: originalFetch.preconnect },

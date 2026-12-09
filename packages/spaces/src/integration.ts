@@ -1,3 +1,4 @@
+import { CloudResourceRefSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { ResourceShortIdSchema } from "./contracts";
 import { buildSpaceItemHref } from "./routes";
@@ -152,16 +153,20 @@ export const SpacesMailDestinationContextSchema = z
   .strict();
 export type SpacesMailDestinationContext = z.infer<typeof SpacesMailDestinationContextSchema>;
 
-export const MailInvitationMailboxSchema = z
+/** A sender account of a message-draft provider, with the verified senders the person may draft from. */
+export const InvitationSenderAccountSchema = z
   .object({
-    id: ResourceShortIdSchema,
-    name: z.string().min(1).max(160),
+    provider: z.string().min(1).max(80).describe("App ID of the message-draft provider."),
+    providerName: z.string().min(1).max(160).describe("The provider's name for people, as in Continue in Mail."),
+    accountLabel: z.string().min(1).max(160).describe("What the provider calls the account, such as Mailbox."),
+    account: CloudResourceRefSchema,
+    name: z.string().min(1).max(500),
     identities: z
       .array(
         z
           .object({
-            id: ResourceShortIdSchema,
-            label: z.string().min(1).max(160),
+            identity: CloudResourceRefSchema,
+            label: z.string().min(1).max(500),
             from: CalendarAddressSchema,
             isDefault: z.boolean(),
           })
@@ -171,14 +176,15 @@ export const MailInvitationMailboxSchema = z
       .max(100),
   })
   .strict();
-export const MailInvitationMailboxesSchema = z.array(MailInvitationMailboxSchema).max(200);
-export type MailInvitationMailbox = z.infer<typeof MailInvitationMailboxSchema>;
+export const InvitationSenderAccountsSchema = z.array(InvitationSenderAccountSchema).max(200);
+export type InvitationSenderAccount = z.infer<typeof InvitationSenderAccountSchema>;
 
 export const CreateEventInvitationDraftInputSchema = z
   .object({
     idempotencyKey: z.string().uuid(),
-    mailboxId: ResourceShortIdSchema,
-    senderIdentityId: ResourceShortIdSchema,
+    provider: z.string().min(1).max(80),
+    account: CloudResourceRefSchema,
+    identity: CloudResourceRefSchema,
     attendees: z.array(CalendarAddressSchema).min(1).max(200),
     method: z.enum(["request", "cancel"]).default("request"),
   })
@@ -187,7 +193,7 @@ export type CreateEventInvitationDraftInput = z.infer<typeof CreateEventInvitati
 
 export const EventInvitationContextSchema = z
   .object({
-    mailboxes: MailInvitationMailboxesSchema,
+    accounts: InvitationSenderAccountsSchema,
     attendees: z.array(CalendarAddressSchema).max(200),
     canCancel: z.boolean(),
     lastDelivery: z
@@ -195,7 +201,9 @@ export const EventInvitationContextSchema = z
         sequence: z.number().int().nonnegative(),
         method: z.enum(["request", "cancel"]),
         state: z.enum(["preparing", "prepared", "drafted", "failed"]),
-        draftId: ResourceShortIdSchema.nullable(),
+        /** The provider's name for people; its app ID while the provider is not found. */
+        providerName: z.string().min(1).max(160),
+        draft: CloudResourceRefSchema.nullable(),
         errorMessage: z.string().max(2_000).nullable(),
         updatedAt: z.string().datetime(),
       })
@@ -205,30 +213,13 @@ export const EventInvitationContextSchema = z
   .strict();
 export type EventInvitationContext = z.infer<typeof EventInvitationContextSchema>;
 
-export const MailEventInvitationDraftInputSchema = z
+export const EventInvitationDraftSchema = z
   .object({
-    idempotencyKey: z.string().uuid(),
-    mailboxId: ResourceShortIdSchema,
-    senderIdentityId: ResourceShortIdSchema,
-    to: z.array(CalendarAddressSchema).min(1).max(200),
-    subject: z.string().min(1).max(998),
-    body: z.string().max(20_000),
-    calendar: z.string().min(1).max(1_000_000),
+    draft: CloudResourceRefSchema,
+    /** Opens the draft in its provider for editing (`cloudResourceHref`). */
+    href: z.string().startsWith("/open/"),
+    sequence: z.number().int().nonnegative(),
+    method: z.enum(["request", "cancel"]),
   })
   .strict();
-export type MailEventInvitationDraftInput = z.infer<typeof MailEventInvitationDraftInputSchema>;
-
-export const MailEventInvitationDraftSchema = z
-  .object({
-    mailboxId: ResourceShortIdSchema,
-    draftId: ResourceShortIdSchema,
-  })
-  .strict();
-export type MailEventInvitationDraft = z.infer<typeof MailEventInvitationDraftSchema>;
-
-export const EventInvitationDraftSchema = MailEventInvitationDraftSchema.extend({
-  href: z.string().startsWith("/app/mail/"),
-  sequence: z.number().int().nonnegative(),
-  method: z.enum(["request", "cancel"]),
-}).strict();
 export type EventInvitationDraft = z.infer<typeof EventInvitationDraftSchema>;

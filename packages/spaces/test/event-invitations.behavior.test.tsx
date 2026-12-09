@@ -10,11 +10,21 @@ const settle = async () => {
 };
 
 const invitationContext = {
-  mailboxes: [
+  accounts: [
     {
-      id: "Box001",
+      provider: "mail",
+      providerName: "Mail",
+      accountLabel: "Mailbox",
+      account: { type: "mail.mailbox", id: "Box001" },
       name: "Team",
-      identities: [{ id: "Ident1", label: "Team", from: { name: null, address: "team@example.org" }, isDefault: true }],
+      identities: [
+        {
+          identity: { type: "mail.sender-identity", id: "Ident1" },
+          label: "Team",
+          from: { name: null, address: "team@example.org" },
+          isDefault: true,
+        },
+      ],
     },
   ],
   attendees: [],
@@ -118,6 +128,32 @@ describe("Spaces event invitations", () => {
       dispose();
       await settle();
       globalThis.fetch = originalFetch;
+      dom.cleanup();
+    }
+  });
+
+  // No app drafts messages for this person, and the event has no attendees and no earlier draft: nothing to offer or show.
+  test("the section stays away when no app can draft and there is nothing to show", async () => {
+    const dom = createDomTestHarness();
+    installV2Globals(dom);
+    const { default: EventInvitations } = await import("../src/frontend/[id]/_components/detail/EventInvitations.port");
+    const dispose = render(
+      () =>
+        createComponent(EventInvitations, {
+          spaceId: "Space1",
+          itemId: "Item01",
+          title: "Review",
+          initial: { accounts: [], attendees: [], canCancel: false, lastDelivery: null },
+        }),
+      dom.root,
+    );
+    try {
+      await settle();
+      expect(dom.root.querySelector('[aria-label="Invitations"]')).toBeNull();
+      expect(buttonNamed(dom, "Prepare invitation")).toBeUndefined();
+    } finally {
+      dispose();
+      await settle();
       dom.cleanup();
     }
   });

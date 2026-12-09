@@ -42,7 +42,6 @@ export default function ItemTemplatesFixture(props: Props) {
           myWorkCount: 0,
         }}
         people={[]}
-        mailIntegrationAvailable={false}
         dateConfig={props.dateConfig}
         state={packWorkspaceState({
           kind: "ok",

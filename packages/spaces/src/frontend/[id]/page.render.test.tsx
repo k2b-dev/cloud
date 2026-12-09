@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import { spacesService } from "../../service";
-import * as mailIntegration from "../../service/mail-integration";
+import { messageDraftDependencies } from "../../service/message-draft-integration";
 import * as overview from "../../service/overview";
 import { spacesPublicResources } from "../../service/public-resources";
 import { defaultCalendarFilter } from "./_components/calendar/filter";
@@ -93,7 +93,7 @@ beforeEach(() => {
     stubRailSnapshot(),
     spyOn(cloudServices, "get").mockResolvedValue("https://cloud.test"),
     spyOn(spacesPublicResources, "resolvePublicId").mockResolvedValue(internalId),
-    spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
+    spyOn(messageDraftDependencies, "discover").mockResolvedValue([]),
   );
 });
 afterEach(() => {
@@ -314,7 +314,8 @@ for (const kind of ["notFound", "accessDenied"] as const)
     expect(await response.text()).not.toContain('"type":"spaces.space"');
   });
 
-test("the Space page passes the same capped authority to discovery and reference readers", async () => {
+// The page itself asks Core for no message-draft providers; only an open event's invitations do (workspace-state).
+test("the Space page passes the capped authority to its readers and discovers no message-draft apps", async () => {
   const load = spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue(state);
   spies.push(load);
   expect((await request()).status).toBe(200);
@@ -325,5 +326,5 @@ test("the Space page passes the same capped authority to discovery and reference
     credentialKind: "oauth",
     scopes: ["mail:read"],
   });
-  expect(mailIntegration.isMailInvitationIntegrationAvailable).toHaveBeenCalledWith(authority);
+  expect(messageDraftDependencies.discover).not.toHaveBeenCalled();
 });

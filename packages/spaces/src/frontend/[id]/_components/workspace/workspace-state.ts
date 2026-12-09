@@ -15,7 +15,7 @@ import {
 } from "@/contracts";
 import { spacesService } from "@/service";
 import { spacesLive } from "@/service/live";
-import type { MailIntegrationRequest } from "@/service/mail-integration";
+import type { MessageDraftRequest } from "@/service/message-draft-integration";
 import { spacesPublicResources } from "@/service/public-resources";
 import type { ReactionViewer } from "@/service/reactions";
 import { resolveRecurringOccurrence } from "@/service/recurrence";
@@ -44,8 +44,8 @@ type AuthUser = Pick<User, "id" | "roles">;
 const log = logger("spaces:workspace-state");
 
 type InvitationReadRequest = {
-  mailIntegrationAvailable?: boolean | Promise<boolean>;
-  mailRequest?: MailIntegrationRequest;
+  /** The person's request for an event's invitations; without it the browser reads them once the detail shows. */
+  invitationRequest?: MessageDraftRequest;
 };
 
 type WorkspaceRequest = InvitationReadRequest & {
@@ -541,11 +541,11 @@ const loadInvitationContext = async (
     authorizationHeader?: string;
   },
 ) => {
-  if (!params.canWrite || !params.item.startsAt || !params.item.endsAt) return undefined;
+  if (!params.invitationRequest || !params.canWrite || !params.item.startsAt || !params.item.endsAt) return undefined;
   // Two seconds: one fifth of the HTTP idle budget, leaving room for the other reads and rendering.
-  // Start with the parallel detail reads, including availability and every Mail continuation.
+  // Start with the parallel detail reads, including discovery and every sender continuation.
   const deadline = AbortSignal.timeout((REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 5);
-  const signal = params.mailRequest?.signal ? AbortSignal.any([params.mailRequest.signal, deadline]) : deadline;
+  const signal = params.invitationRequest.signal ? AbortSignal.any([params.invitationRequest.signal, deadline]) : deadline;
   let onAbort = () => {};
   const expired = new Promise<undefined>((resolve) => {
     onAbort = () => resolve(undefined);
@@ -553,8 +553,6 @@ const loadInvitationContext = async (
     else signal.addEventListener("abort", onAbort, { once: true });
   });
   const read = async () => {
-    if (!(await params.mailIntegrationAvailable)) return undefined;
-    signal.throwIfAborted();
     const result = await spacesService.calendarInvitations.getEventInvitationContext({
       spaceId: params.spaceId,
       itemId: params.item.id,
@@ -562,7 +560,7 @@ const loadInvitationContext = async (
       request: {
         cookie: params.cookieHeader,
         authorization: params.authorizationHeader,
-        ...params.mailRequest,
+        ...params.invitationRequest,
         signal,
       },
     });
@@ -1002,8 +1000,7 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
   });
 
   const selectedItemDetail = await loadSelectedItemState({
-    mailIntegrationAvailable: params.mailIntegrationAvailable,
-    mailRequest: params.mailRequest,
+    invitationRequest: params.invitationRequest,
     selectedItemId: route.selectedItemId,
     canWrite: permissions.canWrite,
     selectedOccurrenceId: route.selectedOccurrenceId,

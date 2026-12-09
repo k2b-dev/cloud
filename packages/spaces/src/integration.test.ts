@@ -3,8 +3,7 @@ import {
   CalendarInvitationImportResultSchema,
   CalendarInvitationPreviewSchema,
   CreateEventInvitationDraftInputSchema,
-  MailEventInvitationDraftInputSchema,
-  MailInvitationMailboxSchema,
+  InvitationSenderAccountSchema,
   SpacesMailDestinationContextSchema,
 } from "./integration";
 
@@ -75,51 +74,47 @@ describe("Mail invitation integration contracts", () => {
     expect(SpacesMailDestinationContextSchema.safeParse({ selectedSpaceId: legacyUuid, items: [] }).success).toBeFalse();
   });
 
-  test("exposes every verified sender choice explicitly", () => {
-    const mailbox = MailInvitationMailboxSchema.parse({
-      id: mailboxId,
+  test("exposes every verified sender choice explicitly, with the provider that drafts from it", () => {
+    const account = InvitationSenderAccountSchema.parse({
+      provider: "mail",
+      providerName: "Mail",
+      accountLabel: "Mailbox",
+      account: { type: "mail.mailbox", id: mailboxId },
       name: "Support",
       identities: [
         {
-          id: identityId,
+          identity: { type: "mail.sender-identity", id: identityId },
           label: "Support team",
           from: { name: "Support", address: "support@example.com" },
           isDefault: true,
         },
         {
-          id: "ident2",
+          identity: { type: "mail.sender-identity", id: "ident2" },
           label: "Billing",
           from: { name: "Billing", address: "billing@example.com" },
           isDefault: false,
         },
       ],
     });
-    expect(mailbox.identities).toHaveLength(2);
-    expect(mailbox.identities[0]?.isDefault).toBe(true);
-    expect(MailInvitationMailboxSchema.safeParse({ ...mailbox, id: legacyUuid }).success).toBeFalse();
+    expect(account.identities).toHaveLength(2);
+    expect(account.identities[0]?.isDefault).toBe(true);
+    // Another app's IDs are its own: a long opaque account ID is valid, an empty one is not.
+    expect(InvitationSenderAccountSchema.safeParse({ ...account, account: { type: "post.account", id: legacyUuid } }).success).toBeTrue();
+    expect(InvitationSenderAccountSchema.safeParse({ ...account, account: { type: "post.account", id: "" } }).success).toBeFalse();
+    expect(InvitationSenderAccountSchema.safeParse({ ...account, identities: [] }).success).toBeFalse();
   });
 
-  test("requires a concrete sender identity for user and provider draft requests", () => {
+  test("requires the provider, the account and a concrete sender identity for a draft request", () => {
     const eventInput = {
       idempotencyKey: "44444444-4444-4444-8444-444444444444",
-      mailboxId,
-      senderIdentityId: identityId,
+      provider: "mail",
+      account: { type: "mail.mailbox", id: mailboxId },
+      identity: { type: "mail.sender-identity", id: identityId },
       attendees: [{ name: null, address: "guest@example.com" }],
       method: "request",
     };
     expect(CreateEventInvitationDraftInputSchema.safeParse(eventInput).success).toBe(true);
-    expect(CreateEventInvitationDraftInputSchema.safeParse({ ...eventInput, senderIdentityId: undefined }).success).toBe(false);
-
-    const providerInput = {
-      idempotencyKey: eventInput.idempotencyKey,
-      mailboxId,
-      senderIdentityId: identityId,
-      to: eventInput.attendees,
-      subject: "Invitation",
-      body: "Please join.",
-      calendar: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
-    };
-    expect(MailEventInvitationDraftInputSchema.safeParse(providerInput).success).toBe(true);
-    expect(MailEventInvitationDraftInputSchema.safeParse({ ...providerInput, senderIdentityId: undefined }).success).toBe(false);
+    for (const missing of ["provider", "account", "identity"] as const)
+      expect(CreateEventInvitationDraftInputSchema.safeParse({ ...eventInput, [missing]: undefined }).success).toBe(false);
   });
 });

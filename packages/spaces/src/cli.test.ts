@@ -295,8 +295,9 @@ beforeAll(async () => {
                 ? { deleted: true }
                 : { ...(body as object), createdAt: "2026-08-11T08:00:00.000Z", preview: null },
           );
-        if (suffix === "/invitation-context") return json({ mailboxes: [], attendees: [], lastDelivery: null });
-        if (suffix === "/invitation-draft") return json({ draftId: "d1", href: "/mail/d1" });
+        if (suffix === "/invitation-context") return json(invitationContext);
+        if (suffix === "/invitation-draft")
+          return json({ draft: { type: "mail.draft", id: "d1" }, href: "/open/mail.draft/~d1", sequence: 0, method: "request" });
       }
       return Response.json({ message: `Unexpected ${request.method} ${path}` }, { status: 404 });
     },
@@ -340,6 +341,29 @@ const failing = async (args: string[]) => {
 };
 
 const writes = (recorded: Recorded[]) => recorded.filter((entry) => entry.method !== "GET");
+
+const invitationContext = {
+  accounts: [
+    {
+      provider: "mail",
+      providerName: "Mail",
+      accountLabel: "Mailbox",
+      account: { type: "mail.mailbox", id: "m1" },
+      name: "Team",
+      identities: [
+        {
+          identity: { type: "mail.sender-identity", id: "i1" },
+          label: "Team",
+          from: { name: null, address: "team@example.org" },
+          isDefault: true,
+        },
+      ],
+    },
+  ],
+  attendees: [],
+  canCancel: false,
+  lastDelivery: null,
+};
 
 describe("addressing", () => {
   test("an item ID resolves without naming its space", async () => {
@@ -807,9 +831,24 @@ describe("secondary resources", () => {
     );
     const overlap = await run(["overlap", "2026-10-20T10:00:00Z", "2026-10-20T11:00:00Z", "--exclude", "Item01"]);
     expect(overlap.requests.at(-1)?.path).toContain("excludeItemId=Item01");
-    expect((await run(["invitation", "context", "Item01"])).json).toEqual({ mailboxes: [], attendees: [], lastDelivery: null });
-    const draft = await run(["invitation", "draft", "Item01", "--mailbox", "m1", "--identity", "i1", "--to", "a@example.org"]);
-    expect(writes(draft.requests)[0]?.body).toMatchObject({ mailboxId: "m1", senderIdentityId: "i1", method: "request" });
+    expect((await run(["invitation", "context", "Item01"])).json).toEqual({
+      ...invitationContext,
+      accounts: [{ ...invitationContext.accounts[0], permalink: `${base}/open/mail.mailbox/~m1` }],
+    });
+    // The IDs from the context name the account and the sender; `--mailbox` still names the account.
+    for (const account of ["--account", "--mailbox"]) {
+      const draft = await run(["invitation", "draft", "Item01", account, "m1", "--identity", "i1", "--to", "a@example.org"]);
+      expect(writes(draft.requests)[0]?.body).toMatchObject({
+        provider: "mail",
+        account: { type: "mail.mailbox", id: "m1" },
+        identity: { type: "mail.sender-identity", id: "i1" },
+        method: "request",
+      });
+      expect(draft.json).toMatchObject({ draft: { type: "mail.draft", id: "d1" }, permalink: `${base}/open/mail.draft/~d1` });
+    }
+    const unknown = await failing(["invitation", "draft", "Item01", "--account", "m2", "--identity", "i1", "--to", "a@example.org"]);
+    expect(unknown.stderr).toContain("No account m2 can draft invitations");
+    expect(writes(unknown.requests)).toEqual([]);
   });
 });
 

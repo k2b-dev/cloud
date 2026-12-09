@@ -1,0 +1,3 @@
+# Known lookups of another app by its ID, one line per call as "<file>: <app>" (a JSON string), an optional
+# reason after ` # `. Counts only go down; `bun scripts/check.ts app-catalog-by-name --fix` removes lines whose call is gone.
+"packages/mail/src/service/app-integrations.ts: spaces" # Mail's calendar invitations into Spaces, #6208

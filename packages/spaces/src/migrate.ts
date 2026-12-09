@@ -63,6 +63,25 @@ const textColumns = (table: string, columns: readonly string[]) =>
     return changes.length === 0 ? [] : [`ALTER TABLE ${table} ${changes.join(", ")}`];
   });
 
+/**
+ * Lets `columns` hold any provider's reference ID: an older release accepted only Mail's six-character IDs under
+ * `<table>_<column>_short_check`.
+ */
+const referenceIds = (table: string, columns: readonly string[]) =>
+  alterWhenNeeded(table, async (db) => {
+    const prefix = table.slice(table.indexOf(".") + 1);
+    const changes: string[] = [];
+    for (const column of columns) {
+      if (await constraintState(db, table, `${prefix}_${column}_short_check`)) {
+        changes.push(`ALTER TABLE ${table} DROP CONSTRAINT ${prefix}_${column}_short_check`);
+      }
+      if (!(await constraintState(db, table, `${prefix}_${column}_ref_check`))) {
+        changes.push(`ALTER TABLE ${table} ADD CONSTRAINT ${prefix}_${column}_ref_check CHECK (char_length(${column}) BETWEEN 1 AND 512)`);
+      }
+    }
+    return changes;
+  });
+
 const SHORT_ID_FORMAT = "CHECK ((short_id ~ '^[0-9A-Za-z]{6}$'::text))";
 
 /** Every backfilled `short_id` is NOT NULL and keeps the six-character format. */
@@ -567,7 +586,7 @@ export const migrate = async (): Promise<void> => {
   await sql`
     CREATE TABLE IF NOT EXISTS spaces.calendar_invitation_sources (
       item_id UUID PRIMARY KEY REFERENCES spaces.items(id) ON DELETE CASCADE,
-      mailbox_id TEXT NOT NULL CONSTRAINT calendar_invitation_sources_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$'),
+      mailbox_id TEXT NOT NULL CONSTRAINT calendar_invitation_sources_mailbox_id_ref_check CHECK (char_length(mailbox_id) BETWEEN 1 AND 512),
       message_id TEXT CONSTRAINT calendar_invitation_sources_message_id_short_check CHECK (message_id ~ '^[0-9A-Za-z]{6}$'),
       calendar_uid TEXT NOT NULL CHECK (char_length(calendar_uid) BETWEEN 1 AND 1024),
       sequence INTEGER NOT NULL DEFAULT 0 CHECK (sequence >= 0),
@@ -581,18 +600,12 @@ export const migrate = async (): Promise<void> => {
     )
   `.simple();
   await textColumns("spaces.calendar_invitation_sources", ["mailbox_id", "message_id"]);
+  // `mailbox_id` holds the sending account of whichever app drafted the invitation; imported invitations stay Mail's.
+  await referenceIds("spaces.calendar_invitation_sources", ["mailbox_id"]);
   await withTableLock(sql, "spaces.calendar_invitation_sources", (tx) =>
     tx`
       DO $$
       BEGIN
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_constraint
-          WHERE conname = 'calendar_invitation_sources_mailbox_id_short_check'
-            AND conrelid = 'spaces.calendar_invitation_sources'::regclass
-        ) THEN
-          ALTER TABLE spaces.calendar_invitation_sources
-          ADD CONSTRAINT calendar_invitation_sources_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$');
-        END IF;
         IF NOT EXISTS (
           SELECT 1 FROM pg_constraint
           WHERE conname = 'calendar_invitation_sources_message_id_short_check'
@@ -618,12 +631,12 @@ export const migrate = async (): Promise<void> => {
     CREATE TABLE IF NOT EXISTS spaces.calendar_invitation_deliveries (
       idempotency_key UUID PRIMARY KEY,
       item_id UUID NOT NULL REFERENCES spaces.items(id) ON DELETE CASCADE,
-      mailbox_id TEXT NOT NULL CONSTRAINT calendar_invitation_deliveries_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$'),
-      sender_identity_id TEXT NOT NULL CONSTRAINT calendar_invitation_deliveries_sender_identity_id_short_check CHECK (sender_identity_id ~ '^[0-9A-Za-z]{6}$'),
+      mailbox_id TEXT NOT NULL CONSTRAINT calendar_invitation_deliveries_mailbox_id_ref_check CHECK (char_length(mailbox_id) BETWEEN 1 AND 512),
+      sender_identity_id TEXT NOT NULL CONSTRAINT calendar_invitation_deliveries_sender_identity_id_ref_check CHECK (char_length(sender_identity_id) BETWEEN 1 AND 512),
       sequence INTEGER NOT NULL CHECK (sequence >= 0),
       method TEXT NOT NULL CHECK (method IN ('request', 'cancel')),
       state TEXT NOT NULL CHECK (state IN ('preparing', 'drafted', 'failed')),
-      draft_id TEXT CONSTRAINT calendar_invitation_deliveries_draft_id_short_check CHECK (draft_id ~ '^[0-9A-Za-z]{6}$'),
+      draft_id TEXT CONSTRAINT calendar_invitation_deliveries_draft_id_ref_check CHECK (char_length(draft_id) BETWEEN 1 AND 512),
       error_message TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -631,42 +644,22 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   await addColumns(sql, "spaces.calendar_invitation_deliveries", { sender_identity_id: "TEXT" });
   await textColumns("spaces.calendar_invitation_deliveries", ["mailbox_id", "sender_identity_id", "draft_id"]);
-  await withTableLock(sql, "spaces.calendar_invitation_deliveries", (tx) =>
-    tx`
-      DO $$
-      BEGIN
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_constraint
-          WHERE conname = 'calendar_invitation_deliveries_mailbox_id_short_check'
-            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-        ) THEN
-          ALTER TABLE spaces.calendar_invitation_deliveries
-          ADD CONSTRAINT calendar_invitation_deliveries_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$');
-        END IF;
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_constraint
-          WHERE conname = 'calendar_invitation_deliveries_sender_identity_id_short_check'
-            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-        ) THEN
-          ALTER TABLE spaces.calendar_invitation_deliveries
-          ADD CONSTRAINT calendar_invitation_deliveries_sender_identity_id_short_check CHECK (sender_identity_id ~ '^[0-9A-Za-z]{6}$');
-        END IF;
-        IF NOT EXISTS (
-          SELECT 1 FROM pg_constraint
-          WHERE conname = 'calendar_invitation_deliveries_draft_id_short_check'
-            AND conrelid = 'spaces.calendar_invitation_deliveries'::regclass
-        ) THEN
-          ALTER TABLE spaces.calendar_invitation_deliveries
-          ADD CONSTRAINT calendar_invitation_deliveries_draft_id_short_check CHECK (draft_id ~ '^[0-9A-Za-z]{6}$');
-        END IF;
-      END $$
-  `.simple(),
-  );
+  await referenceIds("spaces.calendar_invitation_deliveries", ["mailbox_id", "sender_identity_id", "draft_id"]);
   await addColumns(sql, "spaces.calendar_invitation_deliveries", {
     request_fingerprint: "TEXT",
     calendar_payload: "TEXT",
     attachment_filename: "TEXT",
   });
+  // The app that drafted the invitation and the type of its draft. Older releases drafted in Mail only; the default
+  // keeps their inserts valid during a rolling update, and each start types the drafts they wrote.
+  await addColumns(sql, "spaces.calendar_invitation_deliveries", {
+    provider_app_id: "TEXT NOT NULL DEFAULT 'mail'",
+    draft_type: "TEXT",
+  });
+  await sql`
+    UPDATE spaces.calendar_invitation_deliveries SET draft_type = 'mail.draft'
+    WHERE draft_type IS NULL AND draft_id IS NOT NULL AND provider_app_id = 'mail'
+  `;
   await withTableLock(sql, "spaces.calendar_invitation_deliveries", (tx) =>
     tx`
       DO $$

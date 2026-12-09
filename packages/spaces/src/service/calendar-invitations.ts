@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
+import { type CloudResourceRef, capabilityIdempotencyConflict, cloudResourceHref } from "@k2b/cloud/contracts";
 import type { AccessSubject } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { publishItemEvent } from "../app-events";
@@ -28,10 +28,11 @@ import { ItemResourceReferenceLimitError, insertMany as insertItemResourceRefere
 import * as items from "./items";
 import { publishSpaceChange, spacesLive } from "./live";
 import {
-  createInvitationDraft as createMailInvitationDraft,
-  listInvitationMailboxes,
-  type MailIntegrationRequest,
-} from "./mail-integration";
+  createInvitationDraft,
+  discoverMessageDraftProviders,
+  listInvitationSenderAccounts,
+  type MessageDraftRequest,
+} from "./message-draft-integration";
 
 type ParsedProperty = { name: string; params: Record<string, string>; value: string };
 type SqlExecutor = typeof sql;
@@ -805,13 +806,14 @@ export const prepareEventInvitationAttachment = async (params: {
     if (!preparedEventInvitationCalendarFits(calendar)) {
       throw new PreparedEventInvitationSizeError("Prepared calendar invitation is too large; reduce the event content or attendees");
     }
+    // Mail prepares this attachment for its own draft; the reverse path stays Mail's until #6208.
     await tx`
       INSERT INTO spaces.calendar_invitation_deliveries (
-        idempotency_key, item_id, mailbox_id, sender_identity_id, sequence, method, state,
-        draft_id, request_fingerprint, calendar_payload, attachment_filename
+        idempotency_key, item_id, provider_app_id, mailbox_id, sender_identity_id, sequence, method, state,
+        draft_id, draft_type, request_fingerprint, calendar_payload, attachment_filename
       ) VALUES (
-        ${params.deliveryId}::uuid, ${params.itemId}::uuid, ${params.mailboxId},
-        ${params.senderIdentityId}, ${sequence}, 'request', 'prepared', ${params.draftId},
+        ${params.deliveryId}::uuid, ${params.itemId}::uuid, 'mail', ${params.mailboxId},
+        ${params.senderIdentityId}, ${sequence}, 'request', 'prepared', ${params.draftId}, 'mail.draft',
         ${requestFingerprint}, ${calendar}, ${filename}
       )
     `;
@@ -868,30 +870,40 @@ export const commitEventInvitationAttachment = async (params: {
   return ok({ deliveryId: params.deliveryId, itemId: updated.item_id, draftId: updated.draft_id, state: "drafted" });
 };
 
+const sameRef = (left: CloudResourceRef, right: CloudResourceRef) => left.type === right.type && left.id === right.id;
+
+/**
+ * The senders of every app that drafts messages for this person, and where the event's invitation stands. Discovery
+ * runs here, when an event's invitations are read, never on a Space load.
+ */
 export const getEventInvitationContext = async (params: {
   spaceId: string;
   itemId: string;
   subject: AccessSubject;
-  request: MailIntegrationRequest;
+  request: MessageDraftRequest;
 }): Promise<Result<EventInvitationContext>> => {
   const item = await requireWritableEvent(params);
   if (!item.ok) return item;
-  const mailboxes = await listInvitationMailboxes(params.request);
-  if (!mailboxes.ok) return fail(err.internal(mailboxes.message));
+  const providers = await discoverMessageDraftProviders(params.request);
+  if (!providers.ok) return fail(err.internal(providers.message));
+  const accounts = await listInvitationSenderAccounts(providers.data, params.request);
+  if (!accounts.ok) return fail(err.internal(accounts.message));
   const [source] = await sql<{ attendees: CalendarAddress[] | string; method: string }[]>`
     SELECT attendees, method FROM spaces.calendar_invitation_sources WHERE item_id = ${params.itemId}::uuid
   `;
   const [delivery] = await sql<
     {
+      provider_app_id: string;
       sequence: number;
       method: "request" | "cancel";
       state: "preparing" | "prepared" | "drafted" | "failed";
       draft_id: string | null;
+      draft_type: string | null;
       error_message: string | null;
       updated_at: Date | string;
     }[]
   >`
-    SELECT sequence, method, state, draft_id, error_message, updated_at
+    SELECT provider_app_id, sequence, method, state, draft_id, draft_type, error_message, updated_at
     FROM spaces.calendar_invitation_deliveries
     WHERE item_id = ${params.itemId}::uuid
     ORDER BY updated_at DESC, created_at DESC
@@ -903,7 +915,7 @@ export const getEventInvitationContext = async (params: {
       : source.attendees
     : [];
   return ok({
-    mailboxes: mailboxes.data,
+    accounts: accounts.data,
     attendees,
     canCancel: Boolean(source && source.method !== "cancel"),
     lastDelivery: delivery
@@ -911,7 +923,9 @@ export const getEventInvitationContext = async (params: {
           sequence: delivery.sequence,
           method: delivery.method,
           state: delivery.state,
-          draftId: delivery.draft_id,
+          providerName:
+            providers.data.find((provider) => provider.app.appId === delivery.provider_app_id)?.app.appName ?? delivery.provider_app_id,
+          draft: delivery.draft_id && delivery.draft_type ? { type: delivery.draft_type, id: delivery.draft_id } : null,
           errorMessage: delivery.error_message,
           updatedAt: new Date(delivery.updated_at).toISOString(),
         }
@@ -924,35 +938,44 @@ export const createEventInvitationDraft = async (params: {
   itemId: string;
   subject: AccessSubject;
   input: CreateEventInvitationDraftInput;
-  request: MailIntegrationRequest;
+  request: MessageDraftRequest;
 }): Promise<Result<EventInvitationDraft>> => {
   const item = await requireWritableEvent(params);
   if (!item.ok) return item;
-  const mailboxes = await listInvitationMailboxes(params.request);
-  if (!mailboxes.ok) return fail(err.internal(mailboxes.message));
-  const mailbox = mailboxes.data.find((candidate) => candidate.id === params.input.mailboxId);
-  if (!mailbox) return fail(err.forbidden("The selected mailbox cannot send invitations"));
-  const identity = mailbox.identities.find((candidate) => candidate.id === params.input.senderIdentityId);
+  const providers = await discoverMessageDraftProviders(params.request);
+  if (!providers.ok) return fail(err.internal(providers.message));
+  const provider = providers.data.find((candidate) => candidate.app.appId === params.input.provider);
+  if (!provider) return fail(err.forbidden("The selected app cannot draft invitations"));
+  const accounts = await listInvitationSenderAccounts([provider], params.request);
+  if (!accounts.ok) return fail(err.internal(accounts.message));
+  const account = accounts.data.find((candidate) => sameRef(candidate.account, params.input.account));
+  if (!account) return fail(err.forbidden("The selected account cannot send invitations"));
+  const identity = account.identities.find((candidate) => sameRef(candidate.identity, params.input.identity));
   if (!identity) return fail(err.forbidden("The selected verified sender identity is unavailable"));
   const attendees = normalizeAttendees(params.input.attendees, identity.from.address);
   if (attendees.length === 0) return fail(err.badInput("Add at least one attendee other than the organizer"));
   const publicRef = await publicEventRef(params.itemId);
   if (!publicRef) return fail(err.notFound("Event"));
   const uid = buildSpaceCalendarUid(publicRef.itemId);
+  const providerId = provider.app.appId;
+  const accountId = account.account.id;
+  const identityId = identity.identity.id;
 
   const prepared = await sql.begin(async (tx) => {
     const [delivery] = await tx<
       {
         item_id: string;
+        provider_app_id: string;
         mailbox_id: string;
         sender_identity_id: string | null;
         sequence: number;
         method: "request" | "cancel";
         state: "preparing" | "prepared" | "drafted" | "failed";
         draft_id: string | null;
+        draft_type: string | null;
       }[]
     >`
-      SELECT item_id, mailbox_id, sender_identity_id, sequence, method, state, draft_id
+      SELECT item_id, provider_app_id, mailbox_id, sender_identity_id, sequence, method, state, draft_id, draft_type
       FROM spaces.calendar_invitation_deliveries
       WHERE idempotency_key = ${params.input.idempotencyKey}::uuid
       FOR UPDATE
@@ -960,23 +983,24 @@ export const createEventInvitationDraft = async (params: {
     if (delivery) {
       if (
         delivery.item_id !== params.itemId ||
-        delivery.mailbox_id !== mailbox.id ||
-        (delivery.sender_identity_id !== null && delivery.sender_identity_id !== identity.id) ||
+        delivery.provider_app_id !== providerId ||
+        delivery.mailbox_id !== accountId ||
+        (delivery.sender_identity_id !== null && delivery.sender_identity_id !== identityId) ||
         delivery.method !== params.input.method
       ) {
         return fail(capabilityIdempotencyConflict("Invitation idempotency key belongs to another request"));
       }
-      if (delivery.state === "drafted" && delivery.draft_id) {
-        return ok({ sequence: delivery.sequence, draftId: delivery.draft_id, alreadyDrafted: true });
+      if (delivery.state === "drafted" && delivery.draft_id && delivery.draft_type) {
+        return ok({ sequence: delivery.sequence, draft: { type: delivery.draft_type, id: delivery.draft_id } });
       }
       await tx`
         UPDATE spaces.calendar_invitation_deliveries
         SET state = 'preparing', error_message = NULL, updated_at = now()
         WHERE idempotency_key = ${params.input.idempotencyKey}::uuid
       `;
-      return ok({ sequence: delivery.sequence, draftId: null, alreadyDrafted: false });
+      return ok({ sequence: delivery.sequence, draft: null });
     }
-    if (!(await lockCalendarSourceForItem(tx, params.itemId, { mailboxId: mailbox.id, calendarUid: uid }))) {
+    if (!(await lockCalendarSourceForItem(tx, params.itemId, { mailboxId: accountId, calendarUid: uid }))) {
       return fail(err.conflict("Calendar invitation linkage changed concurrently"));
     }
     const [source] = await tx<{ sequence: number }[]>`
@@ -990,7 +1014,7 @@ export const createEventInvitationDraft = async (params: {
       INSERT INTO spaces.calendar_invitation_sources (
         item_id, mailbox_id, message_id, calendar_uid, sequence, method, organizer, attendees
       ) VALUES (
-        ${params.itemId}::uuid, ${mailbox.id}, NULL, ${uid}, ${sequence}, ${params.input.method},
+        ${params.itemId}::uuid, ${accountId}, NULL, ${uid}, ${sequence}, ${params.input.method},
         ${identity.from}::jsonb, ${attendees}::jsonb
       )
       ON CONFLICT (item_id) DO UPDATE SET
@@ -1004,21 +1028,19 @@ export const createEventInvitationDraft = async (params: {
     `;
     await tx`
       INSERT INTO spaces.calendar_invitation_deliveries (
-        idempotency_key, item_id, mailbox_id, sender_identity_id, sequence, method, state
+        idempotency_key, item_id, provider_app_id, mailbox_id, sender_identity_id, sequence, method, state
       ) VALUES (
-        ${params.input.idempotencyKey}::uuid, ${params.itemId}::uuid, ${mailbox.id}, ${identity.id},
+        ${params.input.idempotencyKey}::uuid, ${params.itemId}::uuid, ${providerId}, ${accountId}, ${identityId},
         ${sequence}, ${params.input.method}, 'preparing'
       )
     `;
-    return ok({ sequence, draftId: null, alreadyDrafted: false });
+    return ok({ sequence, draft: null });
   });
   if (!prepared.ok) return prepared;
-  const hrefFor = (draftId: string) => `/app/mail/${mailbox.id}/compose/${draftId}`;
-  if (prepared.data.alreadyDrafted && prepared.data.draftId) {
+  if (prepared.data.draft) {
     return ok({
-      mailboxId: mailbox.id,
-      draftId: prepared.data.draftId,
-      href: hrefFor(prepared.data.draftId),
+      draft: prepared.data.draft,
+      href: cloudResourceHref(prepared.data.draft),
       sequence: prepared.data.sequence,
       method: params.input.method,
     });
@@ -1033,37 +1055,38 @@ export const createEventInvitationDraft = async (params: {
     attendees,
   });
   const label = params.input.method === "cancel" ? "Cancelled" : prepared.data.sequence === 0 ? "Invitation" : "Updated invitation";
-  const mail = await createMailInvitationDraft(
+  const draft = await createInvitationDraft(
     {
-      idempotencyKey: params.input.idempotencyKey,
-      mailboxId: mailbox.id,
-      senderIdentityId: identity.id,
+      provider,
+      account: account.account,
+      identity: identity.identity,
       to: attendees,
       subject: `${label}: ${item.data.title}`,
-      body:
+      text:
         params.input.method === "cancel"
           ? `The event “${item.data.title}” has been cancelled.`
           : `You are invited to “${item.data.title}”. Open the attached calendar invitation for the full event details.`,
       calendar,
+      idempotencyKey: params.input.idempotencyKey,
     },
     params.request,
   );
-  if (!mail.ok) {
+  if (!draft.ok) {
     await sql`
       UPDATE spaces.calendar_invitation_deliveries
-      SET state = 'failed', error_message = ${mail.message}, updated_at = now()
+      SET state = 'failed', error_message = ${draft.message}, updated_at = now()
       WHERE idempotency_key = ${params.input.idempotencyKey}::uuid
     `;
-    return fail(err.internal(mail.message));
+    return fail(err.internal(draft.message));
   }
   await sql`
     UPDATE spaces.calendar_invitation_deliveries
-    SET state = 'drafted', draft_id = ${mail.data.draftId}, updated_at = now()
+    SET state = 'drafted', draft_id = ${draft.data.id}, draft_type = ${draft.data.type}, updated_at = now()
     WHERE idempotency_key = ${params.input.idempotencyKey}::uuid
   `;
   return ok({
-    ...mail.data,
-    href: hrefFor(mail.data.draftId),
+    draft: draft.data,
+    href: cloudResourceHref(draft.data),
     sequence: prepared.data.sequence,
     method: params.input.method,
   });

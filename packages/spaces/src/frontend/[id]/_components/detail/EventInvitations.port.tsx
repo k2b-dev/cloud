@@ -28,6 +28,13 @@ import { readResponseError } from "../../../lib/response";
 import { spaceMessages, useSpaceMessages } from "../../messages";
 
 type InvitationContext = Awaited<ReturnType<typeof loadContext>>;
+type SenderAccount = InvitationContext["accounts"][number];
+type Sender = SenderAccount["identities"][number];
+
+const accountKey = (account: SenderAccount) => JSON.stringify([account.provider, account.account.type, account.account.id]);
+const senderKey = (sender: Sender) => JSON.stringify([sender.identity.type, sender.identity.id]);
+const defaultSender = (account: SenderAccount | undefined) =>
+  account?.identities.find((candidate) => candidate.isDefault) ?? account?.identities[0];
 
 const loadContext = async (spaceId: string, itemId: string, signal?: AbortSignal, locale?: string) => {
   const { t } = spaceMessages.resolve(locale ? [locale] : []);
@@ -54,8 +61,9 @@ const parseAttendees = (value: string, t: ReturnType<typeof useSpaceMessages>) =
 };
 
 /**
- * Prepares an invitation or a cancellation as a Mail draft: the mailbox, the sender and the attendees. Nothing is sent
- * here; the draft opens in Mail in a new tab. A failure stays in the dialog with the input.
+ * Prepares an invitation or a cancellation as a draft in an app that drafts messages, such as Mail: the account, the
+ * sender and the attendees. Nothing is sent here; the draft opens in that app in a new tab. A failure stays in the
+ * dialog with the input.
  */
 function InvitationDialog(props: {
   spaceId: string;
@@ -63,13 +71,15 @@ function InvitationDialog(props: {
   title: string;
   method: "request" | "cancel";
   initial: InvitationContext;
+  /** The app of the first account, named until another account is chosen. */
+  app: string;
   close: () => void;
 }) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
-  const [mailboxId, setMailboxId] = createSignal<string | null>(null);
-  const [senderIdentityId, setSenderIdentityId] = createSignal<string | null>(null);
+  const [chosenAccount, setChosenAccount] = createSignal<string | null>(null);
+  const [chosenSender, setChosenSender] = createSignal<string | null>(null);
   const [recipients, setRecipients] = createSignal("");
   /** The addresses chosen so far, in order and once each; the field holds the one being typed. */
   const addresses = createMemo(() => [
@@ -114,30 +124,37 @@ function InvitationDialog(props: {
     const result = context();
     if (!result || result === initializedContext) return;
     initializedContext = result;
-    const mailbox = result.mailboxes[0];
-    const identity = mailbox?.identities.find((candidate) => candidate.isDefault) ?? mailbox?.identities[0];
-    setMailboxId(mailbox?.id ?? null);
-    setSenderIdentityId(identity?.id ?? null);
+    const account = result.accounts[0];
+    const sender = defaultSender(account);
+    setChosenAccount(account ? accountKey(account) : null);
+    setChosenSender(sender ? senderKey(sender) : null);
     setRecipients(result.attendees.map((attendee) => attendee.address).join(", "));
   });
 
-  const selectedMailbox = createMemo(() => context()?.mailboxes.find((mailbox) => mailbox.id === mailboxId()) ?? null);
+  const selectedAccount = createMemo(() => context()?.accounts.find((account) => accountKey(account) === chosenAccount()) ?? null);
+  const selectedSender = createMemo(() => selectedAccount()?.identities.find((sender) => senderKey(sender) === chosenSender()) ?? null);
+  const app = () => selectedAccount()?.providerName ?? props.app;
+  /** The provider's word for the account, such as Mailbox; one neutral word when the apps call them differently. */
+  const accountLabel = createMemo(() => {
+    const labels = new Set(context()?.accounts.map((account) => account.accountLabel));
+    return labels.size === 1 ? [...labels][0]! : t.account;
+  });
+  const severalApps = createMemo(() => new Set(context()?.accounts.map((account) => account.provider)).size > 1);
 
-  const chooseMailbox = (nextMailboxId: string) => {
+  const chooseAccount = (next: string) => {
     resetIdempotency();
-    setMailboxId(nextMailboxId);
-    const mailbox = context()?.mailboxes.find((candidate) => candidate.id === nextMailboxId);
-    const identity = mailbox?.identities.find((candidate) => candidate.isDefault) ?? mailbox?.identities[0];
-    setSenderIdentityId(identity?.id ?? null);
+    setChosenAccount(next);
+    const sender = defaultSender(context()?.accounts.find((candidate) => accountKey(candidate) === next));
+    setChosenSender(sender ? senderKey(sender) : null);
   };
 
   type InvitationIntent = {
     idempotencyKey: string;
-    mailboxId: string;
-    senderIdentityId: string;
+    account: SenderAccount;
+    sender: Sender;
     attendees: Array<{ name: null; address: string }>;
     method: "request" | "cancel";
-    mailTab: Window;
+    draftTab: Window;
   };
   const create = mutation.create<void, InvitationIntent>({
     mutation: async (intent, { abortSignal }) => {
@@ -147,8 +164,9 @@ function InvitationDialog(props: {
             param: { id: props.spaceId, itemId: props.itemId },
             json: {
               idempotencyKey: intent.idempotencyKey,
-              mailboxId: intent.mailboxId,
-              senderIdentityId: intent.senderIdentityId,
+              provider: intent.account.provider,
+              account: intent.account.account,
+              identity: intent.sender.identity,
               attendees: intent.attendees,
               method: intent.method,
             },
@@ -157,11 +175,12 @@ function InvitationDialog(props: {
         );
         if (!response.ok) throw new Error(await readResponseError(response, t.invitationDraftFailed));
         const result = await response.json();
-        intent.mailTab.location.replace(new URL(result.href, window.location.origin).href);
-        toast(props.method === "cancel" ? t.cancellationOpened : t.invitationOpened, { status: "ok" });
+        intent.draftTab.location.replace(new URL(result.href, window.location.origin).href);
+        const opened = { app: intent.account.providerName };
+        toast(props.method === "cancel" ? t.cancellationOpened(opened) : t.invitationOpened(opened), { status: "ok" });
         props.close();
       } catch (error) {
-        intent.mailTab.close();
+        intent.draftTab.close();
         throw error;
       }
     },
@@ -176,26 +195,26 @@ function InvitationDialog(props: {
       setValidationError(parsed.message);
       return;
     }
-    const selectedMailboxId = mailboxId();
-    const selectedSenderIdentityId = senderIdentityId();
-    if (!selectedMailboxId || !selectedSenderIdentityId) {
-      setValidationError(t.selectVerifiedMailbox);
+    const account = selectedAccount();
+    const sender = selectedSender();
+    if (!account || !sender) {
+      setValidationError(t.selectVerifiedSender);
       return;
     }
     setValidationError(null);
-    const mailTab = window.open("about:blank", "_blank");
-    if (!mailTab) {
-      setFailure(t.mailTabFailed);
+    const draftTab = window.open("about:blank", "_blank");
+    if (!draftTab) {
+      setFailure(t.draftTabFailed);
       return;
     }
-    mailTab.opener = null;
+    draftTab.opener = null;
     void create.mutate({
       idempotencyKey,
-      mailboxId: selectedMailboxId,
-      senderIdentityId: selectedSenderIdentityId,
+      account,
+      sender,
       attendees: parsed.attendees,
       method: props.method,
-      mailTab,
+      draftTab,
     });
   };
 
@@ -216,51 +235,51 @@ function InvitationDialog(props: {
             icon="mail-plus"
             mutation={create}
             failed={false}
-            disabled={contextQuery.loading() || !context() || !mailboxId() || !senderIdentityId()}
+            disabled={contextQuery.loading() || !context() || !selectedAccount() || !selectedSender()}
             action={createInvitation}
           >
-            {t.continueInMail}
+            {t.continueIn({ app: app() })}
           </Button>
         </>
       }
     >
       <Notice tone="note" icon="info-circle" title={t.reviewBeforeSending}>
-        {`${props.title} · ${props.method === "cancel" ? t.cancellationReview : t.invitationReview}`}
+        {`${props.title} · ${props.method === "cancel" ? t.cancellationReview({ app: app() }) : t.invitationReview}`}
       </Notice>
       <Show
         when={context()}
         fallback={
           <Show when={contextQuery.error()} fallback={<Loading rows={3} lines={1} />}>
-            {(error) => <Failed text={`${t.mailSendersUnavailable}: ${error().message}`} onRetry={() => void contextQuery.refresh()} />}
+            {(error) => <Failed text={`${t.sendersUnavailable}: ${error().message}`} onRetry={() => void contextQuery.refresh()} />}
           </Show>
         }
       >
         {(value) => (
-          <Show
-            when={value().mailboxes.length > 0}
-            fallback={<Empty icon="mail-off" text={`${t.noMailSender}. ${t.noMailSenderDescription}`} />}
-          >
-            <Field label={t.mailbox} name="mailbox" hint={t.deliveryDescription}>
+          <Show when={value().accounts.length > 0} fallback={<Empty icon="mail-off" text={`${t.noSender}. ${t.noSenderDescription}`} />}>
+            <Field label={accountLabel()} name="account" hint={t.deliveryDescription}>
               <Select
-                value={mailboxId() ?? undefined}
-                placeholder={t.noWritableMailbox}
-                options={value().mailboxes.map((mailbox) => ({ value: mailbox.id, label: mailbox.name }))}
-                onChange={chooseMailbox}
+                value={chosenAccount() ?? undefined}
+                placeholder={t.noWritableAccount}
+                options={value().accounts.map((account) => ({
+                  value: accountKey(account),
+                  label: severalApps() ? `${account.name} · ${account.providerName}` : account.name,
+                }))}
+                onChange={chooseAccount}
               />
             </Field>
             <Field label={t.from} name="sender" hint={t.senderRecipientsDescription}>
               <Select
-                value={senderIdentityId() ?? undefined}
+                value={chosenSender() ?? undefined}
                 placeholder={t.noVerifiedIdentity}
-                options={(selectedMailbox()?.identities ?? []).map((identity) => ({
-                  value: identity.id,
+                options={(selectedAccount()?.identities ?? []).map((identity) => ({
+                  value: senderKey(identity),
                   label: identity.from.name
                     ? `${identity.label} · ${identity.from.name} <${identity.from.address}>`
                     : `${identity.label} · ${identity.from.address}`,
                 }))}
                 onChange={(value) => {
                   resetIdempotency();
-                  setSenderIdentityId(value);
+                  setChosenSender(value);
                 }}
               />
             </Field>
@@ -321,17 +340,29 @@ export const openEventInvitation = async (
 ) => {
   const context = await loadContext(spaceId, itemId, signal, locale);
   if (signal?.aborted) return;
-  if (!context.mailboxes.length || (method === "cancel" && !context.canCancel))
+  const first = context.accounts[0];
+  if (!first || (method === "cancel" && !context.canCancel))
     throw new Error(spaceCommandMessages.resolve([locale]).t.invitationUnavailable);
   await openDialog<void>(locale, (close) => (
-    <InvitationDialog spaceId={spaceId} itemId={itemId} title={title} method={method} initial={context} close={() => close()} />
+    <InvitationDialog
+      spaceId={spaceId}
+      itemId={itemId}
+      title={title}
+      method={method}
+      initial={context}
+      app={first.providerName}
+      close={() => close()}
+    />
   ));
 };
 
 /** The attendees the section names one by one; the rest are counted. */
 const ATTENDEES_SHOWN = 5;
 
-/** Invitations of an event in its detail: prepare one, or a cancellation once it was sent, as a Mail draft. */
+/**
+ * Invitations of an event in its detail: prepare one, or a cancellation once it was sent, as a draft in an app that
+ * drafts messages. Without such an app, attendees or an earlier draft there is nothing to show, and the section stays away.
+ */
 export default function EventInvitations(props: { spaceId: string; itemId: string; title: string; initial?: InvitationContext | null }) {
   const locale = useLocale();
   const t = useSpaceMessages();
@@ -356,7 +387,7 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
     }
   };
   createEffect(() => {
-    if (!context()?.mailboxes.length) return;
+    if (!context()?.accounts.length) return;
     const copy = spaceCommandMessages.resolve([locale()]).t;
     const itemId = props.itemId;
     for (const method of ["request", "cancel"] as const) {
@@ -375,14 +406,14 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
     }
   });
   /** Where the event's invitation stands: symbol and word, neutral while all is well; colour only when it failed. */
-  const deliveryState = (state: "preparing" | "prepared" | "drafted" | "failed" | undefined) =>
-    state === "drafted" ? (
-      <Chip icon="mail">{t.invitationDrafted}</Chip>
-    ) : state === "failed" ? (
+  const deliveryState = (delivery: InvitationContext["lastDelivery"]) =>
+    delivery?.state === "drafted" ? (
+      <Chip icon="mail">{t.invitationDrafted({ app: delivery.providerName })}</Chip>
+    ) : delivery?.state === "failed" ? (
       <Chip status="bad" icon="alert-circle">
         {t.invitationFailedChip}
       </Chip>
-    ) : state ? (
+    ) : delivery ? (
       <Chip icon="loader">{t.invitationPreparing}</Chip>
     ) : (
       <Text type="meta">{t.invitationNone}</Text>
@@ -390,63 +421,73 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
   // Ported from the approved mockup v6 (frame "event", styles in item.port.css): the section's head counts the people
   // invited and holds the ways to prepare an invitation or a cancellation; where the invitation stands, then each person
   // as a row with the face, the name and the address. In the open item's Canvas.
+  const nothingToShow = () => {
+    const value = context();
+    return Boolean(value && value.accounts.length === 0 && value.attendees.length === 0 && !value.lastDelivery);
+  };
   return (
-    <section class="it-sec" data-port="" aria-label={t.invitations}>
-      <h3 class="it-sh">
-        {t.invitations}
-        <Show when={context()?.attendees.length}>{(count) => <em>{count()}</em>}</Show>
-        <span class="it-sh-act">
-          <Button variant="text" icon="calendar-share" onClick={() => void openInvitation("request")}>
-            {t.prepareInvitation}
-          </Button>
-          <Show when={context()?.canCancel}>
-            <Button variant="text" icon="calendar-cancel" onClick={() => void openInvitation("cancel")}>
-              {t.prepareCancellation}
+    <Show when={!nothingToShow()}>
+      <section class="it-sec" data-port="" aria-label={t.invitations}>
+        <h3 class="it-sh">
+          {t.invitations}
+          <Show when={context()?.attendees.length}>{(count) => <em>{count()}</em>}</Show>
+          <span class="it-sh-act">
+            <Button variant="text" icon="calendar-share" onClick={() => void openInvitation("request")}>
+              {t.prepareInvitation}
             </Button>
-          </Show>
-        </span>
-      </h3>
-      <Show when={contextQuery.loading()}>
-        <Loading rows={1} lines={2} />
-      </Show>
-      <Show when={!context() && !contextQuery.loading() && (contextQuery.error() || (props.initial === null && retryRound() === 0))}>
-        <Failed
-          text={contextQuery.error() ? `${t.invitationStatusUnavailable}: ${contextQuery.error()!.message}` : t.invitationStatusUnavailable}
-          onRetry={() => {
-            setRetryRound((round) => round + 1);
-            void contextQuery.refresh();
-          }}
-        />
-      </Show>
-      <Show when={context()}>
-        {(value) => (
-          <>
-            <dl class="it-fl">
-              <dt>{t.status}</dt>
-              <dd>{deliveryState(value().lastDelivery?.state)}</dd>
-            </dl>
-            <For each={value().attendees.slice(0, ATTENDEES_SHOWN)}>
-              {(attendee) => (
-                <div class="it-drow">
-                  <Avatar name={attendee.name ?? attendee.address} decorative />
-                  <span class="it-nm">{attendee.name ?? attendee.address}</span>
-                  <Show when={attendee.name}>
-                    <span class="it-meta">{attendee.address}</span>
-                  </Show>
-                </div>
-              )}
-            </For>
-            <Show when={value().attendees.length > ATTENDEES_SHOWN}>
-              <p class="it-quiet">{t.moreAttendees({ count: value().attendees.length - ATTENDEES_SHOWN })}</p>
+            <Show when={context()?.canCancel}>
+              <Button variant="text" icon="calendar-cancel" onClick={() => void openInvitation("cancel")}>
+                {t.prepareCancellation}
+              </Button>
             </Show>
-          </>
-        )}
-      </Show>
-      <Show when={context()?.lastDelivery?.state === "failed"}>
-        <Notice tone="bad" icon="alert-circle" title={t.mailDraftFailed}>
-          {t.retryInvitation({ detail: context()?.lastDelivery?.errorMessage ?? t.latestMailDraftFailed })}
-        </Notice>
-      </Show>
-    </section>
+          </span>
+        </h3>
+        <Show when={contextQuery.loading()}>
+          <Loading rows={1} lines={2} />
+        </Show>
+        <Show when={!context() && !contextQuery.loading() && (contextQuery.error() || (props.initial === null && retryRound() === 0))}>
+          <Failed
+            text={
+              contextQuery.error() ? `${t.invitationStatusUnavailable}: ${contextQuery.error()!.message}` : t.invitationStatusUnavailable
+            }
+            onRetry={() => {
+              setRetryRound((round) => round + 1);
+              void contextQuery.refresh();
+            }}
+          />
+        </Show>
+        <Show when={context()}>
+          {(value) => (
+            <>
+              <dl class="it-fl">
+                <dt>{t.status}</dt>
+                <dd>{deliveryState(value().lastDelivery)}</dd>
+              </dl>
+              <For each={value().attendees.slice(0, ATTENDEES_SHOWN)}>
+                {(attendee) => (
+                  <div class="it-drow">
+                    <Avatar name={attendee.name ?? attendee.address} decorative />
+                    <span class="it-nm">{attendee.name ?? attendee.address}</span>
+                    <Show when={attendee.name}>
+                      <span class="it-meta">{attendee.address}</span>
+                    </Show>
+                  </div>
+                )}
+              </For>
+              <Show when={value().attendees.length > ATTENDEES_SHOWN}>
+                <p class="it-quiet">{t.moreAttendees({ count: value().attendees.length - ATTENDEES_SHOWN })}</p>
+              </Show>
+            </>
+          )}
+        </Show>
+        <Show when={context()?.lastDelivery?.state === "failed" && context()?.lastDelivery}>
+          {(delivery) => (
+            <Notice tone="bad" icon="alert-circle" title={t.draftFailed({ app: delivery().providerName })}>
+              {t.retryInvitation({ detail: delivery().errorMessage ?? t.latestDraftFailed({ app: delivery().providerName }) })}
+            </Notice>
+          )}
+        </Show>
+      </section>
+    </Show>
   );
 }

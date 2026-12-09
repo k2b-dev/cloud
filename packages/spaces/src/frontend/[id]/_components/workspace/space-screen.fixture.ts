@@ -298,17 +298,23 @@ const calendarItemOf = (space: Pick<SpaceDetail, "id" | "name" | "color">, sourc
   activeBlockerCount: source.activeBlockerCount,
 });
 
+/** The invitations of an event no app drafts messages for, which has none yet. */
+const noDraftingApp: EventInvitationContext = { accounts: [], attendees: [], canCancel: false, lastDelivery: null };
+
 /** What `GET …/items/:id/invitation-context` answers: verified senders, earlier attendees and the last draft. */
 export const invitationContext = (state: SpaceFixtureState = "usual"): EventInvitationContext => {
   const worst = state === "worst";
   return {
-    mailboxes: [
+    accounts: [
       {
-        id: "Mbox01",
+        provider: "mail",
+        providerName: "Mail",
+        accountLabel: "Mailbox",
+        account: { type: "mail.mailbox", id: "Mbox01" },
         name: worst ? "Lagerlogistik Nord – Disposition, Wareneingang und Retouren (gemeinsames Postfach)" : "Logistics team",
         identities: [
           {
-            id: "Iden01",
+            identity: { type: "mail.sender-identity", id: "Iden01" },
             label: worst ? "Disposition" : "Team",
             from: {
               name: worst ? "Aleksandra Wiśniewska-Kowalczyk" : "Logistics team",
@@ -321,9 +327,19 @@ export const invitationContext = (state: SpaceFixtureState = "usual"): EventInvi
         ],
       },
       {
-        id: "Mbox02",
+        provider: "mail",
+        providerName: "Mail",
+        accountLabel: "Mailbox",
+        account: { type: "mail.mailbox", id: "Mbox02" },
         name: "Robin Example",
-        identities: [{ id: "Iden02", label: "Robin", from: { name: null, address: "robin@example.com" }, isDefault: true }],
+        identities: [
+          {
+            identity: { type: "mail.sender-identity", id: "Iden02" },
+            label: "Robin",
+            from: { name: null, address: "robin@example.com" },
+            isDefault: true,
+          },
+        ],
       },
     ],
     attendees: worst
@@ -345,7 +361,8 @@ export const invitationContext = (state: SpaceFixtureState = "usual"): EventInvi
           sequence: 3,
           method: "request",
           state: "failed",
-          draftId: null,
+          providerName: "Mail",
+          draft: null,
           errorMessage: "The mailbox Lagerlogistik Nord rejected the draft: quota exceeded (2.0 GB of 2.0 GB used)",
           updatedAt: "2026-10-15T06:40:00.000Z",
         }
@@ -353,7 +370,8 @@ export const invitationContext = (state: SpaceFixtureState = "usual"): EventInvi
           sequence: 1,
           method: "request",
           state: "drafted",
-          draftId: "Draft1",
+          providerName: "Mail",
+          draft: { type: "mail.draft", id: "Draft1" },
           errorMessage: null,
           updatedAt: "2026-10-14T15:20:00.000Z",
         },
@@ -522,7 +540,11 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarRange,
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
     calendarTray: null,
-    selectedItemDetail: open ? itemDetail(open) : null,
+    // `?mail`: an app drafts messages and the browser reads the event's invitations, as after a slow server read.
+    // Without it no app drafts messages: the server's answer is empty and the section stays away.
+    selectedItemDetail: open
+      ? { ...itemDetail(open), ...(url.searchParams.has("mail") ? {} : { invitationContext: noDraftingApp }) }
+      : null,
     wormholes: url.searchParams.has("wormholes") ? fixtureWormholes : [],
   };
   return {
@@ -555,7 +577,5 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     // test file that runs after it in the same process.
     state: structuredClone(okState),
     dateConfig: SPACE_DATES,
-    // The invitations section of an event shows only where Mail can take a draft; `?mail` turns it on.
-    mailIntegrationAvailable: url.searchParams.has("mail"),
   };
 };

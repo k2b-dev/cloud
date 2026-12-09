@@ -135,7 +135,8 @@ databaseSuite()("Spaces startup migration", () => {
     }
   }, 120_000);
 
-  // An installation from before the short-ID constraints, the TEXT ids and the optional message id converges on start.
+  // An installation from before the short-ID constraints, the TEXT ids, the optional message id and the provider-neutral
+  // invitation references converges on start.
   test("a start repairs an older schema to the same catalog a fresh install has", async () => {
     const fresh = await catalog();
     await sql`
@@ -148,6 +149,10 @@ databaseSuite()("Spaces startup migration", () => {
       ALTER TABLE spaces.tags ALTER COLUMN short_id DROP NOT NULL;
       ALTER TABLE spaces.calendar_invitation_sources ALTER COLUMN message_id SET NOT NULL;
       ALTER TABLE spaces.calendar_invitation_deliveries ALTER COLUMN draft_id TYPE VARCHAR(6);
+      ALTER TABLE spaces.calendar_invitation_sources DROP CONSTRAINT calendar_invitation_sources_mailbox_id_ref_check,
+        ADD CONSTRAINT calendar_invitation_sources_mailbox_id_short_check CHECK (mailbox_id ~ '^[0-9A-Za-z]{6}$') NOT VALID;
+      ALTER TABLE spaces.calendar_invitation_deliveries DROP CONSTRAINT calendar_invitation_deliveries_sender_identity_id_ref_check,
+        ADD CONSTRAINT calendar_invitation_deliveries_sender_identity_id_short_check CHECK (sender_identity_id ~ '^[0-9A-Za-z]{6}$') NOT VALID;
       DROP INDEX spaces.idx_items_column;
     `.simple();
     expect(await catalog()).not.toEqual(fresh);

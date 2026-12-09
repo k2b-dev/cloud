@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
 import type { SpaceItem } from "@/contracts";
-import type { MailIntegrationRequest } from "@/service/mail-integration";
+import type { MessageDraftRequest } from "@/service/message-draft-integration";
 import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
 
 // Keep the Cloud and Spaces service fixtures inside their own process so
@@ -56,10 +56,10 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   const calls: string[] = [];
   let permission = "read";
   let invitationFailed = false;
-  let invitationRequest: MailIntegrationRequest | undefined;
+  let invitationRequest: MessageDraftRequest | undefined;
   let stallInvitations = false;
   let referencesPending: Promise<never[]> | undefined;
-  const invitationContext = { mailboxes: [], attendees: [], canCancel: false, lastDelivery: null };
+  const invitationContext = { accounts: [], attendees: [], canCancel: false, lastDelivery: null };
   let memberPermission = "read";
   let itemSpaceId = SPACE_ID;
   let listedCommentRecurrenceId: string | null | undefined;
@@ -196,7 +196,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   mock.module("@/service", () => ({
     spacesService: {
       calendarInvitations: {
-        getEventInvitationContext: async (params: { request: MailIntegrationRequest }) => {
+        getEventInvitationContext: async (params: { request: MessageDraftRequest }) => {
           calls.push("invitations.context");
           invitationRequest = params.request;
           if (stallInvitations)
@@ -621,7 +621,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       };
 
       const state = await loadSpacesWorkspaceState({
-        mailIntegrationAvailable: true,
+        invitationRequest: {},
         authority,
         user: { id: USER_ID, roles: ["user"] },
         cookieHeader: "session=test",
@@ -700,9 +700,9 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     test("a writable event detail carries invitation context, including a failed read without a retry", async () => {
       permission = "write";
       loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
-      const read = (mailIntegrationAvailable = true) =>
+      const read = (withRequest = true) =>
         loadSpaceItemDetail({
-          mailIntegrationAvailable,
+          ...(withRequest ? { invitationRequest: {} } : {}),
           authority: null,
           user: { id: USER_ID, roles: ["user"] },
           spaceId: SPACE_ID,
@@ -739,8 +739,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
         itemId: ITEM_ID,
-        mailIntegrationAvailable: true,
-        mailRequest: { signal: controller.signal, requestId: "request-one", traceparent: "trace-one", tracestate: "state-one" },
+        invitationRequest: { signal: controller.signal, requestId: "request-one", traceparent: "trace-one", tracestate: "state-one" },
       });
       try {
         for (let turn = 0; turn < 30 && !invitationRequest; turn++) await Promise.resolve();
@@ -765,7 +764,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         user: { id: USER_ID, roles: ["user"] },
         spaceId: SPACE_ID,
         itemId: ITEM_ID,
-        mailIntegrationAvailable: true,
+        invitationRequest: {},
       });
       try {
         for (let turn = 0; turn < 30 && !invitationRequest; turn++) await Promise.resolve();
@@ -781,7 +780,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       }
     });
 
-    test("a real HTTP listener answers slow Mail within the SSR budget without resetting the connection", async () => {
+    test("a real HTTP listener answers a slow draft app within the SSR budget without resetting the connection", async () => {
       permission = "write";
       loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
       stallInvitations = true;
@@ -795,8 +794,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
               user: { id: USER_ID, roles: ["user"] },
               spaceId: SPACE_ID,
               itemId: ITEM_ID,
-              mailIntegrationAvailable: true,
-              mailRequest: { signal: request.signal },
+              invitationRequest: { signal: request.signal },
             }),
           ),
       });
@@ -813,6 +811,24 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         await server.stop(true);
       }
     }, 15_000);
+
+    // The apps that draft messages are discovered inside the invitations read only: a Space load without an open event
+    // never reaches it and makes no call to Core (the page itself makes none either: page.render.test.tsx).
+    test("a Space load with the person's request but no open event reads no invitations", async () => {
+      permission = "write";
+      const state = await loadSpacesWorkspaceState({
+        invitationRequest: { requestId: "request-one" },
+        authority,
+        user: { id: USER_ID, roles: ["user"] },
+        spaceId: SPACE_ID,
+        spaceShortId: SPACE_SHORT_ID,
+        href: `/app/spaces/${SPACE_SHORT_ID}`,
+      });
+
+      expect(state.kind).toBe("ok");
+      expect(calls).not.toContain("invitations.context");
+      expect(invitationRequest).toBeUndefined();
+    });
 
     test("fails closed before reading cursor or snapshot data", async () => {
       permission = "none";

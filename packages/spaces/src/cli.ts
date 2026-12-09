@@ -436,7 +436,10 @@ function spacesCommands(locale?: string) {
       checklist: t({ en: "Manage a task checklist", de: "Die Checkliste einer Aufgabe pflegen" }),
       references: t({ en: "Link Cloud resources to an item", de: "Cloud-Ressourcen mit einem Eintrag verknüpfen" }),
       links: t({ en: "External links on an item, with GitHub previews", de: "Externe Links an einem Eintrag, mit GitHub-Vorschau" }),
-      invitation: t({ en: "Prepare Mail invitations for an event", de: "Mail-Einladungen für einen Termin vorbereiten" }),
+      invitation: t({
+        en: "Prepare an event's invitations as an editable draft",
+        de: "Einladungen eines Termins als bearbeitbaren Entwurf vorbereiten",
+      }),
       templates: t({ en: "Task and event templates of a space", de: "Aufgaben- und Terminvorlagen eines Space" }),
     },
     commands: [
@@ -1729,28 +1732,33 @@ function spacesCommands(locale?: string) {
         },
       }),
       command("invitation context", {
-        summary: t({ en: "Show Mail senders and attendees for an event", de: "Mail-Absender und Teilnehmende eines Termins zeigen" }),
+        summary: t({
+          en: "Show the senders that can draft an event's invitations, and its attendees",
+          de: "Absender, die Einladungen eines Termins entwerfen können, und Teilnehmende zeigen",
+        }),
         args: itemArg,
         async run({ ctx, args }) {
           const value = await readApi<EventInvitationContext>(ctx, itemApi(await resolveItem(ctx, args.item), "/invitation-context"));
           if (
             printStructured(ctx, {
               ...value,
-              mailboxes: value.mailboxes.map((mailbox) => withCloudResourcePermalink(ctx, "mail.mailbox", mailbox)),
+              accounts: value.accounts.map((account) => ({ ...account, permalink: cloudResourceUrl(ctx, account.account) })),
             })
           )
             return;
           ctx.table(
-            value.mailboxes.flatMap((mailbox) =>
-              mailbox.identities.map((identity) => ({
-                mailbox: mailbox.name,
+            value.accounts.flatMap((account) =>
+              account.identities.map((identity) => ({
+                app: account.providerName,
+                account: account.name,
                 from: identity.from.address,
-                identity: identity.id,
-                id: mailbox.id,
+                identity: identity.identity.id,
+                id: account.account.id,
               })),
             ),
             [
-              { key: "mailbox", label: t({ en: "MAILBOX", de: "POSTFACH" }) },
+              { key: "app", label: "APP" },
+              { key: "account", label: t({ en: "ACCOUNT", de: "KONTO" }) },
               { key: "from", label: t({ en: "FROM", de: "VON" }) },
               { key: "identity", label: t({ en: "IDENTITY", de: "IDENTITÄT" }) },
               { key: "id", label: "ID" },
@@ -1760,7 +1768,7 @@ function spacesCommands(locale?: string) {
             ctx.print(`${t({ en: "Attendees", de: "Teilnehmende" })}: ${value.attendees.map((attendee) => attendee.address).join(", ")}`);
           if (value.lastDelivery)
             ctx.print(
-              `${t({ en: "Latest delivery", de: "Letzte Zustellung" })}: ${value.lastDelivery.state} ${value.lastDelivery.method} #${value.lastDelivery.sequence}${
+              `${t({ en: "Latest delivery", de: "Letzte Zustellung" })}: ${value.lastDelivery.providerName} ${value.lastDelivery.state} ${value.lastDelivery.method} #${value.lastDelivery.sequence}${
                 value.lastDelivery.errorMessage ? ` · ${value.lastDelivery.errorMessage}` : ""
               }`,
             );
@@ -1768,18 +1776,28 @@ function spacesCommands(locale?: string) {
       }),
       command("invitation draft", {
         summary: t({
-          en: "Create an editable Mail invitation or cancellation draft",
-          de: "Einen bearbeitbaren Mail-Entwurf für Einladung oder Absage anlegen",
+          en: "Create an editable invitation or cancellation draft in the app of the chosen account",
+          de: "Einen bearbeitbaren Entwurf für Einladung oder Absage in der App des gewählten Kontos anlegen",
         }),
         args: itemArg,
         flags: {
-          mailbox: flag.string({
+          account: flag.string({
             required: true,
-            description: t({ en: "Writable Mail mailbox ID", de: "Beschreibbare Mail-Postfach-ID" }),
+            aliases: ["mailbox"],
+            description: t({
+              en: "Account ID from `invitation context`",
+              de: "Konto-ID aus `invitation context`",
+            }),
           }),
           identity: flag.string({
             required: true,
             description: t({ en: "Verified sender identity ID", de: "Verifizierte Absenderidentitäts-ID" }),
+          }),
+          app: flag.string({
+            description: t({
+              en: "App ID of the account, when two apps use the same account ID",
+              de: "App-ID des Kontos, wenn zwei Apps dieselbe Konto-ID verwenden",
+            }),
           }),
           to: flag.stringList({ description: t({ en: "Attendee address; repeatable", de: "Teilnehmeradresse; wiederholbar" }) }),
           cancel: flag.boolean({ description: t({ en: "Create a cancellation", de: "Eine Absage anlegen" }) }),
@@ -1792,16 +1810,44 @@ function spacesCommands(locale?: string) {
           if (flags.to.length === 0)
             throw new Error(t({ en: "Pass at least one --to attendee.", de: "Übergib mindestens eine --to-Adresse." }));
           const item = await resolveItem(ctx, args.item);
+          // The IDs a person sees in `invitation context` name the account and the sender; the request names their apps' refs.
+          const context = await readApi<EventInvitationContext>(ctx, itemApi(item, "/invitation-context"));
+          const accounts = context.accounts.filter(
+            (account) => account.account.id === flags.account && (!flags.app || account.provider === flags.app),
+          );
+          if (accounts.length !== 1)
+            throw new Error(
+              accounts.length === 0
+                ? t({
+                    en: `No account ${flags.account} can draft invitations; see \`invitation context\`.`,
+                    de: `Kein Konto ${flags.account} kann Einladungen entwerfen; siehe \`invitation context\`.`,
+                  })
+                : t({
+                    en: `Two apps have account ${flags.account}; pass --app.`,
+                    de: `Zwei Apps haben das Konto ${flags.account}; übergib --app.`,
+                  }),
+            );
+          const account = accounts[0]!;
+          const identity = account.identities.find((candidate) => candidate.identity.id === flags.identity);
+          if (!identity)
+            throw new Error(
+              t({
+                en: `Account ${flags.account} has no verified sender ${flags.identity}.`,
+                de: `Das Konto ${flags.account} hat keinen bestätigten Absender ${flags.identity}.`,
+              }),
+            );
           const value = await send<EventInvitationDraft>(ctx, "POST", itemApi(item, "/invitation-draft"), {
             idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID(),
-            mailboxId: flags.mailbox,
-            senderIdentityId: flags.identity,
+            provider: account.provider,
+            account: account.account,
+            identity: identity.identity,
             attendees: flags.to.map((address) => ({ name: null, address })),
             method: flags.cancel ? "cancel" : "request",
           });
-          if (!printStructured(ctx, { ...value, permalink: cloudResourceUrl(ctx, { type: "mail.draft", id: value.draftId }) }))
+          const permalink = cloudResourceUrl(ctx, value.draft);
+          if (!printStructured(ctx, { ...value, permalink }))
             ctx.print(
-              `${t({ en: "Created Mail draft", de: "Mail-Entwurf angelegt" })} ${value.draftId}: ${cloudResourceUrl(ctx, { type: "mail.draft", id: value.draftId })}`,
+              `${t({ en: `Created draft in ${account.providerName}`, de: `Entwurf in ${account.providerName} angelegt` })} ${value.draft.id}: ${permalink}`,
             );
         },
       }),

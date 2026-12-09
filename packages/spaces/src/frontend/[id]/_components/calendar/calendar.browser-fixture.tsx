@@ -73,7 +73,6 @@ export default function CalendarFixture(props: Props) {
           myWorkCount: 0,
         }}
         people={[]}
-        mailIntegrationAvailable={false}
         dateConfig={props.dateConfig}
         state={packWorkspaceState({
           kind: "ok",
