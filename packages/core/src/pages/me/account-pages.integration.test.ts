@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { accounts, appApproval, audit, coreSettings } from "@k2b/cloud/services";
+import { switchSourceOwner } from "@k2b/cloud/services/account-source/owner";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { meterSql, type SqlMeter } from "../../../../../scripts/fixtures/sql-meter";
@@ -114,8 +115,8 @@ suiteFor(
     await database?.drop();
   });
 
-  const open = async (path: Path, query = "") => {
-    const app = new Hono()
+  const appOf = (path: Path) =>
+    new Hono()
       .use("*", async (c, next) => {
         c.set("user" as never, user as never);
         c.set("actor" as never, { kind: "user", user } as never);
@@ -131,11 +132,14 @@ suiteFor(
         await next();
       })
       .get(path, ...(pages[path] as (typeof pages)["/me"]));
+  const request = (path: Path, query = "") =>
+    appOf(path).request(`https://cloud.example.test${path}${query}`, {
+      headers: { Cookie: `cloud.locale=de; session_token=${sessionToken}` },
+    });
+  const open = async (path: Path, query = "") => {
     let status = 0;
     const statements = await meter.during(async () => {
-      const response = await app.request(`https://cloud.example.test${path}${query}`, {
-        headers: { Cookie: `cloud.locale=de; session_token=${sessionToken}` },
-      });
+      const response = await request(path, query);
       status = response.status;
       await response.text();
     });
@@ -179,5 +183,42 @@ suiteFor(
     // a different count names its statements, so the reason is in the log
     if (!Bun.deepEquals(counts, budget)) process.stdout.write(`account page statements: ${JSON.stringify(seen, null, 2)}\n`);
     expect(counts).toEqual(budget);
+  }, 60_000);
+
+  test("the profile offers a FreeIPA account request only while Core owns the FreeIPA accounts; a waiting one stays withdrawable", async () => {
+    settings.mockImplementation(
+      async (key) =>
+        (key === "app.name"
+          ? "Cloud"
+          : key === "app.url"
+            ? "https://cloud.example.test"
+            : key === "freeipa.enable"
+              ? true
+              : undefined) as never,
+    );
+    await coreSettings.set("user.account_requests.enabled", true);
+    const profile = async () => {
+      const response = await request("/me");
+      expect(response.status).toBe(200);
+      return response.text();
+    };
+    try {
+      expect(await profile()).toContain(">FreeIPA-Konto beantragen<");
+      await sql`INSERT INTO auth.account_requests (user_id, accepted_agb) VALUES (${userId}::uuid, true)`;
+      await switchSourceOwner("freeipa", true);
+      const waiting = await profile();
+      expect(waiting).toContain(">Antrag zurückziehen<");
+      expect(waiting).not.toContain(">FreeIPA-Konto beantragen<");
+      await sql`DELETE FROM auth.account_requests WHERE user_id = ${userId}::uuid`;
+      const owned = await profile();
+      expect(owned).not.toContain('id="freeipa"');
+      expect(owned).not.toContain(">FreeIPA-Konto beantragen<");
+    } finally {
+      await switchSourceOwner("freeipa", false);
+      await coreSettings.set("user.account_requests.enabled", false);
+      settings.mockImplementation(
+        async (key) => (key === "app.name" ? "Cloud" : key === "app.url" ? "https://cloud.example.test" : undefined) as never,
+      );
+    }
   }, 60_000);
 });

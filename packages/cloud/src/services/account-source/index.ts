@@ -45,7 +45,7 @@ import {
   SourceTicketRefSchema,
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
-import { type BoundedTransactionErrors, transactionBudgetStatement, withBoundedTransaction } from "../../runtime/bounded-transaction";
+import { type BoundedTransactionErrors, withBoundedTransaction } from "../../runtime/bounded-transaction";
 import { sql } from "../../runtime/clients";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
@@ -1079,22 +1079,29 @@ export const accountSource = {
         // The snapshot alone is a lower bound of the size: a snapshot that cannot fit is refused before Core reads.
         const least = takeoverSize(request.accounts.length, request.groups.length);
         if (least.budgetMs > least.maxBudgetMs) throw tooLarge(least);
-        // Without a lock, from waiting for a connection on within a source call's budget: the size, open account
-        // requests and the ticket decide before the attempt waits for anyone. Each statement gets the budget.
-        const read = sql.begin(async (tx) => {
-          await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
-          await transactionBudgetStatement(tx, SOURCE_CALL_BUDGET_MS);
-          const [owned] = await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source}`;
-          if (owned?.app_owned) return null;
-          const preview = await previewSnapshot(tx, source, request);
-          if (preview.takeover.budgetMs > preview.takeover.maxBudgetMs) throw tooLarge(preview.takeover);
-          if (preview.pendingRequests) throw pendingRequests(preview.pendingRequests);
-          const [ticket] = await tx`SELECT 1 FROM auth.source_switch_tickets t WHERE ${ticketValidSql(source, ticketId)}`;
-          if (!ticket)
-            throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, expired, or its administrator changed.", 403);
-          return { size: preview.takeover, limits: await destructionLimitsIn(tx, source) };
-        });
-        const checked = await withinDeadline(read, performance.now() + SOURCE_CALL_BUDGET_MS);
+        // Without a lock, from waiting for a connection through its end within a source call's budget: the size, open
+        // account requests and the ticket decide before the attempt waits for anyone. A check that runs out of the budget
+        // gives up its connection wait or is cancelled, so nothing of it runs on after the answer. The attempt checks
+        // the source, the ticket and the snapshot again under its locks; the destruction limits stay as read here.
+        const checked = await callDeadline.run(performance.now() + SOURCE_CALL_BUDGET_MS, () =>
+          begin(async (tx) => {
+            await tx`SET TRANSACTION READ ONLY`;
+            const [owned] = await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source}`;
+            if (owned?.app_owned) return null;
+            const preview = await previewSnapshot(tx, source, request);
+            if (preview.takeover.budgetMs > preview.takeover.maxBudgetMs) throw tooLarge(preview.takeover);
+            if (preview.pendingRequests) throw pendingRequests(preview.pendingRequests);
+            // Owner and ticket in one statement: a takeover with the same ticket that committed meanwhile is done, not
+            // a ticket that became invalid.
+            const [final] = await tx<{ owned: boolean; ticket: boolean }[]>`SELECT s.app_owned AS owned,
+                EXISTS (SELECT 1 FROM auth.source_switch_tickets t WHERE ${ticketValidSql(source, ticketId)}) AS ticket
+              FROM auth.sources s WHERE s.id = ${source}`;
+            if (final?.owned) return null;
+            if (!final?.ticket)
+              throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, expired, or its administrator changed.", 403);
+            return { size: preview.takeover, limits: await destructionLimitsIn(tx, source) };
+          }),
+        );
         if (checked === null) return { outcome: "already_switched" as const };
         const { size, limits } = checked;
         return await callDeadline.run(performance.now() + size.budgetMs, () =>
