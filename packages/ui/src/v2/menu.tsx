@@ -16,6 +16,7 @@ import {
   useContext,
 } from "solid-js";
 import { submenus } from "./bar-fold";
+import { BarFold } from "./bar-fold-context";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
 import type { MenuKeys } from "./kbd";
@@ -885,6 +886,9 @@ const MenuRoot = (incoming: MenuRootProps) => {
     ...(props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
+      // a menu at a field's end (a search's filter) keeps that field open while it is: its sheet or popup takes the
+      // focus out of the field, which would fold a head's search on the phone and take the menu with it (#6134)
+      trigger?.closest(".k2-input")?.toggleAttribute("data-held", open);
       if (!open) {
         setQuiet(false);
         return;
@@ -984,17 +988,6 @@ const MenuRoot = (incoming: MenuRootProps) => {
     </>
   );
 };
-
-/**
- * What a `Bar` hands the menus of its end: the menu that takes its folded buttons (`host`), those buttons as entries,
- * and the offer of an icon-only menu to take them. Internal to `Bar` and `Menu`.
- */
-export type BarFoldHost = {
-  offer: (trigger: HTMLElement) => () => void;
-  host: Accessor<HTMLElement | undefined>;
-  entries: Accessor<readonly MenuItem[]>;
-};
-export const BarFold = createContext<BarFoldHost | undefined>();
 
 /** A `Menu hosted` as its host sees it (`hostedMenus`). */
 export type HostedMenu = {

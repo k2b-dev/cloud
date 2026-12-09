@@ -196,6 +196,7 @@ const publicPaths: Record<string, string[]> = {
     ...["lease", "commit", "abort"].map((verb) => `/share/filesv2/inbox/token/api/uploads/upload/${verb}`),
     "/api/filesv2/wopi/files/file",
     "/api/filesv2/wopi/files/file/contents",
+    "/api/filesv2/s3-sessions/token",
   ],
   // Anyone asks for an account and confirms the email; a signed-in person without entry access has an own request.
   freeipa: [
@@ -331,6 +332,8 @@ const protectedPaths: Record<string, string[]> = {
     "/api/filesv2/bases",
     "/api/filesv2/admin/shares",
     "/api/filesv2/wopi/other",
+    "/api/filesv2/s3-sessions",
+    "/api/filesv2/s3-sessions/token/extra",
     "/share/filesv2/transfer",
     "/share/filesv2/transfer/ticket/extra",
   ],

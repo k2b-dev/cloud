@@ -310,6 +310,7 @@ import { storage as platformStorage } from "./object-store";
 export const storage = platformStorage;
 export type {
   ObjectStoreFile,
+  ObjectUpload,
   ObjectVisibility,
   ObjectWriteData,
   ObjectWriteOptions,
@@ -320,6 +321,10 @@ export type {
   ObjectPresignOptions,
   ObjectListOptions,
   ObjectListResult,
+  ObjectVerifyEntry,
+  ObjectVerifyFinding,
+  ObjectVerifyOptions,
+  ObjectVerifyResult,
 } from "./object-store";
 
 export { links } from "./links";

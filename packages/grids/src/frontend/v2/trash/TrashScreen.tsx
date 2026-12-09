@@ -26,7 +26,7 @@ import type { BaseLink, BaseView } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import type { BaseCode } from "../model";
-import { GRIDS_V2_BASE, v2Paths } from "../paths";
+import { GRIDS_BASE, v2Paths } from "../paths";
 import { dateText } from "../record-values";
 import { changeTrash, readBaseTrash, readRecordTrash, TrashError } from "./api";
 import { trashMessages } from "./messages";
@@ -187,7 +187,7 @@ export default function TrashScreen(props: TrashScreenProps) {
   const draftsTable = () => props.table?.name ?? props.draftsTable;
   const draftsPath = () => {
     const base = draftsBase();
-    return base ? v2Paths.trash(base, draftsTable()) : GRIDS_V2_BASE;
+    return base ? v2Paths.trash(base, draftsTable()) : GRIDS_BASE;
   };
   const tableItems = () => {
     const base = props.base;
@@ -382,7 +382,7 @@ export default function TrashScreen(props: TrashScreenProps) {
           groups={[
             {
               items: [
-                { label: t().overview, icon: "arrow-left", href: GRIDS_V2_BASE },
+                { label: t().overview, icon: "arrow-left", href: GRIDS_BASE },
                 { label: t().bases, icon: "trash", current: true, href: v2Paths.trashBases() },
               ],
             },

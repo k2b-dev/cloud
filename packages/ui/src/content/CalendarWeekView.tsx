@@ -587,17 +587,22 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   };
   const rovingId = () => roving() || `h:${focusDayKey()}`;
   const tabOf = (id: string) => (rovingId() === id ? 0 : -1);
-  // An entry that leaves the days gives the grid's tab stop back to a heading after the page has updated.
+  // An entry that leaves the days gives the grid's tab stop back to a heading after the page has updated. An entry
+  // moved to another day keeps it there (#923), with the focus when the move took that along.
+  const entryOfStop = (id: string | undefined) => (id ? /^[bf]:(.*):[^:]+$/.exec(id)?.[1] : undefined);
   createEffect(
     on(
       [view.days, () => keys().map((key) => props.owner.omittedByDay?.[key])],
       () => {
         queueMicrotask(() => {
           if (!scroller || !roving()) return;
-          if ([...scroller.querySelectorAll<HTMLElement>("[data-stop]")].some((stop) => stop.dataset.stop === roving())) return;
-          setRoving("");
+          const all = [...scroller.querySelectorAll<HTMLElement>("[data-stop]")];
+          if (all.some((stop) => stop.dataset.stop === roving())) return;
+          const entry = entryOfStop(roving());
+          const moved = entry === undefined ? undefined : all.find((stop) => entryOfStop(stop.dataset.stop) === entry);
+          setRoving(moved?.dataset.stop ?? "");
           if (!document.activeElement || document.activeElement === document.body) {
-            scroller.querySelector<HTMLElement>(`[data-stop="h:${focusDayKey()}"]`)?.focus({ preventScroll: true });
+            (moved ?? scroller.querySelector<HTMLElement>(`[data-stop="h:${focusDayKey()}"]`))?.focus({ preventScroll: !moved });
           }
         });
       },
@@ -653,15 +658,32 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   };
   let lastPointer = "mouse";
 
+  /** The day of the all-day row's column under a point, the nearest at either end. */
+  const allDayKeyAt = (row: Element, clientX: number) => {
+    const rect = row.getBoundingClientRect();
+    const index = Math.max(0, Math.min(keys().length - 1, Math.floor((clientX - rect.left) / columnWidth())));
+    return keys()[index]!;
+  };
+  /** An entry of the all-day row moves by the days the pointer crosses, also over the hours below (#1436). */
+  const moveAllDay = (pointerEvent: PointerEvent, event: CalendarEvent, span: { firstKey: string; lastKey: string }) => {
+    const row = pointerEvent.target instanceof Element ? pointerEvent.target.closest(".k2b-calendar-week__all-day") : null;
+    if (!row) return;
+    view.startAllDayMove(pointerEvent, event, span, allDayKeyAt(row, pointerEvent.clientX), (clientX) => allDayKeyAt(row, clientX));
+  };
+  /** Where a moving all-day entry would land, within the days loaded. */
+  const allDayDrop = () => {
+    const drop = view.allDayDrop();
+    const all = keys();
+    if (!drop || all.length === 0) return null;
+    const first = drop.first < all[0]! ? all[0]! : drop.first;
+    const last = drop.last > all[all.length - 1]! ? all[all.length - 1]! : drop.last;
+    return first <= last ? { first, last } : null;
+  };
+
   // The all-day row: drag across days for one all-day event; a double-click creates on one day.
   const startAllDayRange = (pointerEvent: PointerEvent, row: HTMLElement) => {
     if (pointerEvent.pointerType !== "mouse" || pointerEvent.button !== 0 || !view.canCreate()) return;
-    const keyAt = (clientX: number) => {
-      const width = columnWidth();
-      const rect = row.getBoundingClientRect();
-      const index = Math.max(0, Math.min(keys().length - 1, Math.floor((clientX - rect.left) / width)));
-      return keys()[index]!;
-    };
+    const keyAt = (clientX: number) => allDayKeyAt(row, clientX);
     const origin = keyAt(pointerEvent.clientX);
     startCalendarPointerSession({
       event: pointerEvent,
@@ -684,7 +706,12 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   const [rangeSelection, setRangeSelection] = createSignal<{ first: string; last: string } | null>(null);
 
   return (
-    <div class="k2b-calendar-week" data-view="week" data-dragging={view.dragging() || undefined}>
+    <div
+      class="k2b-calendar-week"
+      data-view="week"
+      data-dragging={view.dragging() || undefined}
+      data-copying={view.copying() ? "" : undefined}
+    >
       <div
         ref={scroller}
         class="k2b-calendar-week__scroll k2b-detail-trail"
@@ -842,10 +869,11 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                   </Show>
                 )}
               </For>
-              <Show when={rangeSelection()}>
+              <Show when={rangeSelection() ?? allDayDrop()}>
                 {(range) => (
                   <div
                     class="k2b-calendar-week__range"
+                    data-drop={allDayDrop() ? "" : undefined}
                     style={{ "grid-column": `${indexOf(range().first) + 1} / ${indexOf(range().last) + 2}`, "grid-row": "1 / -1" }}
                     aria-hidden="true"
                   />
@@ -902,6 +930,10 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                               continuesAfter={bar.continuesAfter}
                               hintStart={start()}
                               hintEnd={end()}
+                              moving={view.movingId() === event.id}
+                              onMovePointerDown={
+                                props.owner.onEventDrop ? (pointerEvent) => moveAllDay(pointerEvent, event, bar.item) : undefined
+                              }
                               tabIndex={tabOf(`a:${event.id}:${week.offset}`)}
                               stop={{
                                 id: `a:${event.id}:${week.offset}`,
@@ -952,6 +984,10 @@ export const CalendarWeekView = (props: TimeViewProps) => {
                                     timeline
                                     checkbox={checked() !== undefined}
                                     onCheck={view.checkOf(event)}
+                                    moving={view.movingId() === event.id}
+                                    onMovePointerDown={
+                                      props.owner.onEventDrop ? (pointerEvent) => moveAllDay(pointerEvent, event, span) : undefined
+                                    }
                                     tabIndex={tabOf(id)}
                                     stop={{ id, column: week.offset + column(), minute: -1 + (lanes() + row()) / 100 }}
                                   />
@@ -1076,6 +1112,7 @@ export const CalendarWeekView = (props: TimeViewProps) => {
       </div>
       <p class="k2b-calendar-sr" id={helpId}>
         {view.messages().calendarKeyboardHelp}
+        <Show when={props.owner.onEventDrop}> {view.messages().calendarMoveKeyboardHelp}</Show>
       </p>
       <TimeQuickCreate view={view} />
     </div>
@@ -1303,7 +1340,7 @@ const WeekColumn = (props: {
           </ul>
         </div>
       </Show>
-      <TimeOverlays view={view} dayKey={props.dayKey} expanded={props.expanded} />
+      <TimeOverlays view={view} dayKey={props.dayKey} expanded={props.expanded} hourPx={WEEK_HOUR_PX} phoneHourPx={WEEK_PHONE_HOUR_PX} />
       <Show when={hover() !== null}>
         <span class="k2b-calendar-hover" style={{ top: termsCss(dayYTerms(wake(), props.expanded, hover()!)) }} aria-hidden="true">
           {view.clock(hover()!)}

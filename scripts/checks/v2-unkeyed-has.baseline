@@ -1,7 +1,8 @@
-# Known :has() arguments of the shipped v2.css that WebKit cannot key: one line per argument as built, as a JSON
-# string, an optional reason after ` # `. Counts only go down; `bun scripts/check.ts v2-unkeyed-has --fix` removes
-# lines whose argument is gone. A new one names a class, id, attribute or tag in its subject, or gets a line here
-# with its reason.
+# Known :has() arguments of the shipped v2.css that WebKit cannot key, as built, or that ask a sibling's place, as
+# written: one line per argument as a JSON string, an optional reason after ` # `. Counts only go down;
+# `bun scripts/check.ts v2-unkeyed-has --fix` removes lines whose argument is gone. A new one names a class, id,
+# attribute or tag in its subject, asks its anchor's own place, or gets a line here with its reason.
+"+ .k2-scroll > .k2-notice:nth-child(1 of :not([popover]))" # the head over a notice that stands first in its column; the anchor cannot ask this by its own place
 ":focus-visible:where(:not(solid-island):not(solid-client))"
 ":focus-visible:where(:not(solid-island):not(solid-client))"
 ":focus-visible:where(:not(solid-island):not(solid-client))"

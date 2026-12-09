@@ -545,7 +545,12 @@ export const CalendarDayView = (props: TimeViewProps) => {
   };
 
   return (
-    <div class="k2b-calendar-days" data-view="day" data-dragging={view.dragging() || undefined}>
+    <div
+      class="k2b-calendar-days"
+      data-view="day"
+      data-dragging={view.dragging() || undefined}
+      data-copying={view.copying() ? "" : undefined}
+    >
       <div
         ref={scroller}
         class="k2b-calendar-days__scroll k2b-detail-trail"
@@ -590,6 +595,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
       </div>
       <p class="k2b-calendar-sr" id={helpId}>
         {view.messages().calendarDayKeyboardHelp}
+        <Show when={props.owner.onEventDrop}> {view.messages().calendarMoveKeyboardHelp}</Show>
       </p>
       <TimeQuickCreate view={view} />
     </div>
@@ -750,6 +756,10 @@ const DaySection = (props: {
         role="group"
         aria-label={view.messages().calendarAllDayAndDue}
         aria-hidden={model().spans.length === 0 ? "true" : undefined}
+        data-drop={(() => {
+          const drop = view.allDayDrop();
+          return drop && drop.first <= props.dayKey && props.dayKey <= drop.last ? "" : undefined;
+        })()}
       >
         <AllDayChips view={view} dayKey={props.dayKey} spans={model().spans} />
       </div>
@@ -940,7 +950,7 @@ const DaySection = (props: {
             )
           }
         </For>
-        <TimeOverlays view={view} dayKey={props.dayKey} expanded={expanded()} />
+        <TimeOverlays view={view} dayKey={props.dayKey} expanded={expanded()} hourPx={DAY_HOUR_PX} phoneHourPx={DAY_PHONE_HOUR_PX} />
         <Show when={props.hover()?.key === props.dayKey && props.hover()}>
           {(current) => (
             <span class="k2b-calendar-hover" style={{ top: termsCss(dayYTerms(wake(), expanded(), current().minute)) }} aria-hidden="true">

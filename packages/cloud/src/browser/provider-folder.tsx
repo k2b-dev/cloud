@@ -1,8 +1,8 @@
 import { timed } from "@k2b/stdlib/solid";
 import { announce, Breadcrumbs, Button, createDelayedLoading, IconButton, Placeholder, TextInput } from "@k2b/ui";
 import { batch, createEffect, createMemo, createSignal, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
-import { CloudResourceRefSchema } from "../contracts/capabilities";
 import { FILE_PROVIDER_CONTEXT_MAX_REFS, type FileProviderContext, type FileProviderEntry } from "../contracts/file-provider";
+import { CloudResourceRefSchema } from "../contracts/resource-reference";
 import type { fileChooserMessages } from "./file-chooser-messages";
 import { FileDialogSkeletonRows } from "./file-dialog";
 import { type FileProviderCaller, FileProviderError, type FileProviderSource, listProviderFolder } from "./file-providers";

@@ -4,7 +4,7 @@ import type { DestroyRecordsInput, ExpiredRecord } from "../../../v2/retention-c
 import type { ExpiredPage } from "../../../v2/retention-review";
 import { failure } from "./api";
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 
 /** One page of a base's review as the screen shows it: what the server read, from `GET …/retention/records`. */
 export type ExpiredView = ExpiredPage;

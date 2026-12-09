@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Object store
@@ -62,10 +62,58 @@ sandbox and content-type protection headers. Anyone with a public URL can read
 the object. Use versioned image keys and account for cached copies when removing
 public data. The gateway uses `Cache-Control: public, max-age=300`.
 
-Keep object keys in your application's own durable records. Delete objects
-when deleting their owning records, including copies and public variants.
-Database transactions and S3 operations are separate: commit a cleanup task
-with the domain change when deletion must survive a process failure.
+Keep object keys in your application's own durable records. When you delete
+the owning records, queue the delete of their objects, including copies and
+public variants, as [Survive a restore](#survive-a-restore) describes.
+Database transactions and S3 operations are separate: commit that queued delete
+with the domain change, so it survives a process failure.
+
+## Survive a restore
+
+Operators back up Postgres and buckets separately and may restore an older
+database against a newer bucket. Keep your records restorable with two rules:
+
+- Write the object before you commit the record that names it, under a new key
+  for every version.
+- Delete an object your records no longer name only after the operator's
+  delay: `await coreSettings.get<number>("storage.deleted_object_retention_days")`
+  days. Commit the delayed delete with the domain change, for example as an
+  outbox row due at that time.
+
+Then every object a restored record names still exists. Give operators an
+object probe that compares your records with the bucket:
+
+```ts
+import { sql, storage } from "@k2b/cloud";
+
+async function* expected() {
+  // S3 lists keys in UTF-8 byte order; the C collation sorts the same way.
+  let after = "";
+  for (;;) {
+    const rows = await sql<{ key: string; size: number }[]>`
+      SELECT object_key AS key, size::float8 AS size FROM shop.attachments
+      WHERE object_key COLLATE "C" > ${after} ORDER BY object_key COLLATE "C" LIMIT 1000`;
+    yield* rows;
+    if (rows.length < 1000) return;
+    after = rows.at(-1)!.key;
+  }
+}
+const report = await storage.verify(expected(), { prefix: "attachments/" });
+// { checked, problems, findings: [{ key, problem: "missing" | "size", ... }], unexpected }
+```
+
+The query reads the records page by page after the last key. Bun returns a
+`bigint` column as a string, which `verify` refuses as a size, so the example
+casts it with `size::float8`; that is exact for every size below 8 PiB.
+
+`verify(expected, { prefix, maxFindings, signal })` reads the bucket listing
+page by page and compares it with `expected`, which must be unique keys in
+UTF-8 byte order below `prefix`. Memory stays at one listing page and the kept
+findings: `findings` holds the first `maxFindings` (default 1,000, at most
+10,000), `problems` counts all. `unexpected` counts objects that no record
+names; after a restore these are usually harmless leftovers. The comparison
+uses sizes; S3 listings carry no content hash. `storage.public.verify()` and
+`storage.bucket(id).verify()` work the same way.
 
 ## Use further buckets
 
@@ -257,6 +305,34 @@ leave parts that never become an object. They take space until the operator's
 cleanup of incomplete uploads removes them (see
 [Object store operations](/en/docs/operations/object-store)).
 
+### Upload in parts across requests
+
+When the bytes arrive over several requests, for example a browser that sends
+a large file part by part and resumes after a lost connection, use
+`file.upload`. The object appears only when the upload completes; until then
+the key stays free and readers see the previous object, if any.
+
+```ts
+const file = storage.file(`objects/${crypto.randomUUID()}`);
+const uploadId = await file.upload.start({ type: "application/pdf" });
+// Store the upload id and each ETag with your own record of the transfer.
+const etag = await file.upload.part(uploadId, 1, firstEightMiB, { signal });
+const size = await file.upload.complete(uploadId, [{ partNumber: 1, etag }], { maxBytes });
+```
+
+Parts are numbered 1–10,000 and hold at most 64 MiB; every part except the last
+must hold at least 5 MiB, which S3 checks on `complete`. Sending a part number
+again replaces its bytes. `complete` takes the parts in ascending order,
+checks the result against `maxBytes`, which may only lower the installation
+budget, and deletes an object that exceeds it with `storage_write_too_large`. `abort` returns `aborted` or `absent` once
+the upload takes no more parts and no `complete`, or `unknown` when S3 did not answer. An object from an earlier
+`complete` stays: `absent` is also the answer after a completion whose reply was lost. Queue the key for deletion
+before `start`, as [Survive a restore](#survive-a-restore) describes, and take it off the queue when your record
+names the object.
+Failed calls throw `ObjectWriteError` as above. An upload that your app never
+ends stays invisible; the operator's cleanup of incomplete uploads removes its
+parts (see [Object store operations](/en/docs/operations/object-store)).
+
 `stream({ signal, maxBytes })` cancels its S3 read when the signal aborts or the
 reader cancels. If the operator lowers the limit below existing object sizes,
 check `stat()` before serving a stream to avoid a truncated response. Use
@@ -269,8 +345,13 @@ permission check**. A signed URL is a bearer credential until it expires;
 keep it out of logs and stored HTML. The configured S3 endpoint must be
 reachable by the URL recipient. Only private files support `presign()`. The default is GET for 300 seconds; the
 maximum is 900 seconds. HEAD and DELETE are also supported. Uploads go through
-`write()` so the byte budget remains enforced; PUT and POST signatures are
-rejected. Public images use `await file.url` instead of expiring signatures.
+`write()`, which stops at the byte budget, or `upload`, whose `complete` deletes an object above it; PUT and POST
+signatures are rejected. A GET signature can name the download:
+`presign({ fileName: "Report.pdf", type: "application/pdf" })` makes the store
+answer with `Content-Disposition: attachment` and that name (an ASCII
+fallback plus the exact UTF-8 name as RFC 8187 encodes it) and with that
+content type, whatever the object was stored with. `type` needs `fileName`:
+the store never serves a chosen type inline. Public images use `await file.url` instead of expiring signatures.
 
 See [Object store operations](/en/docs/operations/object-store) for configuration
 and public delivery.

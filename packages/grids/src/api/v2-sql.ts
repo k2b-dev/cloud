@@ -12,8 +12,8 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { getQuerySettings } from "../service/query-settings";
 import { GRIDS_RSQL_BUDGETS } from "../v2/platform-store";
+import { getQuerySettings } from "../v2/query-settings";
 import {
   bytesOf,
   changeSaved,
@@ -115,7 +115,7 @@ const holdOpen: MiddlewareHandler<AuthContext> = async (c, next) => {
 };
 
 /**
- * The SQL console of a Grids v2 base, mounted at `/api/grids/v2/bases/:id/sql` behind the bases router's switch.
+ * The SQL console of a Grids v2 base, mounted at `/api/grids/bases/:id/sql` behind the bases router's switch.
  * Everything needs Read on the base; saved queries and runs belong to the person who made them.
  */
 const v2SqlApi = new Hono<AuthContext>()
@@ -123,7 +123,7 @@ const v2SqlApi = new Hono<AuthContext>()
     "/",
     auth.readOnly,
     describeRoute({
-      tags: ["Grids v2:SQL"],
+      tags: ["Grids:SQL"],
       summary: "Run a read-only query over the base's tables (Read)",
       description:
         "Reads one SELECT or WITH query over the base's tables, each a read view with every field under its name. Trash, history, files and Grids' own tables are refused. A run ends after 30 s and returns at most 1 MiB of rows; a longer result is cut and says so. A refused or failing query is an outcome with its place in the text, not an error response.",
@@ -138,7 +138,7 @@ const v2SqlApi = new Hono<AuthContext>()
   .get(
     "/runs",
     describeRoute({
-      tags: ["Grids v2:SQL"],
+      tags: ["Grids:SQL"],
       summary: "The caller's last 50 runs in the base, newest first, a page of at most 128 KiB from `after` on",
       responses: { 200: jsonResponse(List(Run), "Runs"), ...errors },
     }),
@@ -149,7 +149,7 @@ const v2SqlApi = new Hono<AuthContext>()
   .get(
     "/saved",
     describeRoute({
-      tags: ["Grids v2:SQL"],
+      tags: ["Grids:SQL"],
       summary: "The caller's saved queries in the base, the last changed first, a page of at most 128 KiB from `after` on",
       responses: { 200: jsonResponse(List(Saved), "Saved queries"), ...errors },
     }),
@@ -160,7 +160,7 @@ const v2SqlApi = new Hono<AuthContext>()
   .post(
     "/saved",
     describeRoute({
-      tags: ["Grids v2:SQL"],
+      tags: ["Grids:SQL"],
       summary: "Save a query for the caller (at most 100 per base)",
       responses: { 200: jsonResponse(Saved, "The saved query"), ...errors },
     }),
@@ -171,7 +171,7 @@ const v2SqlApi = new Hono<AuthContext>()
   .patch(
     "/saved/:saved",
     describeRoute({
-      tags: ["Grids v2:SQL"],
+      tags: ["Grids:SQL"],
       summary: "Rename one of the caller's saved queries or replace its text",
       responses: { 200: jsonResponse(Saved, "The saved query"), ...errors },
     }),
@@ -185,7 +185,7 @@ const v2SqlApi = new Hono<AuthContext>()
   .delete(
     "/saved/:saved",
     describeRoute({
-      tags: ["Grids v2:SQL"],
+      tags: ["Grids:SQL"],
       summary: "Forget one of the caller's saved queries",
       responses: { 200: jsonResponse(z.null(), "Forgotten"), ...errors },
     }),

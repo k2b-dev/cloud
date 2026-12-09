@@ -7,11 +7,10 @@ import {
   CAPABILITY_MAX_REVIEW_CONTENT_BYTES,
   CAPABILITY_MAX_REVIEW_RESPONSE_BYTES,
   CapabilityActionReviewDataSchema,
-  CapabilityCatalogSchema,
   type CapabilityReviewContentRef,
   CapabilityReviewContentRefSchema,
   capabilityResultSchema,
-} from "../contracts/capabilities";
+} from "../contracts/capability-calls";
 import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER } from "../contracts/capability-view-level";
 import { capabilityMessages } from "../shared/capability-messages";
 import { LOCALE_HEADER } from "../shared/locale";
@@ -129,12 +128,17 @@ export const listCapabilityCatalog = async (options: CapabilityCatalogOptions = 
   if (options.limit !== undefined) query.set("limit", String(options.limit));
   const suffix = query.size > 0 ? `?${query}` : "";
   try {
-    const response = await (options.fetch ?? globalThis.fetch)(requestUrl(options.baseUrl ?? "/api", `/capabilities/v1/catalog${suffix}`), {
-      method: "GET",
-      credentials: "same-origin",
-      headers: new Headers(options.headers),
-      signal: options.signal,
-    });
+    // The manifest schemas load with the first catalog, so a page that only calls capabilities never loads them; the
+    // request does not wait for them.
+    const [response, { CapabilityCatalogSchema }] = await Promise.all([
+      (options.fetch ?? globalThis.fetch)(requestUrl(options.baseUrl ?? "/api", `/capabilities/v1/catalog${suffix}`), {
+        method: "GET",
+        credentials: "same-origin",
+        headers: new Headers(options.headers),
+        signal: options.signal,
+      }),
+      import("./catalog-schema"),
+    ]);
     return readCapabilityResponse(response, CapabilityCatalogSchema, CAPABILITY_MAX_CATALOG_BYTES);
   } catch (cause) {
     return unavailable(cause, undefined, clientLocale(options.headers));

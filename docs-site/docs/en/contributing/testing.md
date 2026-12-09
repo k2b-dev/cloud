@@ -163,9 +163,6 @@ Solid attaches its delegated event listeners, such as the one for `click`, to
 the document that exists while a module evaluates, here the temporary one. A
 test that clicks therefore calls `delegateEvents(["click"], dom.document)` for
 its own document.
-`packages/grids/src/frontend/_components/records-view/RecordsView.behavior.test.tsx`
-loads its component after module mocks and registers delegated events in each
-test.
 
 ## Build shared fixtures outside test deadlines
 
@@ -177,6 +174,16 @@ test checks. `packages/cloud-cli/src/served-plugins.test.ts` and
 `plugins.test.ts` pack the echo plugin once at the top of the file. Installing
 a plugin from a directory reads the directory in place, so every test can use
 the same build.
+
+A test file that runs the real Code checker sets a longer default instead.
+One check takes 1 to 3 s, so a test that checks twice and imports the bundle
+does not fit in 5 s on a loaded runner. Such a file imports its isolate from
+`scripts/fixtures/checker-isolate.ts` or the acceptance checker from
+`packages/core/src/code/acceptance.test-fixture.ts`, and calls
+`setDefaultTimeout(CHECKER_TEST_TIMEOUT)` at the top. The value comes from
+measured runs; a test that needs more sets its own timeout. `bun run check`
+(`checker-test-timeout`) fails a test file that runs the real checker without
+it. Integration files keep their 30 s integration timeout.
 
 ## Pin the clock
 

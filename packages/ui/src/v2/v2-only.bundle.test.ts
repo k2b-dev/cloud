@@ -30,9 +30,11 @@ const v2Index = JSON.stringify(join(import.meta.dir, "index.ts"));
 
 /**
  * The modules of `packages/ui/src` an island of `source` loads on its first render (the entry chunk and what it imports
- * statically), with the bytes each brings, minified; the behaviour layer and the libraries stay outside.
+ * statically), with the bytes each brings, minified; the behaviour layer and the libraries stay outside. With `lazyFrom`
+ * (a module path such as "v2/lightbox-frame.tsx"), the modules the island loads later with the chunk that holds it
+ * instead: that chunk and what it imports statically, without what the first render brought already.
  */
-const islandModules = async (source: string): Promise<Record<string, number>> => {
+const islandModules = async (source: string, lazyFrom?: string): Promise<Record<string, number>> => {
   const directory = await mkdtemp(join(tmpdir(), "k2-v2-only-"));
   const entry = join(directory, "island.ts");
   try {
@@ -69,8 +71,19 @@ const islandModules = async (source: string): Promise<Record<string, number>> =>
     const closure = new Set([first[0]]);
     for (const name of closure)
       for (const edge of outputs.get(name)?.imports ?? []) if (edge.kind === "import-statement") closure.add(basename(edge.path));
+    let names = closure;
+    if (lazyFrom) {
+      const start = [...outputs].find(([, output]) =>
+        Object.keys(output.inputs).some((path) => relative(src, resolve(path)) === lazyFrom),
+      )?.[0];
+      if (!start || closure.has(start)) throw new Error(`${lazyFrom} is not in a chunk of its own`);
+      names = new Set([start]);
+      for (const name of names)
+        for (const edge of outputs.get(name)?.imports ?? [])
+          if (edge.kind === "import-statement" && !closure.has(basename(edge.path))) names.add(basename(edge.path));
+    }
     const modules: Record<string, number> = {};
-    for (const name of closure)
+    for (const name of names)
       for (const [path, input] of Object.entries(outputs.get(name)?.inputs ?? {})) {
         const module = relative(src, resolve(path));
         if (input.bytesInOutput === 0 || module.startsWith("..")) continue;
@@ -185,6 +198,19 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A pane with its own head carries that head's deeds at the way back's end on the phone (`Pane backActions`), read
 // once for its check and its row. Measured 08.12.2026 on main d1bf5eff02: 81 963 bytes, with it 82 114 (151 more);
 // the reserve stays.
+// A head's own "…" stands right before its closing ×: a `Button closes` without words takes it from the fold's context
+// (`bar-fold-context.ts`, so the button never loads the menu) and `Bar` draws it at its end only while no × took it.
+// Measured 09.12.2026 on main af6411ee17: 82 114 bytes, with it 82 200 (86 more); the reserve stays.
+// `Pane` is one expression without side effects (`/* @__PURE__ */ Object.assign(PaneColumn, { Split })`, not
+// `Pane.Split = …` at the module's top, which kept the column and its split in every island that loads layout.tsx;
+// rule `v2-pure-parts`), so this island, which draws no `Pane`, loads neither (#6070). Measured 09.12.2026 on main
+// d7fb0c8601: 82 200 bytes, with it 67 897 (14 303 fewer); the budget drops by that, the reserve stays.
+// An empty detail place can give its width to the list (`Workspace detailEmpty.widen`), whose rows then stand on one
+// line; the island loads only the column's context for it, since #6070 no longer the split. Measured 09.12.2026 on main
+// 875285e978: 67 897 bytes, with it 67 920 (23 more); the reserve stays.
+// A menu at a field's end (a search's filter) keeps that field open while it is open (`data-held`, #6134): the menu marks
+// the field it stands in, so a head's search on the phone no longer folds and takes the menu's sheet with it. Measured
+// 09.12.2026 on main 3e519a9b4a: 67 920 bytes, with it 67 978 (58 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -211,7 +237,11 @@ const leanBudget =
   397 +
   90 +
   227 +
-  151;
+  151 +
+  86 -
+  14_303 +
+  23 +
+  58;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -365,3 +395,52 @@ for (const bound of [false, true])
     for (const module of ["v2/toast.tsx", "v2/toast-host.ts", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
       expect(modules[module], module).toBeUndefined();
   }, 60_000);
+
+// Guard (#6121): a page that offers the Lightbox carries only its shell; the frame comes with its own chunk when one
+// opens, and the renderers of PDFs and text in a further one when such a file shows. Both measures hold, so neither the
+// shell nor the frame grows unnoticed; a v1 module in the frame other than the listed helpers fails too.
+const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n`;
+// Measured 09.12.2026 (Bun 1.4.4, minified) on feat/ui-v2-lightbox: the shell 14 735 bytes, the frame 51 513 (with `Menu`
+// and `Button`, which an island with a head has already); plus a tenth. The shell carries the v2 `Button` of its notice
+// for a frame that cannot load, as that notice has to work without the frame's chunk.
+const lightboxShellBudget = Math.ceil(14_735 * 1.1);
+const lightboxFrameBudget = Math.ceil(51_513 * 1.1);
+/** The v1 modules the shell and the frame may load: helpers, and of a module with components only a helper. */
+const frameHelpers = [
+  "content/file-view-preview.ts",
+  "content/lightbox-messages.ts",
+  "internal/focus-return.ts",
+  "internal/truncated-title.ts",
+  "surfaces/Skeleton.tsx", // createDelayedLoading
+];
+test("a Lightbox brings only its shell to the page, and its frame within its measure when it opens", async () => {
+  const [shell, frame] = await Promise.all([islandModules(lightbox), islandModules(lightbox, "v2/lightbox-frame.tsx")]);
+  const sum = (modules: Record<string, number>) => Object.values(modules).reduce((total, bytes) => total + bytes, 0);
+  console.info(
+    `Lightbox shell: ${sum(shell)} bytes (budget ${lightboxShellBudget}); frame: ${sum(frame)} bytes (budget ${lightboxFrameBudget})`,
+    frame,
+  );
+  expect(shell["v2/lightbox-frame.tsx"]).toBeUndefined();
+  expect(sum(shell)).toBeLessThanOrEqual(lightboxShellBudget);
+  expect(sum(frame)).toBeLessThanOrEqual(lightboxFrameBudget);
+  for (const modules of [shell, frame]) {
+    const outside = Object.keys(modules).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
+    expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);
+  }
+  for (const renderer of ["content/FileView.tsx", "content/PdfViewer.tsx", "content/VideoPlayer.tsx", "v2/lightbox-pdf.tsx"])
+    expect(frame[renderer], renderer).toBeUndefined();
+}, 60_000);
+
+// #6153: a PDF's pages come in a chunk of their own with the first PDF, with the pdf.js glue of @k2b/ui but no viewer
+// of v1. pdf.js itself is a file of its own that the glue loads, so it counts in no chunk here. Measured 09.12.2026
+// (Bun 1.4.4, minified) on feat/ui-v2-pdf-view: 8 302 bytes; plus a tenth.
+const lightboxPdfBudget = Math.ceil(8_302 * 1.1);
+test("a PDF in the Lightbox brings its pages without a v1 viewer, within their measure", async () => {
+  const pages = await islandModules(lightbox, "v2/lightbox-pdf.tsx");
+  const sum = Object.values(pages).reduce((total, bytes) => total + bytes, 0);
+  console.info(`Lightbox PDF pages: ${sum} bytes (budget ${lightboxPdfBudget})`, pages);
+  expect(pages["v2/lightbox-pdf.tsx"]).toBeGreaterThan(0);
+  expect(sum).toBeLessThanOrEqual(lightboxPdfBudget);
+  for (const viewer of ["content/PdfViewer.tsx", "content/PdfPages.tsx", "actions/Toolbar.tsx"])
+    expect(pages[viewer], viewer).toBeUndefined();
+}, 60_000);

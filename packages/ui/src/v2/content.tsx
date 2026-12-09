@@ -450,6 +450,12 @@ export type ListProps = {
    */
   flush?: boolean;
   /**
+   * Every line of the rows stays on one line, cut with "…" at its end, as in a `VirtualList`: the title too, which
+   * otherwise wraps in a row of one or two lines. Rows of a kind then keep one height, such as a long list of file
+   * names or subjects. The full text still names the row; a link in a cut line keeps its whole focus ring.
+   */
+  cut?: boolean;
+  /**
    * The keyboard walks the rows, such as a picker of categories; each `Row` then needs its `value`. The list is one
    * stop of the Tab key (the row last focused, else the first chosen, else the first): ↑ and ↓ move one row, Home and
    * End to the first and the last, Enter acts on the row (`onAction`, else what the row opens: `href` or `onOpen`). The
@@ -629,6 +635,7 @@ export const List = (props: ListProps) => {
       data-k2-owner={props.color ? "" : undefined}
       data-tree-lines={props.treeLines ? "" : undefined}
       data-flush={props.flush ? "" : undefined}
+      data-cut={props.cut ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
       role={walks ? (props.onExpandedChange ? "tree" : "listbox") : "list"}
       aria-multiselectable={walks && props.selection?.multiple ? "true" : undefined}
@@ -1355,7 +1362,8 @@ type TableBase<T> = {
    */
   menu?: (row: T) => readonly MenuEntry[];
   /**
-   * On the phone each row becomes a row of two lines instead (rule 7): `time` stands top right, `marks` at the end of
+   * On the phone, and in a pane narrower than 480 px or than the columns' declared widths with the rows' "…" (not
+   * with `select` or `sticky`), each row becomes a row of two lines instead (rule 7): `time` stands top right, `marks` at the end of
    * the second line, such as the state of the entry as a chip.
    */
   phone?: (row: T) => {
@@ -1601,9 +1609,9 @@ const DetailChevron = (props: {
 
 /**
  * Many like things in columns: head 36, a line under every row, none between columns. Long text stays on one line
- * with "…" and a fixed row height (variant a, decided 22.11.); `wrap` lets one text column take three lines. With
- * `select` or `sticky` it is the large table of Grids: one scroller for head and rows, a sticky head and first column,
- * rows and cells under the pointer, groups as tinted rows.
+ * with "…" and a fixed row height (variant a, decided 22.11.); a column with `wrap` breaks between words and is never
+ * cut, and its row grows with it (#5767). With `select` or `sticky` it is the large table of Grids: one scroller for
+ * head and rows, a sticky head and first column, rows and cells under the pointer, groups as tinted rows.
  */
 export const Table = <T,>(incoming: TableProps<T>) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -1619,7 +1627,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const expandConfig = createMemo(() => (props.tree ? undefined : props.expand));
   const pageRows = () => props.rows;
   const virtualized = () => virtual() !== undefined || (!treeConfig() && continuation() !== undefined);
-  // The phone form (a column narrower than 480 px) stands in the server's markup beside the table, so the first
+  // The phone form (a column narrower than 480 px or than the table's columns, `fitPx`) stands in the server's markup beside the table, so the first
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
   // has a phone form; a hydrating page keeps what the server sent.
@@ -2443,9 +2451,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
           return false;
         }
-        // its window item, which keeps it below a sticky group head (its scroll margin)
+        // its window item, which keeps it below a sticky group head (its scroll margin); the focus then does not scroll:
+        // WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made
+        // before it back to the row (#6053)
         (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
-        return focusRowNow(rowKey, phone);
+        return focusRowNow(rowKey, phone, false);
       });
       return true;
     },
@@ -2757,6 +2767,31 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         )}px`;
   const least = () => leastOf(false);
   const leastNarrow = () => (props.columns.some((column) => column.drop) ? leastOf(true) : undefined);
+  // A table with a phone form also takes it where its pane is narrower than its declared columns, not only below
+  // 480 px: between the two it would scroll sideways and cut its last columns, which no check of the page's width
+  // sees (#6117). The width is the columns' declared defaults with the rows' "…", never what a grip or a kept width
+  // made, so a drag never flips the table into rows. An element cannot ask its own width, so the table asks its pane
+  // (`k2-pane`, as the 480 px rule does) through a rule made per table, on the server too, so the first picture is
+  // already right. A grid table (`select`, `sticky`) keeps scrolling sideways; a table without widths always fits.
+  const fitId = createUniqueId();
+  const fitPx = () => {
+    if (!props.phone || grid() || !sized()) return undefined;
+    const px = props.columns.reduce((sum, column) => sum + (column.width ? columnPx(column.width) : 0), props.menu ? ROW_MENU_PX : 0);
+    return px > 480 ? px : undefined;
+  };
+  // The phone form's rules of the 480 px block (v2.css, "Narrow column"), for this table: the same selectors and weight,
+  // so the rules that outweigh them there outweigh them here.
+  const fitRule = (px: number) => {
+    const scroll = `.k2-table-scroll:where([data-k2-fit="${fitId}"])`;
+    return (
+      `@container k2-pane (width < ${px}px) { ` +
+      `.k2-ui .k2-scroll:has(> ${scroll}) > .k2-bar:where([data-status-row]), ` +
+      `.k2-ui .k2-slot:has(+ .k2-scroll > ${scroll}) > .k2-bar:last-child, ` +
+      `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
+      `.k2-ui ${scroll}:has(+ .k2-table-phone) { display: none; } ` +
+      `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`
+    );
+  };
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (selection() ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -2968,6 +3003,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         data-k2-owner={props.color ? "" : undefined}
         style={custom({ "--k2-app": props.color })}
         data-phone={props.phone ? "" : undefined}
+        data-k2-fit={fitPx() === undefined ? undefined : fitId}
         data-grid={grid() ? "" : undefined}
         data-wrap={props.columns.some((column) => column.wrap) ? "" : undefined}
         data-virtual={virtualized() ? "" : undefined}
@@ -3416,6 +3452,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         <Show when={endRoom() > 0 && !phoneForm()}>
           <div class="k2-table-room" aria-hidden="true" style={{ height: `${endRoom()}px` }} />
         </Show>
+        {/* inside the scroller, so no `:first-child` or `:last-child` of the column around the table counts it */}
+        <Show when={fitPx()}>{(px) => <style data-k2-rule="">{fitRule(px())}</style>}</Show>
       </div>
       <Show when={props.phone}>
         {(phone) => (
@@ -3427,6 +3465,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               virtualKey(event, true);
             }}
             onClick={unfoldPhoneRow}
+            data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}
             data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
             ref={(element) => {
@@ -3522,7 +3561,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               class="k2-virtual-end"
                               role="presentation"
                               data-virtual-index={phonePositions().get(item)}
-                              style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
+                              style={{ "min-height": `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
                               <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
@@ -3633,7 +3672,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       class="k2-virtual-end"
                       role="listitem"
                       data-virtual-index={phoneItems().length}
-                      style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
+                      style={{ "min-height": `${phoneWindow.size(phoneItems().length)}px` }}
                     >
                       <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />

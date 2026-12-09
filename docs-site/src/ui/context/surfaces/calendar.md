@@ -149,7 +149,10 @@ A narrower calendar, such as one beside the detail panel or on a phone,
 scrolls the hours sideways inside its rounded frame. The day and all-day rows
 follow, the hour gutter stays in view, and the vertical scrollbar stays at the
 frame's edge. An event or day that is selected or focused at the start edge
-stops beside the hour gutter, not under it.
+stops beside the hour gutter, not under it. The "+n" of overlapping events
+opens its list as a popover beside it, over the hour gutter and inside the
+window, so a narrow calendar does not cut it. A press outside or Escape closes
+it.
 
 The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
@@ -396,7 +399,11 @@ and the visible hours.
   the earlier one on the left, and each line stays at its own time. An all-day
   event, a timed event that runs past the start hour of a later date, and a
   date-only marker sit in the all-day row; in the week view a long event is one bar per week with a torn
-  edge and, where it has room, "from 20" and "until 27".
+  edge and, where it has room, "from 20" and "until 27". With `onEventDrop`,
+  dragging an entry of the all-day row moves it by whole days and keeps it
+  all-day: the week highlights the days it would cover, the day view the
+  all-day line of the day it would land on. A move of a few pixels is a click,
+  and a finger scrolls as on every other entry.
 - **Crowded hours.** At most two bands stand side by side at any time, on
   every screen, so the server's picture stays. The entries that find no place
   collapse into a "+n" at the end of the column where the first of them
@@ -414,7 +421,9 @@ and the visible hours.
   text cut by its letters with "…"; when the time finds no line below such a
   title, it stands beside it as far as there is room. The time is its start, "–end" and what is
   left of a running entry, each whole: a narrow band shows the start alone and
-  never cuts a time inside its digits.
+  never cuts a time inside its digits. The ghost of an entry that is drawn or
+  dragged chooses its form by its drawn height as a band does, so an entry
+  keeps its form while it is dragged, and its time is never cut.
 - **Checkboxes.** An event with `checked` shows a small ring in its edge color
   in the line of its title, outlined while open and filled with a check once
   done; it never lies on the entry's edge, and checking it moves nothing. On a
@@ -612,6 +621,7 @@ drawer.
 The following callbacks enable matching interactions in browser code:
 
 - `onEventDrop` moves an event;
+- `onEventCopy` copies an event that is dragged with Alt (Option on a Mac);
 - `onEventResize` changes a timed event duration;
 - `onEventActivate` activates an event;
 - `onSlotActivate` activates an empty time range, or the selected days of
@@ -629,6 +639,23 @@ whether a second click will follow.
 event and `{ start: Date; end: Date; allDay?: boolean }`.
 `onSlotActivate(slot)` receives that time-range shape alone. All return `void`.
 The host validates permissions and persists changes.
+
+`onEventCopy(event, next)` takes the same arguments as `onEventDrop` and needs
+it, because `onEventDrop` starts the drag. When Alt (Option) is held as the
+entry is let go, the calendar calls `onEventCopy` instead of `onEventDrop`.
+Alt can be pressed or let go during the drag. While Alt is held, the entry
+keeps its place and look, the pointer shows a copy cursor, and the ghost of a
+timed entry in the day and week views starts with "Copy" ("Kopie"). The host
+creates the copy. Some Linux desktops use Alt with a drag to move windows; there
+the browser does not see that drag.
+
+With `onEventDrop`, the keyboard also moves a focused timed entry or deadline in
+the day and week views with `dayHours`. Alt with Up or Down moves it by 15
+minutes, and Alt with Left or Right moves it by one day at the same time. The
+entry keeps its length. Each key press calls `onEventDrop` once, as a drag does,
+so the host's confirmation and Undo apply unchanged. A screen reader hears the
+new day and time, the focus stays on the entry when the host shows it there,
+and the grid's help text names the keys. All-day entries move only by pointer.
 
 The toolbar is one row: previous and next, the period title,
 `toolbarContent`, and then Today, the view switcher, and `toolbarActions` at
@@ -788,6 +815,7 @@ type CalendarProps<V extends string = never> = {
   onViewChange?(view: CalendarView | V): void; onDateChange?(date: Date, view: CalendarView | V): void;
   onEventActivate?: (event: CalendarEvent) => void; eventActivation?: "single" | "double";
   onEventDrop?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
+  onEventCopy?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onEventResize?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onSlotActivate?: (slot: CalendarEventTimeChange) => void; slotActivation?: "single" | "double";
   onEventCheck?: (event: CalendarEvent, checked: boolean) => void | Promise<unknown>;

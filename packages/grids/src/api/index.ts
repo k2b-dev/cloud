@@ -1,7 +1,7 @@
 import { middleware, rateLimit } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { oldGridsApi } from "../frontend/v2/old-grids";
-import { gridsLive } from "../service/live";
+import { gridsLive } from "../v2/live";
 import adminSettingsRoutes from "./admin-settings";
 import { gridsLiveChannels } from "./live-channels";
 import v2AdminRoutes from "./v2-admin";
@@ -12,9 +12,7 @@ import v2TrashRoutes from "./v2-trash";
 /** Where the old Grids API lived; each answers `grids_v1_removed`. */
 export const OLD_API_PREFIXES = [
   "/ws",
-  "/admin",
   "/templates",
-  "/bases",
   "/apps",
   "/tables",
   "/fields",
@@ -42,10 +40,10 @@ const app = new Hono()
   .route("/live", gridsLive.routes(gridsLiveChannels))
   .use(rateLimit())
   .route("/admin/settings", adminSettingsRoutes)
-  .route("/admin/v2", v2AdminRoutes)
-  .route("/v2/bases", v2BasesRoutes)
-  .route("/v2/transfers", v2TransfersRoutes)
-  .route("/v2/trash", v2TrashRoutes)
+  .route("/admin", v2AdminRoutes)
+  .route("/bases", v2BasesRoutes)
+  .route("/transfers", v2TransfersRoutes)
+  .route("/trash", v2TrashRoutes)
   .route("/", oldApi);
 
 export default app;

@@ -24,7 +24,7 @@ const [items, setItems] = createSignal([
 const key = (date) => new Intl.DateTimeFormat("en-CA", {timeZone: "Europe/Berlin"}).format(date);
 const add = (key, days) => { const d = new Date(key + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 let gates = [];
-const api = window.monthFixture = { loads: [], visible: [], drops: [], selections: [], commands: [], setDate,
+const api = window.monthFixture = { loads: [], visible: [], drops: [], copies: [], selections: [], commands: [], setDate,
   setRange: (first, end) => batch(() => { setFrom(first); setTo(end); }),
   release: () => { const waiting = gates; gates = []; for (const done of waiting) done(); return waiting.length; },
 };
@@ -45,6 +45,7 @@ render(() => createComponent(Calendar, {
   onDateChange: (day) => setDate(key(day)),
   onSelectionChange: (range) => api.selections.push(range ? [key(range.start), key(range.end)] : null),
   onEventDrop: (event, next) => api.drops.push([event.id, key(next.start), key(next.end)]),
+  onEventCopy: (event, next) => api.copies.push([event.id, key(next.start), key(next.end)]),
   onVisibleDateChange: (first, last, focus) => api.visible.push([key(first), key(last), key(focus)]),
   onLoadEarlier: () => load("earlier"), onLoadLater: () => load("later"),
   onCommandsChange: (commands) => { api.commands = commands; },
@@ -71,6 +72,7 @@ type MonthFixture = {
   loads: string[];
   visible: string[][];
   drops: string[][];
+  copies: string[][];
   selections: (string[] | null)[];
   initial: { top: number; height: number };
   setDate: (key: string) => void;
@@ -413,6 +415,41 @@ describe(`continuous month in ${browserName}`, () => {
       await page.waitForFunction((old) => document.querySelector(".k2b-calendar-month")!.scrollTop > old + 30, top);
       await page.mouse.up();
       expect(await page.locator('[aria-selected="true"]').count()).toBeGreaterThan(7);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+  // #922: Alt (Option) held when the bar is let go copies it; the bar keeps its place and look while Alt is held.
+  test("a drag with Alt copies a bar and leaves it in place; letting Alt go on the way moves it", async () => {
+    const page = await open();
+    try {
+      const bar = page.locator(".k2b-calendar-event", { hasText: "Fair setup" }).first();
+      const drag = async (alt: "held" | "let go") => {
+        const box = (await bar.boundingBox())!;
+        const middle = (await page.locator(cell("2026-10-09")).boundingBox())!;
+        const target = (await page.locator(cell("2026-10-16")).boundingBox())!;
+        await page.mouse.move(middle.x + middle.width / 2, box.y + box.height / 2);
+        await page.keyboard.down("Alt");
+        await page.mouse.down();
+        await page.mouse.move(target.x + target.width / 2, target.y + box.y - middle.y + box.height / 2, { steps: 8 });
+        // while Alt is held the grid shows a copy: the bar stays as it is
+        expect(await page.locator(GRID).getAttribute("data-copying")).toBe("");
+        expect(await bar.getAttribute("data-moving")).toBeNull();
+        if (alt === "let go") {
+          await page.keyboard.up("Alt");
+          await page.waitForFunction(() => !document.querySelector(".k2b-calendar-month")!.hasAttribute("data-copying"));
+          expect(await bar.getAttribute("data-moving")).toBe("true");
+        }
+        await page.mouse.up();
+        if (alt === "held") await page.keyboard.up("Alt");
+      };
+      await drag("held");
+      expect(await page.evaluate(() => window.monthFixture.copies)).toEqual([["setup", "2026-10-14", "2026-10-21"]]);
+      expect(await page.evaluate(() => window.monthFixture.drops)).toEqual([]);
+      await settled(page);
+      await drag("let go");
+      expect(await page.evaluate(() => window.monthFixture.drops)).toEqual([["setup", "2026-10-14", "2026-10-21"]]);
+      expect(await page.evaluate(() => window.monthFixture.copies)).toHaveLength(1);
     } finally {
       await page.close();
     }

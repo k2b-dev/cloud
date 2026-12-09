@@ -34,7 +34,7 @@ type Watched = {
   parts: FoldParts;
   show: FoldShow;
   folded: HTMLElement[];
-  /** What the menu shows now, as words and states: it is drawn again only when they change. */
+  /** What the menu shows now, as words and states: it is drawn again when they or the folded buttons change. */
   shown: string;
   /** The icon-only menus of the end that can take the folded buttons as their first section. */
   hosts: Set<HTMLElement>;
@@ -152,7 +152,9 @@ const fold = (bars: Iterable<Watched>) => {
         listed[at]!.querySelector(".k2-kbd")?.textContent,
       ]),
     ]);
-    if (shown !== entry.shown) {
+    // and other buttons may stand for them: an app that drew its deeds again with the same words has new ones, which the
+    // entries must press, not the detached ones they were made from
+    if (shown !== entry.shown || !same) {
       entry.shown = shown;
       entry.show(entries, host);
     }

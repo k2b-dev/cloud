@@ -2,8 +2,8 @@ import { createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 export async function defineRetentionSchema(db: SQL): Promise<void> {
-  await db`CREATE TABLE IF NOT EXISTS grids.v2_retention_policies (
-    base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
+  await db`CREATE TABLE IF NOT EXISTS grids.retention_policies (
+    base_id uuid NOT NULL REFERENCES grids.bases(id) ON DELETE CASCADE,
     table_id uuid NOT NULL,
     table_name text NOT NULL CHECK (table_name ~ '^[a-z][a-z0-9_]{0,62}$'),
     minimum_days integer CHECK (minimum_days BETWEEN 1 AND 36500),
@@ -13,7 +13,7 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
     PRIMARY KEY (base_id,table_id)
   )`.simple();
   // Hold history survives physical removal of the base and of its actors. Never cascade it away.
-  await db`CREATE TABLE IF NOT EXISTS grids.v2_preservation_holds (
+  await db`CREATE TABLE IF NOT EXISTS grids.preservation_holds (
     id uuid PRIMARY KEY,
     base_id uuid NOT NULL,
     table_id uuid,
@@ -28,9 +28,9 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
     CHECK ((released_at IS NULL AND released_by IS NULL AND release_reason IS NULL)
       OR (released_at IS NOT NULL AND released_by IS NOT NULL AND release_reason IS NOT NULL AND released_at>=created_at))
   )`.simple();
-  await createIndexes(db, "grids.v2_preservation_holds", [
-    { name: "v2_holds_created", definition: "(base_id,created_at,id)" },
-    { name: "v2_holds_active_created", definition: "(base_id,created_at,id) WHERE released_at IS NULL" },
-    { name: "v2_holds_active_scope", definition: "(base_id,table_id) WHERE released_at IS NULL" },
+  await createIndexes(db, "grids.preservation_holds", [
+    { name: "holds_created", definition: "(base_id,created_at,id)" },
+    { name: "holds_active_created", definition: "(base_id,created_at,id) WHERE released_at IS NULL" },
+    { name: "holds_active_scope", definition: "(base_id,table_id) WHERE released_at IS NULL" },
   ]);
 }

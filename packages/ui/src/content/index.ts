@@ -129,6 +129,7 @@ export type { LoadMoreProps } from "./LoadMore";
 export { LoadMore } from "./LoadMore";
 export type { LogTableEntry } from "./LogEntriesTable";
 export { default as LogEntriesTable } from "./LogEntriesTable";
+export { type LightboxRenderers, lightboxRenderers } from "./lightbox-renderer-loader";
 export { MapAttribution } from "./MapAttribution";
 export {
   MapDialog,

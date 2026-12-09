@@ -29,7 +29,7 @@ type Call = { method: string; path: string; query: string; body: unknown };
 const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { status: number; json: unknown } | undefined) => {
   let page = initial;
   const calls: Call[] = [];
-  await tab.route(`${origin}/api/grids/v2/trash/**`, async (route) => {
+  await tab.route(`${origin}/api/grids/trash/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const call = {
@@ -225,7 +225,7 @@ describe("Grids v2 trash", () => {
         expect(calls.filter((call) => call.method === "POST")).toEqual([
           {
             method: "POST",
-            path: `/api/grids/v2/trash/bases/${WERKSTATT_BASE.id}/tables/rechnungen/records/1/restore`,
+            path: `/api/grids/trash/bases/${WERKSTATT_BASE.id}/tables/rechnungen/records/1/restore`,
             query: "",
             body: { revision: 3 },
           },
@@ -506,7 +506,7 @@ describe("Grids v2 trash", () => {
         await serve(tab, page, (call) =>
           call.method === "POST" ? { status: 503, json: { code: "UNAVAILABLE", message: "Speicher nicht erreichbar." } } : undefined,
         );
-        if (network) await tab.route(`${origin}/api/grids/v2/trash/**/restore`, (route) => route.abort("failed"));
+        if (network) await tab.route(`${origin}/api/grids/trash/**/restore`, (route) => route.abort("failed"));
       });
       try {
         const entry = page.entries[0]!;
@@ -632,7 +632,7 @@ describe("Grids v2 trash", () => {
     });
     let query = "";
     const { context, tab, errors } = await openV2(phone, `${RECORDS}?failed&table=kunden&after=opaque`, async (tab) => {
-      await tab.route(`${origin}/api/grids/v2/trash/**`, async (route) => {
+      await tab.route(`${origin}/api/grids/trash/**`, async (route) => {
         query = new URL(route.request().url()).search;
         await gate;
         await route.fulfill({ json: rawTrashFixture(trashFixture()) });

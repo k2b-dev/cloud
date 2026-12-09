@@ -228,7 +228,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     focus: (rowKey, scroll) => {
       const row = root?.querySelector<HTMLElement>(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`);
       if (scroll && shows(row)) handle.reveal(rowKey);
-      else focusRow(row, true);
+      else focusRow(row);
     },
   });
   const move = (event: KeyboardEvent) => {
@@ -276,9 +276,13 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     }
     focusRow(element);
   };
-  /** A row takes the focus on its link or button, else itself. */
-  const focusRow = (element: HTMLElement | null | undefined, preventScroll = false) =>
-    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus({ preventScroll });
+  /**
+   * A row takes the focus on its link or button, else itself, without scrolling: the list brings it into view itself.
+   * WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made before it
+   * back to the row (#6053).
+   */
+  const focusRow = (element: HTMLElement | null | undefined) =>
+    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus({ preventScroll: true });
   // A reveal while the list is hidden (a phone's list behind an open entry, which never drew a row) waits until it
   // shows, and then takes the focus only if it has not gone elsewhere: to a control in view.
   let whenShown: string | undefined;
@@ -397,7 +401,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           class="k2-virtual-end"
           role="listitem"
           data-virtual-index={entries().length}
-          style={{ height: `${windowed.size(entries().length)}px` }}
+          style={{ "min-height": `${windowed.size(entries().length)}px` }}
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}
         >
           <Show

@@ -60,8 +60,6 @@
 8 packages/filesv2/src/migrate-trash.ts
 15 packages/filesv2/src/migrate.ts
 13 packages/gateway-ops/src/migrate.ts
-112 packages/grids/src/migrate.ts
-2 packages/grids/src/service/document-data-schema.ts
 2 packages/freeipa/src/migrate.ts
 7 packages/mail/src/automation-log-schema.sql
 68 packages/mail/src/migrate.ts

@@ -312,13 +312,14 @@ test("a failed device follow-up keeps its recovery actions, rows and retry strip
     return route.fulfill({ status: 404 });
   });
   try {
+    // the next page loads by itself at the list's end, which stands in view
     const row = page.locator('[data-k2-part="Row"]').first();
+    await row.waitFor();
     const retained = await row.elementHandle();
-    await page.getByRole("button", { name: t.more, exact: true }).click();
     const strip = page.locator('[data-k2-part="Notice"][data-tone="bad"]').filter({ hasText: t.recent });
     await strip.waitFor();
     await strip.getByRole("button", { name: t.reauthenticate, exact: true }).waitFor();
-    expect(await page.getByRole("button", { name: t.tryAgain, exact: true }).count()).toBe(1);
+    expect(await strip.getByRole("button", { name: t.tryAgain, exact: true }).count()).toBe(1);
     const stripElement = await strip.elementHandle();
     await settled(page);
     const height = (await strip.boundingBox())!.height;
@@ -345,7 +346,7 @@ test("a failed device follow-up keeps its recovery actions, rows and retry strip
   }
 });
 
-test("load more appends device placeholders after the retained devices", async () => {
+test("the next page of devices loads at the list's end, with placeholders after the retained devices", async () => {
   let release = async () => {};
   let started = () => {};
   const requested = new Promise<void>((resolve) => {
@@ -361,16 +362,18 @@ test("load more appends device placeholders after the retained devices", async (
   });
   try {
     const row = page.locator('[data-k2-part="Row"]').first();
+    await row.waitFor();
     const retained = await row.elementHandle();
-    await page.getByRole("button", { name: t.more, exact: true }).click();
     await requested;
-    await page.locator('[data-k2-part="Loading"]').waitFor();
+    const end = page.locator('.k2-virtual-end[aria-busy="true"]');
+    await end.waitFor();
     expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await page.getByRole("button", { name: "Load more", exact: true }).count()).toBe(0);
     expect(
       await page.evaluate(() => {
         const row = document.querySelector('[data-k2-part="Row"]')!;
-        const loading = document.querySelector('[data-k2-part="Loading"]')!;
-        return !!(row.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const end = document.querySelector(".k2-virtual-end")!;
+        return !!(row.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING);
       }),
     ).toBe(true);
   } finally {

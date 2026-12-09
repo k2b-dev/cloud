@@ -209,7 +209,7 @@ export default defineCliCommands({
         path: arg.required({ description: "Raw or effective OpenAPI path" }),
       },
       examples: [
-        "cld api-docs show grids GET /api/grids/v2/bases/{id}/tables/{table}/records/{record}/history",
+        "cld api-docs show grids GET /api/grids/bases/{id}/tables/{table}/records/{record}/history",
         "cld api-docs show grids GET /v2/bases/{id} --json",
       ],
       async run({ ctx, args }) {
