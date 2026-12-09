@@ -1286,13 +1286,14 @@ export const StatusRow = (incoming: StatusRowProps) => {
 
 type NoticeBase = {
   /**
-   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
-   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   * What it is: a calm hint or a note of a person (`note`), words to read that are no warning such as an internal note
+   * (`neutral`; both on the quiet grey ground with a sign in the ink of the words), a summary by AI, something wrong,
+   * something waiting (`warn`, the one warm tone).
    */
   tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
-   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   * whose title says what it is: its words then start at the notice's inner edge.
    */
   icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
@@ -1302,9 +1303,8 @@ type NoticeBase = {
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
   /**
-   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
-   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
-   * notice is a band from edge to edge with a line under it.
+   * @deprecated A notice is always a band from line to line: its tint from edge to edge, its words on the text edge,
+   * no frame and no line of its own. `inset` changes nothing.
    */
   inset?: boolean;
   /**
@@ -1367,7 +1367,6 @@ export const Notice = (props: NoticeProps) => {
       data-k2-part="Notice"
       data-tone={props.tone}
       data-title={props.title ? "" : undefined}
-      data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
       data-deeds={deeds().length ? "" : undefined}
       role={props.tone === "bad" && props.announce !== false ? "alert" : "note"}

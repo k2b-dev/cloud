@@ -1,12 +1,11 @@
 import { afterEach, expect, type Mock, spyOn, test } from "bun:test";
 import { processQuiesce } from "@k2b/cloud/services/runtime-quiesce";
 import { gridsRuntime } from "./runtime";
-import * as boundedQuery from "./service/bounded-query";
-import * as querySettings from "./service/query-settings";
-import * as workflows from "./service/workflow-runtime";
+import * as boundedQuery from "./v2/bounded-query";
 import * as changes from "./v2/changes";
 import * as fileSweep from "./v2/file-sweep";
 import * as orphans from "./v2/orphan-sweep";
+import * as querySettings from "./v2/query-settings";
 import { retentionBaseGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./v2/retention-guard";
 import * as transfers from "./v2/transfer-jobs";
 import * as trashContracts from "./v2/trash-contracts";
@@ -24,7 +23,7 @@ afterEach(async () => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 
-test("maintenance quiesce stops the background work of Grids but keeps the read-query pool; the old Grids' workflows never start", async () => {
+test("maintenance quiesce stops the background work of Grids but keeps the read-query pool", async () => {
   const installSchemaGuard = stub(trashContracts, "installSchemaHoldGuard");
   const installBackupGuard = stub(trashContracts, "installPurgeGuard");
   const installRecordGuard = stub(trashContracts, "installRecordPurgeGuard");
@@ -36,8 +35,6 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
     for (const name of names) stub(module as Record<string, unknown>, name);
   const startFiles = stub(fileSweep, "startV2FileSweep");
   const stopFiles = stub(fileSweep, "stopV2FileSweep");
-  // the old Grids' workflows are switched off with it: nothing starts or ticks them
-  const startWorkflows = stub(workflows, "startWorkflowRuntime");
   const startTransfers = stub(transfers, "startV2Transfers");
   const stopTransfers = stub(transfers, "stopV2Transfers");
   const stopPool = stub(boundedQuery, "stopBoundedQueryPool");
@@ -58,7 +55,6 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
   expect(startFiles).toHaveBeenCalledTimes(2);
 
   await gridsRuntime.stop();
-  expect(startWorkflows).not.toHaveBeenCalled();
   expect(stopTransfers).toHaveBeenCalledTimes(2);
   expect(stopFiles).toHaveBeenCalledTimes(2);
   expect(stopPool).toHaveBeenCalledTimes(1);

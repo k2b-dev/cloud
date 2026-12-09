@@ -7,7 +7,7 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-notice-tones.client";
 import { measureV2Layout } from "./testing";
 
-// Every tone of a notice (Notice tone, test/v2-notice-tones.client.tsx), as a band, a titled band and a card: the words
+// Every tone of a notice (Notice tone, test/v2-notice-tones.client.tsx), as a band, a titled band and one with who and when: the words
 // are the row's type in every tone, so a warning or an error reads as large as a note, and an untitled band keeps its
 // sign beside the first line of its words.
 
@@ -50,7 +50,7 @@ for (const width of [1440, 390])
             const sign = notice.querySelector(":scope > .k2-icon")!.getBoundingClientRect();
             const top = words.getBoundingClientRect().top;
             return {
-              kind: `${notice.dataset.tone}${notice.hasAttribute("data-inset") ? " card" : notice.hasAttribute("data-title") ? " titled" : ""}`,
+              kind: `${notice.dataset.tone}${notice.hasAttribute("data-title") ? " titled" : ""}`,
               words: `${style.fontSize} ${style.lineHeight}`,
               // an untitled band's sign stands beside the first line of its words
               offset: notice.hasAttribute("data-title")

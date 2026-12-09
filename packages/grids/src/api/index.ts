@@ -1,7 +1,7 @@
 import { middleware, rateLimit } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { oldGridsApi } from "../frontend/v2/old-grids";
-import { gridsLive } from "../service/live";
+import { gridsLive } from "../v2/live";
 import adminSettingsRoutes from "./admin-settings";
 import { gridsLiveChannels } from "./live-channels";
 import v2AdminRoutes from "./v2-admin";
