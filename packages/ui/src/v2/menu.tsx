@@ -16,6 +16,7 @@ import {
   useContext,
 } from "solid-js";
 import { submenus } from "./bar-fold";
+import { BarFold } from "./bar-fold-context";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
 import type { MenuKeys } from "./kbd";
@@ -984,19 +985,6 @@ const MenuRoot = (incoming: MenuRootProps) => {
     </>
   );
 };
-
-/**
- * What a `Bar` hands the menus of its end: the menu that takes its folded buttons (`host`), those buttons as entries,
- * and the offer of an icon-only menu to take them. Internal to `Bar` and `Menu`.
- */
-export type BarFoldHost = {
-  offer: (trigger: HTMLElement) => () => void;
-  host: Accessor<HTMLElement | undefined>;
-  entries: Accessor<readonly MenuItem[]>;
-  /** The row's own "…", for its closing × (`Button closes`) to set right before itself: "…", then ×. */
-  beforeClose?: () => JSX.Element;
-};
-export const BarFold = createContext<BarFoldHost | undefined>();
 
 /** A `Menu hosted` as its host sees it (`hostedMenus`). */
 export type HostedMenu = {

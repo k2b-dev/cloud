@@ -15,11 +15,12 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
+import { BarFold } from "./bar-fold-context";
 import { assistantWord } from "./button-messages";
 import { linkOr } from "./link";
 import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
-import { ActionMenu, BarFold } from "./menu";
+import { ActionMenu } from "./menu";
 import { noMemo } from "./no-memo";
 import type { Action, OnNavigate } from "./types";
 
