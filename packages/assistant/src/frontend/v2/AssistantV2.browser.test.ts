@@ -1913,7 +1913,8 @@ describe("Assistant on v2", () => {
           code: element.querySelector("tr[data-virtual-index]:not(.cp-grp)")!.getBoundingClientRect().height,
           loading: [...element.querySelectorAll("tr.cp-loading")].map((row) => row.getBoundingClientRect().height),
         }));
-        expect(heights.loading).toEqual([heights.code, heights.code, heights.code]);
+        // the last of them is the table's last row, without the line under it, as a last Code row would be
+        expect(heights.loading).toEqual([heights.code, heights.code, heights.code - 0.5]);
         release();
         // The last page came: the places' Code follows the own Code, and nothing more is asked for.
         await table.locator("tr.cp-grp").nth(1).waitFor();
