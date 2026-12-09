@@ -1914,9 +1914,9 @@ a.cp-rrow:hover {
   font-weight: 400;
   color: var(--k2-n500);
 }
-/* rows after the list's own body (Code on its way, a note) keep the line under its last row */
-.cp-clist tbody:has(+ tbody > tr) > tr:last-child td {
-  border-bottom: 1px solid var(--k2-line-subtle);
+/* rows after the list's own body (Code on its way, a note) draw the line under its last row */
+.cp-clist tbody + tbody > tr:first-child td {
+  border-top: 1px solid var(--k2-line-subtle);
 }
 /* the section line above a group: the list marks the row before it */
 .cp-clist tr[data-end] td {
