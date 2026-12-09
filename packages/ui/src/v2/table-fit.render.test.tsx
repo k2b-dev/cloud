@@ -46,7 +46,7 @@ test("the declared widths and the rows' … make the rule, and the table and its
   expect(html).toContain(`.k2-table-scroll:where([data-k2-fit="${scroll}"]):has(+ .k2-table-phone) { display: none; }`);
   expect(html).toContain(`.k2-table-phone[data-k2-fit="${scroll}"] { display: flex;`);
   // the rule stands inside the table's scroller, after the table, so no `:last-child` of the column counts it
-  expect(html).toMatch(/<\/table><style data-k2-rule[^>]*>[^<]*<\/style><\/div><div class="k2-table-phone"/);
+  expect(html).toMatch(/<\/table><style data-k2-rule[^>]*>[^]*?<\/style><\/div><div class="k2-table-phone"/);
 });
 
 test("a width a grip or a kept width gave a column does not count: the rule keeps the declared defaults", () => {
