@@ -1601,9 +1601,9 @@ const DetailChevron = (props: {
 
 /**
  * Many like things in columns: head 36, a line under every row, none between columns. Long text stays on one line
- * with "…" and a fixed row height (variant a, decided 22.11.); `wrap` lets one text column take three lines. With
- * `select` or `sticky` it is the large table of Grids: one scroller for head and rows, a sticky head and first column,
- * rows and cells under the pointer, groups as tinted rows.
+ * with "…" and a fixed row height (variant a, decided 22.11.); a column with `wrap` breaks between words and is never
+ * cut, and its row grows with it (#5767). With `select` or `sticky` it is the large table of Grids: one scroller for
+ * head and rows, a sticky head and first column, rows and cells under the pointer, groups as tinted rows.
  */
 export const Table = <T,>(incoming: TableProps<T>) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
