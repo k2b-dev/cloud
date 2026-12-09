@@ -67,7 +67,7 @@ suite("Files S3 root against Postgres and S3", () => {
     expect(await failure(root.mkdir("a/b"))).toEqual({ status: 404, code: "not_found" });
     const a = await root.mkdir("a");
     expect(a).toMatchObject({ root: root.name, path: "a", directory: true, size: 0, mode: "0700" });
-    expect(await failure(root.mkdir("a"))).toEqual({ status: 409, code: "already_exists" });
+    expect(await failure(root.mkdir("a"))).toEqual({ status: 409, code: "path_conflict" });
     await root.mkdir("a/b");
     expect(await root.resolve(a.id!)).toEqual(a);
     expect(await root.stat("")).toMatchObject({ path: "", directory: true });
@@ -89,7 +89,7 @@ suite("Files S3 root against Postgres and S3", () => {
     expect(raw.headers.get("content-type")).toStartWith("text/plain");
     expect(await raw.text()).toBe("first version");
 
-    expect(await failure(root.put("docs/report.txt", blob("again")))).toEqual({ status: 409, code: "already_exists" });
+    expect(await failure(root.put("docs/report.txt", blob("again")))).toEqual({ status: 409, code: "path_conflict" });
     expect(await failure(root.put("docs/report.txt", blob("stale"), { precondition: { ifMatch: crypto.randomUUID() } }))).toEqual({
       status: 412,
       code: "precondition_failed",
