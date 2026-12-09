@@ -2217,18 +2217,28 @@
   writing-mode: vertical-rl;
 }
 
-/* The menu opens toward the day's start, so it can reach over the sticky hour
-   gutter; it stays above it. */
+/* The menu is a popover in the top layer: it opens toward the day's start over
+   the hour gutter, and no scrollport cuts it in a narrow Main (#1465). The
+   script places it beside its button and inside the window. */
 .k2b-ui .k2b-calendar-time-grid__overflow-menu {
-  position: absolute;
-  right: 2.25rem;
-  z-index: 90;
+  position: fixed;
+  inset: unset;
   width: 14rem;
+  /* room for its padding and border, inside the window's 0.5 rem margins */
+  max-width: calc(100vw - 3rem);
+  max-height: calc(100dvh - 3rem);
+  margin: 0;
+  overflow: auto;
   padding: 0.5rem;
+  color: var(--k2b-text);
   border: 1px solid var(--k2b-border);
   border-radius: var(--k2b-radius-surface);
   background: var(--k2b-surface-elevated);
   box-shadow: var(--k2b-shadow-float);
+}
+
+.k2b-ui .k2b-calendar-time-grid__overflow-menu:not(:popover-open) {
+  display: none;
 }
 
 .k2b-ui .k2b-calendar-time-grid__overflow-title {

@@ -149,7 +149,10 @@ A narrower calendar, such as one beside the detail panel or on a phone,
 scrolls the hours sideways inside its rounded frame. The day and all-day rows
 follow, the hour gutter stays in view, and the vertical scrollbar stays at the
 frame's edge. An event or day that is selected or focused at the start edge
-stops beside the hour gutter, not under it.
+stops beside the hour gutter, not under it. The "+n" of overlapping events
+opens its list as a popover beside it, over the hour gutter and inside the
+window, so a narrow calendar does not cut it. A press outside or Escape closes
+it.
 
 The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
