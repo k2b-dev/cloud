@@ -242,7 +242,7 @@ export default function ImportDialog(props: ImportDialogProps) {
         </div>
       </Canvas>
       <Show when={failed()}>
-        <Notice tone="bad" icon="info-circle" title={t().nothingCreated} inset>
+        <Notice tone="bad" icon="info-circle" title={t().nothingCreated}>
           {reason()}
         </Notice>
       </Show>

@@ -7,9 +7,9 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-notice-neutral.client";
 import { measureV2Layout } from "./testing";
 
-// A neutral notice (Notice tone="neutral", test/v2-notice-neutral.client.tsx): words to read that are no warning. Its
-// ground is --k2-n100, a card's frame the line of the page, its sign quiet (info-circle in --k2-subtle); its words read
-// as a note's do. The note beside it stays yellow.
+// A neutral notice and a note (Notice tone="neutral" and "note", test/v2-notice-neutral.client.tsx): words to read that
+// are no warning. Both stand on --k2-n100 with their sign in the ink of the words (--k2-text-2), no warm yellow, and
+// draw no line or frame; the note keeps its own sign. Their words read as every tone's do.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -43,7 +43,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
 };
 
 for (const width of [1440, 390])
-  test(`${width} px: a neutral notice is grey with a quiet sign, a neutral card framed by the page's line; a note stays yellow`, async () => {
+  test(`${width} px: a neutral notice and a note are grey with their sign in the ink of the words, without a line`, async () => {
     await withPage(width, async (page) => {
       const found = await page.evaluate(() => {
         // a token as the browser resolves it, through a probe that takes it as its colour
@@ -63,7 +63,7 @@ for (const width of [1440, 390])
             tone: notice.dataset.tone,
             role: notice.getAttribute("role"),
             ground: style.backgroundColor,
-            frame: notice.hasAttribute("data-inset") ? style.borderTopColor : style.borderBottomColor,
+            lines: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].join(" "),
             sign: sign?.dataset.name,
             signColour: sign ? getComputedStyle(sign).color : undefined,
             words: getComputedStyle(notice.querySelector(".k2-notice-text")!).fontSize,
@@ -71,9 +71,7 @@ for (const width of [1440, 390])
         };
         return {
           n100: token("--k2-n100"),
-          line: token("--k2-line"),
-          subtle: token("--k2-subtle"),
-          noteTint: token("--k2-note-tint"),
+          text2: token("--k2-text-2"),
           rowSize: (() => {
             const probe = document.createElement("span");
             probe.style.font = "var(--k2-t-row)";
@@ -85,20 +83,16 @@ for (const width of [1440, 390])
           notices: notices.map(read),
         };
       });
-      const neutral = {
-        tone: "neutral",
-        role: "note",
-        ground: found.n100,
-        frame: found.line,
-        sign: "info-circle",
-        signColour: found.subtle,
-      };
-      expect(found.notices.slice(0, 3).map(({ words: _words, ...rest }) => rest)).toEqual([neutral, neutral, neutral]);
+      const calm = { role: "note", ground: found.n100, lines: "0px 0px 0px 0px", signColour: found.text2 };
+      const neutral = { tone: "neutral", sign: "info-circle", ...calm };
+      expect(found.notices.map(({ words: _words, ...rest }) => rest)).toEqual([
+        neutral,
+        neutral,
+        neutral,
+        { tone: "note", sign: "note", ...calm },
+      ]);
       // its words read as a note's: the row's type, as in every tone (notice-tones.browser.test.ts)
       expect(found.notices.map((notice) => notice.words)).toEqual(Array.from({ length: 4 }, () => found.rowSize));
-      const note = found.notices[3]!;
-      expect({ tone: note.tone, ground: note.ground, sign: note.sign }).toEqual({ tone: "note", ground: found.noteTint, sign: "note" });
-      expect(note.frame).not.toBe(found.line);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   }, 20_000);

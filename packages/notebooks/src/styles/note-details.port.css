@@ -273,7 +273,7 @@
 [data-k2-canvas] + [data-k2-canvas] > .nb-details > .nb-dsec:first-child {
   border-top: 1px solid var(--k2-line);
 }
-/* An inset notice and a failed list own their edge, so their frame spans the section's full width. */
+/* A notice and a failed list own their edge, so their band spans the section's full width. */
 .nb-details .nb-notice-frame {
   margin-inline: calc(-1 * var(--k2-edge));
 }

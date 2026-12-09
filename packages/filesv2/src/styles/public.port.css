@@ -314,7 +314,8 @@ button.fp-row-face:focus-visible {
 .fp-names {
   margin-top: 20px;
 }
-/* Inset notices carry the shared text-edge allowance; the port already owns its reading-column padding. */
+/* A notice carries the shared text edge; the port already owns its reading-column padding, so the band reaches into it
+   and its words stand on the column's text edge. */
 .fp-feedback {
   margin-inline: calc(-1 * var(--k2-edge));
 }

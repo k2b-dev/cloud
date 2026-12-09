@@ -23,10 +23,10 @@ render(
         <Section title="Henrik Brandt">
           <Text>Guten Tag Frau Solberg, die 14 Platten können wir in KW 49 liefern.</Text>
         </Section>
-        <Notice tone="neutral" title="Interne Notiz von Ada Renz" meta="gestern, 15:58" inset>
+        <Notice tone="neutral" title="Interne Notiz von Ada Renz" meta="gestern, 15:58">
           Termin schriftlich bestätigen lassen.
         </Notice>
-        <Notice tone="note" title="Interne Notiz von Ada Renz" meta="gestern, 15:58" inset>
+        <Notice tone="note" title="Interne Notiz von Ada Renz" meta="gestern, 15:58">
           Brandt war bei der letzten Lieferung zwei Tage zu spät.
         </Notice>
       </Pane>
