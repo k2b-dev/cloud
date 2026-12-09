@@ -14538,7 +14538,8 @@
     grid-template-columns: 16px minmax(0, 1fr) auto;
     grid-template-areas: "lead l0 go" "lead l1 go" "lead l3 go" "lead l2 go";
   }
-  /* a large table becomes rows of two lines (rule 7: columns drop, they do not shrink) */
+  /* a large table becomes rows of two lines (rule 7: columns drop, they do not shrink); a table with `phone` writes the
+     same phone-form rules for a pane narrower than its columns (`fitRule`, content.tsx), so change both together */
   /* one primitive: the large and the phone form of a Table */
   .k2-ui .k2-table-scroll:has(+ .k2-table-phone) {
     display: none;
