@@ -785,6 +785,14 @@ export type PaneProps = {
    * In any other split (a list, its reader and an info column) it stands beside as every column does and counts
    * toward the room of the workspace. Known: the split's rule asks for its panes as its own children, so a pane that
    * an island wraps on its own gives way only where the island's wrapper is transparent to `>`.
+   *
+   * A context column that does not belong under a long list, such as figures beside a list of receipts, gives way to a
+   * `Button opensSide` in the main column (its head or its status row) instead: while the split stacks it, the column
+   * and its line are not there, the button is, and it opens the column as a drawer from the end of the window (on the
+   * phone as a sheet), as wide as the column; Escape, a press beside it or the split's room coming back close it, and
+   * the column is the same column again, with what Solid renders in it. Beside, the button is not there. Whatever stands
+   * in the split can tell how its context column stands: wrapped, the split sets `--k2-stacked: 1` (on the phone every
+   * split), for a style query or `getComputedStyle`; beside, it is not set.
    */
   side?: boolean | { from: number };
   /**

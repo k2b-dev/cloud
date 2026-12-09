@@ -104,6 +104,9 @@ const STATIC_BUDGET = 1280 * 1024;
 // Chat calls capabilities through their light contracts and loads the manifest schemas only with the first catalog
 // (#6163): measured 09.12.2026 (Bun 1.4.4) on the test VM on main e00b54dd37, the page 1,701,207 and the panel 1,696,975
 // bytes; with the change 1,684,387 and 1,680,155 (-16,820 each). The budget gives that back.
+// A stacked context column opens as a drawer from its `Button opensSide` (#6194; the split's rule, the button's mark and
+// the workspace's one listener): measured 09.12.2026 (Bun 1.4.4) on the test VM on main c4810efd4b, the page 1,684,380
+// and the panel 1,680,148 bytes; with the change 1,684,608 and 1,680,376 (+228 each). The budget takes that share.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -128,7 +131,8 @@ const V2_STATIC_BUDGET =
   142 +
   56 +
   53 -
-  16_820;
+  16_820 +
+  228;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
