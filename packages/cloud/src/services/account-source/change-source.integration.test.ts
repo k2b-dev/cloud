@@ -155,6 +155,35 @@ suiteFor("database")("account source changes", () => {
     expect(await takeover(ticket, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
   });
 
+  test("a Core account with a Linux identity from Core does not move; the account, its identity and the ticket stay", async () => {
+    const ada = await coreAccount("ada");
+    const [own] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, source, name, gid_number)
+      VALUES ('local:ada', 'core', 'ada', 7001) RETURNING id`;
+    await sql`INSERT INTO auth.user_posix (user_id, managed_by, uid_number, primary_gid_number, primary_group_id, home_directory,
+        login_shell)
+      VALUES (${ada}::uuid, 'local', 7001, 7001, ${own!.id}::uuid, '/home/ada', '/bin/bash')`;
+    const ticket = await ticketFor(ada);
+
+    expect(
+      await takeover(
+        ticket,
+        person("e-ada", "ada", { posix: { uidNumber: 9001, primaryGidNumber: 9001, homeDirectory: null, loginShell: null } }),
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "local_linux_identity", status: 409 },
+    });
+    expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
+    expect(
+      await sql<
+        { managed_by: string; uid_number: number }[]
+      >`SELECT managed_by, uid_number FROM auth.user_posix WHERE user_id = ${ada}::uuid`,
+    ).toEqual([{ managed_by: "local", uid_number: 7001 }]);
+    // Without the identity, the same ticket moves the account.
+    await sql`DELETE FROM auth.user_posix WHERE user_id = ${ada}::uuid`;
+    expect(await takeover(ticket, person("e-ada", "ada"))).toEqual({ ok: true, data: { accountId: ada } });
+  });
+
   test("a ticket ends with the epoch, its expiry, its administrator, and a newer ticket; a mismatch refuses and keeps the account", async () => {
     const ada = await coreAccount("ada");
     const epoch = await ticketFor(ada);

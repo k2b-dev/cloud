@@ -315,7 +315,7 @@ export const applySourceSnapshot = async (
       });
   }
   // The Unix identities of the accounts this snapshot wrote, in one statement, as Core's own FreeIPA sync mirrors them:
-  // missing values too, and never over an identity Core manages itself.
+  // missing values too, never over an identity Core manages itself, and an unchanged one is not written again.
   if (posixWrites.length)
     await tx`INSERT INTO auth.user_posix (user_id, managed_by, uid_number, primary_gid_number, home_directory, login_shell)
       SELECT u.id, u.provider, p.uid_number, p.primary_gid_number, p.home_directory, p.login_shell
@@ -324,7 +324,10 @@ export const applySourceSnapshot = async (
       JOIN auth.users u ON u.id = p.user_id
       ON CONFLICT (user_id) DO UPDATE SET uid_number = EXCLUDED.uid_number, primary_gid_number = EXCLUDED.primary_gid_number,
         home_directory = EXCLUDED.home_directory, login_shell = EXCLUDED.login_shell
-      WHERE auth.user_posix.managed_by = EXCLUDED.managed_by`;
+      WHERE auth.user_posix.managed_by = EXCLUDED.managed_by
+        AND (auth.user_posix.uid_number, auth.user_posix.primary_gid_number, auth.user_posix.home_directory,
+          auth.user_posix.login_shell) IS DISTINCT FROM
+          (EXCLUDED.uid_number, EXCLUDED.primary_gid_number, EXCLUDED.home_directory, EXCLUDED.login_shell)`;
 
   if (snapshot.memberships !== null) {
     const members = await tx<{ id: string }[]>`UPDATE auth.users SET memberships_observed_at = ${observedAt}::timestamptz

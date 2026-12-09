@@ -452,6 +452,12 @@ const takeOver = async (
     if (conflict) throw new SourceWriteRefused("account_conflict", `Core could not take over the account: ${conflict}.`, 409);
     throw error;
   }
+  // A Linux identity Core manages itself would stop applying once the source owns the account, and its files would lose
+  // their owner. Read after the account's update: a provisioning that committed first is seen here, a later one waits
+  // for this change and then finds the account no longer local.
+  const [linux] = await tx`SELECT 1 FROM auth.user_posix WHERE user_id = ${account.id}::uuid AND managed_by = 'local'`;
+  if (linux)
+    throw new SourceWriteRefused("local_linux_identity", "The account has a Linux identity in Core, so it cannot change its source.", 409);
   await tx`DELETE FROM auth.handle_reservations WHERE account_id = ${account.id}::uuid`;
   const applied = await applySourceSnapshot(tx, {
     source,

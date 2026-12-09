@@ -606,6 +606,13 @@ number of each group it carries, as its own FreeIPA sync kept them, so Files
 reads the same UIDs and GIDs for network drives after the takeover. An ID
 above 2,147,483,647 reaches Core as none.
 
+Keep Core's FreeIPA connection switched on with its settings after the
+takeover, until the network drives move to the application: Files checks each
+identity live against FreeIPA through it. Without it, every FreeIPA user loses
+their Linux identity in Files. A Core account with a Linux identity from Core
+does not move into FreeIPA; the takeover refuses it with
+`local_linux_identity`, so its files keep their owner.
+
 ## Failure and recovery behavior
 
 Use **Test connection** for saved connection settings and **Operations** for
