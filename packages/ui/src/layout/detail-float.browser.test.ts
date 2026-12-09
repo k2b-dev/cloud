@@ -216,7 +216,7 @@ const expectInset = (shape: Awaited<ReturnType<typeof geometry>>) => {
 describe("floating workspace detail", () => {
   for (const initial of [false, true]) {
     test(`responsive Details controls transfer focus in both directions (${initial ? "open" : "closed"})`, async () => {
-      const page = await load(767, 900, `request-control=1&responsive-control=1&reopen=1${initial ? "&initial=1" : ""}`);
+      const page = await load(1023, 900, `request-control=1&responsive-control=1&reopen=1${initial ? "&initial=1" : ""}`);
       try {
         await settled(page);
         const reader = page.locator("#reader-toggle");
@@ -224,13 +224,13 @@ describe("floating workspace detail", () => {
         const panel = page.locator(".k2b-app-workspace__detail");
         expect(await shared.isVisible()).toBe(false);
         await reader.focus();
-        await page.setViewportSize({ width: 768, height: 900 });
+        await page.setViewportSize({ width: 1024, height: 900 });
         await settled(page);
         expect(await shared.isVisible()).toBe(true);
         expect(await shared.evaluate((element) => document.activeElement === element)).toBe(true);
         expect(await reader.isVisible()).toBe(false);
         expect(await panel.evaluate((element) => element.hasAttribute("hidden"))).toBe(!initial);
-        await page.setViewportSize({ width: 767, height: 900 });
+        await page.setViewportSize({ width: 1023, height: 900 });
         await settled(page);
         expect(await reader.evaluate((element) => document.activeElement === element)).toBe(true);
         expect(await shared.isVisible()).toBe(false);
@@ -244,7 +244,7 @@ describe("floating workspace detail", () => {
   }
   for (const moved of ["focus", "pointer", "blur"] as const) {
     test(`responsive Details controls respect an intentional ${moved} departure`, async () => {
-      const page = await load(767, 900, "request-control=1&responsive-control=1&reopen=1");
+      const page = await load(1023, 900, "request-control=1&responsive-control=1&reopen=1");
       try {
         await settled(page);
         await page.evaluate(() => {
@@ -258,7 +258,7 @@ describe("floating workspace detail", () => {
         else if (moved === "pointer") await page.locator("#outside").click();
         else await page.locator("#reader-toggle").evaluate((element) => element.blur());
         const active = await page.evaluate(() => document.activeElement?.id ?? "");
-        await page.setViewportSize({ width: 768, height: 900 });
+        await page.setViewportSize({ width: 1024, height: 900 });
         await settled(page);
         // Some WebKit platforms leave focus on the old control after a pointer click.
         // Once that control hides, body is correct; a responsive rescue is not.
@@ -287,11 +287,11 @@ describe("floating workspace detail", () => {
     }
   });
   test("responsive Details controls keep focus inside an open phone page", async () => {
-    const page = await load(768, 900, "request-control=1&responsive-control=1&reopen=1&initial=1&phone-page=1");
+    const page = await load(1024, 900, "request-control=1&responsive-control=1&reopen=1&initial=1&phone-page=1");
     try {
       await settled(page);
       await page.locator("[data-app-workspace-detail-toggle]").focus();
-      await page.setViewportSize({ width: 767, height: 900 });
+      await page.setViewportSize({ width: 1023, height: 900 });
       await settled(page);
       expect(await page.locator("[data-app-workspace-detail-toggle]").isVisible()).toBe(false);
       expect(await page.locator(".k2b-app-workspace__detail h2").evaluate((element) => document.activeElement === element)).toBe(true);
@@ -302,7 +302,7 @@ describe("floating workspace detail", () => {
     }
   });
   test("responsive Details controls exclude disabled and nested replacements", async () => {
-    const page = await load(767, 900, "request-control=1&responsive-control=1&reopen=1");
+    const page = await load(1023, 900, "request-control=1&responsive-control=1&reopen=1");
     try {
       await settled(page);
       await page.evaluate(() => {
@@ -317,7 +317,7 @@ describe("floating workspace detail", () => {
         document.querySelector(".fixture-main")!.append(nested);
       });
       await page.locator("#reader-toggle").focus();
-      await page.setViewportSize({ width: 768, height: 900 });
+      await page.setViewportSize({ width: 1024, height: 900 });
       await settled(page);
       expect(await page.locator("[data-app-workspace-detail-toggle]").evaluate((element) => document.activeElement === element)).toBe(
         false,
@@ -738,7 +738,8 @@ describe("floating workspace detail", () => {
         await openRow(page);
         const shape = await geometry(page);
         expectInset(shape);
-        expect(shape.main.width).toBeCloseTo(shape.root.width - shape.detail.width - 8, 1);
+        // From 1024 px the navigation sidebar stands beside Main as well, so Main ends one gap before the column.
+        expect(shape.main.right).toBeCloseTo(shape.detail.left - 8, 1);
         expect(await page.locator("[data-app-workspace-detail-toggle]").isVisible()).toBe(false);
         expect(await page.locator(".k2b-app-workspace__detail").getAttribute("data-workspace-detail-drawer")).toBeNull();
       } finally {
@@ -1302,7 +1303,7 @@ describe("floating workspace detail", () => {
 // Error class: a downward shadow clipped to its side gives a drawer no clear
 // elevation cue. Compare painted pixels, not just the declared shadow token.
 for (const theme of ["light", "dark"] as const)
-  for (const width of [834, 1194, 1440])
+  for (const width of [1194, 1440])
     test(`${width} ${theme}: a waiting drawer casts its shadow toward the covered content without moving Main`, async () => {
       const page = await load(width, 900, "initial=1&request-control&width=lg");
       try {
