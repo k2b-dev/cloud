@@ -58,9 +58,9 @@ const byHandle = (a: { account: string | null; handle: string }, b: { account: s
 export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourcePreviewInput): Promise<SourcePreview> => {
   // One clock for both sides: the database's, as Core's sign-in checks use it.
   // Core's account requests ask for a directory account: they belong to the directory source.
+  const pending = source === DIRECTORY_SOURCE ? tx`(SELECT count(*)::int FROM auth.account_requests WHERE status = 'pending')` : tx`0`;
   const [state] = await tx<{ may_set_admin: boolean; now: number; pending_requests: number }[]>`SELECT may_set_admin,
-      (extract(epoch FROM now()) * 1000)::float8 AS now,
-      (SELECT count(*)::int FROM auth.account_requests WHERE status = 'pending' AND ${source} = ${DIRECTORY_SOURCE}) AS pending_requests
+      (extract(epoch FROM now()) * 1000)::float8 AS now, ${pending} AS pending_requests
     FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
   const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,

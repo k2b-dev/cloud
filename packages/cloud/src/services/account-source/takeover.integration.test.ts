@@ -19,7 +19,7 @@ import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverSize } from "./t
 type Snapshot = { accounts: SourceAccount[]; groups: SourceGroup[]; memberships: SourceMembership[] };
 
 /** Statements of one attempt: pinned, so a change that adds per-row work shows here first (#6063). */
-const STATEMENTS = { base: 143, perAccount: 16, firstGroup: 6, perGroup: 6 };
+const STATEMENTS = { base: 164, perAccount: 16, firstGroup: 6, perGroup: 6 };
 
 suiteFor("database", "valkey")("account source takeover", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -306,17 +306,33 @@ suiteFor("database", "valkey")("account source takeover", () => {
     const reserved = await accountSource.reserveTakeover();
     if (!reserved.ok || reserved.data.switched) throw new Error("no reservation");
     const { generation, observedAt } = reserved.data;
-    const max = sql.options.max ?? 10;
-    const connections = await Promise.all(Array.from({ length: max }, () => sql.reserve()));
+    // Counted from the call through a moment after the pool is free again: the refused check must not run on then.
+    const meter = await meterSql();
     try {
-      const started = performance.now();
-      const taken = await accountSource.takeOverSource({ generation, observedAt, ...snapshot, knownNames: knownNames(snapshot), ticket });
-      const answeredMs = Math.round(performance.now() - started);
-      console.log(`TAKEOVER-POOL max=${max} answeredMs=${answeredMs}`);
-      expect(taken).toMatchObject({ ok: false, error: { code: "account_source_unavailable", status: 503 } });
-      expect(answeredMs).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+      const max = sql.options.max ?? 10;
+      const connections = await Promise.all(Array.from({ length: max }, () => sql.reserve()));
+      const statements = await meter.during(async () => {
+        try {
+          const started = performance.now();
+          const taken = await accountSource.takeOverSource({
+            generation,
+            observedAt,
+            ...snapshot,
+            knownNames: knownNames(snapshot),
+            ticket,
+          });
+          const answeredMs = Math.round(performance.now() - started);
+          console.log(`TAKEOVER-POOL max=${max} answeredMs=${answeredMs}`);
+          expect(taken).toMatchObject({ ok: false, error: { code: "account_source_unavailable", status: 503 } });
+          expect(answeredMs).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+        } finally {
+          for (const connection of connections) connection.release();
+        }
+        await Bun.sleep(500);
+      });
+      expect(statements.filter((statement) => statement.includes("auth.sources"))).toEqual([]);
     } finally {
-      for (const connection of connections) connection.release();
+      await meter.close();
     }
     expect(await ticketKept(ticket)).toBe(true);
     expect(await owned()).toBe(false);
@@ -594,6 +610,103 @@ suiteFor("database", "valkey")("account source takeover", () => {
     await switchSourceOwner("freeipa", false);
     expect(await accountsAppService.accountRequest.deny({ id: request.id, actor, notificationSender: sender })).toMatchObject({ ok: true });
     expect((await sql`SELECT status FROM auth.account_requests WHERE id = ${request.id}`)[0]?.status).toBe("denied");
+  });
+
+  /** Core takes account requests and FreeIPA accounts; the applicant is a local guest. */
+  const requestsOpen = async () => {
+    for (const [key, value] of Object.entries({
+      "user.account_requests.enabled": true,
+      "freeipa.enable": true,
+      "freeipa.url": "fixture.invalid",
+      "freeipa.service_user": "fixture",
+      "freeipa.service_password": "fixture-only",
+      "freeipa.groups.base_sync": ["cloud"],
+      "freeipa.groups.base_ipa_realm": ["cloud-users"],
+    }))
+      await settings.set(key, value);
+    const [applicant] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, mail, given_name, sn)
+      VALUES ('applicant', 'core', 'guest', 'applicant@example.test', 'Ada', 'Applicant') RETURNING id`;
+    if (!applicant) throw new Error("no applicant");
+    const user = { id: applicant.id, uid: "applicant", mail: "applicant@example.test", provider: "local" as const, roles: [] };
+    return () => accountsAppService.accountRequest.create({ user, data: { acceptedAgb: true } });
+  };
+  const requests = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM auth.account_requests`)[0]?.n;
+
+  test("an account request sent during a takeover waits for its commit and is refused", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    const request = await requestsOpen();
+    // The takeover stops at its ticket while it holds the source's exclusive lock.
+    const release = await hold((tx) => tx`SELECT 1 FROM auth.source_switch_tickets FOR UPDATE`);
+    const taking = attempt(snapshot, ticket);
+    let sent: Awaited<ReturnType<typeof request>> | undefined;
+    let sending: Promise<void> | undefined;
+    try {
+      await until(async () => (await lockWaiters()) === 1);
+      sending = request().then((result) => {
+        sent = result;
+      });
+      await until(async () => (await lockWaiters()) === 2);
+      expect(sent).toBeUndefined();
+    } finally {
+      await release();
+    }
+    expect(await taking).toMatchObject({ ok: true, data: { outcome: "switched" } });
+    await sending;
+    expect(sent).toMatchObject({ ok: false, error: { code: "ACCOUNT_SOURCE_OWNED", status: 409 } });
+    expect(await requests()).toBe(0);
+    await switchSourceOwner("freeipa", false);
+    expect(await request()).toMatchObject({ ok: true });
+  }, 60_000);
+
+  test("an account request that arrives between the check and the attempt refuses the takeover; the ticket stays", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    const request = await requestsOpen();
+    // The check passed; the attempt waits for Core's administrator lock, before the source's.
+    const release = await hold((tx) => lockAdmins(tx));
+    const taking = attempt(snapshot, ticket);
+    try {
+      await until(async () => (await lockWaiters()) === 1);
+      expect(await request()).toMatchObject({ ok: true });
+    } finally {
+      await release();
+    }
+    expect(await taking).toMatchObject({ ok: false, error: { code: "pending_requests", status: 409, pendingRequests: 1 } });
+    expect(await ticketKept(ticket)).toBe(true);
+    expect(await owned()).toBe(false);
+    expect(await requests()).toBe(1);
+  }, 60_000);
+
+  test("Core accepts an account request only as a FreeIPA account, whoever owns the source", async () => {
+    const request = await requestsOpen();
+    const sent = await request();
+    if (!sent.ok) throw new Error(`request refused: ${sent.error.code}`);
+    const delivered = { id: "fixture", status: "queued" as const };
+    const sender = { sendFreeIpaWelcome: async () => delivered, sendLocalWelcome: async () => delivered };
+    const actor = { userId: administrator, uid: "root", roles: ["admin"], provider: "local" };
+    // The applicant's own guest account holds the email, so a local account for the request cannot be created.
+    const asLocal = () =>
+      accountsAppService.user.create({
+        actor,
+        processedBy: administrator,
+        notificationSender: sender,
+        data: {
+          provider: "local",
+          profile: "user",
+          email: "applicant@example.test",
+          givenname: "Ada",
+          sn: "Applicant",
+          requestId: sent.data.id,
+        },
+      });
+    const refused = { ok: false, error: { code: "CONFLICT", status: 409 } };
+    expect(await asLocal()).toMatchObject(refused);
+    await switchSourceOwner("freeipa", true);
+    expect(await asLocal()).toMatchObject(refused);
+    expect(await sql<{ status: string }[]>`SELECT status FROM auth.account_requests`).toEqual([{ status: "pending" }]);
   });
 
   test("statements of an attempt grow by a fixed count per account and per group", async () => {

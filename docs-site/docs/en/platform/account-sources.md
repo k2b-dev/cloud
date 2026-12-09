@@ -246,7 +246,8 @@ The answer lists only differences, by Core account ID and username:
   carries.
 - `pendingRequests`: for FreeIPA, Core's open account requests. Once the
   source owns its accounts, Core cannot decide them, so a takeover refuses
-  while any are open. Zero for other sources.
+  while any are open, and Core refuses new ones with `ACCOUNT_SOURCE_OWNED`.
+  Zero for other sources.
 
 The preview compares Core's state with the state after the snapshot applied
 in full, every write taking effect. It does not predict a write that
@@ -300,7 +301,8 @@ numbers in `size`, and keeps the ticket; the same snapshot never fits later.
 A snapshot above the limit refuses this way at once, before Core reads it.
 While Core has open account requests for the source it refuses with
 `pending_requests` (409), names their number in `pendingRequests`, and keeps
-the ticket. Otherwise one attempt
+the ticket. The attempt counts them again under its lock; a request sent
+meanwhile waits for the attempt and is refused once it committed. Otherwise one attempt
 takes Core's administrator lock and the source's exclusive lock for at most
 `budgetMs`. Administrator sign-ins and changes wait meanwhile. The attempt
 uses the ticket, compares the snapshot with Core, makes your application the

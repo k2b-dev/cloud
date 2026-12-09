@@ -1678,11 +1678,24 @@ export const accountsAppService = {
       }
 
       try {
-        const rows: DbRow[] = await sql`
-          INSERT INTO auth.account_requests (id, user_id, phone, comment, accepted_agb)
-          VALUES (gen_random_uuid(), ${config.user.id}, ${config.data.phone ?? null}, ${config.data.comment ?? null}, ${config.data.acceptedAgb})
-          RETURNING id
-        `;
+        // A request asks for a directory account: once an application owns the directory source, Core cannot decide it.
+        // The shared source lock waits for a running takeover and lasts until commit, so none lands after it.
+        const rows = await sql.begin(async (tx): Promise<DbRow[] | null> => {
+          const [fence] = await tx<{ owned: boolean }[]>`SELECT auth.account_source_owned(${DIRECTORY_SOURCE}) AS owned`;
+          if (fence?.owned) return null;
+          return tx`
+            INSERT INTO auth.account_requests (id, user_id, phone, comment, accepted_agb)
+            VALUES (gen_random_uuid(), ${config.user.id}, ${config.data.phone ?? null}, ${config.data.comment ?? null}, ${config.data.acceptedAgb})
+            RETURNING id
+          `;
+        });
+        if (rows === null)
+          return audit.recordResult({
+            action: "accounts.request.create",
+            actor: auditActor(actor),
+            target: { type: "account_request", label: config.user.mail },
+            result: fail({ code: ACCOUNT_SOURCE_OWNED.code, message: ACCOUNT_SOURCE_OWNED.error, status: ACCOUNT_SOURCE_OWNED.status }),
+          });
 
         const requestId = rows[0]!.id as string;
         const result = ok({
