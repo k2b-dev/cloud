@@ -96,12 +96,16 @@ export default function RequestScreen(props: { view: RequestView }) {
       if (input.signedIn) {
         const response = await apiClient.requests.mine.$post({ json: input.body }, init).catch(unreachable);
         if (response.ok) return { kind: "waiting", createdAt: new Date().toISOString() } satisfies Shown;
-        const refusal = (await response.json().catch(() => null)) as { code?: string } | null;
+        const refusal = (await response.json().catch(() => null)) as { code?: string; source?: string } | null;
         if (response.status === 401 && input.reauthenticateHref) {
           setReauthenticate(input.reauthenticateHref);
           throw new Error(t().reauthenticate);
         }
-        throw new Error(refusal?.code === "already_requested" ? t().alreadyRequested : t().failed);
+        if (refusal?.code === "already_requested") throw new Error(t().alreadyRequested);
+        // Core's refusals the person can act on; any other code keeps the generic failure
+        if (refusal?.code === "refused" && refusal.source === "local_linux_identity") throw new Error(t().mineLinuxIdentity);
+        if (refusal?.code === "refused" && refusal.source === "account_conflict") throw new Error(t().mineAccountConflict);
+        throw new Error(t().failed);
       }
       const response = await apiClient.requests.public.$post({ json: { ...input.body, email: input.email } }, init).catch(unreachable);
       if (response.ok) return { kind: "sent", email: input.email } satisfies Shown;

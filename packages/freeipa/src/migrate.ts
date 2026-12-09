@@ -121,6 +121,8 @@ export const migrate = async (): Promise<void> => {
     },
     { name: "idx_freeipa_account_requests_status", definition: "(status, created_at, id)" },
   ]);
+  // Core's code when Core refused the account of a stopped approval (`failure` is then `refused`).
+  await addColumns(sql, "freeipa.account_requests", { failure_source: "TEXT" });
   console.log("  ✓ freeipa.account_requests table");
 
   // Linux identities of every FreeIPA user, also of preserved ones, as the last applied account sync read them;

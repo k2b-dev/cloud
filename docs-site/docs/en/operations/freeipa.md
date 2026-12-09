@@ -558,7 +558,10 @@ first, so the user never opens with a password the person was not told.
 
 An approval that fails or stops on the way leaves the request open.
 Failures include a refusal from Cloud, an unavailable FreeIPA, and a mail
-the notification service did not take. Before the mail was taken, the user
+the notification service did not take. A refusal from Cloud keeps Cloud's
+code with the request (`failureSource` in the API). The request page and the
+approval dialog give their own text for `local_linux_identity` and
+`account_conflict`; any other code shows the general refusal. Before the mail was taken, the user
 stays locked; approving again reuses it and mails a new temporary password.
 If a lock fails, the request shows `entry_unlocked`, and declining it waits
 until the user is locked. An approval that stops after it unlocked the user
