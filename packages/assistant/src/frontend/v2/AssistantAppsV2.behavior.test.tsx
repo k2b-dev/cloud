@@ -18,8 +18,9 @@ afterAll(() => setSystemTime());
 
 type Answer = (url: URL, body: unknown) => Response | Promise<Response>;
 const cleanups: (() => void)[] = [];
+// Last mounted, first removed: each DOM restores the globals it found, so a test with two views must undo them in turn.
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) cleanup();
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
 
 const EMPTY: CodeOverviewPage = { items: [], nextCursor: null };
