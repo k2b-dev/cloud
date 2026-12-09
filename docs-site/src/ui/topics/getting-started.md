@@ -71,6 +71,35 @@ $ bun scripts/check.ts v2-app-layout-css
 - **The measurement** (`measureV2Layout`) checks edges, double lines and lines closer than 16 px, type roles and grips at 1440 and 390 px. It also checks that panes side by side draw the line under their heads at one height.
 - **Whole pixels** (`pixel` in the measurement) names a box that a transform moves by a fraction of a device pixel, such as a bar centred with `translate: -50%` at an odd width: its frame and its words smear over two pixels. Centre such a box in layout (`left: 0; right: 0; margin: auto`). Fractions that layout makes (equal columns, `margin: auto`) do not count, because the engines paint them on whole pixels. A box that draws no frame, surface or picture (words alone stand on fractions anyway), a turn, a scale and a box in an animation are left out.
 
+### Check an app outside Cloud
+
+Apps leave margin, padding, gaps and positioning on, around and between v2
+parts to the library. Use `Section`, `Group` or `Inline` to group parts.
+`@k2b/ui/v2/testing` works in any app; no Cloud code is needed.
+In an existing Playwright test, with the page open and app CSS read as a string:
+
+```ts
+import { assertV2Layout, checkV2Css } from "@k2b/ui/v2/testing";
+expect(checkV2Css(appCss)).toEqual([]);
+for (const width of [1440, 390]) {
+  await page.setViewportSize({ width, height: 900 }); await assertV2Layout(page);
+}
+```
+
+`assertV2Layout(page, options?)` waits for layout to settle and throws with
+every measured problem and its fix, including wrappers without a box that
+break v2 spacing selectors. The options are those of `measureV2Layout`,
+including `root`; `Canvas` drawings are excluded. Install Playwright in the
+app and load `v2.css` from the same origin or with CORS so its selectors are
+readable by the wrapper check.
+
+`checkV2Css(source)` returns `{ line, message }[]` with one-based lines.
+Run it on each app stylesheet. The shared static rule flags selectors naming
+`k2-` classes or `data-k2-` attributes, except the `data-k2-canvas` drawing
+scope, and assignments to `--k2-` tokens; it ignores comments. This lexical
+check does not validate CSS or inspect JSX, inline styles or app-only wrapper
+selectors. Review JSX attributes and run the browser assertion as well.
+
 The [rules](/en/ui/v2/rules) say why each of these holds.
 
 ## For agents

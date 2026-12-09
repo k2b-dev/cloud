@@ -7,7 +7,7 @@ and fix what the cheaper one finds before you pay for the next.
 | Step | Cost | Finds |
 | --- | --- | --- |
 | types | free with the build | wrong or missing props, an icon button without a name, two `Chip` kinds |
-| the layout rule (Cloud's repository checks it; elsewhere the diff) | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place; a `*.port.tsx` component outside a `Canvas`, its root without `data-port`, `style` in it |
+| the layout rule (Cloud checks source; elsewhere `checkV2Css` + JSX review) | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place; a `*.port.tsx` component outside a `Canvas`, its root without `data-port`, `style` in it |
 | outline (`describeV2`) | ~30 lines of text | the structure, every text, counts, hidden parts, `Problems` |
 | layout (`measureV2Layout`) | a browser | lines short of the edge, double lines, a line inside one band or group, cut control labels, controls that stick out of their bar or pane, wrapped one-line texts, text off the four type roles, grips off their line, a box moved by a transform onto a fraction of a device pixel (`pixel`: centre it in layout, never with `translate: -50%`) |
 | screenshot | an image per width | everything else; only when in doubt |
@@ -45,21 +45,33 @@ columns dropped.
 
 ## In your app's tests
 
-`@k2b/ui/v2/testing` brings the checks to a Playwright test of your app (port
-phase: `@k2b/ui` 0.67.0 or later) (Playwright is an optional peer dependency of `@k2b/ui`):
+`@k2b/ui/v2/testing` ships the browser assertion and a static CSS check.
+Install Playwright in the app for browser tests (an optional peer dependency
+of `@k2b/ui`). In an existing Playwright test, after opening the page:
 
 ```ts
-import { expect, test } from "@playwright/test";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
-
-for (const width of [1440, 390])
-  test(`the sources screen at ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(url);
-    expect(await describeV2Page(page)).not.toContain("Problems");
-    expect((await measureV2Layout(page)).problems).toEqual([]);
-  });
+import { assertV2Layout, checkV2Css } from "@k2b/ui/v2/testing";
+expect(checkV2Css(appCss)).toEqual([]);
+for (const width of [1440, 390]) {
+  await page.setViewportSize({ width, height: 900 }); await assertV2Layout(page);
+}
 ```
+
+`assertV2Layout(page, options?)` settles the page and throws with every
+`measureV2Layout` finding and its fix, including wrappers without a box that
+break spacing selectors. It accepts the same options, including `root`.
+Load `v2.css` from the same origin or with CORS so the wrapper check can
+read its selectors. `Canvas` drawings are excluded from measurement.
+
+`checkV2Css(source)` reads one app stylesheet string and returns
+`{ line, message }[]` (one-based lines); no browser or Cloud is needed.
+Read each app CSS file in the test and pass its contents as `appCss`.
+It shares Cloud’s stylesheet rule: no selector names a `k2-` class or
+`data-k2-` attribute (except the `data-k2-canvas` drawing scope), and no
+rule assigns a `--k2-` token. Comments are ignored. It is a lexical check,
+not a CSS validator, and does not inspect JSX, inline styles or wrappers
+named only by app classes; review those and run the browser assertion too.
+`describeV2Page(page)` still gives the outline and structural problems.
 
 Count and read what a person sees with `visibleCount(locator)` and
 `visibleTexts(locator)`: a Table keeps its phone rows beside its table and a

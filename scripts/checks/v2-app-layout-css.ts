@@ -1,9 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import ts from "@typescript/typescript6";
+import { checkV2Css } from "../../packages/ui/src/v2/testing/check-css";
 import { appIds } from "../workspace";
 import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
+
+export { checkV2Css as v2InStylesheet } from "../../packages/ui/src/v2/testing/check-css";
 
 /**
  * In @k2b/ui v2 the primitives own spacing, lines and type; an application brings data and order, never layout CSS
@@ -542,31 +545,6 @@ export const layoutInV2Source = (file: string, source: string, readModule: (path
   return hits.sort((a, b) => a.line - b.line);
 };
 
-const CANVAS_SCOPE = "data-k2-canvas";
-
-/** Rules of one app stylesheet that restyle v2: a `k2-` class or `data-k2-` attribute in a selector, or a `--k2-` token set. */
-export const v2InStylesheet = (source: string): Hit[] => {
-  // Blank comments and keep every line number.
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
-  const lineAt = (index: number) => text.slice(0, index).split("\n").length;
-  const hits: Hit[] = [];
-  for (const match of text.matchAll(/(?:^|(?<=[{};]))(\s*)([^{};]+?)\s*\{/g)) {
-    const prelude = match[2]!.trim();
-    if (prelude.startsWith("@")) continue;
-    const at = lineAt(match.index! + match[1]!.length);
-    // Name the class the rule targets: the last one in the selector.
-    const k2Class = [...prelude.matchAll(/\.k2-[\w-]+/g)].at(-1);
-    const k2Attribute = [...prelude.matchAll(/\[\s*(data-k2-[\w-]+)/g)]
-      .map((attribute) => attribute[1]!)
-      .find((name) => name !== CANVAS_SCOPE);
-    if (k2Class) hits.push({ line: at, message: `${prelude} restyles the v2 class ${k2Class[0]}; ${replacement}` });
-    else if (k2Attribute) hits.push({ line: at, message: `${prelude} restyles the v2 attribute ${k2Attribute}; ${replacement}` });
-  }
-  for (const match of text.matchAll(/(--k2-[\w-]+)\s*:/g))
-    hits.push({ line: lineAt(match.index!), message: `sets the v2 token ${match[1]}; tokens belong to @k2b/ui/v2` });
-  return hits;
-};
-
 export const rule: Rule = {
   name: "v2-app-layout-css",
   description:
@@ -587,7 +565,7 @@ export const rule: Rule = {
           findings.push({ file: relative(workspaceRoot, path), ...hit });
       }
       for (const path of listFiles(root, /\.css$/))
-        for (const hit of v2InStylesheet(readFileSync(path, "utf8"))) findings.push({ file: relative(workspaceRoot, path), ...hit });
+        for (const hit of checkV2Css(readFileSync(path, "utf8"))) findings.push({ file: relative(workspaceRoot, path), ...hit });
     }
     return findings;
   },

@@ -99,7 +99,7 @@ entity: JetStream reserves each stream's bytes, so per-entity logs share one
 topic keyed by `tenantId` with watermark cursors (Topics and live events); collaborative text uses `@k2b/cloud/shared-text` (Shared text documents).
 
 Cloud and every application are equal consumers of `@k2b/ui`. The standalone
-SolidJS library remains independent of Cloud and application domains.
+SolidJS library remains independent of Cloud and application domains. Apps never set spacing on, around or between v2 parts; use the grouping part and the public checks from `@k2b/ui/v2/testing` (see **Getting started**, `/en/ui/getting-started`).
 
 - Use existing `@k2b/ui` components whenever they express the required
   control, feedback, surface, or layout behavior. A hierarchy of columns (settings areas, list and reader) uses `AppWorkspace.Main level` with the selection in the URL. Drag and drop inside the page uses `DragSource` and `DropTarget`, and every drop also has a menu entry such as "Move to …", the guaranteed path for keyboard and screen reader users. A chosen view, range, segment or filter is a selection (`ViewTabs`, `Tabs`, `SegmentedControl`, `FilterChip`, `FilterToggle`); a filled primary button is only the one main action.
