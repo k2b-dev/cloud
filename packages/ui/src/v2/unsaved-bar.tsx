@@ -3,6 +3,7 @@ import { type Accessor, createComputed, createEffect, createSignal, on, onCleanu
 import { announce } from "./announce";
 import { usePopover } from "./behavior/overlays";
 import { Button } from "./button";
+import { Text } from "./content";
 import type { Draft } from "./draft";
 import { Dot } from "./marks";
 import { confirm } from "./overlays";
@@ -203,7 +204,9 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
                   <reason.Trigger class="k2-unsaved-reason">{text()}</reason.Trigger>
                 </span>
                 <reason.Popup class="k2-pop" data-k2-part="Popover" side="top" sideOffset={8} collisionPadding={8}>
-                  <div class="k2-pop-body">{text()}</div>
+                  <div class="k2-pop-body">
+                    <Text>{text()}</Text>
+                  </div>
                 </reason.Popup>
               </>
             )}

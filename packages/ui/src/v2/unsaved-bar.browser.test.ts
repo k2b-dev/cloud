@@ -436,6 +436,27 @@ for (const width of [1440, 390])
       // the whole words stand in the window
       const box = (await panel.boundingBox())!;
       expect(box.x >= 0 && box.x + box.width <= width).toBe(true);
+      // on the text edge of the panel (16 px); the sheet keeps 24 px above and below its words and covers the whole
+      // bar, so no sliver of it shows above the sheet
+      const frame = await page.evaluate(() => {
+        const element = document.querySelector<HTMLElement>(".k2-pop")!;
+        const pop = element.getBoundingClientRect();
+        const text = document.querySelector(".k2-pop .k2-text")!;
+        // the words themselves, inside the text's own edge; the line box for above and below
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const words = range.getBoundingClientRect();
+        const line = text.getBoundingClientRect();
+        const unsaved = document.querySelector(".k2-unsaved")!.getBoundingClientRect();
+        return {
+          edge: Math.round(words.left - pop.left - element.clientLeft),
+          above: Math.round(line.top - pop.top - element.clientTop),
+          below: Math.round(pop.bottom - line.bottom - element.clientTop),
+          coversBar: pop.top <= unsaved.top,
+        };
+      });
+      expect(frame.edge).toBe(16);
+      if (width < 768) expect(frame).toEqual({ edge: 16, above: 24, below: 24, coversBar: true });
       expect(await buttonBoxes(page)).toEqual(failed);
       await page.keyboard.press("Escape");
       await panel.waitFor({ state: "detached" });
