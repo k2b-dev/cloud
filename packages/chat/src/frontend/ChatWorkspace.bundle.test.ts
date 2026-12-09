@@ -113,6 +113,8 @@ const STATIC_BUDGET = 1280 * 1024;
 // A VirtualList's `rowHeight` is its slots' least height (#6158; a port's own narrow rows stand from the server's markup
 // on): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 32962dcd36, the page 1,684,633 and the panel 1,680,401
 // bytes; with the change 1,684,698 and 1,680,466 (+65 each). The budget takes that share.
+// A chip with an icon draws no status dot and a section's last row fills to its line (#6225): measured 09.12.2026 in CI
+// (run 48360526511, Bun 1.4.4), the page 1,684,714 bytes against 1,684,704. The budget takes that difference.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -140,7 +142,8 @@ const V2_STATIC_BUDGET =
   16_820 +
   228 +
   25 +
-  65;
+  65 +
+  10;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
