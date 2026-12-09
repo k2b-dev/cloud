@@ -392,10 +392,11 @@ for (const bound of [false, true])
 // opens, and the renderers of PDFs and text in a further one when such a file shows. Both measures hold, so neither the
 // shell nor the frame grows unnoticed; a v1 module in the frame other than the listed helpers fails too.
 const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n`;
-// Measured 09.12.2026 (Bun 1.4.4, minified) on feat/ui-v2-lightbox: the shell 9 845 bytes (with `Failed` for a frame that
-// cannot load), the frame 54 223 (with `Menu` and `Button`, which an island with a head has already); plus a tenth.
-const lightboxShellBudget = Math.ceil(9_845 * 1.1);
-const lightboxFrameBudget = Math.ceil(54_223 * 1.1);
+// Measured 09.12.2026 (Bun 1.4.4, minified) on feat/ui-v2-lightbox: the shell 14 737 bytes, the frame 51 388 (with `Menu`
+// and `Button`, which an island with a head has already); plus a tenth. The shell carries the v2 `Button` of its notice
+// for a frame that cannot load, as that notice has to work without the frame's chunk.
+const lightboxShellBudget = Math.ceil(14_737 * 1.1);
+const lightboxFrameBudget = Math.ceil(51_388 * 1.1);
 /** The v1 modules the shell and the frame may load: helpers, and of a module with components only a helper. */
 const frameHelpers = [
   "content/file-view-preview.ts",
