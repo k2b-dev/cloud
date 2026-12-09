@@ -139,6 +139,7 @@ type Candidate = NewBinding & { name: string; storage?: Binding; owner?: Machine
 type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null };
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
+const basesLog = logger("filesv2:bases");
 /** Covers a tab left open overnight; every WOPI call re-checks permissions, the token only names user and file. */
 const EDITOR_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 /** Collabora hands over whole documents; Cloud holds one in memory while forwarding it to Filegate. */
@@ -2050,9 +2051,11 @@ export function createFilesService(
           output.issues.push({ area, code: issue });
           if (issue !== "local_linux_disabled") continue;
         }
-        // Bases of one area may live in its Filegate root or in S3; each root is asked once, and a root that fails hides
-        // only its own bases.
+        // Bases of one area may live in its Filegate root or in S3; each root is asked once. The first failure in a root
+        // hides that root's remaining bases without asking it again, so a hanging root costs one timeout, not one per
+        // base; the bases in other roots stay listed.
         const roots = new Map<string, Promise<{ root: FilesRoot; info: RootInfo }>>();
+        const failed = new Set<string>();
         const rootOf = (name: string) => {
           let found = roots.get(name);
           if (!found) {
@@ -2065,6 +2068,7 @@ export function createFilesService(
         let unavailable = false;
         for (const item of items) {
           if (issue === "local_linux_disabled" && !item.storage) continue;
+          if (failed.has(item.root)) continue;
           try {
             const { root, info } = await rootOf(item.root);
             let entry = await inspect(root, item, info, state.config.url, actor, false, call);
@@ -2083,7 +2087,13 @@ export function createFilesService(
               }
             }
             output.items.push(entry.summary);
-          } catch {
+          } catch (error) {
+            basesLog.warn("A storage root could not list its bases; they are hidden for this request", {
+              area,
+              root: item.root,
+              error: String(error),
+            });
+            failed.add(item.root);
             if (!unavailable) output.issues.push({ area, code: "unavailable" });
             unavailable = true;
           }

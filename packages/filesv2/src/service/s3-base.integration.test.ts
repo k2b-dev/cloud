@@ -32,11 +32,34 @@ const browser: typeof fetch = Object.assign(
   },
   { preconnect: fetch.preconnect },
 );
-/** A Filegate server Files must not call for an S3 base: every request fails the test. */
+/**
+ * A Filegate server Files must not call for an S3 base: every request fails. With `filegateAnswersInfo` it describes its
+ * root and then fails every other request, as a root that is up but cannot read its files.
+ */
 const filegateRequests: string[] = [];
+let filegateAnswersInfo = false;
+const filegateInfo = {
+  name: "cloud",
+  stableIds: true,
+  managed: true,
+  execution: false,
+  index: { enabled: true, rebuilding: false, scanned: 0, lastBuilt: null, durationMs: 0 },
+  stats: null,
+  versioning: { enabled: false, keep: {} },
+  cooldown: "1m",
+  versions: 0,
+  versionBytes: 0,
+  filesystem: "ext4",
+  capacity: 0,
+  available: 0,
+  activeUploads: 0,
+  stagingBytes: 0,
+};
 const filegate: typeof fetch = Object.assign(
   async (input: RequestInfo | URL) => {
-    filegateRequests.push(String(input instanceof Request ? input.url : input));
+    const url = String(input instanceof Request ? input.url : input);
+    filegateRequests.push(url);
+    if (filegateAnswersInfo && /\/roots\/[^/?]+$/.test(new URL(url).pathname)) return Response.json(filegateInfo);
     return Response.json({ code: "unexpected", message: "Filegate was called for an S3 base." }, { status: 500 });
   },
   { preconnect: fetch.preconnect },
@@ -278,6 +301,24 @@ suite("A Cloud base on S3, from upload to preview", () => {
     const { items, issues } = await service.bases(testCall(actor));
     expect(items).toMatchObject([{ id: team.baseId, status: "existing" }]);
     expect(issues).toEqual([{ area: "cloud", code: "unavailable" }]);
+  });
+
+  test("a root that answers but cannot read is asked once, not once per base", async () => {
+    // Home and one group on the Filegate root, which describes itself and then fails; a second group lives in S3.
+    const { actor } = await s3Person("filegate");
+    const local: Group = { id: crypto.randomUUID(), provider: "local", name: "team-local", gidNumber: gidNumber++, personal: false };
+    memberships.set(self(actor).id, [local]);
+    const team = await s3Group(actor);
+    filegateRequests.length = 0;
+    filegateAnswersInfo = true;
+    try {
+      const { items, issues } = await service.bases(testCall(actor));
+      expect(items).toMatchObject([{ id: team.baseId, status: "existing" }]);
+      expect(issues).toEqual([{ area: "cloud", code: "unavailable" }]);
+    } finally {
+      filegateAnswersInfo = false;
+    }
+    expect(filegateRequests.map((url) => new URL(url).pathname)).toEqual(["/v1/roots/cloud", "/v1/roots/cloud/stat"]);
   });
 
   test("knowing that a base lives in S3 costs a request no statement of its own", async () => {
