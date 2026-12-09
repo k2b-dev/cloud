@@ -56,6 +56,8 @@ export const v2SearchQueries = {
     description: "Find a readable Grids base by name. Returned grids.v2_base refs work with v2.base.read and the record queries.",
     input: UniversalSearchInputSchema,
     data: UniversalSearchDataSchema,
+    // The old Grids used this ID for its own bases; approvals given for that meaning do not carry over.
+    revision: 2,
     openWorld: false,
     universalSearch: { lookup: true, tags: [{ tag: "grid", title: "Grids", description: "Show Grids bases only.", aliases: ["grids"] }] },
     run: async (input: UniversalSearchInput, context: CapabilityExecutionContext) =>

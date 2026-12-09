@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # App capabilities
@@ -1840,6 +1840,39 @@ assertCapabilityManifestEvolution(previousManifestFixture, current);
 Titles and descriptions may improve without changing the local ID. Consumers
 should still project only the fields they need with permissive runtime schemas
 so additive result fields remain compatible.
+
+### Reuse a local ID with a new meaning
+
+Prefer a new local ID. When an app must reuse an ID for something different,
+for example after it replaced an older version of itself, declare a
+`revision` on the Query or Action. Without a revision the operation has
+revision 1, so the first new meaning is `revision: 2`:
+
+```ts
+queries: {
+  "base.search": {
+    title: "Search bases",
+    description: "Find a readable base by name.",
+    revision: 2,
+    // ...
+  },
+},
+```
+
+A mandate approves the meaning a person saw when it was created. Before an app
+serves a higher revision for the first time, Cloud pauses every active mandate
+that names the operation in its operations list or in a grant. The owning
+workload then gets "Mandate is not active" until a person resumes the mandate
+and so approves the new meaning. Mandates created afterwards stay active.
+A mandate that allows every operation (`operations: "*"`) and has no grant
+for it never named the operation, so it stays as it is. Each pause has an audit event,
+`mandate.capability_revision.pause`, with the operation and its revision.
+
+Cloud applies a revision once per installation, at the first start of the app
+version that declares it. A revision is an integer from 2 to 1000 and never
+goes down; `assertCapabilityManifestEvolution` reports a lower one. It does
+not change the schema hash, and it is not a substitute for the compatible
+changes above, which keep their meaning and need no revision.
 
 ### Read manifests from other Cloud releases
 
