@@ -15,9 +15,9 @@ afterEach(() => {
 });
 
 const id = "0192f5a0-0000-7000-8000-000000000001";
-const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+const router = new Hono().route("/api/grids/bases", v2BasesApi);
 const request = (method: string, path: string, body?: unknown) =>
-  router.request(`/api/grids/v2/bases${path}`, {
+  router.request(`/api/grids/bases${path}`, {
     method,
     headers: body ? { "content-type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,

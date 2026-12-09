@@ -56,7 +56,7 @@ const createContext = (
 
 describe("grids CLI", () => {
   test("offers the records of the new Grids and none of the old Grids' commands", async () => {
-    expect(gridsCommands.map((item) => item.path.join(" ")).every((path) => path.startsWith("v2 records "))).toBe(true);
+    expect(gridsCommands.map((item) => item.path.join(" ")).every((path) => path.startsWith("records "))).toBe(true);
     for (const path of gridsCommands.map((item) => item.path.join(" "))) {
       const { ctx, lines } = createContext([...path.split(" "), "help"]);
       expect(await gridsCli.run(ctx)).toBe(0);
@@ -92,15 +92,15 @@ describe("grids CLI", () => {
   });
 });
 
-describe("grids v2 records CLI", () => {
+describe("grids records CLI", () => {
   const v2Base = "11111111-1111-4111-8111-111111111111";
-  const records = `/api/grids/v2/bases/${v2Base}/tables/rechnungen/records`;
+  const records = `/api/grids/bases/${v2Base}/tables/rechnungen/records`;
   const row = { id: 12, revision: 3, state: "draft", titel: "Werkstatt Mai", betrag: 12_000, positionen: [{ menge: 2 }] };
   const bodyOf = (call: FetchCall | undefined) => JSON.parse(String(call?.init?.body));
 
   test("lists a page with the record's own fields and says where the next page starts", async () => {
     const page = { rows: [row], total: 3, matching: 3, groups: [], titles: {}, people: {} };
-    const { ctx, calls, tables, lines } = createContext(["v2", "records", "ls", v2Base, "rechnungen"], { sort: "-betrag", limit: "1" }, [
+    const { ctx, calls, tables, lines } = createContext(["records", "ls", v2Base, "rechnungen"], { sort: "-betrag", limit: "1" }, [
       jsonResponse(page),
     ]);
     await gridsCli.run(ctx);
@@ -111,12 +111,12 @@ describe("grids v2 records CLI", () => {
   });
 
   test("shows, creates and changes a record at its revision", async () => {
-    const show = createContext(["v2", "records", "show", v2Base, "rechnungen", "12"], {}, [jsonResponse({ record: row, people: {} })]);
+    const show = createContext(["records", "show", v2Base, "rechnungen", "12"], {}, [jsonResponse({ record: row, people: {} })]);
     await gridsCli.run(show.ctx);
     expect(show.calls[0]?.path).toBe(`${records}/12`);
     expect(show.lines).toContain("revision: 3");
 
-    const create = createContext(["v2", "records", "create", v2Base, "rechnungen"], { body: '{"titel":"Werkstatt Mai"}' }, [
+    const create = createContext(["records", "create", v2Base, "rechnungen"], { body: '{"titel":"Werkstatt Mai"}' }, [
       jsonResponse({ record: { ...row, revision: 0 } }),
     ]);
     await gridsCli.run(create.ctx);
@@ -127,28 +127,28 @@ describe("grids v2 records CLI", () => {
     ]);
     expect(create.lines).toEqual(["Created record 12 (revision 0)."]);
 
-    const update = createContext(["v2", "records", "update", v2Base, "rechnungen", "12"], { body: '{"betrag":12500}', revision: "3" }, [
+    const update = createContext(["records", "update", v2Base, "rechnungen", "12"], { body: '{"betrag":12500}', revision: "3" }, [
       jsonResponse({ message: "The record changed meanwhile.", code: "RECORD_CHANGED", current: row }, 409),
     ]);
     await expect(gridsCli.run(update.ctx)).rejects.toThrow("The record changed meanwhile.");
     expect([update.calls[0]?.init?.method, bodyOf(update.calls[0])]).toEqual(["PATCH", { revision: 3, values: { betrag: 12_500 } }]);
 
-    const list = createContext(["v2", "records", "create", v2Base, "rechnungen"], { body: "[1]" }, []);
+    const list = createContext(["records", "create", v2Base, "rechnungen"], { body: "[1]" }, []);
     await expect(gridsCli.run(list.ctx)).rejects.toThrow("Values must be a JSON object keyed by field name.");
     expect(list.calls).toEqual([]);
   });
 
   test("finalises only with --yes, at the expected number, and previews the next number", async () => {
-    const unconfirmed = createContext(["v2", "records", "finalize", v2Base, "rechnungen", "12"], { revision: "3" }, []);
+    const unconfirmed = createContext(["records", "finalize", v2Base, "rechnungen", "12"], { revision: "3" }, []);
     await expect(gridsCli.run(unconfirmed.ctx)).rejects.toThrow("Pass --yes to finalise the record and lock it for good.");
     expect(unconfirmed.calls).toEqual([]);
 
-    const next = createContext(["v2", "records", "next-number", v2Base, "rechnungen"], {}, [jsonResponse({ number: "R-0042" })]);
+    const next = createContext(["records", "next-number", v2Base, "rechnungen"], {}, [jsonResponse({ number: "R-0042" })]);
     await gridsCli.run(next.ctx);
     expect([next.calls[0]?.path, next.lines]).toEqual([`${records}/next-number`, ["R-0042"]]);
 
     const finalise = createContext(
-      ["v2", "records", "finalize", v2Base, "rechnungen", "12"],
+      ["records", "finalize", v2Base, "rechnungen", "12"],
       { revision: "3", "expect-number": "R-0042", yes: true },
       [jsonResponse({ record: { ...row, revision: 4, state: "final", nummer: "R-0042" } })],
     );
@@ -159,7 +159,7 @@ describe("grids v2 records CLI", () => {
 
   test("reads a record's history newest first by its cursor", async () => {
     const entry = { id: 7, at: "2026-12-03T10:00:00Z", by: { id: "account:a", name: "Anna Roth", kind: "user" }, op: "update" };
-    const { ctx, calls, tables, lines } = createContext(["v2", "records", "history", v2Base, "rechnungen", "12"], { before: "9" }, [
+    const { ctx, calls, tables, lines } = createContext(["records", "history", v2Base, "rechnungen", "12"], { before: "9" }, [
       jsonResponse({ entries: [{ ...entry, before: {}, after: {} }], next: 7 }),
     ]);
     await gridsCli.run(ctx);

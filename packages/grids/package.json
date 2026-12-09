@@ -18,7 +18,6 @@
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
     "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'",
     "test:all": "bun scripts/verify.ts",
-    "test:coverage": "bun test --path-ignore-patterns '**/*.behavior.test.tsx' --path-ignore-patterns '**/*.behavior.test.ts' --coverage --coverage-reporter=lcov --coverage-dir=coverage && bun run scripts/check-backend-coverage.ts coverage/lcov.info",
     "test:integration": "bun scripts/verify.ts",
     "test:part:v2-data": "bun test --path-ignore-patterns '**/*.behavior.test.*' ./src/frontend/v2/table ./src/frontend/v2/record ./src/frontend/v2/transfer ./src/frontend/v2/trash ./src/frontend/v2/views",
     "test:part:rest": "bun test --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/v2/table/**' --path-ignore-patterns 'src/frontend/v2/record/**' --path-ignore-patterns 'src/frontend/v2/transfer/**' --path-ignore-patterns 'src/frontend/v2/trash/**' --path-ignore-patterns 'src/frontend/v2/views/**'"

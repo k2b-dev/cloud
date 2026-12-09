@@ -9,7 +9,7 @@ import sqlPage from "./sql/page";
 import tablePage from "./table/page";
 import { basesTrashPage, expiredPage, recordsTrashPage } from "./trash/page";
 
-/** The pages of Grids, mounted at `GRIDS_V2_BASE` (`/app/grids`). Each screen adds one line. */
+/** The pages of Grids, mounted at `GRIDS_BASE` (`/app/grids`). Each screen adds one line. */
 export const v2PageRoutes = new Hono<AuthContext>()
   .use("*", middleware.noTransform())
   .get("/", auth.requireRole("user", ssr.access), ...entryPage)

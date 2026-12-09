@@ -28,7 +28,6 @@ import { activeTableIdentity } from "../engine/table-lifetimes";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import type { Field as UiField } from "../frontend/v2/model";
 import { testUuid } from "../integration-test-utils";
-import { gridsLiveKey } from "../service/live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import {
   baseStorage,
@@ -44,6 +43,7 @@ import {
 } from "./bases";
 import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
 import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
+import { gridsLiveKey } from "./live";
 import { people } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
@@ -60,7 +60,7 @@ const baseTest = testFor("database", "valkey", "rsql");
 const NEXT_PAGE_STATEMENTS = 2;
 /** A base that never restored lives in generation 0, in the object named by its id. */
 const firstPlacement = (id: string) => async () => ({ generation: 0, object: id });
-const v2Router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+const v2Router = new Hono().route("/api/grids/bases", v2BasesApi);
 
 const person = (id: string, name: string): { user: User; caller: BaseCaller } => {
   const user: User = {
@@ -154,7 +154,7 @@ describe("Grids v2 base directory", () => {
           "Base creation requires RSQL FTS storage protection",
           expect.objectContaining({ code: "fts_protection_unavailable" }),
         );
-        expect(await sql`SELECT id FROM grids.v2_bases WHERE name = ${name}`).toHaveLength(0);
+        expect(await sql`SELECT id FROM grids.bases WHERE name = ${name}`).toHaveLength(0);
       }
     } finally {
       create.mockRestore();
@@ -224,7 +224,7 @@ describe("Grids v2 base directory", () => {
     let reservations = 0;
     const installing = spyOn(GridsBase.prototype, "insert").mockImplementation(async function (this: GridsBase, actor, table, values) {
       reservations++;
-      expect(await sql`SELECT base_id FROM grids.v2_base_access WHERE base_id = ${this.store.name}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT base_id FROM grids.base_access WHERE base_id = ${this.store.name}::uuid`).toHaveLength(0);
       const mine = await listBases(anna.caller);
       expect(mine.ok && mine.data.some((b) => b.id === this.store.name)).toBe(false);
       return insert.call(this, actor, table, values);
@@ -316,8 +316,8 @@ describe("Grids v2 base directory", () => {
         code: "schema",
         cause: "schema",
       });
-      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${target!}::uuid`).toHaveLength(0);
-      expect(await sql`SELECT base_id FROM grids.v2_base_access WHERE base_id = ${target!}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT id FROM grids.bases WHERE id = ${target!}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT base_id FROM grids.base_access WHERE base_id = ${target!}::uuid`).toHaveLength(0);
       const host = new PlatformHost(async () => 1_048_576);
       await expect(GridsBase.open(await host.open(target!), frozenClock())).rejects.toBeInstanceOf(GridsDbError);
     } finally {
@@ -349,7 +349,7 @@ describe("Grids v2 base directory", () => {
         code: "unavailable",
         cause: "rsql_timeout",
       });
-      expect(await sql`SELECT id FROM grids.v2_bases WHERE id=${target!}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT id FROM grids.bases WHERE id=${target!}::uuid`).toHaveLength(0);
     } finally {
       writing.mockRestore();
       warning.mockRestore();
@@ -361,7 +361,7 @@ describe("Grids v2 base directory", () => {
       signal: AbortSignal.abort(),
     });
     expect(result.ok ? 200 : result.error.status).toBe(503);
-    expect(await sql`SELECT id FROM grids.v2_bases WHERE name = 'Canceled template'`).toHaveLength(0);
+    expect(await sql`SELECT id FROM grids.bases WHERE name = 'Canceled template'`).toHaveLength(0);
   });
 
   baseTest(
@@ -377,7 +377,7 @@ describe("Grids v2 base directory", () => {
       try {
         const result = await createBase({ name: "Expired template creator", template: "rechnungen", examples: true }, ben.caller);
         expect(result.ok ? 200 : result.error.status).toBe(403);
-        expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${target!}::uuid`).toHaveLength(0);
+        expect(await sql`SELECT id FROM grids.bases WHERE id = ${target!}::uuid`).toHaveLength(0);
       } finally {
         installing.mockRestore();
         await sql`UPDATE auth.users SET account_expires = NULL WHERE id = ${ben.user.id}::uuid`;
@@ -385,16 +385,16 @@ describe("Grids v2 base directory", () => {
       const id = crypto.randomUUID();
       const beforeNamespace = crypto.randomUUID();
       const published = crypto.randomUUID();
-      await sql`INSERT INTO grids.v2_bases (id, name, initializing_at) VALUES (${id}::uuid, 'Stopped private installation', now() - interval '10 minutes')`;
-      await sql`INSERT INTO grids.v2_bases (id, name, initializing_at)
+      await sql`INSERT INTO grids.bases (id, name, initializing_at) VALUES (${id}::uuid, 'Stopped private installation', now() - interval '10 minutes')`;
+      await sql`INSERT INTO grids.bases (id, name, initializing_at)
       VALUES (${beforeNamespace}::uuid, 'Stopped before namespace', now() - interval '10 minutes'), (${published}::uuid, 'Published base without grants', NULL)`;
       const host = new PlatformHost(async () => 1_048_576);
       await GridsBase.create(host, id, { version: 1, tables: [] }, frozenClock());
       for (let page = 0; page < 16; page++) await sweepOrphanObjects(100);
-      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid`).toHaveLength(0);
-      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${beforeNamespace}::uuid`).toHaveLength(0);
-      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${published}::uuid`).toHaveLength(1);
-      await sql`DELETE FROM grids.v2_bases WHERE id = ${published}::uuid`;
+      expect(await sql`SELECT id FROM grids.bases WHERE id = ${id}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT id FROM grids.bases WHERE id = ${beforeNamespace}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT id FROM grids.bases WHERE id = ${published}::uuid`).toHaveLength(1);
+      await sql`DELETE FROM grids.bases WHERE id = ${published}::uuid`;
       await expect(GridsBase.open(await host.open(id), frozenClock())).rejects.toBeInstanceOf(GridsDbError);
     },
     30_000,
@@ -412,7 +412,7 @@ describe("Grids v2 base directory", () => {
       });
       if (!token.ok) throw new Error(token.error.message);
       const call = (body: unknown) =>
-        v2Router.request("/api/grids/v2/bases", {
+        v2Router.request("/api/grids/bases", {
           method: "POST",
           headers: {
             authorization: `Bearer ${token.data.token}`,
@@ -425,10 +425,10 @@ describe("Grids v2 base directory", () => {
       const ids: string[] = [];
       try {
         const specification = await generateSpecs(v2Router);
-        const requestBody = specification.paths?.["/api/grids/v2/bases"]?.post?.requestBody;
+        const requestBody = specification.paths?.["/api/grids/bases"]?.post?.requestBody;
         expect(JSON.stringify(requestBody)).toContain(`"enum":${JSON.stringify(templateSummaries("en").map((t) => t.id))}`);
         expect((await call({ name: "Unavailable template", template: "unknown-template" })).status).toBe(400);
-        expect(await sql`SELECT id FROM grids.v2_bases WHERE name = 'Unavailable template'`).toHaveLength(0);
+        expect(await sql`SELECT id FROM grids.bases WHERE name = 'Unavailable template'`).toHaveLength(0);
         const response = await call({ name: "Invoices from HTTP", template: "rechnungen", examples: false });
         expect(response.status).toBe(200);
         const base = (await response.json()) as { id: string; tables: { label: string; records: number }[] };
@@ -465,8 +465,8 @@ describe("Grids v2 base directory", () => {
         expect(empty.tables).toEqual([]);
       } finally {
         for (const id of ids) {
-          await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM grids.v2_base_access WHERE base_id = ${id}::uuid)`;
-          await sql`DELETE FROM grids.v2_bases WHERE id = ${id}::uuid`;
+          await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id = ${id}::uuid)`;
+          await sql`DELETE FROM grids.bases WHERE id = ${id}::uuid`;
           await new PlatformHost(async () => 1_048_576).remove(id);
         }
         await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
@@ -520,7 +520,7 @@ describe("Grids v2 base directory", () => {
     const readerDresses = await updateBase(base.data.id, { color: "red" }, ben.caller);
     expect(readerDresses.ok ? 200 : readerDresses.error.status).toBe(403);
     const [audited] = await sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM audit.events WHERE action = 'grids.v2_base.update' AND target_id = ${base.data.id}`;
+      SELECT count(*)::int AS n FROM audit.events WHERE action = 'grids.base.update' AND target_id = ${base.data.id}`;
     expect(audited!.n).toBe(2);
   });
 
@@ -530,28 +530,28 @@ describe("Grids v2 base directory", () => {
     const grants = (await listBaseAccess(base.data.id)).map((entry) => entry.id);
     const transfers = [testUuid(), testUuid(), testUuid()];
     for (const [index, transfer] of transfers.entries()) {
-      await sql`INSERT INTO grids.v2_transfers
+      await sql`INSERT INTO grids.transfers
         (id, owner, subject, actor_id, request_key, kind, source_base_id, name, file_name, max_bytes, reserved_bytes, status, run_token, expires_at)
         VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${"account:" + anna.user.id}, ${testUuid()}::uuid,
           ${index === 2 ? "import" : "export"}, ${base.data.id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, 1048576,
           ${index === 1 ? "running" : "ready"}, ${index === 1 ? testUuid() : null}::uuid, '2099-01-01')`;
-      await sql`INSERT INTO grids.v2_transfer_chunks (transfer_id, side, part, body)
+      await sql`INSERT INTO grids.transfer_chunks (transfer_id, side, part, body)
         VALUES (${transfer}::uuid, 'output', 0, ${Buffer.from("fixture")})`;
     }
     const denied = await deleteBase(base.data.id, ben.caller);
     expect(denied.ok ? 200 : denied.error.status).toBe(404);
-    expect((await sql`SELECT transfer_id FROM grids.v2_transfer_chunks WHERE transfer_id IN ${sql(transfers)}`).length).toBe(3);
+    expect((await sql`SELECT transfer_id FROM grids.transfer_chunks WHERE transfer_id IN ${sql(transfers)}`).length).toBe(3);
     expect((await deleteBase(base.data.id, anna.caller)).ok).toBe(true);
     expect(
       await sql<
         { status: string; error: string | null; run_token: string | null }[]
-      >`SELECT status, error, run_token FROM grids.v2_transfers WHERE id IN ${sql(transfers.slice(0, 2))}`,
+      >`SELECT status, error, run_token FROM grids.transfers WHERE id IN ${sql(transfers.slice(0, 2))}`,
     ).toEqual([
       { status: "expired", error: "source_deleted", run_token: null },
       { status: "expired", error: "source_deleted", run_token: null },
     ]);
     expect(
-      await sql<{ transfer_id: string }[]>`SELECT transfer_id FROM grids.v2_transfer_chunks WHERE transfer_id IN ${sql(transfers)}`,
+      await sql<{ transfer_id: string }[]>`SELECT transfer_id FROM grids.transfer_chunks WHERE transfer_id IN ${sql(transfers)}`,
     ).toEqual([{ transfer_id: transfers[2]! }]);
     expect((await getBase(base.data.id, anna.caller)).ok).toBe(false);
     const [left] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM auth.access WHERE id IN ${sql(grants)}`;
@@ -829,10 +829,10 @@ describe("Grids v2 base directory", () => {
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes },
       accessSubject: { type: "service_account", serviceAccountId: id },
     });
-    const before = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`;
+    const before = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.bases`;
     const readOnly = await createBase({ name: "Nur lesen" }, key(["read"]));
     expect(readOnly.ok ? 200 : readOnly.error.status).toBe(403);
-    expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`)[0]!.n).toBe(before[0]!.n);
+    expect((await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.bases`)[0]!.n).toBe(before[0]!.n);
     const writing = await createBase({ name: "Schreiben" }, key(["read", "write"]));
     if (!writing.ok) throw new Error(writing.error.message);
     created.push(writing.data.id);
@@ -866,7 +866,7 @@ describe("Grids v2 base directory", () => {
       expect(late.ok ? 200 : late.error.status).toBe(403);
       expect((await listBaseAccess(base.data.id)).some((entry) => entry.principal.type === "authenticated")).toBe(false);
       // Nor does an expired account create a base: no row, no namespace, no grant.
-      const rows = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases`)[0]!.n;
+      const rows = async () => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.bases`)[0]!.n;
       const before = await rows();
       const stale = await createBase({ name: "Nach Ablauf" }, ben.caller);
       expect(stale.ok ? 200 : stale.error.status).toBe(403);
@@ -956,7 +956,7 @@ describe("Grids v2 base directory", () => {
           read.storage = await baseStorage(id);
         }),
       ).toHaveLength(1);
-      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.v2_base_bytes")), files: 0 });
+      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.base_bytes")), files: 0 });
       expect(read.storage?.used).toBeGreaterThan(0);
     } finally {
       await meter.close();
@@ -1072,9 +1072,7 @@ describe("Grids v2 base directory", () => {
     let version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
     version = must(await changeFields(id, "kunden", { version, fields: [fields.name, fields.note] }, anna.caller)).schemaVersion;
     const placement = async () =>
-      (
-        await sql<{ generation: number; object: string | null }[]>`SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid`
-      )[0]!;
+      (await sql<{ generation: number; object: string | null }[]>`SELECT generation, object FROM grids.bases WHERE id = ${id}::uuid`)[0]!;
     const generation = async () => (await placement()).generation;
     const object = async () => (await placement()).object ?? id;
     const current = async () => host.open(await object());
@@ -1105,7 +1103,7 @@ describe("Grids v2 base directory", () => {
     expect(await host.copies(id)).toEqual(copies);
     installSchemaHoldGuard(async (target, context) => {
       expect(context.caller).toBe(delegated);
-      expect((await context.tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE NOWAIT`)[0]?.id).toBe(id);
+      expect((await context.tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE NOWAIT`)[0]?.id).toBe(id);
       targets.push(target);
       return held ? fail({ code: "PURGE_HELD", message: "A Hold protects this table.", status: 409 }) : ok();
     });
@@ -1347,7 +1345,7 @@ describe("Grids v2 base directory", () => {
     const release = Promise.withResolvers<void>();
     // The other replica's real publication holds the same directory lock until its outbox commit.
     const first = sql.begin(async (tx) => {
-      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      await tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
       const batch = await publishStoreChanges(tx, id, store);
       held.resolve();
       await release.promise;
@@ -1376,7 +1374,7 @@ describe("Grids v2 base directory", () => {
     const held = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const holder = sql.begin(async (tx) => {
-      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      await tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
       held.resolve();
       await release.promise;
     });
@@ -1419,18 +1417,18 @@ describe("Grids v2 base directory", () => {
       expect(await deliverChanges(id)).toBe(0);
       const events = await restoreEvents(id);
       expect(events.map((row) => row.payload.type)).toEqual([
-        "grids.v2_record.saved",
-        "grids.v2_record.saved",
-        "grids.v2_base.restored",
-        "grids.v2_record.saved",
+        "grids.record.saved",
+        "grids.record.saved",
+        "grids.base.restored",
+        "grids.record.saved",
       ]);
       expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.record)).toEqual([1, old, fresh]);
       expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.change)).toEqual([1, 2, 3]);
       expect(new Set(events.map((row) => row.id)).size).toBe(4);
       const frames = await sql<{ payload: { d: { type: string; version?: number } } }[]>`
       SELECT payload FROM events.outbox WHERE app_id = 'grids' AND kind = 'live'
-      AND ordering_key = ${gridsLiveKey.v2Base(id)} AND payload->'d'->>'type' = 'v2.base.restored'`;
-      expect(frames.map((row) => row.payload.d)).toEqual([{ type: "v2.base.restored", version: version + 1 }]);
+      AND ordering_key = ${gridsLiveKey.base(id)} AND payload->'d'->>'type' = 'base.restored'`;
+      expect(frames.map((row) => row.payload.d)).toEqual([{ type: "base.restored", version: version + 1 }]);
       must(await deleteBase(id, anna.caller));
     },
     30_000,
@@ -1465,7 +1463,7 @@ describe("Grids v2 base directory", () => {
       }
       must(result);
       const events = await restoreEvents(id);
-      expect(events.map((row) => row.payload.type)).toEqual(["grids.v2_record.saved", "grids.v2_record.saved", "grids.v2_base.restored"]);
+      expect(events.map((row) => row.payload.type)).toEqual(["grids.record.saved", "grids.record.saved", "grids.base.restored"]);
       expect(events.filter((row) => row.payload.type.endsWith("saved")).map((row) => row.payload.data.change)).toEqual([1, 2]);
       expect(await deliverChanges(id)).toBe(0);
       expect(await restoreEvents(id)).toEqual(events);
@@ -1497,9 +1495,9 @@ describe("Grids v2 base directory", () => {
       // Once no longer the backup, its committed drain is authoritative despite the stale acknowledgement.
       await expect(old.query("SELECT count(*) AS n FROM grids_audit")).rejects.toThrow();
       expect((await restoreEvents(id)).map((row) => row.payload.type)).toEqual([
-        "grids.v2_record.saved",
-        "grids.v2_record.saved",
-        "grids.v2_base.restored",
+        "grids.record.saved",
+        "grids.record.saved",
+        "grids.base.restored",
       ]);
       must(await deleteBase(id, anna.caller));
     },
@@ -1530,7 +1528,7 @@ describe("Grids v2 base directory", () => {
       );
       const events = await restoreEvents(id);
       expect(events.length).toBe(writes + 2);
-      expect(events.at(-1)!.payload.type).toBe("grids.v2_base.restored");
+      expect(events.at(-1)!.payload.type).toBe("grids.base.restored");
       expect(events.slice(0, -1).map((row) => row.payload.data.change)).toEqual(Array.from({ length: writes + 1 }, (_, i) => i + 1));
       must(await deleteBase(id, anna.caller));
     },
@@ -1559,7 +1557,7 @@ describe("Grids v2 base directory", () => {
       notiz: "Stammkundin",
     });
     const [audited] = await sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM audit.events WHERE action = 'grids.v2_base.restore' AND target_id = ${id}`;
+      SELECT count(*)::int AS n FROM audit.events WHERE action = 'grids.base.restore' AND target_id = ${id}`;
     expect(audited!.n).toBe(1);
     // The generation the restore replaced is the backup now; the backup it brought back went with the cleanup.
     const first = await object();
@@ -1704,7 +1702,7 @@ describe("Grids v2 base directory", () => {
       id,
       async () => {
         const [row] = await sql<{ generation: number; object: string | null }[]>`
-          SELECT generation, object FROM grids.v2_bases WHERE id = ${id}::uuid`;
+          SELECT generation, object FROM grids.bases WHERE id = ${id}::uuid`;
         return { generation: row!.generation, object: row!.object ?? id };
       },
       {
@@ -1774,7 +1772,7 @@ describe("Grids v2 base directory", () => {
     const waiting = async () =>
       (
         await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`
+          WHERE wait_event_type = 'Lock' AND query LIKE '%grids.bases%FOR UPDATE%'`
       )[0]!.n;
     while (!deleted && (await waiting()) === 0) await Bun.sleep(20);
     expect(deleted).toBe(false);
@@ -1786,7 +1784,7 @@ describe("Grids v2 base directory", () => {
     // An object whose base has no directory row (a restore that lost its lock after the base was deleted) is swept.
     const orphan = await createBase({ name: "Verwaist" }, anna.caller);
     if (!orphan.ok) throw new Error(orphan.error.message);
-    await sql`DELETE FROM grids.v2_bases WHERE id = ${orphan.data.id}::uuid`;
+    await sql`DELETE FROM grids.bases WHERE id = ${orphan.data.id}::uuid`;
     const gone = async () =>
       (await host.open(orphan.data.id))
         .query("SELECT 1")
@@ -1813,7 +1811,7 @@ describe("Grids v2 base directory", () => {
       const transfer = testUuid();
       const object = `${id}:g0.${transfer}`;
       targets.push({ id, object, transfer, protected: protectedTarget });
-      await sql`INSERT INTO grids.v2_transfers
+      await sql`INSERT INTO grids.transfers
         (id, owner, subject, actor_id, request_key, kind, target_base_id, name, file_name, max_bytes, reserved_bytes, status, expires_at)
         VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${"account:" + anna.user.id}, ${testUuid()}::uuid,
           'import', ${id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, 1048576, ${status},
@@ -1841,13 +1839,13 @@ describe("Grids v2 base directory", () => {
       } finally {
         await meter.close();
       }
-      await sql`UPDATE grids.v2_transfers SET expires_at = now() - interval '1 hour'
+      await sql`UPDATE grids.transfers SET expires_at = now() - interval '1 hour'
         WHERE id IN ${sql(targets.map((target) => target.transfer))}`;
       for (let page = 0; page < 32; page++) await sweepOrphanObjects();
       for (const target of targets) expect(await exists(target.object)).toBe(false);
     } finally {
       for (const target of targets) await host.remove(target.object, { backup: false });
-      await sql`DELETE FROM grids.v2_transfers WHERE id IN ${sql(targets.map((target) => target.transfer))}`;
+      await sql`DELETE FROM grids.transfers WHERE id IN ${sql(targets.map((target) => target.transfer))}`;
     }
   });
 
@@ -1861,6 +1859,40 @@ describe("Grids v2 base directory", () => {
     const named = await people([`service_account:${code}`]);
     expect(named.get(`service_account:${code}`)).toMatchObject({ kind: "code" });
     expect(named.get(`service_account:${code}`)!.name).not.toContain("Geheime Basis");
+  });
+  // Core resolves who may grant access from these managers: groups count through their nesting as they stand now, and a
+  // grant to everyone signed in pages by user ID.
+  baseTest("a base's managers follow nested groups as they stand and page by user ID", async () => {
+    const base = await createBase({ name: "Gruppen" }, anna.caller);
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const managers = (input: { afterId?: string; userId?: string; limit: number }) =>
+      listV2BaseManagers({ id: base.data.id, ...input }, new AbortController().signal);
+    const link = async (accessId: string) =>
+      sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${base.data.id}::uuid, ${accessId}::uuid)`;
+    const suffix = testUuid().slice(0, 8);
+    const [parent] = await sql<{ id: string }[]>`
+      INSERT INTO auth.groups (cn, name, provider) VALUES (${`managers-parent-${suffix}`}, ${`managers-parent-${suffix}`}, 'local') RETURNING id`;
+    const [child] = await sql<{ id: string }[]>`
+      INSERT INTO auth.groups (cn, name, provider) VALUES (${`managers-child-${suffix}`}, ${`managers-child-${suffix}`}, 'local') RETURNING id`;
+    await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent!.id}::uuid, ${child!.id}::uuid)`;
+    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${ben.user.id}::uuid, ${child!.id}::uuid)`;
+    const [group] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (group_id, permission) VALUES (${parent!.id}::uuid, 'admin') RETURNING id`;
+    await link(group!.id);
+    expect((await managers({ limit: 50 })).sort()).toEqual([anna.user.id, ben.user.id].sort());
+    await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${ben.user.id}::uuid AND group_id = ${child!.id}::uuid`;
+    expect(await managers({ limit: 50 })).toEqual([anna.user.id]);
+
+    const [everyone] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'admin') RETURNING id`;
+    await link(everyone!.id);
+    expect(await managers({ limit: 50, userId: ben.user.id })).toEqual([ben.user.id]);
+    const [first] = await managers({ limit: 1 });
+    const [second] = await managers({ limit: 1, afterId: first });
+    expect(first! < second!).toBe(true);
   });
   baseTest("a change that waited for the base counts Manage as it stands when the base is its turn", async () => {
     const created = await createBase({ name: "Warten" }, anna.caller);
@@ -1882,7 +1914,7 @@ describe("Grids v2 base directory", () => {
       locked = resolve;
     });
     const held = sql.begin(async (tx) => {
-      await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+      await tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
       locked();
       await new Promise<void>((resolve) => {
         release = resolve;
@@ -1894,7 +1926,7 @@ describe("Grids v2 base directory", () => {
     const waiting = async () =>
       (
         await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`
+          WHERE wait_event_type = 'Lock' AND query LIKE '%grids.bases%FOR UPDATE%'`
       )[0]!.n;
     while ((await waiting()) === 0) await Bun.sleep(20);
     await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${grant.data.id}::uuid`;
@@ -2235,7 +2267,7 @@ describe("Grids v2 base directory", () => {
     const call = async (scopes: string[], path: string, body: unknown) => {
       const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: `Grids v2 ${scopes}`, scopes });
       if (!token.ok) throw new Error(token.error.message);
-      return v2Router.request(`/api/grids/v2/bases/${id}/tables/notizen/records${path}`, {
+      return v2Router.request(`/api/grids/bases/${id}/tables/notizen/records${path}`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${token.data.token}`,
@@ -2316,26 +2348,26 @@ describe("Grids v2 base directory", () => {
       };
       const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
       must(await changeFields(id, "kunden", { version, fields: [{ id: "name", name: "Name", type: "text" }] }, anna.caller));
-      const key = gridsLiveKey.v2Base(id);
+      const key = gridsLiveKey.base(id);
       const store = () => new PlatformHost(async () => 1_048_576).open(id);
       const viewer = (caller: BaseCaller, name: string): LiveViewer => ({ id: name, ...caller, scopes: [] });
       const viewers = [viewer(anna.caller, "anna"), viewer(ben.caller, "ben")];
       // A first call warms the caches every request shares.
-      await gridsLiveChannels.v2.authorize(key, viewers);
+      await gridsLiveChannels.base.authorize(key, viewers);
       const meter = await meterSql();
       try {
         // Who may follow the base is decided for all viewers in one statement, once per subscription.
         let allowed: ReadonlySet<string> = new Set();
         expect(
           await meter.during(async () => {
-            allowed = await gridsLiveChannels.v2.authorize(key, viewers);
+            allowed = await gridsLiveChannels.base.authorize(key, viewers);
           }),
         ).toHaveLength(1);
         expect([...allowed]).toEqual(["anna"]);
         const grant = must(
           await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.user.id }, permission: "read", caller: anna.caller }),
         );
-        expect([...(await gridsLiveChannels.v2.authorize(key, viewers))].sort()).toEqual(["anna", "ben"]);
+        expect([...(await gridsLiveChannels.base.authorize(key, viewers))].sort()).toEqual(["anna", "ben"]);
         // Taking the grant back tells open screens in its own transaction; a record change after it reaches them
         // through the same ordered outbox, behind the access event, never ahead of it.
         must(await revokeBaseAccess({ baseId: id, accessId: grant.id, caller: anna.caller }));
@@ -2345,7 +2377,7 @@ describe("Grids v2 base directory", () => {
           SELECT payload FROM events.outbox WHERE app_id = 'grids' AND kind = 'live' AND ordering_key = ${key} ORDER BY seq`;
         expect(live.map((row) => row.payload).slice(-2)).toEqual([
           { v: 1, k: key, a: true },
-          { v: 1, k: key, d: { type: "v2.record.saved", table: "kunden", record: Number(mia.id), revision: 0 } },
+          { v: 1, k: key, d: { type: "record.saved", table: "kunden", record: Number(mia.id), revision: 0 } },
         ]);
 
         // An open screen, once subscribed, gets every update of its base without a single statement.
@@ -2368,10 +2400,10 @@ describe("Grids v2 base directory", () => {
           viewers[0]!,
           async () => viewers[0]!,
         );
-        socket.message(JSON.stringify({ t: "sub", id: "base", channel: "v2", scope: { base: id }, after: await topic.head() }));
+        socket.message(JSON.stringify({ t: "sub", id: "base", channel: "base", scope: { base: id }, after: await topic.head() }));
         await ready.promise;
         for (const [n, arrival] of arrivals.entries()) {
-          const data = { type: "v2.record.saved", table: "kunden", record: Number(mia.id), revision: n };
+          const data = { type: "record.saved", table: "kunden", record: Number(mia.id), revision: n };
           expect(
             await meter.during(async () => {
               topic.publish({ v: 1, k: key, d: data });
@@ -2400,10 +2432,10 @@ describe("Grids v2 base directory", () => {
         ).map((row) => [row.payload.type, row.payload.data]);
       expect(await deliverChanges(id)).toBe(4);
       const sent = [
-        ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 0, created: true, change: 1 }],
-        ["grids.v2_record.saved", { table: "kunden", record: Number(tom.id), revision: 0, created: true, change: 2 }],
-        ["grids.v2_record.saved", { table: "kunden", record: Number(mia.id), revision: 1, created: false, change: 3 }],
-        ["grids.v2_record.deleted", { table: "kunden", record: Number(tom.id), change: 4, action: "trash" }],
+        ["grids.record.saved", { table: "kunden", record: Number(mia.id), revision: 0, created: true, change: 1 }],
+        ["grids.record.saved", { table: "kunden", record: Number(tom.id), revision: 0, created: true, change: 2 }],
+        ["grids.record.saved", { table: "kunden", record: Number(mia.id), revision: 1, created: false, change: 3 }],
+        ["grids.record.deleted", { table: "kunden", record: Number(tom.id), change: 4, action: "trash" }],
       ];
       expect(await events()).toEqual(sent);
       expect(await deliverChanges(id)).toBe(0);
@@ -2434,7 +2466,7 @@ describe("Grids v2 base directory", () => {
     // The next tick starts where the failed one did, and the page it reads names the base.
     const found = await sweepPage(async (after) => {
       asked.push(after);
-      return sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id > ${after}::uuid ORDER BY id LIMIT 500`;
+      return sql<{ id: string }[]>`SELECT id::text AS id FROM grids.bases WHERE id > ${after}::uuid ORDER BY id LIMIT 500`;
     });
     expect(asked[1]).toBe(asked[0]!);
     expect(found).toContain(created.data.id);
@@ -2481,7 +2513,7 @@ describe("Grids v2 base directory", () => {
       const waiting = async () =>
         (
           await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`
+          WHERE wait_event_type = 'Lock' AND query LIKE '%grids.bases%FOR UPDATE%'`
         )[0]!.n;
       while (!changed && (await waiting()) === 0) await Bun.sleep(20);
       expect(changed).toBe(false);
@@ -2502,7 +2534,7 @@ describe("Grids v2 base directory", () => {
         holding = resolve;
       });
       const holder = sql.begin(async (tx) => {
-        await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
+        await tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
         holding();
         await new Promise<void>((resolve) => {
           free = resolve;
@@ -2533,7 +2565,7 @@ describe("Grids v2 base directory", () => {
       // It waited for the placement until its deadline, not longer.
       expect(performance.now() - started).toBeGreaterThan(4_000);
       expect(performance.now() - started).toBeLessThan(9_000);
-      const [unlocked] = await sql.begin((tx) => tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE NOWAIT`);
+      const [unlocked] = await sql.begin((tx) => tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE NOWAIT`);
       expect(unlocked).toBeDefined();
       freePlacement();
       await placementHolder;

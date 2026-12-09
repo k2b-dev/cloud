@@ -36,7 +36,7 @@ test(
       expect(version.stdout).toContain("1.2.3-test");
       expect(version.stderr).toBe("");
 
-      for (const args of [["help"], ["assistant", "help"], ["grids", "v2", "records", "help"]]) {
+      for (const args of [["help"], ["assistant", "help"], ["grids", "records", "help"]]) {
         const help = await run(args.join(" "), args);
         expect(help.exitCode, help.stderr).toBe(0);
         expect(help.stdout).toContain("Usage:");

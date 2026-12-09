@@ -185,6 +185,16 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A pane with its own head carries that head's deeds at the way back's end on the phone (`Pane backActions`), read
 // once for its check and its row. Measured 08.12.2026 on main d1bf5eff02: 81 963 bytes, with it 82 114 (151 more);
 // the reserve stays.
+// A head's own "…" stands right before its closing ×: a `Button closes` without words takes it from the fold's context
+// (`bar-fold-context.ts`, so the button never loads the menu) and `Bar` draws it at its end only while no × took it.
+// Measured 09.12.2026 on main af6411ee17: 82 114 bytes, with it 82 200 (86 more); the reserve stays.
+// `Pane` is one expression without side effects (`/* @__PURE__ */ Object.assign(PaneColumn, { Split })`, not
+// `Pane.Split = …` at the module's top, which kept the column and its split in every island that loads layout.tsx;
+// rule `v2-pure-parts`), so this island, which draws no `Pane`, loads neither (#6070). Measured 09.12.2026 on main
+// d7fb0c8601: 82 200 bytes, with it 67 897 (14 303 fewer); the budget drops by that, the reserve stays.
+// An empty detail place can give its width to the list (`Workspace detailEmpty.widen`), whose rows then stand on one
+// line; the island loads only the column's context for it, since #6070 no longer the split. Measured 09.12.2026 on main
+// 875285e978: 67 897 bytes, with it 67 920 (23 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -211,7 +221,10 @@ const leanBudget =
   397 +
   90 +
   227 +
-  151;
+  151 +
+  86 -
+  14_303 +
+  23;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

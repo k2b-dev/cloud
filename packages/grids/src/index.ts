@@ -5,7 +5,6 @@ import { app } from "./config";
 import { migrate } from "./migrate";
 import { gridsRouter } from "./router";
 import { gridsRuntime } from "./runtime";
-import { gridsService } from "./service";
 
 const result = await app.start({
   capabilities: gridsCapabilities,
@@ -23,5 +22,3 @@ const result = await app.start({
 export default { ...result, websocket };
 
 export type { ApiType } from "./api";
-// The old Grids service stays exported until its code is deleted; the repository rule asks for it while src/service exists.
-export { gridsService as service };

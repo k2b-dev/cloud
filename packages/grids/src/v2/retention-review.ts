@@ -27,7 +27,7 @@ import {
 const DAY_MS = 86_400_000;
 const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
 const log = logger("grids:v2-retention-review");
-const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")));
 const Cursor = z
   .object({
     base: z.string().uuid(),
@@ -82,7 +82,7 @@ export async function listExpiredRecords(baseId: string, input: RetentionPageInp
     if (after.base !== base || Date.parse(after.at) > Date.now()) return fail(err.badInput("Invalid retention cursor."));
   }
   const [directory] = await sql<{ generation: number; object: string }[]>`SELECT generation,coalesce(object,id::text) AS object
-    FROM grids.v2_bases WHERE id=${base}::uuid AND deleted_at IS NULL`;
+    FROM grids.bases WHERE id=${base}::uuid AND deleted_at IS NULL`;
   if (!directory) return fail(err.notFound("Base"));
   if (after && after.generation !== directory.generation) return fail(err.conflict("The base changed. Start the review again."));
   try {
@@ -96,9 +96,9 @@ export async function listExpiredRecords(baseId: string, input: RetentionPageInp
       engine.schema.tables.map((table) => table.name),
     );
     const policies = await sql<{ table_id: string; minimum_days: number; held: boolean }[]>`SELECT p.table_id,p.minimum_days,
-      EXISTS (SELECT 1 FROM grids.v2_preservation_holds h WHERE h.base_id=p.base_id AND h.released_at IS NULL
+      EXISTS (SELECT 1 FROM grids.preservation_holds h WHERE h.base_id=p.base_id AND h.released_at IS NULL
         AND (h.table_id IS NULL OR h.table_id=p.table_id)) AS held
-      FROM grids.v2_retention_policies p WHERE p.base_id=${base}::uuid AND p.table_id=ANY(${[...identities.values()]}::uuid[])
+      FROM grids.retention_policies p WHERE p.base_id=${base}::uuid AND p.table_id=ANY(${[...identities.values()]}::uuid[])
         AND p.minimum_days IS NOT NULL`;
     const at = after?.at ?? new Date().toISOString();
     const tables = new Map(engine.schema.tables.map((table) => [identities.get(table.name), table]));

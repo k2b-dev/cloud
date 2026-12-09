@@ -87,7 +87,7 @@ export const dryRunOf = (preview: SchemaPreview, table: string, changes: FieldCh
   };
 };
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 
 /** The fields screen against the base's API; every refusal is worded from its code. */
 export const apiFieldsStore = (base: string, table: string, t: () => V2Words, locale: () => string): FieldsStore => {

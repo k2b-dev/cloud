@@ -110,8 +110,8 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)}, audience: "owner-data
   if (!c.user?.groupIds.some(id => allowedGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const offset = page(c.req.query("offset")), resourcesOffset = page(c.req.query("resources"));
   if (offset === null || resourcesOffset === null) return c.json({ error: t.invalidPage }, 400);
-  const { data: bookings } = await owner.v2.records.list({ table: "buchungen", filters: [{ field: "person", in: ["account:" + c.user.id] }], sort: { field: "beginn", direction: "asc" }, limit: 50, offset });
-  const { data: resources } = await owner.v2.records.list({ table: "ressourcen", sort: { field: "name", direction: "asc" }, limit: 50, offset: resourcesOffset });
+  const { data: bookings } = await owner.records.list({ table: "buchungen", filters: [{ field: "person", in: ["account:" + c.user.id] }], sort: { field: "beginn", direction: "asc" }, limit: 50, offset });
+  const { data: resources } = await owner.records.list({ table: "ressourcen", sort: { field: "name", direction: "asc" }, limit: 50, offset: resourcesOffset });
   const key = c.req.query("key") ?? crypto.randomUUID();
   const error = c.req.query("error");
   const notice = error === "INVALID" || error === "check" ? t.invalid : error === "overlap" ? t.conflict : error ? t.failed : "";
@@ -141,7 +141,7 @@ app.post("/book", { title: ${JSON.stringify(resolved.t.create)} }, async c => {
     back.set("error", "INVALID"); return c.redirect("/?" + back);
   }
   try {
-    await owner.v2.record.create({ table: "buchungen", values: { ressource: Number(resource), zweck: purpose, beginn: a, ende: b, art: kind, person: "account:" + c.user.id }, idempotencyKey: "booking:" + c.user.id + ":" + key });
+    await owner.record.create({ table: "buchungen", values: { ressource: Number(resource), zweck: purpose, beginn: a, ende: b, art: kind, person: "account:" + c.user.id }, idempotencyKey: "booking:" + c.user.id + ":" + key });
     return c.redirect("/?saved=1");
   } catch (error) {
     if (!(error instanceof CodeError)) throw error;

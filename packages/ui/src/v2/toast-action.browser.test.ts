@@ -318,3 +318,73 @@ test("at 390 with touch, Close and Retry each take a 44 px area that does not co
     await page.close();
   }
 });
+
+// Spaces #921: Ctrl+Z (⌘Z) takes the newest deed back while its toast stands, as the toast's Undo would.
+for (const mode of ["workspace", "standalone", "region"])
+  test(`Ctrl+Z presses the newest standing Undo, never while typing, in a dialog, or once the toast went (${mode})`, async () => {
+    const page = await open(1440, mode);
+    const deeds = () => page.evaluate(() => window.__k2Deeds ?? []);
+    const show = (name: string, undo = true) =>
+      page.evaluate(
+        ({ name, undo }) => {
+          const did = () => (window.__k2Deeds = [...(window.__k2Deeds ?? []), name]);
+          return window.__k2Toast(`${name} gelöscht`, undo ? { undo: did } : { action: { label: "Anzeigen", onClick: did } });
+        },
+        { name, undo },
+      );
+    try {
+      await show("Karte A");
+      await show("Karte B");
+      await page.locator(".k2-toast", { hasText: "Karte B gelöscht" }).waitFor();
+      await page.keyboard.press("Control+z");
+      await page.locator(".k2-toast", { hasText: "Karte B gelöscht" }).waitFor({ state: "detached" });
+      expect(await deeds()).toEqual(["Karte B"]);
+      await page.keyboard.press("Meta+z");
+      await gone(page);
+      expect(await deeds()).toEqual(["Karte B", "Karte A"]);
+      // nothing stands any more, and a toast without Undo is no deed to take back
+      await page.keyboard.press("Control+z");
+      const report = await show("Bericht", false);
+      await page.locator(".k2-toast", { hasText: "Bericht gelöscht" }).waitFor();
+      await page.keyboard.press("Control+z");
+      await page.keyboard.press("Control+Shift+z");
+      expect(await deeds()).toEqual(["Karte B", "Karte A"]);
+      await page.evaluate((id) => window.__k2Toast.dismiss(id), report);
+      await gone(page);
+
+      // an Undo folded behind a newer report still answers
+      await show("Karte D");
+      const later = await show("Bericht", false);
+      await page.locator(".k2-toast", { hasText: "Bericht gelöscht" }).waitFor();
+      await page.keyboard.press("Control+z");
+      await page.locator(".k2-toast", { hasText: "Karte D gelöscht" }).waitFor({ state: "detached" });
+      expect(await deeds()).toEqual(["Karte B", "Karte A", "Karte D"]);
+      await page.evaluate((id) => window.__k2Toast.dismiss(id), later);
+      await gone(page);
+
+      // a field keeps its own Undo, and so does a dialog over the page
+      await show("Karte C");
+      await page.evaluate(() => {
+        const field = document.createElement("input");
+        field.setAttribute("aria-label", "Notiz");
+        const dialog = document.createElement("div");
+        dialog.setAttribute("role", "dialog");
+        const button = document.createElement("button");
+        button.textContent = "Im Dialog";
+        dialog.append(button);
+        document.body.append(field, dialog);
+      });
+      await page.getByRole("textbox", { name: "Notiz" }).focus();
+      await page.keyboard.press("Control+z");
+      await page.getByRole("button", { name: "Im Dialog" }).focus();
+      await page.keyboard.press("Control+z");
+      expect(await deeds()).toEqual(["Karte B", "Karte A", "Karte D"]);
+      await page.locator(".k2-toast", { hasText: "Karte C gelöscht" }).waitFor();
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press("Control+z");
+      await gone(page);
+      expect(await deeds()).toEqual(["Karte B", "Karte A", "Karte D", "Karte C"]);
+    } finally {
+      await page.close();
+    }
+  });

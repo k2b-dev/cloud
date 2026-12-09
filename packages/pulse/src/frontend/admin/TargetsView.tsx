@@ -153,6 +153,7 @@ export default function TargetsView(props: {
   const [loadFailed, setLoadFailed] = createSignal(!props.initialPage);
   const [_loading, setLoading] = createSignal(false);
   const [loadingMore, setLoadingMore] = createSignal(false);
+  const [moreFailed, setMoreFailed] = createSignal<Error | null>(null);
   const [busy, setBusy] = createSignal<string | null>(null);
   const reload = async () => {
     setLoading(true);
@@ -161,6 +162,7 @@ export default function TargetsView(props: {
       setRows(page.items);
       setTotal(page.total);
       setNextOffset(page.nextOffset);
+      setMoreFailed(null);
       setLoadFailed(false);
     } catch {
       if (!controller.signal.aborted) setLoadFailed(true);
@@ -172,17 +174,21 @@ export default function TargetsView(props: {
     const offset = nextOffset();
     if (offset === null || loadingMore()) return;
     setLoadingMore(true);
+    setMoreFailed(null);
     try {
       const page = await adminClient.targets({ limit: PAGE_SIZE, offset }, controller.signal);
       const known = new Set(rows().map((row) => row.id));
       setRows([...rows(), ...page.items.filter((row) => !known.has(row.id))]);
       setNextOffset(page.nextOffset);
     } catch (cause) {
-      if (!controller.signal.aborted) toast(adminErrorText(t(), codeOf(cause)), { status: "bad" });
+      // the table's end offers Try again in place of the next page
+      if (!controller.signal.aborted) setMoreFailed(new Error(adminErrorText(t(), codeOf(cause))));
     } finally {
       setLoadingMore(false);
     }
   };
+  // the next page loads as the table's end comes near (#5064)
+  const pages = { hasMore: () => nextOffset() !== null, loadingMore, error: moreFailed, loadMore: more };
   const remove = async (target: InternalTarget) => {
     const agreed = await Dialog.confirm({
       title: t().removeTargetTitle({ entry: target.entry }),
@@ -231,7 +237,6 @@ export default function TargetsView(props: {
         <Text>{t().targetsIntro}</Text>
       </Band>
       <Show when={!loadFailed()} fallback={<Failed text={t().targetsLoadFailed} onRetry={() => void reload()} />}>
-        {/* k2b-ui gap: v2 lists do not virtualize yet (lane MW); the list loads 50 targets a page. */}
         <Show
           when={rows().length > 0}
           fallback={
@@ -247,6 +252,8 @@ export default function TargetsView(props: {
             label={t().targetsTitle}
             rows={rows()}
             rowKey={(row) => row.id}
+            virtual={{ restoreKey: "pulse-admin-targets" }}
+            paging={pages}
             phone={(row) => ({ mark: targetMark(row), lines: [row.entry, `${row.baseName} · ${scopeText(t(), row)}`] })}
             columns={[
               {
@@ -276,15 +283,6 @@ export default function TargetsView(props: {
                 ),
               },
             ]}
-          />
-        </Show>
-        <Show when={nextOffset() !== null}>
-          <Bar
-            end={
-              <Button icon="chevrons-down" busy={loadingMore()} onClick={() => void more()}>
-                {t().loadMore}
-              </Button>
-            }
           />
         </Show>
       </Show>
