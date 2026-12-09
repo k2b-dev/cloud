@@ -15,8 +15,9 @@ import { requireMailboxPermission } from "./access";
 import { auditActorFromRequest, type MailRequestContext } from "./auth";
 import { imapSmtpConnector } from "./connectors";
 import type { SmtpConnectionConfig } from "./connectors/contract";
+import { EndpointPolicyError } from "./connectors/endpoint-policy";
 import { logDatabaseFailure } from "./database-errors";
-import { type ProviderConnectionReason, providerConnectionFailure } from "./provider-connection-errors";
+import { endpointPolicyReason, type ProviderConnectionReason, providerConnectionFailure } from "./provider-connection-errors";
 import { providerErrorDetail } from "./provider-errors";
 
 const log = logger("mail:sender-identity-transports");
@@ -79,6 +80,9 @@ const mailboxTransport = (limitSnapshot: unknown): SenderIdentityTransport => {
 };
 
 const transportFailure = (error: unknown, secret: ProviderSecret) => {
+  // A refused server name: Mail's own sentence is no answer of a mail server.
+  if (error instanceof EndpointPolicyError)
+    return providerConnectionFailure(`SMTP endpoint policy rejected the server: ${error.message}`, endpointPolicyReason(error));
   const code = String((error as { code?: unknown } | null)?.code ?? "").toUpperCase();
   const [message, reason]: [string, ProviderConnectionReason] =
     code === "EAUTH" || code.includes("AUTH")

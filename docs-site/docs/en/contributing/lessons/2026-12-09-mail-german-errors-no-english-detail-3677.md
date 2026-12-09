@@ -9,8 +9,10 @@
 - **Error class:** A localizer appends a service's untranslated text to a translated prefix, so one message mixes
   two languages.
 - **Guard:** In German, `BAD_INPUT` shows one catalog text (`invalidInput`) and never the service's sentence; the
-  English API message keeps it. Connection failures carry their reason and the mail server's answer as data
-  (`providerConnectionFailure`), and every locale names the reason in its own words, then the answer, labelled as
-  the server's. A rejection that is already in the request's language says so (`localizedRejection`).
-  `error-messages.test.ts` checks German messages for several English sentences, and
-  `public-resource-boundary.test.ts` checks a German connection failure through the API.
+  English API message keeps it. Connection failures carry their reason and each failed transport's answer from
+  its mail server as data (`providerConnectionFailure`). Every locale, English too, names the reason in its own
+  words, then the answer, labelled as the server's; the code stays `BAD_INPUT`. A refused server name has no
+  answer, so its reason says whether the name is invalid, not found or not public. A rejection that is already in
+  the request's language says so (`localizedRejection`). `error-messages.test.ts` checks German messages for
+  several English sentences, and `public-resource-boundary.test.ts` checks connection failures and refused server
+  names through the API in German and in English.

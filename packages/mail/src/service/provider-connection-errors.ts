@@ -1,8 +1,10 @@
 import { err, i18n, type ServiceError } from "@k2b/stdlib";
+import type { EndpointPolicyError, EndpointPolicyReason } from "./connectors/endpoint-policy";
 
 /**
  * Why a mail server connection could not be confirmed. Each reason has Mail's own words; the mail server's answer
  * follows as it sent it, so a mailbox administrator can act on it. Mail's English sentence never follows a German one.
+ * A refused server name has no answer, so its reason says what is wrong with the name.
  */
 const providerConnectionMessages = i18n.define({
   baseLocale: "en",
@@ -13,6 +15,9 @@ const providerConnectionMessages = i18n.define({
       tls: "The mail server's TLS connection could not be confirmed. Check the server, port and encryption.",
       connect: "Mail cannot reach the mail server. Check the server and port.",
       endpoint: "Mail cannot use this server. Check its name: it must be valid and publicly reachable.",
+      endpointInvalid: "The server name is not a valid host name. Check it.",
+      endpointUnresolved: "The server name could not be found. Check it for typos.",
+      endpointPrivate: "Mail cannot use this server because it is not publicly reachable. Use its public name.",
       endpointLookup: "The server's name could not be looked up for now. Try again in a moment.",
       verification: "Mail could not confirm the connection to the mail server.",
       answer: ({ head, answer }: { head: string; answer: string }) => `${head} The mail server answered: ${answer}`,
@@ -23,6 +28,10 @@ const providerConnectionMessages = i18n.define({
       tls: "Die TLS-Verbindung zum Mailserver konnte nicht bestätigt werden. Prüfe Server, Port und Verschlüsselung.",
       connect: "Mail erreicht den Mailserver nicht. Prüfe Server und Port.",
       endpoint: "Mail kann diesen Server nicht verwenden. Prüfe seinen Namen: Er muss gültig und öffentlich erreichbar sein.",
+      endpointInvalid: "Der Servername ist kein gültiger Hostname. Prüfe ihn.",
+      endpointUnresolved: "Der Servername wurde nicht gefunden. Prüfe ihn auf Tippfehler.",
+      endpointPrivate:
+        "Mail kann diesen Server nicht verwenden, weil er nicht öffentlich erreichbar ist. Verwende seinen öffentlichen Namen.",
       endpointLookup: "Der Name des Servers konnte gerade nicht aufgelöst werden. Versuche es gleich erneut.",
       verification: "Mail konnte die Verbindung zum Mailserver nicht bestätigen.",
       answer: ({ head, answer }) => `${head} Antwort des Mailservers: ${answer}`,
@@ -34,14 +43,25 @@ export type ProviderConnectionReason = Exclude<keyof ReturnType<typeof providerC
 type ProviderConnectionFailure = ServiceError & { providerConnection: { reason: ProviderConnectionReason; answer: string | null } };
 
 /**
- * A connection failure with its reason and the mail server's answer. `message` stays the English text API clients
- * have always read; people read the localized one (`localizedProviderConnectionMessage`).
+ * A connection failure with its reason and the mail server's answer. The code stays `BAD_INPUT`. `message` is Mail's
+ * internal English sentence, which logs keep; every API and capability response, the English one too, carries the
+ * localized message (`localizedProviderConnectionMessage`) instead.
  */
 export const providerConnectionFailure = (
   message: string,
   reason: ProviderConnectionReason,
   answer: string | null = null,
 ): ProviderConnectionFailure => Object.assign(err.badInput(message), { providerConnection: { reason, answer } });
+
+const endpointReasons = {
+  invalid: "endpointInvalid",
+  private: "endpointPrivate",
+  unresolved: "endpointUnresolved",
+  timeout: "endpointLookup",
+} as const satisfies Record<EndpointPolicyReason, ProviderConnectionReason>;
+
+/** The reason of a server name Mail refused (`EndpointPolicyError`); no mail server answered, so there is no answer. */
+export const endpointPolicyReason = (error: EndpointPolicyError): ProviderConnectionReason => endpointReasons[error.reason];
 
 const isReason = (value: unknown): value is ProviderConnectionReason =>
   typeof value === "string" && value !== "answer" && Object.hasOwn(providerConnectionMessages.resolve(["en"]).t, value);
