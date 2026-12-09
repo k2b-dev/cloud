@@ -7,7 +7,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { migrateS3Store } from "../data/s3-store-migration";
-import { S3RootClient } from "./s3-root";
+import { S3RootClient, treeCopy } from "./s3-root";
 
 const failure = async (run: Promise<unknown>) => {
   const error = await run.then(
@@ -26,6 +26,20 @@ const objectKeys = async (root: string) =>
   )
     .map((row) => row.object_key)
     .sort();
+const until = async (probe: () => Promise<boolean>) => {
+  for (let attempt = 0; attempt < 400; attempt++) {
+    if (await probe()) return;
+    await Bun.sleep(25);
+  }
+  throw new Error("The expected lock wait did not happen.");
+};
+/** The backends that wait for one of `pids`, except `pids` themselves. */
+const waitingOn = async (...pids: number[]) =>
+  (
+    await sql<{ pid: number }[]>`
+      SELECT pid FROM pg_stat_activity
+      WHERE pg_blocking_pids(pid) && ${sql.array(pids, "int4")}::int[] AND NOT pid = ANY(${sql.array(pids, "int4")}::int[])`
+  ).map((row) => row.pid);
 const queued = async (key: string) => (await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE object_key = ${key}`).length > 0;
 const keyOf = async (revision: string) =>
   (await sql<{ object_key: string }[]>`SELECT object_key FROM filesv2.s3_revisions WHERE id = ${revision}`)[0]!.object_key;
@@ -244,10 +258,10 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
       }
     }
     expect(statements[1]).toEqual(statements[0]!);
-    // Move: begin, source, target, one rename, result, commit. Copy: the source check, then begin, the time budget,
-    // source, the subtree lock with its count, target, one insert, result, commit. A target below the top level adds one
-    // statement that locks its folders.
-    expect(statements[0]).toEqual([6, 9]);
+    // Move: begin, source, target, one rename, result, commit. Copy: the source check, then begin, and the time budget
+    // before each of source, subtree lock with its count, target and the one insert, then result, commit. Paths below
+    // the top level add one statement that locks the folders above source and target.
+    expect(statements[0]).toEqual([6, 12]);
   });
 
   test("an overwrite costs the same statements for three or thirty versions, kept or within the cooldown", async () => {
@@ -307,5 +321,103 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
     for (const result of raced)
       if (result.status === "rejected")
         expect({ status: result.reason.status, code: result.reason.code }).toEqual({ status: 409, code: "path_conflict" });
+  });
+
+  test("a folder copy inside a folder that is being deleted waits for the delete instead of deadlocking with it", async () => {
+    await root.mkdir("A");
+    await root.put("A/a.txt", blob("a"));
+    await root.mkdir("A/b");
+    await root.put("A/b/f.txt", blob("f"));
+    let remove: Promise<unknown> | undefined;
+    let copy: Promise<unknown> | undefined;
+    // A second connection keeps the entry table from writes: the delete holds the folder and waits at its delete.
+    await sql.begin(async (tx) => {
+      const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx`LOCK TABLE filesv2.s3_entries IN SHARE MODE`;
+      remove = root.remove("A", true);
+      let remover = 0;
+      await until(async () => {
+        remover = (await waitingOn(holder!.pid))[0] ?? 0;
+        return remover !== 0;
+      });
+      // The copy waits for the folder the delete holds. Locking its source before that folder would deadlock the two.
+      copy = root.transfer("A/b", root.name, "A/c");
+      await until(async () => (await waitingOn(remover)).length > 0);
+    });
+    const [removed, copied] = await Promise.allSettled([remove, copy]);
+    expect(removed.status).toBe("fulfilled");
+    expect(copied.status === "rejected" && { status: copied.reason.status, code: copied.reason.code }).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    expect((await root.list("")).items).toEqual([]);
+  });
+
+  test("a folder copied next to itself does not lock its source for writing", async () => {
+    await root.mkdir("same");
+    await root.put("same/f.txt", blob("f"));
+    // A reader holds the folder shared, as a second copy of it does; a copy that wanted it for writing would wait here.
+    const node = await sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 'same' FOR SHARE`;
+      return Promise.race([root.transfer("same", root.name, "same", { onConflict: "rename" }), Bun.sleep(5000).then(() => "waited")]);
+    });
+    expect(node !== "waited" && node.node?.path).toBe("same (1)");
+  });
+
+  test("two moves into each other's folder: Postgres rolls one back, and it answers 409 conflict", async () => {
+    await root.mkdir("a");
+    await root.mkdir("b");
+    let first: Promise<unknown> | undefined;
+    let second: Promise<unknown> | undefined;
+    // A reader holds `a` shared. The first move then holds `b` (above its target) and waits for `a`; the second holds
+    // `a` (above its target) and waits for `b`. When the reader ends, the two wait for each other.
+    await sql.begin(async (tx) => {
+      const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 'a' FOR SHARE`;
+      first = root.transfer("a", root.name, "b/x", { move: true });
+      let mover = 0;
+      await until(async () => {
+        mover = (await waitingOn(holder!.pid))[0] ?? 0;
+        return mover !== 0;
+      });
+      second = root.transfer("b", root.name, "a/y", { move: true });
+      await until(async () => (await waitingOn(mover)).length > 0);
+    });
+    const results = await Promise.allSettled([first, second]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const [lost] = results.filter((result) => result.status === "rejected");
+    expect({ status: lost?.reason.status, code: lost?.reason.code }).toEqual({ status: 409, code: "conflict" });
+  });
+
+  test("a folder copy past its time budget answers 413, also while it waits for locks; another cancelled statement 503", async () => {
+    await root.mkdir("t");
+    await root.put("t/f.txt", blob("f"));
+    const timeout = treeCopy.timeoutMs;
+    treeCopy.timeoutMs = 300;
+    try {
+      // A writer holds a file below the folder: the copy's subtree lock waits past the budget and rolls back.
+      await sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 't/f.txt' FOR UPDATE`;
+        expect(await failure(root.transfer("t", root.name, "t2"))).toEqual({ status: 413, code: "limit_exceeded" });
+      });
+    } finally {
+      treeCopy.timeoutMs = timeout;
+    }
+    expect((await root.list("")).items.map((item) => item.path)).toEqual(["t"]);
+
+    // A move has no budget of its own; a statement cancelled under it is a busy storage, not a size limit.
+    await sql.begin(async (tx) => {
+      const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 't' FOR SHARE`;
+      const move = failure(root.transfer("t", root.name, "u", { move: true }));
+      let mover = 0;
+      await until(async () => {
+        mover = (await waitingOn(holder!.pid))[0] ?? 0;
+        return mover !== 0;
+      });
+      await tx`SELECT pg_cancel_backend(${mover}::int)`;
+      expect(await move).toEqual({ status: 503, code: "busy" });
+    });
+    expect((await root.list("")).items.map((item) => item.path)).toEqual(["t"]);
   });
 });

@@ -86,7 +86,10 @@ export type ObjectUpload = {
     parts: readonly { partNumber: number; etag: string }[],
     options?: { signal?: AbortSignal; maxBytes?: number },
   ): Promise<number>;
-  /** `aborted` and `absent` prove that no object comes from this upload any more; `unknown` does not. */
+  /**
+   * `aborted` and `absent` prove that the upload takes no more parts and no `complete`; `unknown` does not. An object
+   * from an earlier `complete` stays, so callers queue the key for deletion before `start`.
+   */
   abort(uploadId: string): Promise<"aborted" | "absent" | "unknown">;
 };
 
