@@ -334,7 +334,7 @@
   font-variant-numeric: tabular-nums;
 }
 /* The Project's chats stand in a VirtualList: each row is exactly its slot (CHAT_ROW, 47 px with its line; 51 px where it
-   stacks), and the first has no line above it. */
+   stacks, set in the phone's container query below), and the first has no line above it. */
 .gp .gp-chats .gp-r {
   box-sizing: border-box;
   height: 100%;
@@ -559,5 +559,11 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 0;
+  }
+  /* a stacked chat row is 50 px and its line: its slot takes that here, on the slot itself (the list sets the wide
+     row's height on its root), so the server draws the stacked row and the list only measures it */
+  .gp .gp-chats .k2-virtual-item,
+  .gp .gp-chats .k2-virtual-slot {
+    --k2-virtual-row: 51px;
   }
 }

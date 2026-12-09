@@ -1,7 +1,7 @@
 import { Link } from "@k2b/ssr/nav";
 import { FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
 import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar, VirtualList } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
 import {
   type AssistantProjectSettingsSeed,
@@ -39,12 +39,10 @@ const fileSign: Record<ReturnType<typeof fileKind>, { icon: string; colour?: str
  */
 /**
  * A chat's row of the port (project.port.css `.gp-r`): 46 px and its line. Where the Project is at most 600 px wide (its
- * `gp` container), a chat's description stands under its name: 50 px and its line.
+ * `gp` container), a chat's description stands under its name and the port's container query gives the row's slot
+ * 51 px, so the server already draws the stacked row; the list then only measures it.
  */
 const CHAT_ROW = 47;
-const CHAT_ROW_STACKED = 51;
-/** The width of the `gp` container up to which a row stacks (project.port.css `@container gp (max-width: 600px)`). */
-const STACKED_WIDTH = 600;
 
 export default function AssistantProjectV2(
   p: ProjectParts & {
@@ -57,16 +55,6 @@ export default function AssistantProjectV2(
   const t = () => assistantV2Messages.resolve([locale()]).t;
   const settingsOf = createMemo(() => p.settingsOf);
   const [view, setView] = createSignal<"chats" | "context">("chats");
-  // The list's rows follow the container query of their port: the server draws the wide rows, the browser measures.
-  const [stacked, setStacked] = createSignal(false);
-  let gp: HTMLDivElement | undefined;
-  onMount(() => {
-    const root = gp;
-    if (!root || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setStacked(root.getBoundingClientRect().width <= STACKED_WIDTH));
-    observer.observe(root);
-    onCleanup(() => observer.disconnect());
-  });
   // The settings' state (models, who has access) and the draft of the Project's fields, while that view is open.
   // Made once per opening: a later read of the page (its seed, the Project) never resets what the person typed.
   const openSettings = () => {
@@ -111,7 +99,7 @@ export default function AssistantProjectV2(
     <>
       <Pane label={settings() ? p.text("Project settings") : project().name}>
         <Canvas label={project().name} height="fill">
-          <div class="gp" ref={gp}>
+          <div class="gp">
             <header class="gp-ohead">
               <div class="gp-orow">
                 <span class="gp-mark gp-m40" aria-hidden="true">
@@ -229,7 +217,7 @@ export default function AssistantProjectV2(
                           rowKey={(chat) => chat.id}
                           label={t().projectChats}
                           restoreKey={`assistant-project-chats:${project().id}`}
-                          rowHeight={stacked() ? CHAT_ROW_STACKED : CHAT_ROW}
+                          rowHeight={CHAT_ROW}
                           paging={p.chats}
                           loadingRow={() => (
                             <div class="gp-r">
