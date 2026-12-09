@@ -13,7 +13,6 @@
  *   CLOUD_TEST_GOTENBERG_URL  local Gotenberg
  *   CLOUD_TEST_VALKEY_URL     Valkey for shared renderer admission
  *   CLOUD_TEST_RSQL_URL       rsql for the engine's integration suites (token in RSQL_API_TOKEN)
- *   PDFTOTEXT                 optional path to Poppler pdftotext, for a phase that requires it
  *
  * Options:
  *   --phase <name>     run one phase only
@@ -21,8 +20,7 @@
  *                      split the phases across n jobs; combines with --phase
  *   --bootstrap        internal: migrate and seed the database named by DATABASE_URL
  *
- * Phases in order: views-route, entry-route, workflow-kernel, database-and-standard, files, transfers,
- * browser-bundle, dom.
+ * Phases in order: views-route, entry-route, database-and-standard, files, transfers.
  * Every Grids test file runs in exactly one phase; see `verificationPhases` in ./verification-phases.ts.
  */
 import { closeSync, openSync } from "node:fs";
@@ -42,7 +40,7 @@ const option = (name: string): string | undefined => {
 };
 
 if (argv.includes("--bootstrap")) {
-  // Callers (this script and scripts/diagnostics.ts) pass the isolated database as DATABASE_URL.
+  // The caller passes the isolated database as DATABASE_URL.
   const { initializeTestPlatform } = await import("../../../scripts/fixtures/platform");
   await initializeTestPlatform("grids");
   const databaseUrl = localVerificationUrl("PostgreSQL", connections().database.url);
@@ -63,15 +61,11 @@ if (argv.includes("--bootstrap")) {
   const adminUrl = localVerificationUrl("PostgreSQL", testInfra.database);
   const syncUrl = localVerificationUrl("NATS", testInfra.nats);
   const pdfUrl = localVerificationUrl("Gotenberg", testInfra.gotenberg);
-  const pdftotext = process.env.PDFTOTEXT ?? "pdftotext";
   const reportRoot = process.env.GRIDS_VERIFY_REPORTS_DIR ?? tmpdir();
   await mkdir(reportRoot, { recursive: true });
   const reports = await mkdtemp(join(reportRoot, "grids-verification-"));
   console.log(`Grids verification reports: ${reports}`);
   const phases = selectPhases(allPhases, { phase: option("--phase"), shard: option("--shard") });
-  if (phases.some((phase) => phase.pdftotext) && !Bun.which(pdftotext)) {
-    throw new Error("Grids verification requires Poppler pdftotext on PATH or an executable PDFTOTEXT path");
-  }
   const admin = createSql({ connectionTimeout: 5, url: adminUrl });
   let isolated: Awaited<ReturnType<typeof createDisposableDatabase>> | undefined;
   let current: Bun.Subprocess | undefined;
@@ -102,7 +96,6 @@ if (argv.includes("--bootstrap")) {
     });
     if (!renderer.ok) throw new Error(`Gotenberg version check failed (${renderer.status})`);
     const source = verificationSource(root);
-    const poppler = Bun.which(pdftotext) ? Bun.spawnSync([pdftotext, "-v"]) : undefined;
     await Bun.write(
       join(reports, "environment.json"),
       JSON.stringify(
@@ -116,7 +109,6 @@ if (argv.includes("--bootstrap")) {
           postgres: postgres?.version,
           nats: natsVersion,
           gotenberg: (await renderer.text()).trim(),
-          poppler: poppler ? `${poppler.stdout}${poppler.stderr}`.trim() : null,
           phases: phases.map((phase) => phase.name),
           startedAt: new Date().toISOString(),
         },

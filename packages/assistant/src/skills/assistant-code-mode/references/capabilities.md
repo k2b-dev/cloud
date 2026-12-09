@@ -16,14 +16,15 @@ One-off `code_run` modules can use the same generated SDK as lasting Code:
 ```ts
 import { grids, sheet } from "@sdk";
 export default async () => {
-  const { data: rows } = await grids.table("t_fictional").record.list({});
-  return sheet.toCsv(rows);
+  const { data } = await grids.v2Base("00000000-0000-4000-8000-0000000000b1").v2.records.list({ table: "orders", limit: 50 });
+  return sheet.toCsv(data.rows);
 };
 ```
 
 Use the discovered operation's actual result shape and pagination. This example
-assumes `data` is an array of row objects. SDK Queries return `{data, page?}`;
-follow the returned cursor when `page.hasMore` before treating a list as complete.
+reads one page of up to 50 records; `data.matching` counts every matching record,
+so read on with `offset` before treating the list as complete. SDK Queries return
+`{data, page?}`; other Queries follow the returned cursor when `page.hasMore`.
 Streaming reads return `FileRef`; Actions return domain data directly.
 `sheet` is the existing runtime helper. Dynamic IDs work in one-off runs.
 There is no `app`, version or owner, and writes still ask as usual. Do the
@@ -122,5 +123,5 @@ delete capability is exposed.
 
 For a file download, Filesv2 also provides an on-demand
 `content.download` lease. Keep resource refs in lists and request the URL only
-when selected; follow [Filesv2 and Grids downloads](files.md#list-filesv2-files-beside-grids-documents)
+when selected; follow [Filesv2 downloads](files.md#list-filesv2-files-and-download-one)
 for expiry, permissions and error recovery.

@@ -91,7 +91,6 @@ for (const view of [wide, phone]) {
         await screenshot(tab, laterPage ? "02-overview-page" : "01-overview-refresh", view.width);
         const box = await strip.boundingBox();
         expect(await strip.getAttribute("data-title")).toBeNull();
-        expect(await strip.getAttribute("data-inset")).toBeNull();
         expect(await strip.getByText("Could not load work", { exact: true }).count()).toBe(1);
         await strip.evaluate((element) => {
           element.dataset.retained = "true";
@@ -101,7 +100,6 @@ for (const view of [wide, phone]) {
           const activityStrip = activity.locator(selector);
           const heading = await activity.locator("h3").boundingBox();
           expect(await activityStrip.getAttribute("data-title")).toBeNull();
-          expect(await activityStrip.getAttribute("data-inset")).not.toBeNull();
           expect(activityBox?.x).toBe(heading?.x);
           expect(activityBox?.width).toBe(heading?.width);
         }
@@ -194,10 +192,9 @@ for (const view of [wide, phone]) {
         await screenshot(tab, `0${["history", "wormholes", "comments", "calendar"].indexOf(kind) + 3}-${kind}`, view.width);
         const box = await strip.boundingBox();
         expect(await strip.getAttribute("data-title")).toBeNull();
-        if (kind === "calendar" || kind === "wormholes") expect(await strip.getAttribute("data-inset")).toBeNull();
         if (kind !== "calendar") {
+          // a band across its column
           const column = await tab.locator(kind === "wormholes" ? ".sp-content" : ".it-sh").boundingBox();
-          if (kind !== "wormholes") expect(await strip.getAttribute("data-inset")).not.toBeNull();
           expect(box?.x).toBe(column?.x);
           expect(box?.width).toBe(column?.width);
         }

@@ -72,7 +72,7 @@ export const calendarItemsEnd = (to: string, dateConfig?: DateContext): string =
  * Whether the calendar query placed an item in the range of a day or week view: events overlap it, tasks are due
  * inside it, and the night after its last day counts, as the server loads it.
  */
-const touches = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean => {
+export const touchesCalendarRange = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean => {
   const from = Date.parse(range.from);
   const to = Date.parse(calendarItemsEnd(range.to, dateConfig));
   const due = item.deadline
@@ -92,7 +92,7 @@ export const mergeCalendarItems = (
   dateConfig?: DateContext,
 ): CalendarRange & { items: CalendarItem[] } => {
   const fresh = new Set(incoming.items.map((item) => item.id));
-  const kept = current.items.filter((item) => !fresh.has(item.id) && !touches(item, incoming, dateConfig));
+  const kept = current.items.filter((item) => !fresh.has(item.id) && !touchesCalendarRange(item, incoming, dateConfig));
   return {
     from: Date.parse(incoming.from) < Date.parse(current.from) ? incoming.from : current.from,
     to: Date.parse(incoming.to) > Date.parse(current.to) ? incoming.to : current.to,
@@ -117,7 +117,7 @@ export const holdCalendarDays = (
   }
   if (from === loaded.from && to === loaded.to) return loaded;
   const held = { from, to };
-  return { ...held, items: loaded.items.filter((item) => touches(item, held, dateConfig)) };
+  return { ...held, items: loaded.items.filter((item) => touchesCalendarRange(item, held, dateConfig)) };
 };
 
 /**

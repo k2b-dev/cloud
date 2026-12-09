@@ -18,8 +18,8 @@ configuration. Existing Grids, Notebooks, and Spaces storage does not move.
 ## Configure Garage
 
 Cloud targets **Garage 2.3.0**. It uses Put/Get/Head/Delete, ListObjectsV2,
-multipart uploads and SigV4 presigned URLs; copies are bounded read/write
-operations through the application. See Garage's
+multipart uploads (including UploadPartCopy) and SigV4 presigned URLs; copies
+run inside Garage with CopyObject and never pass through the application. See Garage's
 [S3 compatibility status](https://garagehq.deuxfleurs.fr/documentation/reference-manual/s3-compatibility/).
 Cloud exposes no ACL, bucket policy, object tagging, versioning or server-side
 encryption options. Garage's compatibility table lists SSE-C, but Cloud does
@@ -35,7 +35,7 @@ Save these settings in the Storage area:
 | Signing region | Garage's configured S3 region; default `garage` |
 | Bucket | Existing private bucket name |
 | Access key ID / Secret access key | Installation-wide Garage key with read/write access to the bucket |
-| Maximum object size (bytes) | Default 33,554,432 (32 MiB), maximum 5 GiB |
+| Maximum object size (bytes) | Default 33,554,432 (32 MiB), maximum 64 GiB |
 
 Gateways now need the installation's `DATABASE_URL`, `APP_SECRET` and
 `REDIS_URL` as well as access to Garage. The production Compose template supplies
@@ -201,13 +201,23 @@ Changing the declaration or metadata alone does not move data.
 
 ## Object size and durability
 
-The default byte limit covers 25 MB documents and 1–5 MB images. Writes buffer
-up to the configured limit before sending data to S3; copies also pass through
-the application process. Allow memory for simultaneous reads, writes, and
-copies, including buffer overhead. Increase the limit only with a matching
-application memory and concurrency budget. Clean up incomplete multipart uploads with Garage’s supported administration
-tools, and back up bucket data with the application's
-Postgres records. A database backup alone cannot restore documents.
+The default byte limit covers 25 MB documents and 1–5 MB images. It is the
+ceiling of every write, copy and read; an app can only lower it for one call.
+If an app needs larger objects, raise the setting. Streamed writes and copies
+use bounded memory (a streamed write holds two parts of 8–64 MiB and one
+chunk, a copy none), but reads that load a whole object into memory use the
+full limit. Increase the limit only with a matching application memory and
+concurrency budget.
+
+Writes larger than one part use S3 multipart uploads. Cloud aborts the uploads
+it starts when a write fails or is cancelled. A process crash can leave an
+incomplete upload: it never becomes a visible object, but its parts use space.
+Remove those with Garage's supported administration tools, for example
+`garage bucket cleanup-incomplete-uploads --older-than 8d <bucket>` on a
+schedule. Keep the age above any resumable-upload window an app documents.
+
+Back up bucket data with the application's Postgres records. A database backup
+alone cannot restore documents.
 
 ## Back up and restore with the database
 

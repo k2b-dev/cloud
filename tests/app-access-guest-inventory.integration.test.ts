@@ -36,18 +36,12 @@ databaseSuite()("guest app-access upgrade inventory", () => {
           (${none}::uuid,${empty}::uuid,'none'),(${fullGrant}::uuid,${full}::uuid,'admin')`;
         await tx`INSERT INTO auth.access(id,group_id,permission) VALUES(${inherited}::uuid,${parent}::uuid,'write')`;
         await tx`INSERT INTO spaces.spaces(id,short_id,name) VALUES(${object}::uuid,${testShortId()},'Inventory space')`;
-        await tx`INSERT INTO grids.bases(id,short_id,name) VALUES(${object}::uuid,${testShortId()},'Inventory base')`;
-        // The same UUID across resource types must still count as two Grids objects.
-        await tx`INSERT INTO grids.custom_apps(id,short_id,base_id,name,draft_definition)
-          VALUES(${object}::uuid,${testShortId()},${object}::uuid,'Inventory app','{}')`;
         await tx`INSERT INTO contacts.books(id,short_id,name) VALUES(${object}::uuid,${testShortId()},'Inventory book')`;
         await tx`INSERT INTO mail.mailboxes(id,short_id,name) VALUES(${object}::uuid,${testShortId()},'Inventory mailbox')`;
         await tx`INSERT INTO pulse.bases(id,short_id,name) VALUES(${object}::uuid,${testShortId()},'Inventory base')`;
         await tx`INSERT INTO venue.venues(id,short_id,name,slug) VALUES(${object}::uuid,${testShortId()},'Inventory venue',${suffix})`;
         for (const access of [read, inherited, none, fullGrant]) {
           await tx`INSERT INTO spaces.space_access VALUES(${object}::uuid,${access}::uuid)`;
-          await tx`INSERT INTO grids.base_access VALUES(${object}::uuid,${access}::uuid)`;
-          await tx`INSERT INTO grids.custom_app_access VALUES(${object}::uuid,${access}::uuid)`;
           await tx`INSERT INTO contacts.book_access VALUES(${object}::uuid,${access}::uuid)`;
           await tx`INSERT INTO mail.mailbox_access VALUES(${object}::uuid,${access}::uuid)`;
           await tx`INSERT INTO mail.mailbox_assigned_access VALUES(${object}::uuid,${access}::uuid)`;
@@ -60,24 +54,17 @@ databaseSuite()("guest app-access upgrade inventory", () => {
             .filter((row) => guests.includes(row.guest_id))
             .map((row) => ({ guest_id: row.guest_id, app: row.app, object_count: Number(row.object_count) }));
         const expected = (id: string) =>
-          ["contacts", "grids", "mail", "pulse", "spaces", "venue"].map((app) => ({
-            guest_id: id,
-            app,
-            object_count: app === "grids" ? 2 : 1,
-          }));
+          ["contacts", "mail", "pulse", "spaces", "venue"].map((app) => ({ guest_id: id, app, object_count: 1 }));
         const rows = await report();
-        expect(rows).toHaveLength(12);
+        expect(rows).toHaveLength(10);
         expect(rows).toEqual(expect.arrayContaining([...expected(direct), ...expected(nested)]));
-        // Leave only assigned-conversation rights for Mail and only custom-app rights for Grids.
+        // Leave only assigned-conversation rights for Mail.
         await tx`DELETE FROM mail.mailbox_access WHERE mailbox_id=${object}::uuid`;
-        await tx`DELETE FROM grids.base_access WHERE base_id=${object}::uuid`;
         const narrower = await report();
-        expect(narrower).toHaveLength(12);
-        expect(narrower).toEqual(
-          expect.arrayContaining([...expected(direct), ...expected(nested)].map((row) => ({ ...row, object_count: 1 }))),
-        );
+        expect(narrower).toHaveLength(10);
+        expect(narrower).toEqual(expect.arrayContaining([...expected(direct), ...expected(nested)]));
         await tx`DELETE FROM auth.user_groups_v2 WHERE user_id=${nested}::uuid`;
-        expect(await report()).toHaveLength(6);
+        expect(await report()).toHaveLength(5);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

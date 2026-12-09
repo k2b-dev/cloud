@@ -38,7 +38,6 @@ Platform administrators read and change these through `/api/grids/admin/settings
 - `grids.max_file_size_mb`: the largest file a record may hold.
 - `grids.query_pool_size`, `grids.query_concurrency`, `grids.query_queue_limit`, `grids.query_queue_timeout_ms`: the
   read-query pool of the SQL console. Changes need a restart of the Grids instances.
-- `grids.workflow_concurrency`: belonged to the old Grids' workflows and has no effect.
 
 ## Command index
 

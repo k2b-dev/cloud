@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import "../../_components/ssr-test-plugin";
+import "../_harness/ssr-test-plugin";
 
 const { default: Automations } = await import("./Automations.island.tsx");
 const { SWITCHER, WERKSTATT_BASE } = await import("../_fixtures/bases");
@@ -43,7 +43,6 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(html).not.toContain("der Vorlage");
     expect(html).toContain("Noch kein Code für Werkstatt");
     expect(html.indexOf("<h1")).toBeLessThan(html.indexOf('data-k2-part="Notice"'));
-    expect(html).toMatch(/data-k2-part="Notice"[^>]*data-inset/);
   });
   test("the sidebar's Seiten hold the Code's pages and Automationen, current; the Code's head stands in the pane", () => {
     const html = render(() =>

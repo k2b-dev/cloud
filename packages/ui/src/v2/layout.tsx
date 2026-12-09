@@ -26,6 +26,7 @@ import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
+import { BarFold } from "./bar-fold-context";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { ActionButton, ButtonPart, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
@@ -35,7 +36,7 @@ import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { MediaMark } from "./media-mark";
-import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
@@ -713,6 +714,15 @@ export type PaneProps = {
    */
   ownHead?: boolean;
   /**
+   * With `ownHead`: that head's deeds (its buttons and its "…") on the phone, at the end of the way back's row, as a
+   * `RecordHead`'s stand there with `headScrolls`: each a symbol without a frame, room for two and "…". The way back's
+   * name ends before them; a deed that `closes` gives way to the way back, and one that `floats` to the floating button.
+   * A deed with a symbol keeps only its symbol, its words stay its name. Give the same deeds the head shows on a
+   * wide screen and leave them out of the head on the phone, so each deed is there once. On a wide screen they are not
+   * there, also with `wideBack`. The server draws them, so nothing moves when the page comes alive.
+   */
+  backActions?: JSX.Element;
+  /**
    * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
    * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
    * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
@@ -889,6 +899,8 @@ export const Pane = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
+  // the deeds of the content's own head at the way back's end (`backActions`), resolved once for the check and the row
+  const backActions = resolveChildren(() => props.backActions);
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
   // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
   const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
@@ -1064,6 +1076,10 @@ export const Pane = (incoming: PaneProps) => {
                   {label()}
                 </span>
               )}
+            </Show>
+            {/* the deeds of the content's own head stand at the row's end on the phone (`backActions`) */}
+            <Show when={backActions()}>
+              <span class="k2-pane-back-end">{backActions()}</span>
             </Show>
           </div>
         )}
@@ -1392,15 +1408,29 @@ export const Bar = (props: BarProps) => {
   createRenderEffect(() =>
     headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : headBlock.quiet() ? "line" : ""),
   );
+  // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
+  let ends: HTMLDivElement | undefined;
+  let ownFold: HTMLSpanElement | undefined;
+  const own = () => (
+    <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+      <BarFold.Provider value={undefined}>
+        <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
+      </BarFold.Provider>
+    </span>
+  );
+  // a closing × of the end sets the "…" right before itself (`Button closes`): "…", then ×
+  const [closes, setCloses] = createSignal(0);
+  const beforeClose = () => {
+    setCloses((count) => count + 1);
+    onCleanup(() => setCloses((count) => count - 1));
+    return own();
+  };
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
-  const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
+  const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded, beforeClose }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
   // a head without an end is measured as one with an empty end: the least of the toolbar in its row (quiet or a
   // selection) and the quiet toolbar's steps, its last ones into a "…" of its own (bar-fold.ts)
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
-  // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
-  let ends: HTMLDivElement | undefined;
-  let ownFold: HTMLSpanElement | undefined;
   // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
   onMount(() => {
     if (!bar) return;
@@ -1458,11 +1488,7 @@ export const Bar = (props: BarProps) => {
       <Show when={folds()}>
         <div ref={ends} class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
           {end()}
-          <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
-            <BarFold.Provider value={undefined}>
-              <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
-            </BarFold.Provider>
-          </span>
+          <Show when={closes() === 0}>{own()}</Show>
         </div>
       </Show>
     </div>

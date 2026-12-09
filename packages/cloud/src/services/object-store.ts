@@ -3,8 +3,18 @@ import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
 import { validateObjectKey as validateKey } from "../_internal/object-store-key";
 import { type ObjectVerifyEntry, type ObjectVerifyOptions, verifyObjects } from "../_internal/object-store-verify";
+import {
+  assertObjectSize,
+  assertWriteSize,
+  copyObjectInStore,
+  ObjectWriteError,
+  writeObjectBytes,
+  writeObjectStream,
+} from "../_internal/object-store-write";
+import { headObject, partSizeFor, S3RequestFailure } from "../_internal/s3-multipart";
 import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId } from "../contracts/storage-buckets";
 import { publicCloudOrigin } from "../shared/app-url";
+import { awaitNetworkOperation } from "./network-transport";
 import { get } from "./settings";
 import { listStorageBuckets } from "./storage-buckets/rows";
 
@@ -14,9 +24,17 @@ export type {
   ObjectVerifyOptions,
   ObjectVerifyResult,
 } from "../_internal/object-store-verify";
+export { ObjectWriteError, type ObjectWriteErrorCode, type ObjectWriteOutcome } from "../_internal/object-store-write";
 export type ObjectVisibility = "private" | "public";
-export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response;
-export type ObjectWriteOptions = { type?: string };
+export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response | ReadableStream<Uint8Array>;
+/**
+ * `maxBytes` lowers the budget of this call below `storage.max_object_bytes`, the operator's ceiling for every path;
+ * it never raises it. Streamed data holds at most one part and one chunk in memory, whatever its size. `signal` reaches
+ * the source and the store.
+ */
+export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };
+export type ObjectReadOptions = { signal?: AbortSignal; maxBytes?: number };
+export type ObjectCopyOptions = { signal?: AbortSignal; maxBytes?: number };
 export type ObjectPresignOptions = { method?: "GET" | "HEAD" | "DELETE"; expiresIn?: number };
 export type ObjectListOptions = {
   prefix?: string;
@@ -33,69 +51,67 @@ export interface ObjectStoreFile {
   write(data: ObjectWriteData, options?: ObjectWriteOptions): Promise<number>;
   text(): Promise<string>;
   bytes(): Promise<Uint8Array>;
-  stream(): ReadableStream<Uint8Array>;
+  stream(options?: ObjectReadOptions): ReadableStream<Uint8Array>;
   exists(): Promise<boolean>;
   delete(): Promise<void>;
-  copy(destinationKey: string): Promise<number>;
+  copy(destinationKey: string, options?: ObjectCopyOptions): Promise<number>;
   presign(options?: ObjectPresignOptions): Promise<string>;
   readonly url: Promise<string>;
 }
 
-const assertSize = (size: number, limit: number): void => {
-  if (!Number.isSafeInteger(size) || size < 0 || size > limit) throw new RangeError(`Object exceeds the ${limit}-byte limit.`);
+/** `text()` and `bytes()` hold the whole object in memory, so they read at most this much whatever the operator allows. */
+export const MAX_IN_MEMORY_OBJECT_BYTES = 256 * 1024 ** 2;
+
+/** A call may lower the operator's budget, never raise it. */
+const callBudget = (requested: number | undefined, limit: number): number => {
+  if (requested === undefined) return limit;
+  if (!Number.isSafeInteger(requested) || requested < 1) throw new RangeError("maxBytes must be a positive whole number of bytes.");
+  return Math.min(requested, limit);
 };
 
-/** Pull one chunk at a time, propagate cancellation, and reject before buffering past the budget. */
-const boundedStream = (source: ReadableStream<Uint8Array>, limit: number): ReadableStream<Uint8Array> => {
-  const reader = source.getReader();
+/** Pull one chunk at a time, propagate cancellation and the caller's signal, and reject past the budget. */
+const boundedStream = (
+  source: () => Promise<ReadableStream<Uint8Array>>,
+  limit: () => Promise<number>,
+  signal?: AbortSignal,
+): ReadableStream<Uint8Array> => {
+  let opened: Promise<{ reader: ReadableStreamDefaultReader<Uint8Array>; limit: number }> | undefined;
+  const open = () =>
+    (opened ??= (async () => {
+      signal?.throwIfAborted();
+      const budget = await limit();
+      return { reader: (await source()).getReader(), limit: budget };
+    })());
   let size = 0;
+  const close = async (reason: unknown) => {
+    const current = await opened?.catch(() => undefined);
+    if (!current) return;
+    await current.reader.cancel(reason).catch(() => {});
+    current.reader.releaseLock();
+  };
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
         try {
-          const next = await reader.read();
+          const current = signal ? await awaitNetworkOperation(open(), signal) : await open();
+          const next = signal ? await awaitNetworkOperation(current.reader.read(), signal) : await current.reader.read();
           if (next.done) {
-            reader.releaseLock();
+            current.reader.releaseLock();
             controller.close();
             return;
           }
           size += next.value.byteLength;
-          assertSize(size, limit);
+          assertObjectSize(size, current.limit);
           controller.enqueue(next.value);
         } catch (error) {
-          await reader.cancel(error).catch(() => {});
-          reader.releaseLock();
+          await close(error);
           controller.error(error);
         }
       },
-      async cancel(reason) {
-        try {
-          await reader.cancel(reason);
-        } finally {
-          reader.releaseLock();
-        }
-      },
+      cancel: close,
     },
     { highWaterMark: 0 },
   );
-};
-
-const uploadData = async (data: ObjectWriteData, limit: number): Promise<string | ArrayBuffer | Uint8Array<ArrayBufferLike>> => {
-  if (typeof data === "string") {
-    assertSize(Buffer.byteLength(data), limit);
-    return data;
-  }
-  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
-    assertSize(data.byteLength, limit);
-    return ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data;
-  }
-  if (data instanceof Blob || data instanceof Request || data instanceof Response) {
-    if (data instanceof Blob) assertSize(await data.size, limit);
-    const stream = data instanceof Blob ? data.stream() : data.body;
-    if (!stream) return new Uint8Array();
-    return new Response(boundedStream(stream, limit)).bytes();
-  }
-  throw new TypeError("Unsupported object data.");
 };
 
 const file = (
@@ -107,38 +123,15 @@ const file = (
   const prefix = objectStoreArea(visibility);
   validateKey(key, prefix);
   const path = prefix + key;
-  const stream = () => {
-    let reader: Promise<ReadableStreamDefaultReader<Uint8Array>> | undefined;
-    const source = () => (reader ??= backend().then(({ client, limit }) => boundedStream(client.file(path).stream(), limit).getReader()));
-    return new ReadableStream<Uint8Array>(
-      {
-        async pull(controller) {
-          try {
-            const current = await source();
-            const next = await current.read();
-            if (next.done) {
-              current.releaseLock();
-              controller.close();
-            } else controller.enqueue(next.value);
-          } catch (error) {
-            void reader?.then(
-              (current) => current.releaseLock(),
-              () => {},
-            );
-            controller.error(error);
-          }
-        },
-        async cancel(reason) {
-          if (!reader) return;
-          const current = await reader;
-          try {
-            await current.cancel(reason);
-          } finally {
-            current.releaseLock();
-          }
-        },
-      },
-      { highWaterMark: 0 },
+  const stream = (options: ObjectReadOptions = {}) => {
+    const backendOnce = (() => {
+      let pending: ReturnType<typeof backend> | undefined;
+      return () => (pending ??= backend());
+    })();
+    return boundedStream(
+      async () => (await backendOnce()).client.file(path).stream(),
+      async () => callBudget(options.maxBytes, (await backendOnce()).limit),
+      options.signal,
     );
   };
   return Object.freeze({
@@ -150,18 +143,48 @@ const file = (
       return (await backend()).client.stat(path);
     },
     async write(data: ObjectWriteData, options: ObjectWriteOptions = {}) {
-      const { client, limit } = await backend();
-      const content = await uploadData(data, limit);
+      options.signal?.throwIfAborted();
+      const { config, limit } = await backend();
+      const maxBytes = callBudget(options.maxBytes, limit);
       const inheritedType =
         data instanceof Blob
           ? data.type
           : data instanceof Request || data instanceof Response
             ? data.headers.get("content-type")
             : undefined;
-      return client.file(path).write(content, { type: options.type ?? (inheritedType || undefined) });
+      const target = { type: options.type ?? (inheritedType || undefined), signal: options.signal };
+      if (typeof data === "string" || data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+        const view = typeof data === "string" ? new TextEncoder().encode(data) : ArrayBuffer.isView(data) ? data : new Uint8Array(data);
+        assertWriteSize(view.byteLength, maxBytes);
+        // fetch cannot send shared memory; copy only that case.
+        const bytes =
+          view.buffer instanceof ArrayBuffer
+            ? new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
+            : new Uint8Array(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+        if (bytes.byteLength <= partSizeFor(maxBytes)) return writeObjectBytes(config, path, bytes, target);
+        const whole = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        });
+        return writeObjectStream(config, path, whole, { ...target, maxBytes });
+      }
+      if (data instanceof Blob) assertWriteSize(data.size, maxBytes);
+      const source =
+        data instanceof Blob
+          ? data.stream()
+          : data instanceof Request || data instanceof Response
+            ? data.body
+            : data instanceof ReadableStream
+              ? data
+              : undefined;
+      if (source === undefined) throw new TypeError("Unsupported object data.");
+      if (source === null) return writeObjectBytes(config, path, new Uint8Array(), target);
+      return writeObjectStream(config, path, source, { ...target, maxBytes });
     },
-    text: () => new Response(stream()).text(),
-    bytes: () => new Response(stream()).bytes(),
+    text: () => new Response(stream({ maxBytes: MAX_IN_MEMORY_OBJECT_BYTES })).text(),
+    bytes: () => new Response(stream({ maxBytes: MAX_IN_MEMORY_OBJECT_BYTES })).bytes(),
     stream,
     async exists() {
       return (await backend()).client.file(path).exists();
@@ -169,13 +192,20 @@ const file = (
     async delete() {
       return (await backend()).client.file(path).delete();
     },
-    async copy(destinationKey: string) {
+    async copy(destinationKey: string, options: ObjectCopyOptions = {}) {
       validateKey(destinationKey, prefix);
-      const { client, limit } = await backend();
-      const metadata = await client.stat(path);
-      assertSize(metadata.size, limit);
-      const content = await new Response(boundedStream(client.file(path).stream(), limit)).bytes();
-      return client.file(prefix + destinationKey).write(content, { type: metadata.type });
+      options.signal?.throwIfAborted();
+      const { config, limit } = await backend();
+      const maxBytes = callBudget(options.maxBytes, limit);
+      const signal = options.signal ?? new AbortController().signal;
+      const source = await headObject(config, path, signal).catch((error: unknown) => {
+        throw error instanceof S3RequestFailure
+          ? new ObjectWriteError("not_written", signal.aborted ? "storage_write_aborted" : "storage_write_failed", { cause: error })
+          : error;
+      });
+      if (!source) throw Object.assign(new Error("Object store copy source does not exist."), { code: "NoSuchKey" });
+      assertWriteSize(source.size, maxBytes);
+      return copyObjectInStore(config, path, prefix + destinationKey, source, { signal: options.signal });
     },
     presign(options: ObjectPresignOptions = {}) {
       if (visibility !== "private") throw new Error("Use url for public objects.");

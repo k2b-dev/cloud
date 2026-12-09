@@ -1692,11 +1692,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       {/* A failed page keeps the loaded rows and says so with Retry. */}
                       <Show when={backlinksLoaded() && backlinksFailed()}>
                         <div class="nb-notice-frame">
-                          <Notice
-                            inset
-                            tone="bad"
-                            actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreBacklinks() }]}
-                          >
+                          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreBacklinks() }]}>
                             {t().backlinksLoadShort}
                           </Notice>
                         </div>
