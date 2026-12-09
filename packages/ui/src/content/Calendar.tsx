@@ -52,6 +52,7 @@ import { CalendarDayOverflow, CalendarOverflowList } from "./calendar-overflow";
 import { afterPointerRelease, calendarDayIndexAtPoint, calendarMinuteAtPoint, startCalendarPointerSession } from "./calendar-pointer";
 import {
   type CalendarOwner,
+  dropEntry,
   EventChip,
   eventHref,
   followCalendarHref,
@@ -315,6 +316,12 @@ export type CalendarProps<V extends string = never> = {
   /** Pointer gesture used for activation. Keyboard activation is always immediate. */
   eventActivation?: "single" | "double";
   onEventDrop?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
+  /**
+   * A drag of an entry with Alt (Option on a Mac) held when it is let go: the entry stays, and the calendar asks for a
+   * copy at `next` instead of calling `onEventDrop`. While Alt is held the entry keeps its place and the drag shows the
+   * copy. Needs `onEventDrop`, which starts the drag.
+   */
+  onEventCopy?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onEventResize?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onSlotActivate?: (slot: CalendarEventTimeChange) => void;
   /**
@@ -389,6 +396,8 @@ export type CalendarDayBadge = {
 type CalendarPreview = CalendarEventTimeChange & {
   id: string;
   title?: string;
+  /** Alt is held: the drop copies the entry, which keeps its place (#922). */
+  copy?: boolean;
 };
 
 type TimedEventLayout = {
@@ -1215,6 +1224,7 @@ const MonthPickerView = (props: {
     cancelInteraction?.();
     cancelInteraction = startCalendarPointerSession({
       event: pointerEvent,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const day = dayAtPoint(clientX, clientY);
         return day ? { id: event.id, ...moveEventToDay(event, day, dateConfig()) } : null;
@@ -1224,10 +1234,13 @@ const MonthPickerView = (props: {
         suppressSlotClickUntil = performance.now() + 400;
         setMovingEventId(event.id);
       },
-      onPreview: setMovePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => {
+        setMovingEventId(copy ? "" : event.id);
+        setMovePreview({ ...next, copy });
+      },
+      onCommit: (next, copy) => {
         clearMove();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearMove,
     });
@@ -1236,6 +1249,7 @@ const MonthPickerView = (props: {
   return (
     <div
       class="k2b-calendar-month"
+      data-copying={movePreview()?.copy ? "" : undefined}
       // The mobile month is a bounded picker: finger-sized weeks that keep the selected day's agenda close below.
       style={{ "grid-template-rows": `auto repeat(${weeks().length}, ${props.compact ? "minmax(2.75rem, auto)" : "minmax(5rem, 1fr)"})` }}
     >
@@ -2460,6 +2474,7 @@ const MonthView = (props: {
       event: pointerEvent,
       scrollContainer: continuous() ? scroller : undefined,
       armAutoScroll: true,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const key = dayKeyAtPoint(clientX, clientY);
         if (!key) return null;
@@ -2473,13 +2488,16 @@ const MonthView = (props: {
         closePopover(false);
         setMovingEventId(event.id);
       },
-      onPreview: setMovePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => {
+        setMovingEventId(copy ? "" : event.id);
+        setMovePreview({ ...next, copy });
+      },
+      onCommit: (next, copy) => {
         // The click that ends a long move, such as one that scrolled the view, must not open the entry.
         markDragged();
         suppressClickUntil = performance.now() + 400;
         clearMove();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearMove,
     });
@@ -2820,6 +2838,7 @@ const MonthView = (props: {
   const grid = () => (
     <div
       class="k2b-calendar-month"
+      data-copying={movePreview()?.copy ? "" : undefined}
       role="grid"
       aria-label={formatMonth(props.date, dateConfig())}
       aria-multiselectable="true"
@@ -2849,6 +2868,7 @@ const MonthView = (props: {
       <div
         ref={scroller}
         class="k2b-calendar-month"
+        data-copying={movePreview()?.copy ? "" : undefined}
         role="grid"
         aria-label={formatMonth(parseKey(focusMonthKey()), dateConfig())}
         aria-multiselectable="true"
@@ -3080,6 +3100,11 @@ const TimeGridView = (props: {
     cancelInteraction?.();
     cancelInteraction = startCalendarPointerSession(options);
   };
+  /** A move with Alt copies: the entry keeps its place while the preview shows the copy. */
+  const previewMove = (event: NormalizedEvent, next: CalendarPreview, copy: boolean) => {
+    setMovingEventId(copy ? "" : event.id);
+    setTimePreview({ ...next, copy });
+  };
   const startTimedMove = (pointerEvent: PointerEvent, event: NormalizedEvent, markDragged: () => void) => {
     if (!props.owner.onEventDrop) return;
     const pointerStart = timeAtPoint(pointerEvent.clientX, pointerEvent.clientY) ?? event.sourceStartDate;
@@ -3091,6 +3116,7 @@ const TimeGridView = (props: {
     beginInteraction({
       event: pointerEvent,
       scrollContainer,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const pointer = timeAtPoint(clientX, clientY);
         if (!pointer) return null;
@@ -3102,10 +3128,10 @@ const TimeGridView = (props: {
         suppressSlotClickUntil = performance.now() + 400;
         setMovingEventId(event.id);
       },
-      onPreview: setTimePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => previewMove(event, next, copy),
+      onCommit: (next, copy) => {
         clearInteraction();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearInteraction,
     });
@@ -3114,6 +3140,7 @@ const TimeGridView = (props: {
     if (!props.owner.onEventDrop) return;
     beginInteraction({
       event: pointerEvent,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const day = dayAtPoint(clientX, clientY);
         return day ? { id: event.id, title: event.title, ...moveEventTo(event, startOfDay(day, dateConfig()), true, dateConfig()) } : null;
@@ -3123,10 +3150,10 @@ const TimeGridView = (props: {
         suppressSlotClickUntil = performance.now() + 400;
         setMovingEventId(event.id);
       },
-      onPreview: setTimePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => previewMove(event, next, copy),
+      onCommit: (next, copy) => {
         clearInteraction();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearInteraction,
     });
@@ -3242,7 +3269,7 @@ const TimeGridView = (props: {
     });
   });
   return (
-    <div class="k2b-calendar-time-grid" data-view={isDayView() ? "day" : "week"}>
+    <div class="k2b-calendar-time-grid" data-view={isDayView() ? "day" : "week"} data-copying={timePreview()?.copy ? "" : undefined}>
       <div
         ref={daysRow}
         class="k2b-calendar-time-grid__days"
@@ -3419,8 +3446,10 @@ const TimeGridView = (props: {
                           style={{ top: `${layout.top}%`, height: `${layout.height}%` }}
                         >
                           <div class="k2b-calendar-preview__content">
-                            <Show when={event.title}>
-                              <div class="k2b-calendar-preview__title">{event.title}</div>
+                            <Show when={event.title || timePreview()?.copy}>
+                              <div class="k2b-calendar-preview__title">
+                                {timePreview()?.copy ? `${calendarMessages().calendarCopy} · ${event.title}` : event.title}
+                              </div>
                             </Show>
                             <div class="k2b-calendar-preview__label">
                               {formatTime(event.startDate, dateConfig())} - {formatTime(event.endDate, dateConfig())}

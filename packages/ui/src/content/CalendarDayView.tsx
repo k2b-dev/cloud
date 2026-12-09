@@ -545,7 +545,12 @@ export const CalendarDayView = (props: TimeViewProps) => {
   };
 
   return (
-    <div class="k2b-calendar-days" data-view="day" data-dragging={view.dragging() || undefined}>
+    <div
+      class="k2b-calendar-days"
+      data-view="day"
+      data-dragging={view.dragging() || undefined}
+      data-copying={view.copying() ? "" : undefined}
+    >
       <div
         ref={scroller}
         class="k2b-calendar-days__scroll k2b-detail-trail"
