@@ -1325,7 +1325,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     try {
       const fixture = () =>
         page.evaluate(() => ({ moves: (window as unknown as Fixture).moves, copies: (window as unknown as Fixture).copies }));
-      const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" });
+      const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" }).first();
       const hour = await page.locator('[data-calendar-body="2026-10-09"]').evaluate((body) => {
         const lines = body.closest("[data-calendar-group]")!.querySelectorAll<HTMLElement>(".k2b-calendar-days__hour");
         return lines[1]!.getBoundingClientRect().top - lines[0]!.getBoundingClientRect().top;
