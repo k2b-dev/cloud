@@ -229,4 +229,36 @@ suiteFor(
       binding.mockRestore();
     }
   });
+
+  test("a reader who does not manage the group sees through which group each person belongs", async () => {
+    await seed(1);
+    // ada belongs to staff through team-00 but manages nothing; eve has no place in the directory at all
+    for (const reader of ["ada", "eve"]) {
+      const user = buildProjectedUser({ id: uid, uid: reader, provider: "ipa", profile: "user" });
+      const auth = spyOn(session, "authenticateRequest").mockResolvedValue({
+        user,
+        data: { userId: user.id, sid: "web", authEpoch: 0, expiresAt: "2099-01-01T00:00:00Z", kind: "web" },
+      });
+      const binding = spyOn(accountSource, "externalIdOf").mockResolvedValue({
+        ok: true,
+        data: { owned: true, generation: 42, externalId: `u-${reader}`, usable: true, profile: "user" },
+      });
+      try {
+        const overview = await call("GET", "/g-staff/overview");
+        expect(overview.status).toBe(200);
+        expect(await overview.json()).toMatchObject({
+          canManage: false,
+          members: { all: 1, direct: 0, first: [{ handle: "ada", via: { externalId: "g-team-00", handle: "team-00" } }] },
+        });
+        const members = await call("GET", "/g-staff/members");
+        expect(members.status).toBe(200);
+        expect(((await members.json()) as { users: unknown[] }).users).toEqual([
+          expect.objectContaining({ handle: "ada", via: { externalId: "g-team-00", handle: "team-00" } }),
+        ]);
+      } finally {
+        auth.mockRestore();
+        binding.mockRestore();
+      }
+    }
+  });
 });
