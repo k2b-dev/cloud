@@ -565,6 +565,33 @@ export default function Calendar(props: CalendarProps) {
       updateSubmitting = false;
     }
   };
+  /**
+   * A drag with Alt (Option) copies an entry (#922): the copy is a new item with the entry's fields at the drop, made
+   * through the same create as the create dialog. A deadline lands as a move would place it. A copy of a recurring
+   * entry is one entry, without the series. The entry itself stays; the copy shows with the refresh.
+   */
+  let copySubmitting = false;
+  const copyEntry = async (event: CalendarEvent, next: CalendarEventTimeChange) => {
+    if (copySubmitting) return;
+    copySubmitting = true;
+    try {
+      const item = await loadSeriesItem(event.data?.spaceItemId ?? event.id);
+      const data = createPayloadFromItem(
+        item,
+        item.deadline && !item.startsAt
+          ? { deadline: movedDeadline(item.deadline, next), recurrence: null }
+          : { startsAt: next.start.toISOString(), endsAt: next.end.toISOString(), allDay: next.allDay ?? false, recurrence: null },
+      );
+      const res = await apiClient[":id"].items.$post({ param: { id: props.spaceId }, json: normalizeCreatePayload(data) });
+      if (!res.ok) throw new Error(await readResponseError(res, t.entryCopyFailed));
+      toast(t.entryCopied({ item: item.title }), { status: "ok" });
+      reconcileAfterWrite();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), { status: "bad" });
+    } finally {
+      copySubmitting = false;
+    }
+  };
   /** Status and tags a new item takes from the filter, so it shows in the calendar it was created in. */
   const filterDefaults = () => ({
     tagIds: props.filter.tagIds,
@@ -854,6 +881,7 @@ export default function Calendar(props: CalendarProps) {
           onEventActivate={selectEvent}
           onEventDrop={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
           onEventResize={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
+          onEventCopy={props.canWrite ? (event, next) => void copyEntry(event, next) : undefined}
           onSlotActivate={
             props.canWrite && !creatingEvent() && (props.view === "day" || props.view === "week")
               ? (slot) => void createEventFromSlot(slot)

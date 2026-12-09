@@ -335,8 +335,17 @@ beforeAll(async () => {
         return Response.json(body);
       }
       const item = /^\/api\/spaces\/Space1\/items\/(\w+)$/.exec(url.pathname);
-      if (item && request.method === "GET")
-        return Response.json({ ...trayTask(item[1]!, item[1]!), claim: claimedNow.has(item[1]!) ? claimOf("Jonas Weber") : null });
+      if (item && request.method === "GET") {
+        // An entry the calendar shows reads back with its own fields, as a copy of it needs them.
+        const shown = data?.items.find((entry) => entry.id === item[1]);
+        return Response.json({
+          ...trayTask(item[1]!, shown?.title ?? item[1]!),
+          ...(shown
+            ? { startsAt: shown.startsAt, endsAt: shown.endsAt, allDay: shown.allDay, deadline: shown.deadline, location: shown.location }
+            : {}),
+          claim: claimedNow.has(item[1]!) ? claimOf("Jonas Weber") : null,
+        });
+      }
       if (request.method !== "GET" && url.pathname.startsWith("/api/spaces/Space1/items")) {
         const body = request.headers.get("content-type")?.includes("json") ? await request.json() : null;
         writes.push({ method: request.method, path: url.pathname, body });
@@ -1304,6 +1313,33 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await page.context().close();
     }
   }, 20_000);
+
+  test(`[${calendarDaysGroups.copy}] an entry dragged with Alt is copied with its fields to the drop, and stays where it was`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const before = await box(page, call);
+      const hour = await hourHeight(page);
+      await page.keyboard.down("Alt");
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      await page.keyboard.up("Alt");
+      const created = await eventually(() => writes.find((write) => write.method === "POST" && write.path === "/api/spaces/Space1/items"));
+      expect(created.body).toMatchObject({
+        title: "Lieferantencall Spedition Nord",
+        columnId: "Col001",
+        location: "Telefon",
+        startsAt: at("10-09", "11:30"),
+        endsAt: at("10-09", "12:15"),
+        allDay: false,
+      });
+      expect(writes.filter((write) => write.method === "PATCH")).toEqual([]);
+      await page.locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord kopiert" }).waitFor();
+      expect(await box(page, call)).toEqual(before);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
 
   test(`[${calendarDaysGroups.taskPlanning}] a task planned from the row below leaves it, and keeps its deadline when its slot moves`, async () => {
     const page = await open(desktop);

@@ -58,6 +58,7 @@ window.loads = [];
 window.slots = [];
 window.drops = [];
 window.moves = [];
+window.copies = [];
 window.checks = [];
 window.visible = [];
 window.hiddenVisible = [];
@@ -107,7 +108,10 @@ window.dispose = render(
       onEventActivate: () => {},
       onEventCheck: (event, checked) => { window.checks.push([event.id, checked]); },
       ...(options.movable
-        ? { onEventDrop: (event, change) => { window.moves.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); } }
+        ? {
+            onEventDrop: (event, change) => { window.moves.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); },
+            onEventCopy: (event, change) => { window.copies.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); },
+          }
         : {}),
       onVisibleDateChange: (date) => window.visible.push(dateKey.format(date)),
       controller: (value) => (window.controller = value),
@@ -185,6 +189,7 @@ type Fixture = {
   slots: string[][];
   drops: string[][];
   moves: [string, string, string, boolean][];
+  copies: [string, string, string, boolean][];
   checks: [string, boolean][];
   visible: string[];
   hiddenVisible: string[];
@@ -1299,6 +1304,62 @@ describe(`Calendar day and week views in ${browserName}`, () => {
         ["trip", "2026-10-09T22:00:00.000Z", "2026-10-10T22:00:00.000Z", true],
       ]);
       expect(await page.locator(".k2b-calendar-days__all-day[data-drop]").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  // #922: Alt (Option) held when the entry is let go copies it; the entry keeps its place while the ghost shows the copy.
+  test("the day view copies an entry dragged with Alt, an hour or a day away, and leaves the entry where it is", async () => {
+    const page = await open(
+      { viewport: { width: 1280, height: 2400 } },
+      {
+        movable: true,
+        events: [
+          { id: "trip", title: "Trip", start: "2026-10-09", end: "2026-10-10", allDay: true, colorHex: "#22c55e" },
+          { id: "call", title: "Supplier call", start: "2026-10-09T09:00:00+02:00", end: "2026-10-09T10:00:00+02:00", colorHex: "#0ea5e9" },
+          { id: "market", title: "Market", start: "2026-10-10T09:00:00+02:00", end: "2026-10-10T10:00:00+02:00", colorHex: "#0ea5e9" },
+        ],
+      },
+    );
+    try {
+      const fixture = () =>
+        page.evaluate(() => ({ moves: (window as unknown as Fixture).moves, copies: (window as unknown as Fixture).copies }));
+      const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" }).first();
+      const hour = await page.locator('[data-calendar-body="2026-10-09"]').evaluate((body) => {
+        const lines = body.closest("[data-calendar-group]")!.querySelectorAll<HTMLElement>(".k2b-calendar-days__hour");
+        return lines[1]!.getBoundingClientRect().top - lines[0]!.getBoundingClientRect().top;
+      });
+      const box = (await call.boundingBox())!;
+      await page.mouse.move(box.x + 20, box.y + box.height / 2);
+      await page.keyboard.down("Alt");
+      await page.mouse.down();
+      await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour / 2, { steps: 4 });
+      await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour, { steps: 4 });
+      await page.locator(".k2b-calendar-days[data-copying]").waitFor();
+      expect(await page.locator(".k2b-calendar-ghost__time").textContent()).toStartWith("Copy · ");
+      expect(await call.getAttribute("data-moving")).toBeNull();
+      await page.mouse.up();
+      await page.keyboard.up("Alt");
+      await settled(page);
+      expect(await fixture()).toEqual({ moves: [], copies: [["call", "2026-10-09T08:00:00.000Z", "2026-10-09T09:00:00.000Z", false]] });
+      expect(await page.locator(".k2b-calendar-days[data-copying]").count()).toBe(0);
+
+      const chip = (await page
+        .locator('[data-calendar-keys="2026-10-09"] .k2b-calendar-days__all-day [data-calendar-event]')
+        .boundingBox())!;
+      const saturday = (await page
+        .locator('[data-calendar-group][data-calendar-keys="2026-10-10"] .k2b-calendar-days__all-day')
+        .boundingBox())!;
+      await page.mouse.move(chip.x + 10, chip.y + chip.height / 2);
+      await page.keyboard.down("Alt");
+      await page.mouse.down();
+      await page.mouse.move(saturday.x + saturday.width / 2, saturday.y + saturday.height / 2, { steps: 8 });
+      await page.locator('[data-calendar-keys="2026-10-10"] .k2b-calendar-days__all-day[data-drop]').waitFor();
+      await page.mouse.up();
+      await page.keyboard.up("Alt");
+      expect((await fixture()).copies.at(-1)).toEqual(["trip", "2026-10-09T22:00:00.000Z", "2026-10-10T22:00:00.000Z", true]);
+      expect((await fixture()).moves).toEqual([]);
     } finally {
       await page.close();
     }

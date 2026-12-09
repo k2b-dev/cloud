@@ -43,6 +43,7 @@ import { afterPointerRelease, CALENDAR_SNAP_MINUTES, startCalendarPointerSession
 import {
   type CalendarOwner,
   type CalendarStop,
+  dropEntry,
   EventChip,
   eventHref,
   type NormalizedEvent,
@@ -309,6 +310,8 @@ export const createTimeView = (props: TimeViewProps) => {
   /** The days an all-day entry would cover where the pointer is while it moves. */
   const [allDayDrop, setAllDayDrop] = createSignal<{ first: string; last: string } | null>(null);
   const [dragging, setDragging] = createSignal<"" | "move" | "start" | "end" | "draw" | "external">("");
+  /** A move that would copy (#922): Alt is held, so the entry keeps its place. */
+  const [copying, setCopying] = createSignal(false);
   const [nightOverrides, setNightOverrides] = createSignal<Record<string, boolean>>({});
   const [quick, setQuick] = createSignal<QuickCreate | null>(null);
 
@@ -424,6 +427,12 @@ export const createTimeView = (props: TimeViewProps) => {
     setAllDayDrop(null);
     setMovingId("");
     setDragging("");
+    setCopying(false);
+  };
+  /** A move with Alt copies: the entry stays where it is while the drag shows where the copy would go. */
+  const followCopy = (event: CalendarEvent, copy: boolean) => {
+    setCopying(copy);
+    setMovingId(copy ? "" : event.id);
   };
 
   const startMove = (pointerEvent: PointerEvent, event: CalendarEvent, key: string, start: number, end: number, scroller?: HTMLElement) => {
@@ -439,6 +448,7 @@ export const createTimeView = (props: TimeViewProps) => {
     cancelGesture = startCalendarPointerSession({
       event: pointerEvent,
       scrollContainer: scroller,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const hit = bodyAt(clientX, clientY);
         if (!hit) return null;
@@ -454,13 +464,16 @@ export const createTimeView = (props: TimeViewProps) => {
         setDragging("move");
         setSelection(null);
       },
-      onPreview: (next) => {
-        const clash = marker ? null : overlapAt(next.key, next.start, next.end, event.id);
+      onPreview: (next, copy) => {
+        followCopy(event, copy);
+        // A copy lands beside the entry, which stays, so the entry counts as something it may overlap.
+        const clash = marker ? null : overlapAt(next.key, next.start, next.end, copy ? "" : event.id);
         const fit = marker ? null : fitAt(next.key, next.start + (next.end - next.start) / 2, next.end - next.start, next);
         setGapHit(fit ? { key: next.key, start: fit.gap.start, fits: fit.fits, text: fit.text } : null);
-        const time = marker
+        const when = marker
           ? messages().calendarDue({ time: clock(next.start) })
           : `${clock(next.start)}–${clock(next.end)} · ${duration(next.end - next.start)}`;
+        const time = copy ? `${messages().calendarCopy} · ${when}` : when;
         setGhost({
           key: next.key,
           start: next.start,
@@ -472,7 +485,7 @@ export const createTimeView = (props: TimeViewProps) => {
           fit: fit ? { fits: fit.fits, text: fit.text } : undefined,
         });
       },
-      onCommit: (next) => {
+      onCommit: (next, copy) => {
         endGesture();
         swallowNextClick();
         if (next.key === key && next.start === start && next.end === end) return;
@@ -485,7 +498,7 @@ export const createTimeView = (props: TimeViewProps) => {
             ? new Date(startDate.getTime() + source.end.getTime() - source.start.getTime())
             : slot(next.key, next.start, next.end).end;
         if (source && source.start.getTime() === startDate.getTime() && source.end.getTime() === endDate.getTime()) return;
-        props.owner.onEventDrop?.(event, { start: startDate, end: endDate, allDay: false });
+        dropEntry(props.owner, event, { start: startDate, end: endDate, allDay: false }, copy);
       },
       onCancel: endGesture,
     });
@@ -511,23 +524,32 @@ export const createTimeView = (props: TimeViewProps) => {
       event: pointerEvent,
       scrollContainer: scroller,
       armAutoScroll: true,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: keyAt,
       onActivate: () => {
         setMovingId(event.id);
         setDragging("move");
         setSelection(null);
       },
-      onPreview: (key) => setAllDayDrop({ first: addDayKeys(span.firstKey, shiftTo(key)), last: addDayKeys(span.lastKey, shiftTo(key)) }),
-      onCommit: (key) => {
+      onPreview: (key, copy) => {
+        followCopy(event, copy);
+        setAllDayDrop({ first: addDayKeys(span.firstKey, shiftTo(key)), last: addDayKeys(span.lastKey, shiftTo(key)) });
+      },
+      onCommit: (key, copy) => {
         endGesture();
         swallowNextClick();
         const shift = shiftTo(key);
         if (shift === 0) return;
-        props.owner.onEventDrop?.(event, {
-          start: calendar.addDays(source.start, shift, dateConfig()),
-          end: calendar.addDays(source.end, shift, dateConfig()),
-          allDay: true,
-        });
+        dropEntry(
+          props.owner,
+          event,
+          {
+            start: calendar.addDays(source.start, shift, dateConfig()),
+            end: calendar.addDays(source.end, shift, dateConfig()),
+            allDay: true,
+          },
+          copy,
+        );
       },
       onCancel: endGesture,
     });
@@ -885,6 +907,7 @@ export const createTimeView = (props: TimeViewProps) => {
     movingId,
     allDayDrop,
     dragging,
+    copying,
     nightOpen,
     setNight,
     quick,
