@@ -14412,19 +14412,19 @@
   .k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
     height: var(--k2-h-tabs);
   }
-  /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way */
-  /* one primitive: Pane.Split puts a seam after every pane */
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band):last-child,
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-list:last-child > .k2-row:last-child,
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
+  /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way in
+     every pane but the last. Asked as the pane's own place, not as `:has(+ .k2-seam:not(:last-child))`: WebKit asks a
+     `:has()` that counts places again whenever any element of the page gets children (#5652) */
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band):last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-list:last-child > .k2-row:last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
     border-bottom: 0;
   }
   /* the foot that stands fixed at the window's bottom here (`Pane footFixed`, below) is out of the column:
      the form's last part is the column's last, and its line gives way to the seam as well */
-  /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui
     .k2-split
-    > .k2-pane:has(+ .k2-seam:not(:last-child)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
+    > .k2-pane:not(:nth-last-child(1 of .k2-pane)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
     > .k2-scroll
     > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
     border-bottom: 0;
@@ -14432,8 +14432,7 @@
   /* a large table ends with a line of its own: it gives way through the one scroller, not through each of its cells */
   /* (a table with a phone form ends with that form, which stays hidden while the large table still shows; the last
      but phone forms: what follows in the pane is the app's, and an empty island there counts as nothing) */
-  /* one primitive: Pane.Split puts a seam after every pane */
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
     --k2-table-end: 0;
   }
   /* Safe by default: every control of a head stays on the phone. Only the main action that the floating button
