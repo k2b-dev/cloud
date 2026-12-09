@@ -214,7 +214,7 @@ function fixture(ipa = false) {
 }
 beforeEach(() => {
   // Human callers own no machine storage here; the lookup would otherwise reach the database.
-  spyOn(machineAccessModule, "storageCandidates").mockResolvedValue([]);
+  spyOn(machineAccessModule, "storageCandidates").mockResolvedValue({ rows: [], s3: new Set() });
   provisions = 0;
   readerActivity.mockClear();
   storedRefs.clear();

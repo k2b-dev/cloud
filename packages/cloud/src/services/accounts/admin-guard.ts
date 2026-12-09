@@ -1,5 +1,6 @@
 import type { SQL, SQLQuery } from "bun";
 import type { MutationResult } from "../../contracts/shared";
+import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { readAppApprovalConfig } from "../app-approval-config";
 import { type AuditActor, type AuditTarget, audit } from "../audit";
@@ -172,7 +173,7 @@ export const withAccountAdminTransaction = async <T>(
   directoryMail?: string | null,
 ): Promise<T> => {
   try {
-    return await db.begin(async (tx) => {
+    const result = await db.begin(async (tx) => {
       // Preserve FK key-share reads while device mutations hold their device rows.
       // Non-key updates still serialize grants and the role check on these accounts.
       const users = await tx<{ is_admin: boolean; profile: string }[]>`SELECT u.is_admin,u.profile FROM auth.users u
@@ -188,16 +189,21 @@ export const withAccountAdminTransaction = async <T>(
       if (users.some((user) => user.is_admin && user.profile === "user")) throw new RetryAdminTransaction();
       return write(tx);
     });
+    wakeIdentityAccessChanged();
+    return result;
   } catch (error) {
     if (error instanceof RetryAdminTransaction) return withAdminTransaction(change, write, db);
     throw error;
   }
 };
 
-/** A denied attempt is written only after rollback, so the rollback cannot erase it. */
+/** A denied attempt is written only after rollback, so the rollback cannot erase it.
+ * Both account transactions wake Core's identity delivery once they commit. */
 export const withAdminTransaction = async <T>(change: AdminChange, write: (tx: SQL) => Promise<T>, db: SQL = sql): Promise<T> => {
   try {
-    return await db.begin((tx) => guardAdmins(tx, change, () => write(tx)));
+    const result = await db.begin((tx) => guardAdmins(tx, change, () => write(tx)));
+    wakeIdentityAccessChanged();
+    return result;
   } catch (error) {
     if (error instanceof AdminGuardError || error instanceof AdminScopeChangeError)
       await audit.record(

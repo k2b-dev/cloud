@@ -12,6 +12,7 @@ import {
   type SourceSyncResult,
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
+import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { listUsableAdmins, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
@@ -265,6 +266,7 @@ export const accountSource = {
         const account = await accountOf(tx, source, externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
       });
+      wakeIdentityAccessChanged();
       return { ended: true as const };
     }),
 
@@ -303,6 +305,7 @@ export const accountSource = {
             WHERE user_id = ${account.id}::uuid`;
         }
       });
+      wakeIdentityAccessChanged();
       await finishAdmins(source, null, before);
       return { removed: true as const };
     }),

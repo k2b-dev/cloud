@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { addColumns } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { migrateActivity } from "./data/activity-migration";
 import { migrateActivityObservations } from "./data/activity-observations-migration";
 import { migrateHomeProvisioning } from "./data/home-provisioning";
@@ -9,6 +9,7 @@ import { migrateShareAccess } from "./data/share-access-migration";
 import { migrateSharing } from "./data/sharing-migration";
 import { migrateTemplates } from "./data/templates";
 import { migrateTrash } from "./migrate-trash";
+import { S3_ROOT } from "./service/s3-root";
 
 export async function migrate(): Promise<void> {
   await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
@@ -28,6 +29,19 @@ export async function migrate(): Promise<void> {
     UNIQUE(area,kind,identity_id)
   )`.simple();
   await sql`ALTER TABLE filesv2.bases ADD COLUMN IF NOT EXISTS lifecycle TEXT NOT NULL DEFAULT 'active'`.simple();
+  // Only Cloud accounts' bases may live in S3; FreeIPA bases stay on Filegate. A start that finds the check takes no lock.
+  const [s3Check] = await sql<{ present: boolean }[]>`SELECT EXISTS(SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'filesv2.bases'::regclass AND conname = 'bases_s3_cloud_only') AS present`;
+  if (!s3Check?.present)
+    await withTableLock(sql, "filesv2.bases", (tx) =>
+      tx
+        .unsafe(`DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'filesv2.bases'::regclass AND conname = 'bases_s3_cloud_only') THEN
+          ALTER TABLE filesv2.bases ADD CONSTRAINT bases_s3_cloud_only CHECK (root <> '${S3_ROOT}' OR area = 'cloud');
+        END IF;
+      END $$`)
+        .simple(),
+    );
   await sql`CREATE TABLE IF NOT EXISTS filesv2.operations (
     id UUID PRIMARY KEY,
     area TEXT NOT NULL,

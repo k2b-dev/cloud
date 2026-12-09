@@ -1,11 +1,14 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { type Accessor, createComputed, createEffect, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
 import { announce } from "./announce";
+import { usePopover } from "./behavior/overlays";
 import { Button } from "./button";
+import { Text } from "./content";
 import type { Draft } from "./draft";
 import { Dot } from "./marks";
 import { confirm } from "./overlays";
 import { PaneFloatContext } from "./pane-float";
+import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { useUnsavedMessages } from "./unsaved-messages";
 
@@ -57,8 +60,9 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * nothing moves when it comes. Put it last in the `Pane` of the form.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar with the reason in the room of
- *   the count (cut there, whole in the alert): Speichern turns Erneut versuchen around the pointer that pressed it, and
- *   Verwerfen never comes under it. The reason stays while a retry runs, so a retry moves neither button.
+ *   the count (cut there, whole in the alert, and a press or tap on it shows it whole): Speichern turns Erneut versuchen
+ *   around the pointer that pressed it, and Verwerfen never comes under it. The reason stays while a retry runs, so a
+ *   retry moves neither button.
  * - Verwerfen and Escape go back to the stored values; Escape asks first when more than one change would go.
  * - Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a document load with the browser's
  *   own question.
@@ -76,6 +80,10 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   const count = () => (props.changes ? props.changes.count() : (props.draft?.changes() ?? 0));
   const dirty = () => (props.changes ? props.changes.count() > 0 : props.draft?.dirty() === true);
   const shown = () => dirty() || saving();
+  // the whole reason behind its cut words, also where no pointer can rest on them: a panel above them, on the phone a
+  // sheet
+  const phone = usePhone();
+  const reason = usePopover(() => ({ presentation: phone() ? "sheet" : "popover" }));
   let bar: HTMLElement | undefined;
   /** Where the focus was before it reached the bar, to take it back there when the bar leaves. */
   let before: HTMLElement | undefined;
@@ -180,17 +188,27 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       <section ref={bar} class="k2-unsaved" data-k2-part="UnsavedBar" aria-label={t().region} data-failed={failure() ? "" : undefined}>
         {/* a warning dot, red once a save failed */}
         <Dot status={failure() ? "bad" : "warn"} />
-        {/* The count holds the bar's width also under a failure: the reason takes its room and is cut there, whole in
-            the alert and the hint, so Verwerfen never comes under the pointer that pressed Speichern (#6199, v2.css). */}
-        <span class="k2-unsaved-text" title={failed()}>
+        {/* The count holds the bar's width also under a failure: the reason takes its room and is cut there, so
+            Verwerfen never comes under the pointer that pressed Speichern (#6199, v2.css). Its cut words open the whole
+            reason, by a press or a tap, as plain words without a frame in the place they stand. */}
+        <span class="k2-unsaved-text">
           <b>{t().changes({ count: count() })}</b>
           {/* where it does not fit beside the count, the bar shows the count alone (v2.css) */}
           <span class="k2-unsaved-more"> {t().notSaved}</span>
           <Show when={failed()}>
             {(text) => (
-              <span class="k2-unsaved-why" role="alert">
-                {text()}
-              </span>
+              // the alert holds the button (an alert inside it would leave the button without its name), the panel
+              // stands beside it, so opening it says nothing twice
+              <>
+                <span class="k2-unsaved-why" role="alert">
+                  <reason.Trigger class="k2-unsaved-reason">{text()}</reason.Trigger>
+                </span>
+                <reason.Popup class="k2-pop" data-k2-part="Popover" side="top" sideOffset={8} collisionPadding={8}>
+                  <div class="k2-pop-body">
+                    <Text>{text()}</Text>
+                  </div>
+                </reason.Popup>
+              </>
             )}
           </Show>
         </span>

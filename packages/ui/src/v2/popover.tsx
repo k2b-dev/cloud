@@ -31,7 +31,8 @@ export type PopoverProps = PopoverPanelProps | PopoverTipProps;
 /**
  * A panel behind a button, 280 px on a floating surface of 8 px radius, that does not block the page: Escape and a
  * press outside close it, focus moves in and back. The button looks like `Button`, like a menu's. On the phone (below
- * 1024 px) the panel is a sheet from the bottom, and a button without words stays in a head as a menu's "…" does.
+ * 1024 px) the panel is a sheet from the bottom with a dialog's grip and 24 px above and below its content, and a
+ * button without words stays in a head as a menu's "…" does.
  */
 const Panel = (incoming: PopoverPanelProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
