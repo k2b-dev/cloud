@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Object store operations
@@ -218,6 +218,50 @@ schedule. Keep the age above any resumable-upload window an app documents.
 
 Back up bucket data with the application's Postgres records. A database backup
 alone cannot restore documents.
+
+## Back up and restore with the database
+
+Apps keep object keys in Postgres and the bytes in S3. The two have no shared
+transaction and no shared backup. Cloud defines one contract for apps that
+lets you restore them separately:
+
+- Apps write an object before they commit the record that names it. A
+  committed record never names an object that was not written.
+- Apps that keep object references wait for **Storage > Keep deleted objects
+  (days)** (`storage.deleted_object_retention_days`, default 30) before they
+  delete an unused object. Every object that a database backup of that age
+  names is then still in the bucket.
+
+No built-in app applies the delay yet; they delete objects at once. Until an
+app applies it, a restored database can name objects of that app that are
+gone. The app's documentation says when it follows the contract.
+
+Set the delay at least to the age of the oldest database backup you might
+restore. Space for deleted objects comes back only after the delay. Apps fix
+an object's deletion date when they delete it, so a changed delay applies to
+later deletions only.
+
+**Back up:** back up Postgres as usual. Back up each bucket on its own
+schedule; a bucket backup must be taken after the database backup it belongs
+to, and no later than the delay after it.
+
+**Restore:**
+
+1. Restore Postgres.
+2. If the bucket is intact, keep it. Otherwise restore a bucket backup taken
+   between the database backup and the end of the delay after it.
+3. Start Cloud. If an app offers an object probe, run it: it reports objects
+   that are missing and objects with another size. The report lists the first
+   findings up to the probe's limit and counts all of them.
+4. Objects written after the database backup have no record. They are
+   harmless, but no app removes them today; they keep using space.
+
+A probe that reports missing objects means the restore broke the contract,
+for example a database backup older than the delay or a bucket backup taken
+before the database backup. Restore a matching pair instead. An object with
+another size was overwritten or cut short in the bucket: restore that object
+from a bucket backup that matches the database backup, or restore a matching
+pair.
 
 ## Public delivery and caching
 

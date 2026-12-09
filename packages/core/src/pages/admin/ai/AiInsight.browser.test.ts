@@ -187,6 +187,8 @@ test("resetting an allowance asks first, is sent once with its scope, and a refu
   // an account whose allowances cannot be read says so beside the list, which stays
   await goto(`sec=budgets&rule=people&identity=${ADA}&state=balancefail`);
   expect(await main().innerText()).toContain("could not be read");
-  expect(await main().getByRole("table").count()).toBe(1);
+  // the list pane beside the open account (720 px) is narrower than the table's 810 px of columns, so its rows
+  // stand as a list (#6117)
+  expect(await main().getByRole("list", { name: "Users", exact: true }).count()).toBe(1);
   expect(errors).toEqual([]);
 });
