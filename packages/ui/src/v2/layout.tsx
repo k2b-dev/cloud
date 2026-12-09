@@ -844,6 +844,8 @@ export type PaneProps = {
    * do not count, a foot that shows at that width does (a `footPhoneOnly` foot only on the phone), so a bar or a
    * section right before it keeps its line. A form whose foot
    * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
+   * Without `footFixed`, a quiet `Text` note wraps in its own area after the content; a preceding Canvas is separated
+   * by the pane's line. With `Canvas height="fill"`, the drawing scrolls above the foot.
    */
   foot?: JSX.Element;
   /**

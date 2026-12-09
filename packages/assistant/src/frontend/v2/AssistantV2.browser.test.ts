@@ -2127,7 +2127,7 @@ describe("Assistant on v2", () => {
       await settled(page);
       await shoot(page, "390-code-run");
       await pane.locator(".cp-head").waitFor({ state: "hidden" });
-      await pane.locator('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]').waitFor({ state: "hidden" });
+      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
       // The run's own screen: its automation as the heading; its one way back, to the runs, in the shell's bar.
       await pane.locator(".cp-rdet h2").waitFor();
       await page.locator('[data-k2-part="Back"]').getByText("Läufe").waitFor();
@@ -2331,7 +2331,7 @@ describe("Assistant on v2", () => {
       await pane.locator(".cp-rr").first().click();
       await page.waitForURL(/[?&]run=/);
       await pane.locator(".cp-rdet h2").waitFor();
-      await pane.locator('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]').waitFor({ state: "hidden" });
+      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
       await page.locator('[data-k2-part="Back"]').getByRole("link", { name: "Läufe" }).click();
       await page.waitForURL((url) => !url.searchParams.has("run"));
       await pane.locator(".cp-rr").first().waitFor();
@@ -2554,7 +2554,7 @@ describe("Assistant on v2", () => {
         await settled(page);
         await shoot(page, `${view.name}-code-versions-head`);
         const boxes = await pane.locator(".cp").evaluate((cp) => {
-          const box = (element: Element | null | undefined) => {
+          const box = (element: Element | Range | null | undefined) => {
             if (!element) return null;
             const { top, right, bottom, left, height } = element.getBoundingClientRect();
             return { top, right, bottom, left, height };
@@ -2562,22 +2562,46 @@ describe("Assistant on v2", () => {
           const list = cp.querySelector('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]');
           const detail = cp.querySelector('.cp-vers [data-k2-part="Pane"][data-detail]');
           const select = list?.querySelector('[data-slot="head"] button');
+          const scroll = box(list?.querySelector(".cp-rscroll"));
+          const foot = list?.querySelector(':scope > .k2-scroll > [data-slot="foot"]');
+          const footer = box(foot);
+          const note = foot?.querySelector('[data-k2-part="Text"]');
+          const noteRange = document.createRange();
+          if (note) noteRange.selectNodeContents(note);
           return {
             tabs: box(cp.querySelector(".cp-tabs")),
             list: box(list),
             select: box(select),
             rows: box(list?.querySelector('[data-k2-part="Canvas"]')),
+            scroll,
+            footer,
+            footerLine: foot ? getComputedStyle(foot).borderTopWidth : null,
+            footerText: note ? box(noteRange) : null,
+            // Virtual rows outside the scroller are clipped; only their visible rect can cover the foot.
+            overlappingRows: [...(list?.querySelectorAll(".cp-vrow") ?? [])].filter((row) => {
+              const rect = row.getBoundingClientRect();
+              return scroll && footer && Math.min(rect.bottom, scroll.bottom, footer.bottom) > Math.max(rect.top, scroll.top, footer.top);
+            }).length,
             divider: box(list?.nextElementSibling),
             detail: box(detail),
             head: box(detail?.querySelector(':scope > [data-slot="head"] > [data-k2-part="Bar"]')),
           };
         });
-        const { tabs, list, select, rows, divider, detail, head } = boxes;
+        const { tabs, list, select, rows, scroll, footer, footerLine, footerText, overlappingRows, divider, detail, head } = boxes;
         expect(list && select && rows).toBeTruthy();
         expect(select!.left).toBeGreaterThanOrEqual(list!.left);
         expect(select!.right).toBeLessThanOrEqual(list!.right);
         expect(select!.top).toBeGreaterThanOrEqual(list!.top);
         expect(select!.bottom).toBeLessThanOrEqual(rows!.top);
+        expect(scroll && footer).toBeTruthy();
+        expect(footer!.height).toBeGreaterThan(0);
+        expect(footer!.top).toBeGreaterThanOrEqual(scroll!.bottom);
+        expect(footerLine).toBe("1px");
+        expect(footerText).not.toBeNull();
+        expect(footerText!.top).toBeGreaterThanOrEqual(footer!.top);
+        expect(footerText!.bottom).toBeLessThanOrEqual(footer!.bottom);
+        expect(footerText!.right).toBeLessThanOrEqual(footer!.right);
+        expect(overlappingRows).toBe(0);
         if (view === wide) {
           expect(tabs && divider && detail && head).toBeTruthy();
           // Both edges belong to the same horizontal line; a negative gap must fail too.

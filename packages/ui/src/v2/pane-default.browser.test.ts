@@ -36,6 +36,13 @@ for (const width of [1440, 390])
       if (width === 390) {
         await page.getByRole("button", { name: "Version speichern" }).waitFor({ state: "hidden" });
         await page.locator('.k2-ws-main > [data-slot="head"]').waitFor({ state: "visible" });
+        // A hidden preview must not take the last visible column's space above its fixed footer.
+        const room = await list.locator(":scope > .k2-scroll").evaluate((scroll) => {
+          const spacer = getComputedStyle(scroll, "::after");
+          return { content: spacer.content, height: Number.parseFloat(spacer.height) };
+        });
+        expect(room.content).toBe('""');
+        expect(room.height).toBeGreaterThanOrEqual(64);
       }
       await page.getByRole("button", { name: "Version öffnen" }).click();
       await settled(page);

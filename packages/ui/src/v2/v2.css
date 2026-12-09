@@ -937,6 +937,10 @@
   display: block;
   flex: none;
 }
+/* A canvas has no line of its own; its pane separates the drawing from the footer that follows. */
+.k2-ui .k2-pane > .k2-scroll > .k2-canvas + [data-slot="foot"] {
+  border-top: var(--k2-hairline);
+}
 /* a foot for the phone only (`Pane footPhoneOnly`): a wide screen has the action in the head (`Button wideOnly`) */
 .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
   display: none;
@@ -952,6 +956,22 @@
   box-sizing: border-box;
   height: var(--k2-h-head);
   border-bottom: 0;
+}
+/* A note at the end of the column grows with its text; a fixed action footer keeps its reserved frame height. */
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"]:not([data-foot-fixed]) > .k2-bar {
+  height: auto;
+  min-height: var(--k2-h-head);
+  padding-block: 8px;
+}
+/* A quiet footer note takes the column's width and wraps; action buttons keep their place at the end. */
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] > .k2-bar > .k2-bar-end {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"]:not([data-foot-fixed]) > .k2-bar > .k2-bar-end > .k2-text {
+  flex: 1;
+  white-space: normal;
 }
 /* While more content lies below, the end of a list or reader beside each other fades out over 40 px (the mockup's
    cue instead of a scroll bar; Valentin prefers a fade to a cut). A scroll-driven timeline sets the fade, so a column
@@ -15113,6 +15133,9 @@
     height: 64px;
     padding: 8px var(--k2-edge);
   }
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"]:not([data-foot-fixed]) > .k2-bar {
+    min-height: 64px;
+  }
   .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] .k2-bar-end {
     flex: 1;
     min-width: 0;
@@ -15176,9 +15199,10 @@
     > .k2-split
     > .k2-pane:not(
       [data-detail-empty],
+      [data-detail-default],
       [hidden],
       .k2-split[data-detail-open] > :not([data-detail]),
-      :has(~ .k2-pane:not([data-detail-empty], [hidden], .k2-split[data-detail-open] > :not([data-detail])))
+      :has(~ .k2-pane:not([data-detail-empty], [data-detail-default], [hidden], .k2-split[data-detail-open] > :not([data-detail])))
     )
     > .k2-scroll::after,
   .k2-ui .k2-pane[data-phone="sheet"] > .k2-scroll:has(> [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))::after {

@@ -99,7 +99,19 @@ export function CodeProjectVersions(props: {
       <div class="cp-runs cp-vers">
         <Pane>
           <Pane.Split>
-            <Pane label={v().versionsAll} width={{ fixed: 360 }} head={props.head ? <Bar start={props.head} /> : undefined}>
+            <Pane
+              label={v().versionsAll}
+              width={{ fixed: 360 }}
+              head={props.head ? <Bar start={props.head} /> : undefined}
+              foot={
+                // Only editors may read the source (F30), so only they get the way to it.
+                <Show when={props.state.permission === "editor"}>
+                  <Text type="meta" muted>
+                    {v().versionsPullHint} <Text mono>cld code pull</Text>
+                  </Text>
+                </Show>
+              }
+            >
               <Canvas label={v().versionsAll} height="fill">
                 {/* A history has no end the page knows of: only the rows in view are drawn, and the older versions load
                   before the list's end comes into view; a page that fails says so there, with its retry. */}
@@ -131,12 +143,6 @@ export function CodeProjectVersions(props: {
                   />
                 </div>
               </Canvas>
-              {/* Only editors may read the source (F30), so only they get the way to it. */}
-              <Show when={props.state.permission === "editor"}>
-                <Text type="meta" muted>
-                  {v().versionsPullHint} <Text mono>cld code pull</Text>
-                </Text>
-              </Show>
             </Pane>
             <Pane
               detail
