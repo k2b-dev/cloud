@@ -9,6 +9,7 @@ import type { RequestActor } from "../server/middleware/auth";
 import * as invocationActor from "../services/identity/invocation-actor";
 import * as invocationToken from "../services/identity/invocation-token";
 import * as linksRuntime from "../services/links/runtime";
+import * as capabilityRevisions from "../services/mandates/capability-revisions";
 import * as notificationCatalog from "../services/notifications/catalog";
 import * as settingsService from "../services/settings";
 import * as applicationPackage from "./application-package";
@@ -186,6 +187,7 @@ test("generated capability routes hand resolved invocation authority to execute,
     spyOn(settingsService, "loadCache").mockResolvedValue(undefined),
     spyOn(linksRuntime, "startLinksRuntime").mockResolvedValue(async () => {}),
     spyOn(applicationPackage, "registerApplicationPackage").mockResolvedValue(undefined),
+    spyOn(capabilityRevisions, "applyCapabilityRevisions").mockResolvedValue({ mandates: 0, codes: 0, lowered: 0 }),
     spyOn(processSync, "startProcessSync").mockImplementation(async () => {
       processSync.bindProcessSync(sync);
       return { sync, stop: async () => processSync.unbindProcessSync() };

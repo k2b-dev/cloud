@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { inventory, publishedEntry } from "../../_internal/define-app.test-fixture";
 import { compileCapabilityManifest } from "../../capabilities/testing";
 import { defineCapabilities } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
@@ -10,53 +12,55 @@ import { applyCapabilityRevisions } from "./capability-revisions";
 
 const suite = databaseSuite();
 
+const definitions = (revision?: number) =>
+  defineCapabilities({
+    protocolVersion: 2,
+    queries: {
+      "thing.find": {
+        title: "Find things",
+        description: "Finds things by name.",
+        input: z.object({ name: z.string().max(100).describe("Name to find.") }).strict(),
+        data: z.array(z.object({ id: z.string() }).strict()).max(10),
+        openWorld: false,
+        ...(revision === undefined ? {} : { revision }),
+        run: async () => ok({ data: [] }),
+      },
+      "thing.count": {
+        title: "Count things",
+        description: "Counts things.",
+        input: z.object({}).strict(),
+        data: z.number(),
+        openWorld: false,
+        run: async () => ok({ data: 0 }),
+      },
+    },
+    actions: {
+      "thing.rename": {
+        title: "Rename thing",
+        description: "Renames one thing.",
+        input: z.object({ id: z.string().max(100).describe("Thing ID."), name: z.string().max(100).describe("New name.") }).strict(),
+        data: z.object({ id: z.string() }).strict(),
+        destructive: false,
+        openWorld: false,
+        idempotency: "required",
+        ...(revision === undefined ? {} : { revision }),
+        run: async (input) => ok({ data: { id: input.id } }),
+      },
+    },
+  });
+
 suite("capability revisions", () => {
   const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
-  const appId = `rev${suffix}`;
-  const otherAppId = `other${suffix}`;
   let userId = "";
   const mandateIds: string[] = [];
+  const codeIds: string[] = [];
+  const appIds: string[] = [];
 
-  const manifest = (revision?: number) =>
-    compileCapabilityManifest(
-      appId,
-      defineCapabilities({
-        protocolVersion: 2,
-        queries: {
-          "thing.find": {
-            title: "Find things",
-            description: "Finds things by name.",
-            input: z.object({ name: z.string().max(100).describe("Name to find.") }).strict(),
-            data: z.array(z.object({ id: z.string() }).strict()).max(10),
-            openWorld: false,
-            ...(revision === undefined ? {} : { revision }),
-            run: async () => ok({ data: [] }),
-          },
-          "thing.count": {
-            title: "Count things",
-            description: "Counts things.",
-            input: z.object({}).strict(),
-            data: z.number(),
-            openWorld: false,
-            run: async () => ok({ data: 0 }),
-          },
-        },
-        actions: {
-          "thing.rename": {
-            title: "Rename thing",
-            description: "Renames one thing.",
-            input: z.object({ id: z.string().max(100).describe("Thing ID."), name: z.string().max(100).describe("New name.") }).strict(),
-            data: z.object({ id: z.string() }).strict(),
-            destructive: false,
-            openWorld: false,
-            idempotency: "required",
-            ...(revision === undefined ? {} : { revision }),
-            run: async (input) => ok({ data: { id: input.id } }),
-          },
-        },
-      }),
-    );
-
+  const app = (name: string) => {
+    const appId = `${name}${suffix}`;
+    appIds.push(appId);
+    return { appId, manifest: (revision?: number) => compileCapabilityManifest(appId, definitions(revision)) };
+  };
   const mandate = async (name: string, policy: Record<string, unknown>) => {
     const [row] = await sql<{ id: string }[]>`
       INSERT INTO auth.mandates (subject_kind, subject_user_id, owner_app_id, workload_type, workload_id, policy)
@@ -66,7 +70,7 @@ suite("capability revisions", () => {
     mandateIds.push(row!.id);
     return row!.id;
   };
-  const states = async () =>
+  const mandateStates = async () =>
     Object.fromEntries(
       (
         await sql<{ workload_id: string; state: string }[]>`
@@ -74,6 +78,12 @@ suite("capability revisions", () => {
         `
       ).map((row) => [row.workload_id.replace(`-${suffix}`, ""), row.state]),
     );
+  const pausedAudits = async (action: string, ids: string[]) =>
+    (
+      await sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM audit.events WHERE action = ${action} AND target_id = ANY(${toPgTextArray(ids)}::text[])
+      `
+    )[0]!.count;
 
   beforeAll(async () => {
     const [user] = await sql<{ id: string }[]>`
@@ -85,14 +95,16 @@ suite("capability revisions", () => {
   });
 
   afterAll(async () => {
-    await sql`DELETE FROM audit.events WHERE target_type = 'mandate' AND target_id = ANY(${toPgTextArray(mandateIds)}::text[])`;
+    await sql`DELETE FROM audit.events WHERE target_id = ANY(${toPgTextArray([...mandateIds, ...codeIds])}::text[])`;
     await sql`DELETE FROM auth.mandates WHERE id = ANY(${toPgTextArray(mandateIds)}::uuid[])`;
-    await sql`DELETE FROM auth.capability_revisions WHERE app_id = ${appId}`;
+    await sql`DELETE FROM code.codes WHERE id = ANY(${toPgTextArray(codeIds)}::text[])`;
+    await sql`DELETE FROM auth.capability_revisions WHERE app_id = ANY(${toPgTextArray(appIds)}::text[])`;
     if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   });
 
   test("a reused ID pauses the mandates that named it once, and later approvals stay active", async () => {
-    const query = `capability.query:thing.find`;
+    const { appId, manifest } = app("rev");
+    const query = "capability.query:thing.find";
     await mandate("operation", { version: 1, apps: [appId], operations: [query], actions: "deny" });
     await mandate("grant", {
       version: 1,
@@ -101,21 +113,16 @@ suite("capability revisions", () => {
       actions: "deny",
       grants: [{ appId, capabilityId: "thing.find", kind: "query", fixedInput: {} }],
     });
-    await mandate("action", {
-      version: 1,
-      apps: [appId],
-      operations: ["capability.action.run:thing.rename"],
-      actions: "require_approval",
-    });
+    await mandate("action", { version: 1, apps: [appId], operations: ["capability.action.run:thing.rename"], actions: "require_approval" });
     await mandate("other-capability", { version: 1, apps: [appId], operations: ["capability.query:thing.count"], actions: "deny" });
-    await mandate("other-app", { version: 1, apps: [otherAppId], operations: [query], actions: "deny" });
+    await mandate("other-app", { version: 1, apps: [`other${suffix}`], operations: [query], actions: "deny" });
     await mandate("wildcard", { version: 1, apps: "*", operations: "*", actions: "require_approval" });
 
-    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ paused: 0 });
-    expect(Object.values(await states()).every((state) => state === "active")).toBe(true);
+    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, lowered: 0 });
+    expect(Object.values(await mandateStates()).every((state) => state === "active")).toBe(true);
 
-    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ paused: 3 });
-    expect(await states()).toEqual({
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 3, codes: 0, lowered: 0 });
+    expect(await mandateStates()).toEqual({
       operation: "paused",
       grant: "paused",
       action: "paused",
@@ -123,18 +130,89 @@ suite("capability revisions", () => {
       "other-app": "active",
       wildcard: "active",
     });
-    const [audited] = await sql<{ count: number }[]>`
-      SELECT count(*)::int AS count FROM audit.events
-      WHERE action = 'mandate.capability_revision.pause' AND target_id = ANY(${toPgTextArray(mandateIds)}::text[])
-    `;
-    expect(audited!.count).toBe(3);
+    expect(await pausedAudits("mandate.capability_revision.pause", mandateIds)).toBe(3);
 
     // Approved under the new meaning: a restart applies nothing again.
     await mandate("approved-later", { version: 1, apps: [appId], operations: [query], actions: "deny" });
-    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ paused: 0 });
-    expect((await states())["approved-later"]).toBe("active");
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 0, codes: 0, lowered: 0 });
+    expect((await mandateStates())["approved-later"]).toBe("active");
 
-    expect(await applyCapabilityRevisions(appId, manifest(3))).toEqual({ paused: 1 });
-    expect((await states())["approved-later"]).toBe("paused");
+    expect(await applyCapabilityRevisions(appId, manifest(3))).toEqual({ mandates: 1, codes: 0, lowered: 0 });
+    expect((await mandateStates())["approved-later"]).toBe("paused");
+  });
+
+  test("Code whose approved version declares the operation pauses until a person resumes it", async () => {
+    const { appId, manifest } = app("code");
+    const code = async (name: string, operation: string, state: "active" | "manual") => {
+      const id = `c_${name}${suffix.slice(0, 8)}`;
+      codeIds.push(id);
+      await sql`INSERT INTO code.codes (id, owner_kind, owner_user_id, title) VALUES (${id}, 'person', ${userId}::uuid, ${name})`;
+      const manifestJson = JSON.stringify({ permissions: [{ operation, target: null }] });
+      const [version] = await sql<{ id: string }[]>`
+        INSERT INTO code.versions (code_id, number, source_files, bundle, source_hash, bundle_hash, manifest, source_bytes, bundle_bytes)
+        VALUES (${id}, 1, '{}', 'fixture', ${"a".repeat(64)}, ${"b".repeat(64)}, ${manifestJson}::text::jsonb, 0, 7)
+        RETURNING id
+      `;
+      await sql`UPDATE code.codes SET state = ${state === "manual" ? "paused" : "active"},
+        pause_reason = ${state === "manual" ? "manual" : null}, active_version_id = ${version!.id}::uuid WHERE id = ${id}`;
+      return id;
+    };
+    const named = await code("named", `${appId}.thing.find`, "active");
+    const pages = await code("pages", `${appId}.thing.find`, "manual");
+    const other = await code("other", `${appId}.thing.count`, "active");
+
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 0, codes: 2, lowered: 0 });
+    const states = await sql<{ id: string; state: string; pause_reason: string | null }[]>`
+      SELECT id, state, pause_reason FROM code.codes WHERE id = ANY(${toPgTextArray([named, pages, other])}::text[]) ORDER BY id`;
+    expect(Object.fromEntries(states.map((row) => [row.id, [row.state, row.pause_reason]]))).toEqual({
+      [named]: ["paused", "revoked"],
+      [pages]: ["paused", "revoked"],
+      [other]: ["active", null],
+    });
+    expect(await pausedAudits("code.capability_revision.pause", [named, pages, other])).toBe(2);
+  });
+
+  test("an earlier app version lowers the revision, and the next raise pauses what was approved in between", async () => {
+    const { appId, manifest } = app("back");
+    const query = "capability.query:thing.find";
+    await mandate("before", { version: 1, apps: [appId], operations: [query], actions: "deny" });
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toMatchObject({ mandates: 1, lowered: 0 });
+    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, lowered: 1 });
+    expect((await sql`SELECT 1 FROM auth.capability_revisions WHERE app_id = ${appId}`).length).toBe(0);
+    await mandate("rolled-back", { version: 1, apps: [appId], operations: [query], actions: "deny" });
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toMatchObject({ mandates: 1, lowered: 0 });
+    expect((await mandateStates())["rolled-back"]).toBe("paused");
+  });
+
+  test("an app start pauses the mandates before it writes itself to the registry", async () => {
+    const { appId } = app("seam");
+    const named = await mandate("seam", { version: 1, apps: [appId], operations: ["capability.query:thing.find"], actions: "deny" });
+    const stateAt: string[] = [];
+    const state = async () => (await sql<{ state: string }[]>`SELECT state FROM auth.mandates WHERE id = ${named}::uuid`)[0]!.state;
+    await publishedEntry(
+      { ...inventory, id: appId, baseUrl: `http://${appId}:3000`, routes: [`/api/${appId}`, `/app/${appId}`] },
+      async () => {
+        stateAt.push(`started:${await state()}`);
+      },
+      undefined,
+      { capabilities: definitions(2) },
+      async () => {
+        stateAt.push(`register:${await state()}`);
+      },
+    );
+    expect(stateAt).toEqual(["register:paused", "started:paused"]);
+  });
+
+  test("a start with every revision applied reads one row set and changes nothing", async () => {
+    const { appId, manifest } = app("meter");
+    await applyCapabilityRevisions(appId, manifest(2));
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(() => applyCapabilityRevisions(appId, manifest(2)));
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toStartWith("SELECT capability_id, revision FROM auth.capability_revisions");
+    } finally {
+      await meter.close();
+    }
   });
 });

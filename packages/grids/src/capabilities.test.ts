@@ -49,3 +49,8 @@ test("global search reaches Grids through base.search with the grid facet, and l
     tags: [expect.objectContaining({ tag: "grid", aliases: ["grids"] })],
   });
 });
+
+test("base.search has a new meaning: revision 2 pauses what was approved for the old Grids' base.search", () => {
+  const manifest = compileCapabilityManifest("grids", gridsCapabilities);
+  expect(manifest.queries.find((query) => query.localId === "base.search")?.revision).toBe(2);
+});

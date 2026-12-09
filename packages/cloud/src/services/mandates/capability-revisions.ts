@@ -1,9 +1,18 @@
 import type { SQL } from "bun";
 import type { CapabilityManifest } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
-import { audit } from "../audit";
+import { cancelResourceEventSubscriptions } from "../app-events/resources";
+import { type AuditRecordParams, audit } from "../audit";
+import { logger } from "../logging";
 
 type RevisedOperation = { capabilityId: string; revision: number; operations: string[] };
+type StoredRevision = { capability_id: string; revision: number };
+
+/** Core's consumer key for Code event subscriptions; a paused Code receives no events. */
+const CODE_EVENT_CONSUMER = "core.code";
+/** Bounds one audit INSERT; a larger pause writes several. */
+const AUDIT_BATCH = 500;
+const log = logger("capability-revisions");
 
 const revisedOperations = (manifest: CapabilityManifest): RevisedOperation[] => [
   ...manifest.queries.flatMap((query) =>
@@ -30,78 +39,136 @@ const revisedOperations = (manifest: CapabilityManifest): RevisedOperation[] => 
   ),
 ];
 
+const readStored = (db: SQL, appId: string) =>
+  db<StoredRevision[]>`SELECT capability_id, revision FROM auth.capability_revisions WHERE app_id = ${appId}`;
+
+/** Revisions this start raises, and stored revisions above the manifest's (an earlier app version runs again). */
+const changes = (revised: RevisedOperation[], stored: StoredRevision[]) => {
+  const applied = new Map(stored.map((row) => [row.capability_id, row.revision]));
+  const declared = new Map(revised.map((operation) => [operation.capabilityId, operation.revision]));
+  return {
+    raised: revised.filter((operation) => (applied.get(operation.capabilityId) ?? 1) < operation.revision),
+    lowered: stored.filter((row) => (declared.get(row.capability_id) ?? 1) < row.revision),
+  };
+};
+
+const pauseCode = async (tx: SQL, appId: string, operation: RevisedOperation): Promise<AuditRecordParams[]> => {
+  const permission = JSON.stringify([{ operation: `${appId}.${operation.capabilityId}` }]);
+  // The version a person approved names the operation in its permissions; the GIN index on them finds it.
+  const paused = await tx<{ id: string; version_id: string }[]>`
+    WITH named AS (
+      SELECT code.id, code.active_version_id FROM code.codes code
+      JOIN code.versions version ON version.id = code.active_version_id
+      WHERE (code.state = 'active' OR (code.state = 'paused' AND code.pause_reason = 'manual'))
+        AND version.manifest->'permissions' @> ${permission}::text::jsonb
+      ORDER BY code.id
+      FOR UPDATE OF code
+    )
+    UPDATE code.codes code SET state = 'paused', pause_reason = 'revoked', pause_rows = '{}', pause_policy_revision = NULL
+    FROM named WHERE code.id = named.id
+    RETURNING code.id, named.active_version_id AS version_id
+  `;
+  for (const code of paused) await cancelResourceEventSubscriptions(tx, CODE_EVENT_CONSUMER, code.id);
+  return paused.map((code) => ({
+    action: "code.capability_revision.pause",
+    outcome: "allowed",
+    actor: { uid: appId, provider: "system" },
+    target: { type: "code", id: code.id },
+    reason: "The capability now has a new meaning; approve the Code again",
+    metadata: { appId, capabilityId: operation.capabilityId, capabilityRevision: operation.revision, versionId: code.version_id },
+  }));
+};
+
+const pauseMandates = async (tx: SQL, appId: string, operation: RevisedOperation): Promise<AuditRecordParams[]> => {
+  const paused = await tx<{ id: string; owner_app_id: string; workload_type: string; workload_id: string; revision: string }[]>`
+    UPDATE auth.mandates SET state = 'paused', revision = revision + 1, updated_at = now()
+    WHERE state = 'active' AND policy IS NOT NULL AND (
+      (
+        (policy->'apps' = '"*"'::jsonb OR policy->'apps' ? ${appId})
+        AND jsonb_typeof(policy->'operations') = 'array'
+        AND policy->'operations' ?| ${tx.array(operation.operations, "text")}
+      ) OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(policy->'grants') = 'array' THEN policy->'grants' ELSE '[]'::jsonb END
+        ) grant_entry
+        WHERE grant_entry->>'appId' = ${appId} AND grant_entry->>'capabilityId' = ${operation.capabilityId}
+      )
+    )
+    RETURNING id, owner_app_id, workload_type, workload_id, revision
+  `;
+  return paused.map((row) => ({
+    action: "mandate.capability_revision.pause",
+    outcome: "allowed",
+    actor: { uid: appId, provider: "system" },
+    target: { type: "mandate", id: row.id },
+    reason: "The capability now has a new meaning; approve the mandate again",
+    metadata: {
+      appId,
+      capabilityId: operation.capabilityId,
+      capabilityRevision: operation.revision,
+      ownerAppId: row.owner_app_id,
+      workloadType: row.workload_type,
+      workloadId: row.workload_id,
+      revision: Number(row.revision),
+    },
+  }));
+};
+
 /**
  * A capability revision gives a reused local ID a new meaning. Before the app serves a revision for the first time,
- * every active mandate that names the capability by exact operation or grant pauses, so it does not carry an earlier
- * approval into the new meaning. A person resumes it to approve it again. Mandates created afterwards stay active,
- * and wildcard mandates are unaffected because they never named the capability.
- * Runs once per revision and installation; later starts read one row per revised capability.
+ * Cloud pauses what a person approved for the earlier meaning: every active mandate that names the operation by exact
+ * operation or grant, and every active Code whose approved version declares it. A person resumes them to approve the
+ * new meaning. Approvals made afterwards stay active, and wildcard mandates are unaffected because they never named
+ * the operation.
+ *
+ * An app version with a lower revision (a rollback) lowers the stored revision, so the next raise pauses again,
+ * including approvals made in between. Every start reads one row set; the transaction runs only when a revision moves.
  */
 export const applyCapabilityRevisions = async (
   appId: string,
   manifest: CapabilityManifest,
   options: { db?: SQL } = {},
-): Promise<{ paused: number }> => {
+): Promise<{ mandates: number; codes: number; lowered: number }> => {
+  const db = options.db ?? sql;
   const revised = revisedOperations(manifest);
-  if (!revised.length) return { paused: 0 };
+  const first = changes(revised, await readStored(db, appId));
+  if (!first.raised.length && !first.lowered.length) return { mandates: 0, codes: 0, lowered: 0 };
   const run = async (tx: SQL) => {
-    // Serialize replicas of one app; the first one applies the revision, the others find it applied.
+    // Serialize replicas of one app; the first one moves the revision, the others find it moved.
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`auth.capability_revisions:${appId}`}, 0))`;
-    const applied = new Map(
-      (
-        await tx<{ capability_id: string; revision: number }[]>`
-          SELECT capability_id, revision FROM auth.capability_revisions WHERE app_id = ${appId}
-        `
-      ).map((row) => [row.capability_id, row.revision]),
-    );
-    let paused = 0;
-    for (const operation of revised) {
-      if ((applied.get(operation.capabilityId) ?? 1) >= operation.revision) continue;
-      const rows = await tx<{ id: string; owner_app_id: string; workload_type: string; workload_id: string; revision: string }[]>`
-        UPDATE auth.mandates SET state = 'paused', revision = revision + 1, updated_at = now()
-        WHERE state = 'active' AND policy IS NOT NULL AND (
-          (
-            (policy->'apps' = '"*"'::jsonb OR policy->'apps' ? ${appId})
-            AND jsonb_typeof(policy->'operations') = 'array'
-            AND policy->'operations' ?| ${tx.array(operation.operations, "text")}
-          ) OR EXISTS (
-            SELECT 1 FROM jsonb_array_elements(
-              CASE WHEN jsonb_typeof(policy->'grants') = 'array' THEN policy->'grants' ELSE '[]'::jsonb END
-            ) grant_entry
-            WHERE grant_entry->>'appId' = ${appId} AND grant_entry->>'capabilityId' = ${operation.capabilityId}
-          )
-        )
-        RETURNING id, owner_app_id, workload_type, workload_id, revision
-      `;
-      for (const row of rows) {
-        await audit.record(
-          {
-            action: "mandate.capability_revision.pause",
-            outcome: "allowed",
-            actor: { uid: appId, provider: "system" },
-            target: { type: "mandate", id: row.id },
-            reason: "The capability now has a new meaning; approve the mandate again",
-            metadata: {
-              appId,
-              capabilityId: operation.capabilityId,
-              capabilityRevision: operation.revision,
-              ownerAppId: row.owner_app_id,
-              workloadType: row.workload_type,
-              workloadId: row.workload_id,
-              revision: Number(row.revision),
-            },
-          },
-          tx,
-        );
-      }
-      paused += rows.length;
+    const { raised, lowered } = changes(revised, await readStored(tx, appId));
+    for (const row of lowered) {
+      const declared = revised.find((operation) => operation.capabilityId === row.capability_id)?.revision ?? 1;
+      if (declared > 1)
+        await tx`UPDATE auth.capability_revisions SET revision = ${declared}, applied_at = now()
+          WHERE app_id = ${appId} AND capability_id = ${row.capability_id}`;
+      else await tx`DELETE FROM auth.capability_revisions WHERE app_id = ${appId} AND capability_id = ${row.capability_id}`;
+      log.warn("An earlier app version lowered a capability revision; the next raise pauses approvals again", {
+        appId,
+        capabilityId: row.capability_id,
+        from: row.revision,
+        to: declared,
+      });
+    }
+    // Lock order shared with Code activation and pausing: Code policy, then Code, then mandates.
+    if (raised.length) await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
+    const events: AuditRecordParams[] = [];
+    let mandates = 0;
+    let codes = 0;
+    for (const operation of raised) {
+      const pausedCode = await pauseCode(tx, appId, operation);
+      const pausedMandates = await pauseMandates(tx, appId, operation);
+      codes += pausedCode.length;
+      mandates += pausedMandates.length;
+      events.push(...pausedCode, ...pausedMandates);
       await tx`
         INSERT INTO auth.capability_revisions (app_id, capability_id, revision)
         VALUES (${appId}, ${operation.capabilityId}, ${operation.revision})
         ON CONFLICT (app_id, capability_id) DO UPDATE SET revision = EXCLUDED.revision, applied_at = now()
       `;
     }
-    return { paused };
+    for (let start = 0; start < events.length; start += AUDIT_BATCH) await audit.recordMany(events.slice(start, start + AUDIT_BATCH), tx);
+    return { mandates, codes, lowered: lowered.length };
   };
   return options.db ? run(options.db) : sql.begin(run);
 };
