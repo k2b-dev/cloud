@@ -69,6 +69,7 @@ $ bun scripts/check.ts v2-app-layout-css
 - **The rule `v2-app-layout-css`** reports `class`, `style`, spreads and stylesheets outside `Canvas`.
 - **The outline** of `describeV2` lists every part with its text and ends with `Problems` when something is off.
 - **The measurement** (`measureV2Layout`) checks edges, double lines and lines closer than 16 px, type roles and grips at 1440 and 390 px. It also checks that panes side by side draw the line under their heads at one height.
+- **App wrappers** (`wrappers` in the measurement) names a plain element that interrupts a child or sibling spacing selector between v2 parts. Remove the wrapper, or use the v2 part for grouping. The browser outline (`describeV2Page`) reports it too. Both read the spacing selectors from the loaded v2 stylesheet, which must be readable from the same origin or with CORS. Canvas content, SSR island elements, and wrappers with their own border, background, padding or layout are outside this finding.
 - **Whole pixels** (`pixel` in the measurement) names a box that a transform moves by a fraction of a device pixel, such as a bar centred with `translate: -50%` at an odd width: its frame and its words smear over two pixels. Centre such a box in layout (`left: 0; right: 0; margin: auto`). Fractions that layout makes (equal columns, `margin: auto`) do not count, because the engines paint them on whole pixels. A box that draws no frame, surface or picture (words alone stand on fractions anyway), a turn, a scale and a box in an animation are left out.
 
 ### Check an app outside Cloud

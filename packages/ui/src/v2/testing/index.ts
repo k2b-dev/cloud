@@ -18,6 +18,7 @@
 import type { Page } from "playwright";
 import { describeV2 } from "../describe";
 import { measureV2Layout, type V2LayoutOptions } from "./measure-v2-layout";
+import { measureV2Wrappers } from "./wrappers";
 
 export { checkV2Css, type V2CssFinding } from "./check-css";
 export { type FloatingBarParts, type FloatingBarReading, readFloatingBars } from "./floating-bars";
@@ -31,7 +32,13 @@ export const describeV2Page = async (page: Page, root = "body"): Promise<string>
     `(() => { const root = document.querySelector(${JSON.stringify(root)}); return root ? (${describeV2})(root, { layout: true }) : null; })()`,
   )) as string | null;
   if (outline === null) throw new Error(`describeV2Page: no element matches ${root}`);
-  return outline;
+  const wrappers = await measureV2Wrappers(page, root, "[data-k2-canvas]");
+  if (!wrappers.length) return outline;
+  const problems = outline.match(/Problems \((\d+)\):/);
+  const combined = problems
+    ? outline.replace(problems[0], `Problems (${Number(problems[1]) + wrappers.length}):`)
+    : `${outline}\n\nProblems (${wrappers.length}):`;
+  return `${combined}\n${wrappers.map((problem) => `- ${problem}`).join("\n")}`;
 };
 
 /** Assert the measured layout rules, including wrappers without a box. Throws with every finding and its fix. */

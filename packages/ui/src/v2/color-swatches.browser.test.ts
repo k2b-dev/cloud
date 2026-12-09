@@ -29,7 +29,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><form id="colours"><div id="root"></div></form></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -238,7 +238,7 @@ test("`none` the picker keeps itself: a form's reset brings back none, or the co
   await withPage(1440, async (page) => {
     const sent = () =>
       page.evaluate(() => {
-        const data = new FormData(document.getElementById("own") as HTMLFormElement);
+        const data = new FormData(document.getElementById("colours") as HTMLFormElement);
         return { schatten: data.getAll("schatten"), linie: data.getAll("linie") };
       });
     const selected = (name: string) => page.getByRole("listbox", { name }).locator("[aria-selected='true']").getAttribute("aria-label");
@@ -248,7 +248,7 @@ test("`none` the picker keeps itself: a form's reset brings back none, or the co
     await page.getByRole("listbox", { name: "Linie" }).getByRole("option", { name: "Keine Farbe" }).click();
     await settled(page);
     expect(await sent()).toEqual({ schatten: ["#2563eb"], linie: [""] });
-    await page.evaluate(() => (document.getElementById("own") as HTMLFormElement).reset());
+    await page.evaluate(() => (document.getElementById("colours") as HTMLFormElement).reset());
     await settled(page);
     expect(await sent()).toEqual({ schatten: [""], linie: ["#dc2626"] });
     expect(await selected("Schatten")).toBe("Keine Farbe");
@@ -260,7 +260,7 @@ test("`none` the picker keeps itself: a form's reset brings back none, or the co
 test("`none` in a disabled fieldset: the swatches are disabled with it, also when it is switched later", async () => {
   await withPage(1440, async (page) => {
     const list = page.getByRole("listbox", { name: "Kante" });
-    const sent = () => page.evaluate(() => new FormData(document.getElementById("own") as HTMLFormElement).getAll("kante"));
+    const sent = () => page.evaluate(() => new FormData(document.getElementById("colours") as HTMLFormElement).getAll("kante"));
     const switchTo = (disabled: boolean) =>
       page.evaluate((off) => {
         (document.getElementById("gesperrt") as HTMLFieldSetElement).disabled = off;
