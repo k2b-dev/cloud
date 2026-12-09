@@ -1,7 +1,7 @@
 /* Ported from cloud-dev/notebooks-v2-mockup v1, screen 3 (Versionen): the note's tinted object head (taste.css
-   `.ohead`, `.orow`, `.mark.m40`, `.facts`, `.tabs` and their phone form), the versions by day (notebooks.css `.vday`,
-   `.vr`) and the changes against the other side (`.vdbody`, `.dl`, `.dgap`), nearly 1:1. Values map to @k2b/ui v2
-   tokens where one exists. Scopes: `.nb-vhead` (the head's Canvas), `.nb-versions` (the list's Canvas) and
+   `.ohead`, `.orow`, `.mark.m40`, `.facts`, `.tabs` and their phone form), the versions by day (notebooks.css `.vr`; the day's head
+   is a VirtualList group) and the changes against the other side (`.vdbody`, `.dl`, `.dgap`), nearly 1:1. Values map to @k2b/ui v2
+   tokens where one exists. Scopes: `.nb-vhead` (the head's Canvas), `.nb-versions` (around the list) and
    `.nb-vdiff` (the changes' Canvas).
 
    Mockup values without a token (kept as numbers):
@@ -9,7 +9,7 @@
      facts; the sign 40 px, radius 11, symbol 21, its tint 16 % (phone: 34 px, symbol 18); the name 18/600 on 24 px
      (phone 17 on 22), the meta line 1 px under it; facts 32 px apart, their value 2 px under the term, 13/500;
    - the views 16 px under the row, 24 px apart, 13/500 with 10 px under the words and a line of 2 px;
-   - day head 12/16 px with 14 px above and 4 below; row 46 px, 10 px gap, its face 22 px;
+   - row 46 px, 10 px gap, its face 22 px; the day's head is the list group's of @k2b/ui;
    - a changed line 30 px with 10 px inside, radius 6; the text column at most 760 px, 24 px around it;
    - added #e8f6ec / #166534, removed #fbeaea / #b42318 (dark: the same hues mixed into the surface).
    The tinted head draws no line under it (maintainer, 29.11.: no line beside a box its ground already parts).
@@ -19,22 +19,6 @@
 .nb-versions {
   font: var(--k2-t-row);
   color: var(--k2-text);
-}
-.nb-versions .nb-vday {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0;
-  padding: 14px var(--k2-edge) 4px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--k2-n950);
-}
-.nb-versions .nb-vday em {
-  font-style: normal;
-  font-weight: 400;
-  color: var(--k2-n500);
 }
 .nb-versions .nb-vr {
   display: flex;
@@ -46,7 +30,13 @@
   color: inherit;
   text-decoration: none;
 }
-.nb-versions .nb-vday + .nb-vr {
+/* A row fills its slot of the virtual list (VERSION_ROW, 46 px with its line); the day's head stands above its first row
+   with the line of a list group, so that row draws none. */
+.nb-versions :is(.k2-virtual-item, .k2-virtual-slot) > .nb-vr {
+  box-sizing: border-box;
+  height: 100%;
+}
+.nb-versions .k2-virtual-item[data-group] + .k2-virtual-item > .nb-vr {
   border-top: 0;
 }
 .nb-versions .nb-vr:hover {

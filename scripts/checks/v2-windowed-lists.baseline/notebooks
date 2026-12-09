@@ -1,6 +1,5 @@
 # v2 screens whose lists grow by a load-more button instead of drawing only the rows in view (#5064): <file> | <count>.
 # Every package has its own list. The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts v2-windowed-lists --fix` lowers or removes entries whose findings are gone.
+# note: the comments of a note stay until their thread is a VirtualFeed (#6129): a comment is prose of any height, and older pages come in at the top.
 packages/notebooks/src/frontend/[id]/_components/detail/NoteCommentsSection.tsx | 1
-packages/notebooks/src/frontend/[id]/_components/detail/NoteDetails.tsx | 2
-packages/notebooks/src/frontend/[id]/_components/versions/VersionsWorkspace.tsx | 1

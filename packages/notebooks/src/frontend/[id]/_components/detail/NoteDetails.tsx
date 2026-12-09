@@ -33,6 +33,8 @@ import {
   Row,
   Section,
   useToast,
+  VirtualList,
+  type VirtualPaging,
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, Index, Match, mapArray, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -325,10 +327,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const backlinksTotal = createMemo<number>((total) => (backlinksQuery() === "" ? backlinksFound() : total), props.backlinksTotal);
   /** The rows on screen when a search was asked: so many wait for its answer, so nothing moves more than it must. */
   const backlinksShown = createMemo<number>((shown) => (backlinksLoaded() ? backlinks().length : shown), props.backlinks.length);
-  const backlinksLoading = () => backlinkPages.loadingMore();
   const backlinksFailed = createMemo<boolean>((failed) => Boolean(backlinkPages.error()) || (backlinkPages.loadingMore() && failed), false);
-  const backlinksHasNext = () => backlinkPages.hasMore();
-  const loadMoreBacklinks = () => backlinkPages.loadMore();
   // The search asks the server after a pause in typing, never on every key.
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   const searchBacklinks = (value: string) => {
@@ -354,8 +353,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
   // The comment section reports its count; until it does, the server's first page has it.
   const [commentTotal, setCommentTotal] = createSignal(props.initialCommentsPage?.total ?? 0);
 
-  /** What the activity read last asked for, so Retry repeats a failed refresh or a failed older page. */
-  let activityRead: "fresh" | "older" = "fresh";
+  /** What the activity read last asked for: a failed refresh says so above the rows, a failed older page at their end. */
+  const [activityRead, setActivityRead] = createSignal<"fresh" | "older">("fresh");
   const [activitySnapshot, setActivitySnapshot] = createSignal({ noteId: props.noteId, page: props.initialActivity ?? null, retry: 0 });
   const noteActivity = query.createInfinite<ReturnType<typeof activitySnapshot>, ActivityPage | null, string>({
     source: activitySnapshot,
@@ -389,7 +388,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           (event.type === "note.comments.changed" && event.noteId === noteId()) ||
           (event.type === "note.updated" && event.note.id === noteId());
         if (!changed || event.notebookId !== props.notebookId) return;
-        activityRead = "fresh";
+        setActivityRead("fresh");
         cover(invalidate());
       };
       window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
@@ -728,7 +727,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setBacklinksQuery("");
       setLinkSearch("");
       setBacklinksSnapshot({ noteId: detail.noteId, data: detail.backlinks, total: detail.backlinksTotal });
-      activityRead = "fresh";
+      setActivityRead("fresh");
       setActivitySnapshot({ noteId: detail.noteId, page: detail.initialActivity ?? null, retry: 0 });
       setView("main");
       setOutlineExpanded(false);
@@ -947,9 +946,26 @@ export default function NoteDetails(props: NoteDetailsProps) {
   );
   const activityComplete = () =>
     activityLoaded() && !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
+  /** The opened activity pages on at its end; an older page that fails says so there, with its retry. */
+  const activityPaging: VirtualPaging = {
+    hasMore: () => activityLoaded() && noteActivity.hasMore(),
+    loadingMore: noteActivity.loadingMore,
+    error: () => {
+      const error = noteActivity.error();
+      return activityRead() === "older" ? error : null;
+    },
+    loadMore: () => {
+      setActivityRead("older");
+      return noteActivity.loadMore();
+    },
+  };
+  /** The shown entries, and the note's creation as the last row once the log reaches its start. */
+  const activityRows = createMemo<(NoteActivityItem | "created")[]>(() =>
+    activityComplete() ? [...visibleActivity(), "created"] : visibleActivity(),
+  );
+  const activityItem = (entry: NoteActivityItem | "created") => (entry === "created" ? undefined : entry);
   const retryActivity = () => {
-    if (activityRead === "older") void noteActivity.loadMore();
-    else if (!activityLoaded()) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
+    if (!activityLoaded()) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
     else void noteActivity.refresh();
   };
 
@@ -1374,16 +1390,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
       comments: commentTotal() > 0 ? formatCount(commentTotal()) : undefined,
       more: undefined,
     })[view()];
-  /** Loads the next page of backlinks once the end of the list comes into view, as the mockup says. */
-  const watchListEnd = (element: HTMLElement) => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting) && backlinksHasNext() && !backlinksLoading() && !backlinksFailed())
-        void loadMoreBacklinks();
-    });
-    observer.observe(element);
-    onCleanup(() => observer.disconnect());
-  };
 
   // The details stay mounted while closed, so they follow the note through soft navigation and the toggle.
   return (
@@ -1669,11 +1675,14 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     />
                   }
                   rows={backlinkRows()}
+                  // another search's rows wait for its answer: only the loaded list pages on
+                  paging={backlinksLoaded() ? backlinkPages : undefined}
+                  restoreKey={`notebook-backlinks:${props.notebookId}:${noteId()}:${backlinksQuery()}`}
                   end={
                     <>
                       {/* Another search: rows in the shape of the answer, as many as stood there; none found keeps saying so. */}
                       <Show when={!backlinksLoaded() && !backlinksFailed() && backlinksShown() > 0}>
-                        <LinkRowsLoading rows={backlinksShown()} label={t().loadingMore} />
+                        <LinkRowsLoading rows={Math.min(backlinksShown(), BACKLINKS_PAGE)} label={t().loadingMore} />
                       </Show>
                       <Show when={(backlinksLoaded() ? backlinks().length : !backlinksFailed() ? backlinksShown() : 1) === 0}>
                         <p class="nb-quiet nb-none">{t().noBacklinkMatches}</p>
@@ -1682,25 +1691,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
                         <div class="nb-notice-frame">
                           <Failed text={t().backlinksSearchFailed} onRetry={() => setBacklinksSnapshot((snapshot) => ({ ...snapshot }))} />
                         </div>
-                      </Show>
-                      <Show when={backlinksLoading()}>
-                        <LinkRowsLoading
-                          rows={Math.max(1, Math.min(BACKLINKS_PAGE, backlinksFound() - backlinks().length))}
-                          label={t().loadingMore}
-                        />
-                      </Show>
-                      {/* A failed page keeps the loaded rows and says so with Retry. */}
-                      <Show when={backlinksLoaded() && backlinksFailed()}>
-                        <div class="nb-notice-frame">
-                          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreBacklinks() }]}>
-                            {t().backlinksLoadShort}
-                          </Notice>
-                        </div>
-                      </Show>
-                      <Show when={backlinksLoaded() && backlinksHasNext() && !backlinksFailed() && !backlinksLoading()}>
-                        <button type="button" class="nb-more" ref={watchListEnd} onClick={() => void loadMoreBacklinks()}>
-                          {t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksFound()) })}
-                        </button>
                       </Show>
                     </>
                   }
@@ -1814,24 +1804,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
               level={3}
               title={t().activity}
               more={
-                activityLoaded() &&
-                !activityRefreshFailed() &&
-                !noteActivity.loadingMore() &&
-                noteActivity.hasMore() &&
-                (activityExpanded() || hiddenActivity() === 0)
-                  ? {
-                      label: t().loadOlder,
-                      onClick: () => {
-                        setActivityExpanded(true);
-                        activityRead = "older";
-                        void noteActivity.loadMore();
-                      },
-                    }
-                  : // Keep Show less mounted during a read: removing it while inserting loading rows moves the Notice and loses focus.
-                    activityExpanded() || hiddenActivity() > 0
+                // the opened activity loads its older pages at its end; closed, it shows the newest entries
+                activityExpanded()
+                  ? { label: t().showLess, onClick: () => setActivityExpanded(false) }
+                  : hiddenActivity() > 0 || (activityLoaded() && !activityRefreshFailed() && noteActivity.hasMore())
                     ? {
-                        label: activityExpanded() ? t().showLess : t().showMore({ count: hiddenActivity() }),
-                        onClick: () => setActivityExpanded(!activityExpanded()),
+                        label: hiddenActivity() > 0 ? t().showMore({ count: hiddenActivity() }) : t().showOlder,
+                        onClick: () => setActivityExpanded(true),
                       }
                     : undefined
               }
@@ -1843,33 +1822,41 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 when={!noteActivity.loading() && !(noteActivity.refreshing() && !activityLoaded())}
                 fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="avatar" time />}
               >
-                <Index each={visibleActivity()}>
-                  {(item) => (
-                    <Row
-                      avatar={person(item().actor)}
-                      lines={[
-                        person(item().actor).name,
-                        `${describeNoteActivityEntry(item().action, locale())}${item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}`,
-                      ]}
-                      time={relative(item().lastOccurredAt)}
-                      href={activityHref(item())}
-                      onOpen={activityHref(item()) ? undefined : () => revealComment(item())}
-                    />
+                <VirtualList
+                  items={activityRows()}
+                  rowKey={(entry) => (entry === "created" ? "created" : entry.id)}
+                  lines={2}
+                  label={t().activity}
+                  paging={activityExpanded() ? activityPaging : undefined}
+                  row={(entry) => (
+                    <Show
+                      when={activityItem(entry())}
+                      fallback={
+                        <Row
+                          avatar={person(authors().createdBy)}
+                          lines={[person(authors().createdBy).name, t().createdNote]}
+                          time={relative(createdAt())}
+                          href={buildVersionsUrl(props.notebookId, noteId())}
+                        />
+                      }
+                    >
+                      {(item) => (
+                        <Row
+                          avatar={person(item().actor)}
+                          lines={[
+                            person(item().actor).name,
+                            `${describeNoteActivityEntry(item().action, locale())}${item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}`,
+                          ]}
+                          time={relative(item().lastOccurredAt)}
+                          href={activityHref(item())}
+                          onOpen={activityHref(item()) ? undefined : () => revealComment(item())}
+                        />
+                      )}
+                    </Show>
                   )}
-                </Index>
-                <Show when={noteActivity.loadingMore()}>
-                  <Loading rows={Math.max(1, noteActivity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" time />
-                </Show>
-                <Show when={activityComplete()}>
-                  <Row
-                    avatar={person(authors().createdBy)}
-                    lines={[person(authors().createdBy).name, t().createdNote]}
-                    time={relative(createdAt())}
-                    href={buildVersionsUrl(props.notebookId, noteId())}
-                  />
-                </Show>
+                />
               </Show>
-              <Show when={activityRefreshFailed() && activityItems().length > 0}>
+              <Show when={activityRefreshFailed() && activityRead() === "fresh" && activityItems().length > 0}>
                 <Notice
                   tone="bad"
                   actions={[
