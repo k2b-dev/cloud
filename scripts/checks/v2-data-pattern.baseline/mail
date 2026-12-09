@@ -3,4 +3,3 @@
 # The rule never raises counts or adds entries.
 # `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.
 packages/mail/src/frontend/_components/v2/MailReplyV2.tsx | 1
-packages/mail/src/frontend/_components/v2/MailWorkspaceV2.tsx | 1

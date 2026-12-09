@@ -406,6 +406,7 @@ describe("Mail on the v2", () => {
     try {
       const field = page.locator('.k2-ws-main > [data-slot="head"] input[type="search"]');
       const width = async () => Math.round((await field.boundingBox())?.width ?? 0);
+      await settled(page);
       expect(await width()).toBeLessThanOrEqual(1);
       // every search a person sees: a field of the page or a search button of the bar
       const searches = await page.evaluate(() =>
@@ -423,6 +424,7 @@ describe("Mail on the v2", () => {
       expect(searches).toHaveLength(1);
       expect(searches[0]).toMatch(/^button /);
       await field.focus();
+      await settled(page);
       expect(await width()).toBeGreaterThan(100);
       await page.keyboard.type("Brandt");
       await page.keyboard.press("Escape");
