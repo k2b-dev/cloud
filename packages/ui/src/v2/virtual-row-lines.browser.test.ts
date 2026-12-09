@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, launchHookMs } from "../../test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../test/browser";
 
 // Rows of two lines with a lead in a virtual list part by a subtle line from their text on, as a nav's list does: in a
 // pane, a conversation list keeps it. Inside a section the entries part by spacing alone, as a `List`'s do there (rule 9):
@@ -32,6 +32,7 @@ test("a virtual list of two-line rows with a lead draws its subtle lines in a pa
         <section class="k2-sec" id="section">${rows}</section>
       </body></html>`,
     );
+    await settled(page);
     const lines = (id: string) =>
       page.evaluate(
         (root) =>
