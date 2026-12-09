@@ -26,4 +26,3 @@ export const checkV2Css = (source: string): V2CssFinding[] => {
     hits.push({ line: lineAt(match.index!), message: `sets the v2 token ${match[1]}; tokens belong to @k2b/ui/v2` });
   return hits;
 };
-
