@@ -59,6 +59,7 @@ const AccountRequestSchema = z.object({
   comment: z.string().nullable(),
   status: z.enum(["unconfirmed", "pending", "approving", "open", "completed", "denied", "withdrawn"]),
   failure: z.string().nullable(),
+  failureSource: z.string().nullable().describe("Core's code when `failure` is `refused`, such as `local_linux_identity`"),
   createdAt: z.string(),
 });
 const RequestErrorSchema = z.object({ code: z.string(), suggestion: z.string().optional(), source: z.string().optional() });

@@ -65,6 +65,8 @@ const fakes = () => {
     /** Usernames of Core accounts of other sources, such as the person's own until it moves. */
     local: new Set<string>([person.handle]),
     ticketUsed: false,
+    /** The person's account has a Linux identity that Core manages, so Core refuses to move it. */
+    linuxIdentity: false,
     down: new Set<string>(),
     lost: null as string | null,
     during: null as null | { method: string; run: () => Promise<void> },
@@ -178,6 +180,7 @@ const fakes = () => {
         record("changeSource", account);
         watch("changeSource", account);
         if (state.down.has("changeSource")) return refused("account_source_unavailable");
+        if (state.linuxIdentity) return refused("local_linux_identity");
         if (state.ticketUsed) return refused("ticket_invalid");
         state.ticketUsed = true;
         state.local.delete(account.handle);
@@ -245,11 +248,13 @@ type Stored = {
   external_id: string | null;
   handle: string | null;
   failure: string | null;
+  failure_source: string | null;
   creating_at: Date | null;
   ticket: string | null;
 };
 const row = async (email: string) => {
-  const [found] = await sql<Stored[]>`SELECT id, status, external_id, handle, failure, creating_at, ticket::text AS ticket
+  const [found] = await sql<Stored[]>`SELECT id, status, external_id, handle, failure, failure_source, creating_at,
+      ticket::text AS ticket
     FROM freeipa.account_requests WHERE email = ${email} ORDER BY created_at DESC LIMIT 1`;
   return found;
 };
@@ -518,7 +523,12 @@ suiteFor("database")("account requests", () => {
     });
     expect(isLocked(run.users.get("eve"))).toBe(true);
     expect(run.mails).toEqual([]);
-    expect(await row("eve@example.test")).toMatchObject({ status: "open", external_id: "e-eve", failure: "refused" });
+    expect(await row("eve@example.test")).toMatchObject({
+      status: "open",
+      external_id: "e-eve",
+      failure: "refused",
+      failure_source: "email_taken",
+    });
 
     run.state.down.delete("upsert");
     run.clear();
@@ -526,6 +536,28 @@ suiteFor("database")("account requests", () => {
     expect(run.methods().slice(0, 2)).toEqual(["status", "user_show"]);
     expect(run.methods()).not.toContain("emailTaken");
     expect(isLocked(run.users.get("eve"))).toBe(false);
+    expect(await row("eve@example.test")).toMatchObject({ status: "completed", failure: null, failure_source: null });
+  });
+
+  test("Core's code stays with a refused approval for the administrators' list; another stop replaces it", async () => {
+    const run = fakes();
+    const id = await signedIn(run);
+    run.state.linuxIdentity = true;
+    expect(await approve(run.deps, id, {}, admin, "en")).toEqual({
+      ok: false,
+      error: { code: "refused", source: "local_linux_identity" },
+    });
+    const listed = (await listRequests()).requests.find((request) => request.id === id);
+    expect(listed).toMatchObject({ failure: "refused", failureSource: "local_linux_identity" });
+
+    // a stop without a code of Core leaves none behind
+    run.state.linuxIdentity = false;
+    run.state.down.add("changeSource");
+    expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "unavailable" } });
+    expect((await listRequests()).requests.find((request) => request.id === id)).toMatchObject({
+      failure: "unavailable",
+      failureSource: null,
+    });
   });
 
   test("a welcome mail the notification service did not take leaves the entry locked; the next approval mails a new password", async () => {

@@ -46,6 +46,11 @@ export const requestMessages = i18n.define({
       alreadyRequested: "A request for this account is already waiting.",
       tooMany: "Too many requests from here. Try again in an hour.",
       failed: "The request was not sent. Try again.",
+      // Core refused the account; the person's own words for the codes the request page knows
+      mineLinuxIdentity:
+        "Your Cloud account has a Linux identity that Cloud manages, so it cannot become a FreeIPA account. Ask an administrator.",
+      mineAccountConflict:
+        "Your Cloud account comes from another sign-in source, so it cannot become a FreeIPA account. Ask an administrator.",
       reauthenticate: "Your sign-in is too old. Confirm your identity and send again.",
       // confirmation page
       confirmTitle: "Confirm your email",
@@ -97,6 +102,10 @@ export const requestMessages = i18n.define({
       settling: "An earlier step may still reach FreeIPA. Try again in a few minutes.",
       mail_failed: "The welcome email was not sent. The account stays locked; try again.",
       refused: "Cloud refused the account. Check the person's Cloud account.",
+      refusedLinuxIdentity:
+        "The person's Cloud account has a Linux identity that Cloud manages, so it cannot move to FreeIPA. Check the account in Cloud or decline the request.",
+      refusedAccountConflict:
+        "The person's Cloud account comes from another sign-in source, so it cannot move to FreeIPA. Check the account in Cloud or decline the request.",
       unavailable: "FreeIPA or Cloud is unavailable. Try again.",
       not_pending: "Another administrator is working on this request, or it was decided.",
       not_found: "This request no longer exists.",
@@ -147,6 +156,10 @@ export const requestMessages = i18n.define({
       alreadyRequested: "Für dieses Konto wartet schon ein Antrag.",
       tooMany: "Zu viele Anträge von hier. Versuch es in einer Stunde noch einmal.",
       failed: "Der Antrag wurde nicht gesendet. Versuch es noch einmal.",
+      mineLinuxIdentity:
+        "Dein Cloud-Konto hat eine Linux-Identität, die die Cloud verwaltet. Deshalb kann es kein FreeIPA-Konto werden. Wende dich an die Administration.",
+      mineAccountConflict:
+        "Dein Cloud-Konto kommt aus einer anderen Anmeldequelle. Deshalb kann es kein FreeIPA-Konto werden. Wende dich an die Administration.",
       reauthenticate: "Deine Anmeldung ist zu alt. Bestätige deine Identität und sende noch einmal.",
       confirmTitle: "E-Mail bestätigen",
       confirmLede: "Dein Antrag auf ein FreeIPA-Konto erreicht die Administration, sobald du ihn bestätigst.",
@@ -194,6 +207,10 @@ export const requestMessages = i18n.define({
       settling: "Ein früherer Schritt kann FreeIPA noch erreichen. Versuch es in ein paar Minuten noch einmal.",
       mail_failed: "Die Willkommens-E-Mail ging nicht raus. Das Konto bleibt gesperrt; versuch es noch einmal.",
       refused: "Die Cloud hat das Konto abgelehnt. Prüfe das Cloud-Konto der Person.",
+      refusedLinuxIdentity:
+        "Das Cloud-Konto der Person hat eine Linux-Identität, die die Cloud verwaltet. Deshalb kann es nicht zu FreeIPA wechseln. Prüfe das Konto in der Cloud oder lehne den Antrag ab.",
+      refusedAccountConflict:
+        "Das Cloud-Konto der Person kommt aus einer anderen Anmeldequelle. Deshalb kann es nicht zu FreeIPA wechseln. Prüfe das Konto in der Cloud oder lehne den Antrag ab.",
       unavailable: "FreeIPA oder die Cloud ist nicht erreichbar. Versuch es noch einmal.",
       not_pending: "Eine andere Person aus der Administration bearbeitet den Antrag, oder er ist entschieden.",
       not_found: "Diesen Antrag gibt es nicht mehr.",

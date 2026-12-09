@@ -6,7 +6,12 @@ import { apiClient } from "@/api/client";
 import type { AccountRequest } from "../../backend/requests";
 import { type RequestMessages, requestMessages } from "./messages";
 
-type Refusal = { code: string; suggestion?: string };
+/** `source` is Core's code when `code` is `refused`. */
+type Refusal = { code: string; suggestion?: string; source?: string };
+
+/** Core's refusals the administrator can act on; any other code keeps the generic `refused` text. */
+const sourceText = (t: RequestMessages, source: string | undefined) =>
+  source === "local_linux_identity" ? t.refusedLinuxIdentity : source === "account_conflict" ? t.refusedAccountConflict : null;
 
 /** A page of requests; `next` continues after its last one. */
 type Page = { requests: AccountRequest[]; next: string | null };
@@ -36,6 +41,8 @@ const nameOf = (request: AccountRequest) => request.displayName || `${request.gi
 const refusalText = (t: RequestMessages, refusal: Refusal, account = false) => {
   if (account && HANDLE_REFUSALS.includes(refusal.code)) return t.accountHandleTaken;
   if (refusal.code === "handle_taken" && refusal.suggestion) return t.handleSuggestion({ suggestion: refusal.suggestion });
+  const source = refusal.code === "refused" ? sourceText(t, refusal.source) : null;
+  if (source) return source;
   const known = t[refusal.code as keyof RequestMessages];
   return typeof known === "string" ? known : t.unavailable;
 };
@@ -156,7 +163,11 @@ function ReviewDialog(props: { t: RequestMessages; request: AccountRequest; clos
           <Show when={!declining() && props.request.failure}>
             {(failure) => (
               <Notice tone="warn" icon="alert-triangle">
-                {refusalText(props.t, { code: failure() }, props.request.account !== null)}
+                {refusalText(
+                  props.t,
+                  { code: failure(), ...(props.request.failureSource ? { source: props.request.failureSource } : {}) },
+                  props.request.account !== null,
+                )}
               </Notice>
             )}
           </Show>

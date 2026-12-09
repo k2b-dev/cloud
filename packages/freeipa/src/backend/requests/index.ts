@@ -54,6 +54,8 @@ export type AccountRequest = {
   comment: string | null;
   status: RequestStatus;
   failure: string | null;
+  /** Core's code when `failure` is `refused`, such as `local_linux_identity`. */
+  failureSource: string | null;
   createdAt: string;
 };
 
@@ -121,6 +123,7 @@ type Row = {
   ticket: string | null;
   external_id: string | null;
   failure: string | null;
+  failure_source: string | null;
   /** The approval that works on the request while it is `approving`. */
   settles_at: Date | null;
   attempt: string | null;
@@ -141,6 +144,7 @@ const view = (row: Row): AccountRequest => ({
   comment: row.comment,
   status: row.status,
   failure: row.failure,
+  failureSource: row.failure_source,
   createdAt: row.created_at.toISOString(),
 });
 
@@ -335,7 +339,8 @@ const stop = async (
   await sql`UPDATE freeipa.account_requests SET status = CASE WHEN external_id IS NULL THEN 'pending' ELSE 'open' END,
       handle = CASE WHEN ${forget} AND external_id IS NULL AND account IS NULL THEN NULL ELSE handle END,
       creating_at = CASE WHEN ${forget} AND external_id IS NULL THEN NULL ELSE creating_at END,
-      failure = ${locked ? code : "entry_unlocked"}, claimed_at = NULL, attempt = NULL,
+      failure = ${locked ? code : "entry_unlocked"}, failure_source = ${(locked && extra.source) || null},
+      claimed_at = NULL, attempt = NULL,
       settles_at = CASE WHEN ${claim.unanswered} THEN now() + make_interval(secs => ${SETTLE_SECONDS}) END
     WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid`;
   return refuse(code, extra);
@@ -551,7 +556,7 @@ const approveClaimed = async (
   if (!stored.ok || stored.data.conflicts.length) return stop(deps, claim, "unavailable");
 
   const [completed] = await sql`UPDATE freeipa.account_requests SET status = 'completed', ticket = NULL, failure = NULL,
-      claimed_at = NULL, attempt = NULL, settles_at = NULL, processed_by = ${actor}::uuid, processed_at = now()
+      failure_source = NULL, claimed_at = NULL, attempt = NULL, settles_at = NULL, processed_by = ${actor}::uuid, processed_at = now()
     WHERE id = ${row.id}::uuid AND attempt = ${claim.attempt}::uuid
     RETURNING id`;
   if (!completed) {

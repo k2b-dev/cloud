@@ -88,6 +88,7 @@ const request = (id: number, overrides: Partial<requests.AccountRequest>): reque
   comment: null,
   status: "pending",
   failure: null,
+  failureSource: null,
   createdAt: "2026-12-01T09:00:00.000Z",
   ...overrides,
 });
@@ -125,6 +126,19 @@ const waiting: requests.AccountRequest[] = [
     createdAt: "2026-12-02T07:30:00.000Z",
   }),
 ];
+// Core refused to move this person's account: it has a Linux identity that Core manages
+const refusedByCore = request(5, {
+  account: "44444444-4444-4444-8444-444444444444",
+  handle: "jonas",
+  givenName: "Jonas",
+  familyName: "Weber",
+  displayName: "Jonas Weber",
+  email: "jonas.weber@example.test",
+  status: "open",
+  failure: "refused",
+  failureSource: "local_linux_identity",
+  createdAt: "2026-12-02T09:15:00.000Z",
+});
 
 type Visit = { path: string; user: User | null; list?: requests.AccountRequest[] | null; waits?: boolean };
 
@@ -280,6 +294,30 @@ describe("account requests in the Cloud shell", () => {
       ["angehalten", "/admin/freeipa/requests", list, "RequestsScreen.island.tsx", { nav, initial: { requests: waiting, next: null } }],
       ["konto-vergeben", "/admin/freeipa/requests", list, "RequestsScreen.island.tsx", { nav, initial: { requests: waiting, next: null } }],
       [
+        "cloud-abgelehnt",
+        "/admin/freeipa/requests",
+        list,
+        "RequestsScreen.island.tsx",
+        { nav, initial: { requests: [...waiting, refusedByCore], next: null } },
+      ],
+      [
+        "antrag-linux-identitaet",
+        "/share/freeipa/request",
+        form,
+        "RequestScreen.port.island.tsx",
+        {
+          view: {
+            kind: "form",
+            signedIn: true,
+            givenName: "Jonas",
+            familyName: "Weber",
+            displayName: "Jonas Weber",
+            reauthenticateHref: null,
+          },
+          accent: "#7e22ce",
+        },
+      ],
+      [
         "zurueckziehen-abgelehnt",
         "/share/freeipa/request",
         form,
@@ -325,6 +363,12 @@ describe("account requests in the Cloud shell", () => {
                 body: JSON.stringify({ code: "handle_taken", suggestion: "jana2" }),
               },
               "DELETE /api/freeipa/requests/mine": { type: "application/json", body: JSON.stringify({ withdrawn: false }) },
+              // Core keeps an account with a Linux identity it manages
+              "POST /api/freeipa/requests/mine": {
+                type: "application/json",
+                status: 409,
+                body: JSON.stringify({ code: "refused", source: "local_linux_identity" }),
+              },
             },
           },
         });
@@ -343,6 +387,19 @@ describe("account requests in the Cloud shell", () => {
             // no username field for an account: the refusal stands in the notice
             await tab.getByText("Ein FreeIPA-Benutzer hat schon den Benutzernamen dieser Person.", { exact: false }).waitFor();
             expect(await tab.getByRole("dialog").getByRole("textbox").count()).toBe(0);
+          } else if (name === "cloud-abgelehnt") {
+            // the stopped approval names Core's reason, not the generic refusal
+            await tab.getByRole("button", { name: "Jonas Weber" }).filter({ visible: true }).first().click();
+            await tab.getByRole("dialog").getByText("Das Cloud-Konto der Person hat eine Linux-Identität", { exact: false }).waitFor();
+            expect(await tab.getByText("Die Cloud hat das Konto abgelehnt.", { exact: false }).count()).toBe(0);
+          } else if (name === "antrag-linux-identitaet") {
+            await tab.getByRole("checkbox").check();
+            await tab.getByRole("button", { name: "Antrag senden" }).click();
+            const refusal = tab.getByText("Dein Cloud-Konto hat eine Linux-Identität", { exact: false });
+            await refusal.waitFor();
+            // on the phone the refusal stands below the button; the picture shows it
+            await refusal.scrollIntoViewIfNeeded();
+            expect(await tab.getByText("Der Antrag wurde nicht gesendet.", { exact: false }).count()).toBe(0);
           } else if (name === "zurueckziehen-abgelehnt") {
             await tab.getByRole("button", { name: "Antrag zurückziehen" }).click();
             await tab.getByRole("alertdialog").getByRole("button", { name: "Antrag zurückziehen" }).click();
