@@ -99,6 +99,8 @@ export const v2CapabilityQueries = {
     description: "Read one grids.base ref: its name and the caller's permission.",
     input: V2BaseReadInputSchema,
     data: V2BaseReaderDataSchema,
+    // The old Grids used this ID with another meaning; approvals given for it do not carry over.
+    revision: 2,
     openWorld: false,
     codeResourceTitle: async (tx: SQL, id: string) => {
       if (!BaseId.safeParse(id).success) return null;
@@ -250,6 +252,8 @@ export const v2RecordQueries = {
     target: "base",
     input: V2RecordReadInputSchema,
     data: V2RecordReadDataSchema,
+    // The old Grids used this ID with another meaning; approvals given for it do not carry over.
+    revision: 2,
     openWorld: false,
     run: async (input: z.infer<typeof V2RecordReadInputSchema>, context: CapabilityExecutionContext) => {
       const baseId = context.target?.id ?? "";
@@ -284,6 +288,8 @@ export const v2RecordActions = {
     target: "base",
     input: V2RecordCreateInputSchema,
     data: Written,
+    // The old Grids used this ID with another meaning; approvals given for it do not carry over.
+    revision: 2,
     destructive: false,
     openWorld: false,
     idempotency: "required",
@@ -306,6 +312,8 @@ export const v2RecordActions = {
     target: "base",
     input: V2RecordUpdateInputSchema,
     data: Written,
+    // The old Grids used this ID with another meaning; approvals given for it do not carry over.
+    revision: 2,
     destructive: false,
     openWorld: false,
     idempotency: "required",

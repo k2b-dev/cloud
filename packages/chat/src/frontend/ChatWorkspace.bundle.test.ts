@@ -98,6 +98,9 @@ const STATIC_BUDGET = 1280 * 1024;
 // A menu at a field's end (a search's filter) keeps that field open while it is open (`data-held`, #6134), and the head's
 // search no longer watches for it: measured 09.12.2026 (Bun 1.4.4) on the test VM on main 3e519a9b4a, the page 1,701,058
 // and the panel 1,697,103 bytes; with the change 1,701,114 (+56) and 1,696,882 (-221). The budget takes the page's share.
+// A capability manifest names an operation's meaning revision (#6139); Chat loads the manifest schemas with the
+// capability contracts (#6163): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 22ea77e8e7, the page 1,701,154
+// and the panel 1,696,922 bytes; with the change 1,701,207 and 1,696,975 (+53 each). The budget takes that share.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -120,7 +123,8 @@ const V2_STATIC_BUDGET =
   377 +
   296 +
   142 +
-  56;
+  56 +
+  53;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

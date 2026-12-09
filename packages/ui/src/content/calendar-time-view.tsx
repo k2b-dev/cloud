@@ -555,6 +555,69 @@ export const createTimeView = (props: TimeViewProps) => {
     });
   };
 
+  /**
+   * Alt with an arrow key moves a focused timed entry or deadline (#923): Up and Down by one 15-minute slot, Left and
+   * Right by a day. It keeps its length and goes through `onEventDrop` as a drag does, a screen reader hears where it
+   * is now, and the focus follows it when the host shows it there.
+   */
+  let refocusId = "";
+  const moveByKey = (keyboard: KeyboardEvent, event: CalendarEvent): boolean => {
+    const source = sourceOf().get(event);
+    if (!props.owner.onEventDrop || !source || !keyboard.altKey || keyboard.ctrlKey || keyboard.metaKey || keyboard.shiftKey) {
+      return false;
+    }
+    const days = keyboard.key === "ArrowLeft" ? -1 : keyboard.key === "ArrowRight" ? 1 : 0;
+    const minutes = keyboard.key === "ArrowUp" ? -CALENDAR_SNAP_MINUTES : keyboard.key === "ArrowDown" ? CALENDAR_SNAP_MINUTES : 0;
+    if (!days && !minutes) return false;
+    keyboard.preventDefault();
+    const at = (date: Date) => {
+      const key = dayKeyOf(date, props.hours, dateConfig());
+      return { key, minute: minuteInDay(key, date, props.hours, dateConfig()) };
+    };
+    // A day later keeps its time of day, also across a clock change.
+    const here = at(source.start);
+    const start = days ? instant(addDayKeys(here.key, days), here.minute) : new Date(source.start.getTime() + minutes * 60_000);
+    const end = new Date(start.getTime() + source.end.getTime() - source.start.getTime());
+    const from = at(start);
+    const when =
+      event.display === "marker" ? messages().calendarDue({ time: clock(from.minute) }) : `${clock(from.minute)}–${clock(at(end).minute)}`;
+    announce(messages().calendarMovedTo({ title: event.title, when: `${dayName(from.key)}, ${when}` }));
+    refocusId = event.id;
+    dropEntry(props.owner, event, { start, end, allDay: false }, false);
+    return true;
+  };
+  // The host shows the moved entry anew, at once and again once it has saved it, so the focus that went with the old
+  // one comes back to it, until the reader goes on elsewhere or uses a pointer.
+  onMount(() => {
+    const forget = () => {
+      refocusId = "";
+    };
+    window.addEventListener("pointerdown", forget, true);
+    onCleanup(() => window.removeEventListener("pointerdown", forget, true));
+  });
+  createEffect(
+    on(
+      entries,
+      () => {
+        if (!refocusId) return;
+        queueMicrotask(() => {
+          const id = refocusId;
+          const active = document.activeElement;
+          if (!id) return;
+          if (active && active !== document.body && active.isConnected) {
+            if (!active.closest(`[data-calendar-entry="${CSS.escape(id)}"]`)) refocusId = "";
+            return;
+          }
+          for (const body of bodies.values()) {
+            const chip = body.element.querySelector<HTMLElement>(`[data-calendar-entry="${CSS.escape(id)}"] .k2b-calendar-event`);
+            if (chip) return chip.focus();
+          }
+        });
+      },
+      { defer: true },
+    ),
+  );
+
   const startResize = (
     pointerEvent: PointerEvent,
     event: CalendarEvent,
@@ -921,6 +984,7 @@ export const createTimeView = (props: TimeViewProps) => {
     limitOf,
     startMove,
     startAllDayMove,
+    moveByKey,
     startResize,
     startDraw,
     keyDraw,
@@ -1111,6 +1175,7 @@ export const TimeBand = (props: {
             ? (pointerEvent) => view.startMove(pointerEvent, event(), props.dayKey, props.band.start, props.band.end, props.scroller?.())
             : undefined
         }
+        onMoveKey={view.props.owner.onEventDrop ? (keyboard) => view.moveByKey(keyboard, event()) : undefined}
       />
       <Show when={view.props.owner.onEventResize}>
         <span
@@ -1245,6 +1310,7 @@ export const TimeMarker = (props: {
               ? (pointerEvent) => view.startMove(pointerEvent, props.event, props.dayKey, props.minute, props.minute, props.scroller?.())
               : undefined
           }
+          onMoveKey={view.props.owner.onEventDrop ? (keyboard) => view.moveByKey(keyboard, props.event) : undefined}
         />
       </span>
     </div>
@@ -1341,12 +1407,21 @@ export const TimeGap = (props: {
 };
 
 /** The preview of a drag, a draw, or an entry dragged in, and the selected slot. */
-export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean }) => {
+export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean; hourPx: number; phoneHourPx: number }) => {
   const view = props.view;
   const ghost = () => {
     const current = view.ghost();
     return current && current.key === props.dayKey ? current : null;
   };
+  // The ghost's form by the height it is drawn, by the band's rule (`TimeBand`): the time stands under the title only where
+  // the band's padding, a title line and the time fit (45 px in the day view, 44 px in the week), otherwise beside it, so
+  // an entry keeps its form while it is dragged (its CSS fits the ghost's two lines in 40 px). A phone has lower hours,
+  // and its CSS chooses its own form (#6157: by minutes, a 45-minute entry cut its time line).
+  const form = (start: number, end: number, hourPx: number) =>
+    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(start, view.wake(), props.expanded)) / 60) * hourPx <
+    10 + (props.hourPx >= 56 ? 16 : 15) + 19
+      ? "s"
+      : "m";
   const selected = () => {
     const current = view.selection();
     return current && current.key === props.dayKey && current.start !== undefined && current.end !== undefined ? current : null;
@@ -1398,7 +1473,8 @@ export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: 
           <div
             class="k2b-calendar-ghost"
             data-live="true"
-            data-size={current().end - current().start < 40 ? "s" : "m"}
+            data-size={form(current().start, current().end, props.hourPx)}
+            data-size-phone={form(current().start, current().end, props.phoneHourPx)}
             data-warn={current().warn ? "true" : undefined}
             style={{ ...box(current().start, current().end), "--k2b-calendar-accent": cssColor(current().colorHex) ?? "var(--k2b-action)" }}
             aria-hidden="true"

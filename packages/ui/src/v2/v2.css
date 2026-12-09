@@ -12756,12 +12756,14 @@
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-/* Popover: a panel of 280 px; inside, the text edge of a group (16 px), and the primitives own their spacing */
+/* Popover: a panel of 280 px; inside, the text edge of a group (16 px), and the primitives own their spacing. It is at
+   most as high as the room on the side it opens on (`--available-height` of its placement), so its end stays in view and
+   a long content scrolls inside it. */
 .k2-ui .k2-pop {
   --k2-edge: 16px;
   width: 280px;
   max-width: calc(100vw - 16px);
-  max-height: calc(100dvh - 16px);
+  max-height: min(calc(100dvh - 16px), var(--available-height, 100dvh));
   overflow-y: auto;
   padding: 12px 0;
   display: flex;

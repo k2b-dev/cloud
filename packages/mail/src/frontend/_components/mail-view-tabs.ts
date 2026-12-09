@@ -5,13 +5,23 @@ import { MAIL_EVENTS_VIEW } from "../../mail-events-route";
 import type { ConversationViewCounts } from "../../service/messages";
 import type { SavedConversationView } from "../../service/saved-views";
 
-/** The mailbox's work views as head tabs: All first, as the mailbox opens without a view, then More. */
-export const MAILBOX_TAB_VIEWS = ["needs_action", "mine", "waiting", "unassigned", "snoozed", "done", "recently_active", "kept"] as const;
+/**
+ * The mailbox's work views as head tabs: All first, as the mailbox opens without a view, then More. Recent activity
+ * and Kept are All sorted by activity and All filtered to kept conversations: the filter menu offers them, and their
+ * URLs (`?view=recently_active`, `?view=kept`) stay as they are (cloud-dev/mail-v3-study v3, V9).
+ */
+export const MAILBOX_TAB_VIEWS = ["needs_action", "mine", "waiting", "unassigned", "snoozed", "done"] as const;
 type MailboxTabView = (typeof MAILBOX_TAB_VIEWS)[number];
 
+/** The views All holds: a sort and a filter of it, offered by the filter menu, not tabs of their own. */
+export const MAILBOX_ALL_VIEWS = ["recently_active", "kept"] as const satisfies readonly ConversationView[];
+export const isMailboxAllView = (view: ConversationView | null): view is (typeof MAILBOX_ALL_VIEWS)[number] =>
+  MAILBOX_ALL_VIEWS.some((candidate) => candidate === view);
+
 /**
- * Which tab the mailbox route shows. A folder, Scheduled, and Send problems are places in the sidebar and show no
- * tabs, as folder, view, and saved view exclude each other in the service. A mailbox-wide search shows All.
+ * Which tab the mailbox route shows. A folder, Scheduled, Send problems and Events are places of their own and show
+ * no tab, as folder, view, and saved view exclude each other in the service. A mailbox-wide search shows All, and so
+ * do All's sort by activity and its filter to kept conversations.
  */
 export const mailboxCurrentTab = (state: {
   scheduledMode: boolean;
@@ -21,10 +31,9 @@ export const mailboxCurrentTab = (state: {
   activeView: ConversationView | null;
   savedViewId: string | null;
 }): string | null => {
-  if (state.eventsMode) return MAIL_EVENTS_VIEW;
-  if (state.scheduledMode || state.draftsMode || state.folderId || state.activeView === "send_problems") return null;
+  if (state.eventsMode || state.scheduledMode || state.draftsMode || state.folderId || state.activeView === "send_problems") return null;
   if (state.savedViewId) return `saved:${state.savedViewId}`;
-  return state.activeView ?? "all";
+  return state.activeView && !isMailboxAllView(state.activeView) ? state.activeView : "all";
 };
 
 /** The width every view count keeps: three digits in the page's own figures. */
@@ -38,11 +47,9 @@ export const mailboxViewTabs = (input: {
    */
   viewCounts: ConversationViewCounts | "pending" | "unavailable";
   savedViews: readonly SavedConversationView[];
-  /** A person who sees only assigned conversations has no Unassigned view and no Events tab: the feed spans the mailbox. */
+  /** A person who sees only assigned conversations has no Unassigned view. */
   assignedOnly: boolean;
-  labels: { all: string; events: string } & Record<MailboxTabView, string>;
-  /** Marks Events until the person first opens it. */
-  eventsBadge?: string;
+  labels: { all: string } & Record<MailboxTabView, string>;
   formatCount: (count: number) => string;
 }): ViewTab[] => [
   { id: "all", label: input.labels.all, href: `/app/mail/${input.mailboxId}` },
@@ -60,20 +67,21 @@ export const mailboxViewTabs = (input: {
     icon: view.scope === "private" ? "ti ti-user" : "ti ti-users",
     href: `/app/mail/${input.mailboxId}?savedView=${view.id}`,
   })),
-  // Events is no work view: it stays after More, at every width.
-  ...(input.assignedOnly
-    ? []
-    : [
-        {
-          id: MAIL_EVENTS_VIEW,
-          label: input.labels.events,
-          icon: "ti ti-history",
-          href: `/app/mail/${input.mailboxId}?view=${MAIL_EVENTS_VIEW}`,
-          pinned: true,
-          ...(input.eventsBadge ? { badge: input.eventsBadge } : {}),
-        },
-      ]),
 ];
+
+/**
+ * Events is a log, not a work view: the mailbox's menu opens it. A person who sees only assigned conversations has no
+ * Events, as the feed spans the mailbox.
+ */
+export const mailboxEventsEntry = (input: { mailboxId: string; assignedOnly: boolean; label: string; badge?: string }) =>
+  input.assignedOnly
+    ? null
+    : {
+        label: input.label,
+        icon: "ti ti-history",
+        href: `/app/mail/${input.mailboxId}?view=${MAIL_EVENTS_VIEW}`,
+        ...(input.badge ? { badge: input.badge } : {}),
+      };
 
 /**
  * Tabs are document links, so a modified click, a new tab, and a page before hydration open the URL. A plain click on

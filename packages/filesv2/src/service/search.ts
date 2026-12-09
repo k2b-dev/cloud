@@ -18,7 +18,7 @@ export const SEARCH_REQUEST_SECONDS = 60;
 export async function searchPage(
   root: FilesRoot,
   q: string,
-  options: ListingOptions & { path: string; signal?: AbortSignal },
+  options: ListingOptions & { path: string; storage: string; signal?: AbortSignal },
 ): Promise<Page> {
   let restarted = false;
   let busy = 0;
@@ -58,7 +58,7 @@ export async function searchPage(
 export async function trashHits(
   root: FilesRoot,
   q: string,
-  options: ListingOptions & { path: string; signal?: AbortSignal },
+  options: ListingOptions & { path: string; storage: string; signal?: AbortSignal },
 ): Promise<number | null> {
   if (q && options.sort !== "relevance" && options.match !== "exact") return null;
   if (options.in === "path" && q.split(/\s+/).some(mayMatchTrashFolder)) return null;

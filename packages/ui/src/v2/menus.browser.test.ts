@@ -680,6 +680,30 @@ test("popover: a panel of 280 px under the start of its button with a title; Esc
   });
 });
 
+// A popover whose content is taller than the room below its button ends inside the window and scrolls in itself: it ran
+// past the window's bottom (a group's members in the permission editor, 290 px at 1440 × 900) before it took the room
+// its placement gives (`--available-height`).
+for (const height of [220, 900])
+  test(`popover in a window ${height} px high: it ends inside the window, and what does not fit scrolls inside it`, async () => {
+    await withPage(
+      async (page) => {
+        await page.getByRole("button", { name: "Vorschau" }).click();
+        const panel = page.locator(".k2-pop");
+        await panel.waitFor();
+        await settled(page);
+        const place = await panel.evaluate((element) => ({
+          bottom: element.getBoundingClientRect().bottom,
+          window: window.innerHeight,
+          scrolls: element.scrollHeight > element.clientHeight,
+        }));
+        expect(place.bottom).toBeLessThanOrEqual(place.window);
+        // a low window has no room for the panel's words, so they scroll; a high one shows them whole
+        expect(place.scrolls).toBe(height === 220);
+      },
+      { width: 1024, height },
+    );
+  });
+
 // A person who asks for less motion sees a sheet appear where it rests: from the first frame it shows in, its top stays
 // put (it may fade in, it never slides up). Every frame after the press is recorded, the menu's sheet and the popover's,
 // with a mouse and on a touch screen (core moves a touch screen's sheet another way).
