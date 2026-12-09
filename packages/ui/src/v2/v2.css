@@ -11831,12 +11831,121 @@
   color: var(--k2-muted);
   font-size: 32px;
 }
-/* the PDF's pages scroll across the whole screen, on the veil */
+/* A PDF's pages scroll across the whole screen, on the veil: they start below the head and end above the bars. Fitted,
+   the pages scroll only down; zoomed in, sideways too, and each narrower page stands centred (lightbox-pdf.tsx). */
 .k2-ui .k2-lightbox-pdf {
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
-  border-radius: 0;
+  overflow: auto;
+  outline: none;
+  touch-action: pan-x pan-y;
+}
+.k2-ui .k2-lightbox-pdf[data-fit] {
+  overflow-x: hidden;
+}
+.k2-ui .k2-lightbox-pdf:not([data-drawn]) {
+  opacity: 0;
+}
+.k2-ui .k2-lightbox-pdf-stack {
+  display: flex;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--k2-lightbox-top) 12px var(--k2-lightbox-bottom);
+}
+/* a page is paper in both themes, with the card's edge */
+.k2-ui .k2-lightbox-pdf-page {
+  position: relative;
+  flex: none;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--k2-white);
+  box-shadow: 0 0 0 1px var(--k2-card-edge);
+}
+.k2-ui .k2-lightbox-pdf-page > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+/* The text layer: the rules of `.textLayer` in pdfjs-dist/web/pdf_viewer.css (the version in package.json), as for
+   `PdfViewer` of @k2b/ui. Its spans lie invisibly over the page image, placed in percent of the page and sized by
+   `--total-scale-factor` (CSS pixels per point); a selection shows only its colour. Compare after a pdf.js update. */
+.k2-ui .k2-lightbox-pdf-text {
+  color-scheme: only light;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  text-align: initial;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --k2-lightbox-pdf-scale: calc(var(--total-scale-factor) * var(--min-font-size, 1));
+  --k2-lightbox-pdf-unscale: calc(1 / var(--min-font-size, 1));
+}
+/* a rotated page (/Rotate): the layer keeps the unrotated size and turns about its top left corner into place */
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.k2-ui .k2-lightbox-pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* pdf.js wraps tagged text in `markedContent` spans, named here by their attribute: v2 names only its own classes */
+.k2-ui .k2-lightbox-pdf-text > :not([class~="markedContent"]),
+.k2-ui .k2-lightbox-pdf-text [class~="markedContent"] span:not([class~="markedContent"]) {
+  z-index: 1;
+  font-size: calc(var(--k2-lightbox-pdf-scale) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(var(--k2-lightbox-pdf-unscale));
+}
+.k2-ui .k2-lightbox-pdf-text [class~="markedContent"] {
+  display: contents;
+}
+.k2-ui .k2-lightbox-pdf-text ::selection {
+  background: rgb(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+.k2-ui .k2-lightbox-pdf-text br::selection {
   background: transparent;
+}
+/* `.endOfContent` in pdf.js; with the child combinator it stays below the spans, so a drag selects text */
+.k2-ui .k2-lightbox-pdf-text > .k2-lightbox-pdf-text-end {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  transform: none;
+  display: block;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.k2-ui .k2-lightbox-pdf-text[data-selecting] > .k2-lightbox-pdf-text-end {
+  top: 0;
 }
 .k2-ui .k2-lightbox-text {
   --k2-lightbox-text-scale: 1;

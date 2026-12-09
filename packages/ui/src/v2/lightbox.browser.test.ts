@@ -6,10 +6,10 @@ import { browserName, launchBrowser, pageErrors, settled } from "../../test/brow
 import { pdfFixture } from "../../test/pdf-fixture";
 
 // #6121: the v2 Lightbox. A page offers it with its shell; the frame loads when one opens, from the shipped browser
-// build with its chunks, as in an app. It draws pictures, video, audio and content itself. A PDF or a text file draws
-// with the renderers of @k2b/ui the caller passes (`?renderers`) on a page with the full stylesheet of @k2b/ui beside
-// v2.css; on a page with v2.css alone, or without them, it shows its icon, facts and Download. `LIGHTBOX_SHOTS=<dir>`
-// keeps light pictures of the states at 1440 and 390 px.
+// build with its chunks, as in an app. It draws pictures, video, audio, content and PDFs itself (#6153), a PDF's pages
+// from a chunk of their own. A text file draws with the renderers of @k2b/ui the caller passes (`?renderers`) on a page
+// with the full stylesheet of @k2b/ui beside v2.css; on a page with v2.css alone, or without them, it shows its icon,
+// facts and Download. `LIGHTBOX_SHOTS=<dir>` keeps light pictures of the states at 1440 and 390 px.
 const ui = resolve(import.meta.dir, "../..");
 const v2Css = readFileSync(resolve(ui, "dist/v2.css"), "utf8");
 const fullCss = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
@@ -68,6 +68,8 @@ if (!result.success) throw new AggregateError(result.logs, "Could not build the 
 const assets = new Map(await Promise.all(result.outputs.map(async (output) => [basename(output.path), await output.text()] as const)));
 /** The chunk that holds the frame: the shell's import loads it when a Lightbox opens. */
 const frameChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-edge"))?.[0];
+/** The chunk that holds a PDF's pages: the frame's import loads it when a PDF opens. */
+const pdfChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-pdf-stack"))?.[0];
 const pdf = pdfFixture(4, 3);
 const shots = process.env.LIGHTBOX_SHOTS;
 
@@ -134,6 +136,10 @@ describe("v2 Lightbox", () => {
   test("the frame is a chunk of its own, apart from the page's first script", () => {
     expect(frameChunk).toBeDefined();
     expect(frameChunk).not.toBe("entry.js");
+    // a PDF's pages come with the first PDF, not with the frame
+    expect(pdfChunk).toBeDefined();
+    expect(pdfChunk).not.toBe(frameChunk);
+    expect(pdfChunk).not.toBe("entry.js");
   });
 
   for (const width of [1440, 390])
@@ -204,27 +210,52 @@ describe("v2 Lightbox", () => {
     });
 
   for (const width of [1440, 390])
-    test(`${width}: on a page with v2.css alone a PDF shows its icon, facts and Download, and Open stays in the head`, async () => {
-      const page = await load({ width, phone: width < 768, search: "?index=1&renderers" });
+    test(`${width}: on a page with v2.css alone a PDF draws its pages below the head, with its text, and zooms`, async () => {
+      const page = await load({ width, phone: width < 768, search: "?index=1" });
+      try {
+        const first = page.locator('.k2-lightbox-pdf-page[data-pdf-page="0"]');
+        await first.locator("img").waitFor();
+        expect(await page.locator(".k2-lightbox-page").textContent()).toBe("Page 1 / 4");
+        const head = (await page.locator(".k2-lightbox-head").boundingBox())!;
+        const box = (await first.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(head.y + head.height);
+        // the fitted page fills the stage's width up to its own size, and never scrolls sideways
+        const stage = (await page.locator(".k2-lightbox-pdf").boundingBox())!;
+        expect(box.width).toBeLessThanOrEqual(stage.width - 24);
+        expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => area.scrollWidth <= area.clientWidth)).toBe(true);
+        // the page's text lies over its image, so it can be selected and found
+        await page.waitForFunction(() => document.querySelector(".k2-lightbox-pdf-text")?.textContent?.includes("Line 1 of page 1"));
+        // Open stays neutral in the head: nothing on the stage is a main deed
+        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).count()).toBe(1);
+        expect(await page.locator('.k2-lightbox [data-variant="primary"]').count()).toBe(0);
+        expect(await page.locator(".k2b-pdf-viewer").count()).toBe(0);
+        await shot(page, `lightbox-pdf-light-${width}.png`);
+        // the Lightbox's zoom makes the pages wider
+        await page.getByRole("button", { name: "Zoom in" }).click();
+        await page.waitForFunction(
+          (before) => (document.querySelector('[data-pdf-page="0"]')?.getBoundingClientRect().width ?? 0) > before,
+          box.width,
+        );
+        await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).click();
+        expect(await page.evaluate(() => (window as unknown as { done: string[] }).done)).toEqual(["open"]);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+  for (const width of [1440, 390])
+    test(`${width}: on a page with v2.css alone a text file shows its icon, facts and Download`, async () => {
+      const page = await load({ width, phone: width < 768, search: "?index=2&renderers" });
       try {
         const notice = page.locator(".k2-lightbox-notice");
         await notice.waitFor();
-        expect(await notice.locator("b").textContent()).toBe("There is no preview for this file");
-        expect(await notice.textContent()).toContain("PDF · 412 KB");
-        expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
-        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).count()).toBe(1);
-        // one main deed: Download in the notice; Open in the head stays neutral like the other commands there
-        expect(await page.locator('.k2-lightbox [data-variant="primary"]').count()).toBe(1);
-        expect(await page.locator(".k2b-pdf-viewer").count()).toBe(0);
-        // the same for a text file
-        await page.keyboard.press("ArrowRight");
-        await page.locator(".k2-lightbox-notice").waitFor();
         expect(await name(page)).toBe("Meeting-notes.md");
-        await page.keyboard.press("ArrowLeft");
-        await notice.waitFor();
-        await shot(page, `lightbox-pdf-fallback-light-${width}.png`);
-        await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).click();
-        expect(await page.evaluate(() => (window as unknown as { done: string[] }).done)).toEqual(["open"]);
+        expect(await notice.locator("b").textContent()).toBe("There is no preview for this file");
+        expect(await notice.textContent()).toContain("Markdown · 2 KB");
+        expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/notes.md");
+        // one main deed: Download in the notice
+        expect(await page.locator('.k2-lightbox [data-variant="primary"]').count()).toBe(1);
+        await shot(page, `lightbox-text-fallback-light-${width}.png`);
       } finally {
         await page.context().close();
       }

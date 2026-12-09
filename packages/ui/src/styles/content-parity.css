@@ -6252,12 +6252,13 @@
 }
 /* The pages scroll across the whole screen, on the veil; they start below the head and end above the pills. */
 .k2b-ui .k2b-lightbox__pdf {
-  --k2b-pdf-viewer-top: var(--k2b-lightbox-top);
-  --k2b-pdf-viewer-bottom: var(--k2b-lightbox-bottom);
   width: 100%;
   height: 100%;
   border-radius: 0;
   background: transparent;
+}
+.k2b-ui .k2b-lightbox__pdf .k2b-pdf-viewer__stack {
+  padding-block: var(--k2b-lightbox-top) var(--k2b-lightbox-bottom);
 }
 /* The player keeps its 16:9 frame between the pills, so its own controls stay free. */
 .k2b-ui .k2b-lightbox__video {
@@ -6961,8 +6962,7 @@
   width: max-content;
   min-width: 100%;
   box-sizing: border-box;
-  /* a frame around the viewer, such as a Lightbox, keeps the first and the last page clear of its bars */
-  padding: var(--k2b-pdf-viewer-top, 0.75rem) 0.75rem var(--k2b-pdf-viewer-bottom, 3.5rem);
+  padding: 0.75rem 0.75rem 3.5rem;
 }
 
 /* PdfThumbnails: small pages on a hairline, a strip (sm) or a grid to pick

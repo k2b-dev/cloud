@@ -14,6 +14,7 @@ import {
   Show,
   Switch,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { FileViewContent } from "../content/FileView";
 import { getFileViewPreviewKind } from "../content/file-view-preview";
 import type { LightboxItem } from "../content/Lightbox";
@@ -28,19 +29,27 @@ import { Menu } from "./menu";
 
 /*
  * The frame of the v2 Lightbox, loaded by its shell (lightbox.tsx) when one opens. Pictures, video, audio, content and
- * files without a preview are drawn here. PDFs, preview PDFs and text are drawn by the renderers of @k2b/ui that the
- * caller's `renderers` loads, on a page with its full stylesheet; without either such a file shows its icon, facts and
- * Download (#6121). The frame names no v1 renderer itself: an island of v2 alone never reaches them, not even lazily,
- * which would move the v1 helpers v2 shares with them into its first script at their full size.
+ * files without a preview are drawn here; PDFs and preview PDFs by the pages of lightbox-pdf.tsx, loaded when one opens
+ * (#6153). Text is drawn by the `FileView` of @k2b/ui that the caller's `renderers` loads, on a page with its full
+ * stylesheet; without either a text file shows its icon, facts and Download (#6121). The frame names no v1 renderer
+ * itself: an island of v2 alone never reaches them, not even lazily, which would move the v1 helpers v2 shares with
+ * them into its first script at their full size.
  */
-type Views = {
-  FileView: typeof import("../content/lightbox-renderers")["FileView"];
-  PdfViewer: typeof import("../content/lightbox-renderers")["PdfViewer"];
-};
+type Views = { FileView: typeof import("../content/lightbox-renderers")["FileView"] };
 const viewsOf = (load: NonNullable<LightboxProps["renderers"]>): Views => ({
   FileView: lazy(() => load().then((module) => ({ default: module.FileView }))),
-  PdfViewer: lazy(() => load().then((module) => ({ default: module.PdfViewer }))),
 });
+// the PDF pages load with the first PDF; a failed load is tried again with the file's next attempt
+type PdfView = typeof import("./lightbox-pdf")["default"];
+let pdfView: Promise<PdfView> | undefined;
+const loadPdfView = () =>
+  (pdfView ??= import("./lightbox-pdf").then(
+    (module) => module.default,
+    (error: unknown) => {
+      pdfView = undefined;
+      throw error;
+    },
+  ));
 
 type Kind = "image" | "pdf" | "office" | "video" | "audio" | "text" | "content" | "none";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
@@ -50,17 +59,17 @@ const PULL_CLOSE = 110;
 const MEDIA_SEEK = 5;
 const SPREADSHEET = /\.(xlsx?|ods|csv)$/i;
 /** The boxes around a file that fills the stage; a press on them is a press beside the file. */
-const BESIDE = ".k2-lightbox-content, .k2-lightbox-pdf, .k2b-pdf-viewer__document, .k2b-pdf-viewer__pages, .k2b-pdf-viewer__stack";
+const BESIDE = ".k2-lightbox-content, .k2-lightbox-pdf, .k2-lightbox-pdf-stack";
 
-/** The renderers of PDFs and text need the full stylesheet of @k2b/ui, whose tokens stand on its `.k2b-ui` scope. */
+/** The text renderer needs the full stylesheet of @k2b/ui, whose tokens stand on its `.k2b-ui` scope. */
 const fullSheet = (inside: Element) => getComputedStyle(inside).getPropertyValue("--k2b-surface").trim() !== "";
 
 const kindOf = (item: LightboxItem, full: boolean): Kind => {
   if (item.content) return "content";
-  if (item.preview) return full ? "office" : "none";
+  if (item.preview) return "office";
   const kind = getFileViewPreviewKind(item.file ?? { path: item.name });
   if (kind === "image" || kind === "video" || kind === "audio") return item.src ? kind : "none";
-  if (kind === "pdf") return full && (item.src || item.load) ? "pdf" : "none";
+  if (kind === "pdf") return item.src || item.load ? "pdf" : "none";
   if (kind && item.load) return full ? "text" : "none";
   return "none";
 };
@@ -465,7 +474,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
 const LightboxStage = (props: {
   item: LightboxItem;
   kind: Kind;
-  /** The renderers of PDFs and text; a kind that needs them is "none" without them. */
+  /** The text renderer; a text file is "none" without it. */
   views: Views | undefined;
   zoom: Accessor<number>;
   onPages: (pages: number) => void;
@@ -473,13 +482,13 @@ const LightboxStage = (props: {
   onTitle: (title: string | null) => void;
 }): JSX.Element => {
   const t = useLightboxMessages();
-  const PdfViewer = props.views?.PdfViewer;
   const FileView = props.views?.FileView;
   // Each attempt mounts the content anew; "Try again" starts the next one.
   const [attempt, setAttempt] = createSignal(0);
   const [state, setState] = createSignal<"loading" | "ready" | "failed">(props.kind === "none" ? "ready" : "loading");
   const placeholder = createDelayedLoading(() => state() === "loading");
-  const [document_, setDocument] = createSignal<Blob | string | null>(null);
+  const [document_, setDocument] = createSignal<Blob | null>(null);
+  const [Pdf, setPdf] = createSignal<PdfView | null>(null);
   // The address the browser reads; a resolver runs once per attempt, so a retry asks for a fresh signed address.
   const [source, setSource] = createSignal<string | null>(null);
   const failed = () => setState("failed");
@@ -526,6 +535,11 @@ const LightboxStage = (props: {
       setDocument(null);
       setSource(null);
       if (props.kind === "none") return;
+      if (props.kind === "pdf" || props.kind === "office")
+        loadPdfView().then(
+          settle((view: PdfView) => setPdf(() => view)),
+          fail,
+        );
       if (props.kind === "office" && props.item.preview) props.item.preview(signal()).then(settle(setDocument), fail);
       else if (props.kind === "pdf" && !props.item.src)
         props.item.load?.(signal()).then(
@@ -537,7 +551,11 @@ const LightboxStage = (props: {
           settle((value: string | null) => {
             if (!value) return failed();
             setSource(value);
-            if (props.kind === "pdf") setDocument(value);
+            // a PDF's address is read here, with the page's credentials, and its pages drawn from the bytes
+            if (props.kind === "pdf")
+              fetch(value, { credentials: "same-origin", signal: signal() })
+                .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(String(response.status)))))
+                .then(settle(setDocument), fail);
             // the video shows its own loading; the frame is ready as soon as it has an address
             if (props.kind === "video") ready();
           }),
@@ -557,16 +575,7 @@ const LightboxStage = (props: {
     });
 
   return (
-    <div
-      class="k2-lightbox-content"
-      data-state={state()}
-      // the PDF viewer of @k2b/ui keeps its first and last page clear of the head and the bars
-      style={
-        props.kind === "pdf" || props.kind === "office"
-          ? { "--k2b-pdf-viewer-top": "var(--k2-lightbox-top)", "--k2b-pdf-viewer-bottom": "var(--k2-lightbox-bottom)" }
-          : undefined
-      }
-    >
+    <div class="k2-lightbox-content" data-state={state()}>
       <Show when={state() === "failed"}>
         <div class="k2-lightbox-notice" role="alert">
           <Icon name="file-alert" />
@@ -598,23 +607,24 @@ const LightboxStage = (props: {
             {(src) => <LightboxImage src={src()} name={props.item.name} zoom={props.zoom} onReady={ready} onError={failed} />}
           </Match>
           <Match when={(props.kind === "pdf" || props.kind === "office") && document_()}>
-            {(data) =>
-              PdfViewer && (
-                <PdfViewer
-                  class="k2-lightbox-pdf"
-                  data={data()}
-                  title={props.item.name}
-                  zoom={false}
-                  scale={props.zoom()}
-                  onReady={(drawn) => {
-                    props.onPages(drawn.pages);
-                    ready();
-                  }}
-                  onPage={props.onPage}
-                  onError={failed}
-                />
-              )
-            }
+            {(data) => (
+              <Show when={Pdf()}>
+                {(View) => (
+                  <Dynamic
+                    component={View()}
+                    data={data()}
+                    title={props.item.name}
+                    scale={props.zoom()}
+                    onReady={(drawn: { pages: number }) => {
+                      props.onPages(drawn.pages);
+                      ready();
+                    }}
+                    onPage={props.onPage}
+                    onError={failed}
+                  />
+                )}
+              </Show>
+            )}
           </Match>
           <Match when={props.kind === "video" && source()}>
             {(src) => (
