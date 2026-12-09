@@ -23,8 +23,10 @@ const catalog = async (db: SQL, schema: string) => ({
 
 // The old Grids as far as the migration cares: a table that holds the name `grids.bases`, with a row, a view on it, a
 // free sequence, a type and a function.
+// The test template runs every app's migration, so the installation starts without the schema the template made.
 const createOldGrids = async (db: SQL): Promise<void> => {
-  await db`CREATE SCHEMA IF NOT EXISTS grids`.simple();
+  await db`DROP SCHEMA IF EXISTS grids CASCADE`.simple();
+  await db`CREATE SCHEMA grids`.simple();
   await db`CREATE TABLE grids.bases (id uuid PRIMARY KEY, name text NOT NULL)`.simple();
   await db`INSERT INTO grids.bases (id, name) VALUES ('00000000-0000-4000-8000-0000000000a1', 'Alte Base')`;
   await db`CREATE VIEW grids.base_names AS SELECT name FROM grids.bases`.simple();
