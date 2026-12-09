@@ -14,6 +14,7 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
     "mailbox.list": "Listed mailboxes",
     "mailbox.read": "Read mailbox",
     "mailbox.identity.list": "Listed sender identities",
+    "message-draft.senders": "Listed message draft senders",
     "mailbox.member.list": "Listed mailbox members",
     "folder.list": "Listed folders",
     "conversation.list": "Listed conversations",
@@ -404,6 +405,16 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
           input: {
             cursor: "Undurchsichtiger Cursor, der von der vorherigen Seite zurückgegeben wurde.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
+          },
+        },
+        "message-draft.senders": {
+          title: "Absender für Nachrichtenentwürfe auflisten",
+          doneTitle: "Absender für Nachrichtenentwürfe aufgelistet",
+          description:
+            "Listet die verifizierten Absender aller Postfächer, in denen Sie neue E-Mails schreiben dürfen, für message-draft.create. Teil der Rolle Nachrichtenentwürfe von Cloud.",
+          input: {
+            cursor: "Undurchsichtiger Cursor, der von der vorherigen Seite zurückgegeben wurde.",
+            limit: "Maximale Anzahl der zurückzugebenden Absender.",
           },
         },
         "mailbox.identity.list": {
@@ -823,6 +834,11 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
             attachmentId: "ID des Entwurfsanhangs.",
             expectedRevision: "Aktuelle Ressourcenrevision, die für optimistische Parallelität verwendet wird.",
           },
+        },
+        "message-draft.create": {
+          title: "Nachrichtenentwurf erstellen",
+          description:
+            "Erstellt einen idempotenten E-Mail-Entwurf als reinen Text, von einem Absender aus message-draft.senders und mit höchstens einem kleinen Anhang. Nichts wird gesendet; der Entwurf öffnet sich zum Bearbeiten. Teil der Rolle Nachrichtenentwürfe von Cloud.",
         },
         "draft.create": {
           title: "Entwurf erstellen",

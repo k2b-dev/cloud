@@ -19,6 +19,11 @@ import {
   codeOwnerLookup,
   codeOwnerRead,
   defineCapabilities,
+  MessageDraftCreateDataSchema,
+  type MessageDraftCreateInput,
+  MessageDraftCreateInputSchema,
+  MessageDraftSendersDataSchema,
+  MessageDraftSendersInputSchema,
   UniversalSearchDataSchema,
   type UniversalSearchInput,
   UniversalSearchInputSchema,
@@ -5950,6 +5955,97 @@ const actionDefinitions = {
   },
 } as const;
 
+/**
+ * Mail's part of the Cloud `messageDrafts` role: other apps draft a message for people without knowing Mail. Both
+ * delegate to the Mail operations people already use, so access, sender verification, and idempotency stay the same.
+ */
+const MESSAGE_DRAFT_SENDERS_SCOPE = "message-draft.senders";
+const messageDraftCall = (
+  input: MessageDraftCreateInput,
+  context: CapabilityExecutionContext,
+): Result<{ input: z.output<typeof c.DraftCreateInputSchema>; context: CapabilityExecutionContext }> => {
+  if (input.account.type !== "mail.mailbox" || input.identity.type !== "mail.sender-identity")
+    return fail(err.badInput("The account must be a mail.mailbox and the identity a mail.sender-identity from message-draft.senders"));
+  const draft = c.DraftCreateInputSchema.safeParse({
+    senderIdentityId: input.identity.id,
+    to: input.to,
+    subject: input.subject,
+    body: input.text,
+    format: "plain",
+    attachments: input.attachments,
+  });
+  if (!draft.success) return fail(err.badInput("The account or sender is not a Mail sender from message-draft.senders"));
+  return ok({ input: draft.data, context: { ...context, target: { type: "mail.mailbox", id: input.account.id } } });
+};
+const messageDraftQueries = {
+  "message-draft.senders": {
+    title: "List message draft senders",
+    description:
+      "List the verified senders of every mailbox in which the caller may write new mail, for message-draft.create. Mail's part of Cloud's message drafts role.",
+    input: MessageDraftSendersInputSchema,
+    data: MessageDraftSendersDataSchema,
+    openWorld: false,
+    run: async (input: z.output<typeof MessageDraftSendersInputSchema>, context: CapabilityExecutionContext) => {
+      const cursor = decodeListCursor(input.cursor, MESSAGE_DRAFT_SENDERS_SCOPE);
+      if (!cursor.ok) return cursor;
+      const listed = await senderIdentities.listWritableSenderIdentities(requestContext(context));
+      if (!listed.ok) return listed;
+      const verified = listed.data.items.filter((item) => item.status === "verified");
+      const [mailboxIds, identityIds] = await Promise.all([
+        publicResources.publicIds("mailboxes", [...new Set(verified.map((item) => item.mailboxId))]),
+        publicResources.publicIds(
+          "senderIdentities",
+          verified.map((item) => item.id),
+        ),
+      ]);
+      // Mail's picker order: mailbox name, its default sender, then label.
+      const senders = verified.map((item) => ({
+        account: { type: "mail.mailbox" as const, id: requirePublicId(mailboxIds, item.mailboxId) },
+        accountTitle: truncateText(item.mailboxName.trim() || item.fromAddress, 500).text,
+        identity: { type: "mail.sender-identity" as const, id: requirePublicId(identityIds, item.id) },
+        label: truncateText(item.label.trim() || item.fromAddress, 500).text,
+        name: item.displayName?.trim() ? truncateText(item.displayName.trim(), 500).text : null,
+        address: item.fromAddress,
+        isDefault: item.isDefault,
+      }));
+      const start = cursor.data === null ? 0 : senders.findIndex((sender) => sender.identity.id === cursor.data) + 1;
+      if (cursor.data !== null && start === 0) return fail(err.badInput("Invalid cursor"));
+      const data = senders.slice(start, start + input.limit);
+      const last = data.at(-1);
+      return ok({
+        data,
+        page: capabilityPage(
+          last && start + data.length < senders.length ? encodeListCursor(MESSAGE_DRAFT_SENDERS_SCOPE, last.identity.id) : undefined,
+        ),
+      });
+    },
+  },
+} as const;
+const messageDraftActions = {
+  "message-draft.create": {
+    title: "Create message draft",
+    description:
+      "Create an idempotent plain-text mail draft from a sender returned by message-draft.senders, with at most one small attachment. Nothing is sent; the draft opens for editing. Mail's part of Cloud's message drafts role.",
+    input: MessageDraftCreateInputSchema,
+    data: MessageDraftCreateDataSchema,
+    destructive: false,
+    openWorld: false,
+    idempotency: "required",
+    policy: { silent: "shared" },
+    review: async (input: MessageDraftCreateInput, context: CapabilityExecutionContext) => {
+      const call = messageDraftCall(input, context);
+      return call.ok ? actionDefinitions["draft.create"].review(call.data.input, call.data.context) : call;
+    },
+    run: async (input: MessageDraftCreateInput, context: CapabilityExecutionContext) => {
+      const call = messageDraftCall(input, context);
+      if (!call.ok) return call;
+      const created = await actionDefinitions["draft.create"].run(call.data.input, call.data.context);
+      if (!created.ok) return created;
+      return ok({ ...created.data, data: { draft: { type: "mail.draft" as const, id: created.data.data.id } } });
+    },
+  },
+} as const;
+
 export const mailCapabilities = localizeCapabilityErrors(
   defineCapabilities({
     protocolVersion: 2,
@@ -6068,8 +6164,9 @@ export const mailCapabilities = localizeCapabilityErrors(
       },
     },
     events: mailEvents,
-    queries: queryDefinitions,
-    actions: actionDefinitions,
+    queries: { ...queryDefinitions, ...messageDraftQueries },
+    actions: { ...actionDefinitions, ...messageDraftActions },
+    messageDrafts: { senders: "message-draft.senders", create: "message-draft.create" },
     // Read-only: attachments come from mail, so there is no save.
     fileProvider: { list: "attachment.files.list", read: "attachment.content.read" },
   }),

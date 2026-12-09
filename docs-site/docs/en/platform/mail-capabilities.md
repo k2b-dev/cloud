@@ -73,6 +73,17 @@ expectedRevision }` without a target. The send review continues to supply
 that check unchanged. `draft.send.review`, which prepares a send-safety
 review, uses the mailbox target.
 
+## Offer message drafts to other applications
+
+Mail is the built-in provider of the
+[messageDrafts role](/en/docs/platform/message-drafts).
+`message-draft.senders` lists the verified senders of every mailbox in which
+the caller may write new mail, in Mail's picker order: mailbox name, default
+sender, label. `message-draft.create` creates a plain-text draft through
+`draft.create`, with the same access checks, sender verification, review, and
+idempotency. Its result is `{ draft }`, and `cloudResourceHref(draft)` opens
+the draft in the composer.
+
 ## Keep calendar composition interactive
 
 The `compose` and `draft.calendar` Commands keep their existing input
