@@ -2,10 +2,12 @@ import { ObjectWriteError, sql, storage } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
 import { coreSettings } from "@k2b/cloud/services";
 import {
+  type ACL,
   type DirectoryOptions,
   type DirectURL,
   type DownloadOptions,
   FilegateError,
+  type IndexStatus,
   type Keep,
   type ListingOptions,
   type Metadata,
@@ -19,6 +21,7 @@ import {
   type SessionLease,
   type SessionLeaseRequest,
   type SessionSegmentPage,
+  type Stats,
   type TransferOptions,
   type TransferResult,
   type Version,
@@ -38,6 +41,11 @@ import {
 } from "./s3-search";
 import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionLease, s3SessionSegments } from "./s3-sessions";
 
+/**
+ * The root name of every S3 base. Filegate root names allow only letters, digits, `_` and `-`, so this name never names a
+ * Filegate root, and every stored root name says by itself which backend holds the entry.
+ */
+export const S3_ROOT = "s3:cloud";
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
 export const S3_MAX_FILE_BYTES = 10 * 1024 ** 3;
 const LIST_LIMIT = { default: 100, max: 1000 };
@@ -336,8 +344,9 @@ function decodeSearchCursor(value: string): SearchCursor {
 const searching = new Map<string, number>();
 /**
  * Each search holds a pooled connection for its snapshot, up to its 10-second budget. All searches of this process
- * together keep at most half of the process's pool (`CLOUD_DATABASE_POOL_MAX`), so writers keep the other half; beyond
- * that a search waits briefly and then gets `429 search_busy` too, which Files retries and then reports as busy.
+ * together keep at most half of the process's pool (`CLOUD_DATABASE_POOL_MAX`), so writers keep the other half; a pool
+ * of one still gets one search slot, which then is the whole pool. Beyond that a search waits briefly and then gets
+ * `429 search_busy` too, which Files retries and then reports as busy.
  */
 let searchingInProcess = 0;
 const processSearchSlots = () => Math.max(1, Math.floor(env.CLOUD_DATABASE_POOL_MAX / 2));
@@ -435,6 +444,20 @@ export class S3RootClient {
   /** S3 has no Unix identity; access is Cloud's grants alone. */
   as(): S3RootClient {
     return this;
+  }
+
+  /** Unix ACLs, Filegate's thumbnails and its index belong to Filegate; Files uses them only on network drives. */
+  async getACL(): Promise<ACL> {
+    throw fail(409, "feature_disabled", "S3 storage has no Unix ACLs.");
+  }
+  async directThumbnail(): Promise<DirectURL> {
+    throw fail(409, "feature_disabled", "S3 storage has no Filegate thumbnails.");
+  }
+  async refreshStats(): Promise<Stats> {
+    throw fail(409, "feature_disabled", "S3 storage has no Filegate statistics.");
+  }
+  async rebuild(): Promise<IndexStatus> {
+    throw fail(409, "feature_disabled", "S3 storage has no Filegate index.");
   }
 
   /**
