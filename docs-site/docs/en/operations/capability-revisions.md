@@ -2,7 +2,7 @@
 title: Capability revisions pause mandates
 navTitle: Capability revisions
 section: Operations
-order: 1259
+order: 1263
 description: What operators see when an application reuses a capability ID with a new meaning.
 tags: [operations, capabilities, mandates, upgrades]
 updated: 2026-12-09
