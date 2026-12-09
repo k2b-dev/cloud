@@ -1869,7 +1869,7 @@ describe("Grids v2 base directory", () => {
     const managers = (input: { afterId?: string; userId?: string; limit: number }) =>
       listV2BaseManagers({ id: base.data.id, ...input }, new AbortController().signal);
     const link = async (accessId: string) =>
-      sql`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${base.data.id}::uuid, ${accessId}::uuid)`;
+      sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${base.data.id}::uuid, ${accessId}::uuid)`;
     const suffix = testUuid().slice(0, 8);
     const [parent] = await sql<{ id: string }[]>`
       INSERT INTO auth.groups (cn, name, provider) VALUES (${`managers-parent-${suffix}`}, ${`managers-parent-${suffix}`}, 'local') RETURNING id`;
