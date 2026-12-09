@@ -34,6 +34,7 @@ import {
   registrationPage,
   signinPage,
 } from "./admin/signin/page";
+import sourceSwitchPage, { confirmSourceSwitch, returnSource } from "./admin/sources/confirm/confirm.page";
 import { adminStart } from "./admin/start";
 import storageAdminPage from "./admin/storage/page";
 import pairDevicePage from "./app-approval/pair.page";
@@ -143,6 +144,10 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     // An account source's application sends an administrator here to confirm moving a Core account into the source.
     .get("/admin/people/:id/takeover", auth.requireRole("admin", ssr.access), ...takeoverPage)
     .post("/admin/people/:id/takeover", auth.requireRole("admin", ssr.access), confirmTakeover)
+    // An account source application's CLI sends an administrator here to confirm a takeover of the whole source.
+    .get("/admin/sources/:source/confirm", auth.requireRole("admin", ssr.access), ...sourceSwitchPage)
+    .post("/admin/sources/:source/confirm", auth.requireRole("admin", ssr.access), ...confirmSourceSwitch)
+    .post("/admin/sources/:source/return", auth.requireRole("admin", ssr.access), returnSource)
     .get("/admin/signin", auth.requireRole("admin", ssr.access), ...signinPage)
     .get("/admin/signin/registration", auth.requireRole("admin", ssr.access), ...registrationPage)
     .get("/admin/signin/security", auth.requireRole("admin", ssr.access), ...adminSecurityPage)

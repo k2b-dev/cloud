@@ -15,6 +15,10 @@ export const ACCOUNT_SOURCE_LIMITS = {
   idRanges: 32,
 } as const;
 
+/** A snapshot above a limit names the limit, not only the array's size. */
+const tooMany = (kind: keyof typeof ACCOUNT_SOURCE_LIMITS) =>
+  `The directory has more ${kind} than one account source snapshot carries (at most ${ACCOUNT_SOURCE_LIMITS[kind]}).`;
+
 /** Account usernames and group handles: no whitespace, slash or colon (Core reserves `x:y` names). */
 export const SourceHandleSchema = z
   .string()
@@ -85,10 +89,10 @@ export const SourceSyncInputSchema = z
     generation: z.int().positive(),
     observedAt: instant,
     final: z.boolean(),
-    accounts: z.array(SourceAccountSchema).max(ACCOUNT_SOURCE_LIMITS.accounts),
-    groups: z.array(SourceGroupSchema).max(ACCOUNT_SOURCE_LIMITS.groups),
+    accounts: z.array(SourceAccountSchema).max(ACCOUNT_SOURCE_LIMITS.accounts, tooMany("accounts")),
+    groups: z.array(SourceGroupSchema).max(ACCOUNT_SOURCE_LIMITS.groups, tooMany("groups")),
     /** Flat and effective: every (group, account) pair of the accounts in this snapshot. */
-    memberships: z.array(SourceMembershipSchema).max(ACCOUNT_SOURCE_LIMITS.memberships),
+    memberships: z.array(SourceMembershipSchema).max(ACCOUNT_SOURCE_LIMITS.memberships, tooMany("memberships")),
     /** Every name the source knows, also locked, retained and out-of-scope ones. Required when final. */
     knownNames: z.array(SourceHandleSchema).max(ACCOUNT_SOURCE_LIMITS.knownNames).optional(),
     idRanges: z.array(SourceIdRangeSchema).max(ACCOUNT_SOURCE_LIMITS.idRanges).optional(),
@@ -157,9 +161,9 @@ export type SourceAdminGuardResult =
 /** The accounts, groups and flat memberships of one complete snapshot, for `preview`. */
 export const SourcePreviewInputSchema = z
   .object({
-    accounts: z.array(SourceAccountSchema).max(ACCOUNT_SOURCE_LIMITS.accounts),
-    groups: z.array(SourceGroupSchema).max(ACCOUNT_SOURCE_LIMITS.groups),
-    memberships: z.array(SourceMembershipSchema).max(ACCOUNT_SOURCE_LIMITS.memberships),
+    accounts: z.array(SourceAccountSchema).max(ACCOUNT_SOURCE_LIMITS.accounts, tooMany("accounts")),
+    groups: z.array(SourceGroupSchema).max(ACCOUNT_SOURCE_LIMITS.groups, tooMany("groups")),
+    memberships: z.array(SourceMembershipSchema).max(ACCOUNT_SOURCE_LIMITS.memberships, tooMany("memberships")),
   })
   .strict();
 export type SourcePreviewInput = z.infer<typeof SourcePreviewInputSchema>;
@@ -212,6 +216,24 @@ export type SourcePreview = {
   codePolicy: SourcePreviewChange[];
   /** SHA-256 of `codePolicy`, so a confirmation of the list fits only this list. */
   codePolicyFingerprint: string;
+  /**
+   * SHA-256 of what a takeover may change without refusing: `codePolicy`, `accounts.removed`, `groups.deleted`,
+   * `coreEmailSignIn.ends` and the accounts that become guests. An administrator confirms a takeover for exactly this
+   * value; `takeOverSource` refuses when the snapshot then gives another one.
+   */
+  fingerprint: string;
+  /**
+   * The size of a takeover of this snapshot: the `accounts` it writes (matched, created and removed), the `groups` it
+   * writes (the snapshot's and the deleted ones), the budget one attempt of this size needs, and the most one attempt
+   * may hold Core's administrator lock (`maxBudgetMs`). Above `maxBudgetMs` a takeover refuses with
+   * `too_large_for_one_attempt` before it locks anything.
+   */
+  takeover: SourceTakeoverSize;
+  /**
+   * FreeIPA only: Core's open account requests, which ask for a directory account. A takeover refuses with
+   * `pending_requests` while any are open; an administrator decides them in Core first. Zero for other sources.
+   */
+  pendingRequests: number;
   /**
    * Accounts that would gain or lose administrator rights they can use: an active, unexpired user with the right. The
    * source's claims count while it may set administrators. `account` is null for an account the snapshot creates.
@@ -381,10 +403,66 @@ export type AccountSourceErrorCode =
 export type AccountSourceError = {
   code: AccountSourceErrorCode;
   message: string;
-  /** 503 with `account_source_unavailable`: another write of the source held a lock too long; try again. */
+  /**
+   * 503 with `account_source_unavailable`: another write of the source held a lock too long, or PostgreSQL ended the
+   * transaction to resolve a deadlock; try again.
+   */
   status: 400 | 403 | 404 | 409 | 500 | 503;
   /** A free handle near the requested one, for `handle_taken`. */
   suggestion?: string;
+};
+
+/**
+ * The generation and observation time Core reserves for the snapshot of a takeover, before the source owns its
+ * accounts; `switched` when it already does, so the takeover committed earlier.
+ */
+export type SourceTakeoverReservation = { switched: true } | { switched: false; generation: number; observedAt: string };
+
+/**
+ * A takeover of the whole source: the complete snapshot read after `reserveTakeover`, with its reserved generation and
+ * observation time, and the administrator's one-time ticket from Core's confirmation page. The ticket never appears in
+ * a log, a report or an answer.
+ */
+export const SourceTakeoverInputSchema = z
+  .object({
+    generation: z.int().positive(),
+    observedAt: instant,
+    accounts: z.array(SourceAccountSchema).max(ACCOUNT_SOURCE_LIMITS.accounts, tooMany("accounts")),
+    groups: z.array(SourceGroupSchema).max(ACCOUNT_SOURCE_LIMITS.groups, tooMany("groups")),
+    memberships: z.array(SourceMembershipSchema).max(ACCOUNT_SOURCE_LIMITS.memberships, tooMany("memberships")),
+    knownNames: z.array(SourceHandleSchema).max(ACCOUNT_SOURCE_LIMITS.knownNames),
+    idRanges: z.array(SourceIdRangeSchema).max(ACCOUNT_SOURCE_LIMITS.idRanges).optional(),
+    ticket: z.string().min(16).max(128),
+  })
+  .strict();
+export type SourceTakeoverInput = z.infer<typeof SourceTakeoverInputSchema>;
+
+export type SourceTakeoverResult = { outcome: "switched"; result: SourceSyncResult; fingerprint: string } | { outcome: "already_switched" };
+
+/** What one takeover attempt writes, the budget it needs, and the most it may take. */
+export type SourceTakeoverSize = { accounts: number; groups: number; budgetMs: number; maxBudgetMs: number };
+
+/**
+ * Who started a takeover, for the audit records: the Core account, and the service account when an agent acted, for
+ * itself or for that account.
+ */
+export type SourceTakeoverStarter = { userId: string | null; serviceAccountId: string | null };
+
+/**
+ * A takeover's refusal. Beyond the codes of every call:
+ * - `changed_after_read` (409): an account of the source changed after the snapshot's observation time, so the
+ *   difference may be that change; read again and retry with the same ticket.
+ * - `too_large_for_one_attempt` (409): one attempt would need longer than it may hold Core's administrator lock;
+ *   final, a retry ends the same. `size` names the numbers.
+ * - `pending_requests` (409): Core has open account requests (`pendingRequests`); decide them in Core, then retry.
+ * These keep the ticket, as do `account_source_unavailable` (503 when Core was busy, 500 when it failed) and
+ * `invalid_input`, which Core answers before it reads the ticket. Every other refusal is final: it uses up the ticket.
+ * Should using it up fail, the ticket stays valid until it expires, and the refusal is still final.
+ */
+export type AccountSourceTakeoverError = Omit<AccountSourceError, "code"> & {
+  code: AccountSourceErrorCode | "changed_after_read" | "too_large_for_one_attempt" | "pending_requests";
+  size?: SourceTakeoverSize;
+  pendingRequests?: number;
 };
 
 // Sign-in checks Core asks the source for. Passwords cross only Core's signed app-to-app channel: execution
