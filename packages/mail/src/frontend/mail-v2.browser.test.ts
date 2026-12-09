@@ -1193,6 +1193,91 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // Mail v3, V6: a search says its hits in the list's one head row, for what and where, with the way back at its end;
+  // the rows mark the words where they stand, and the mailbox stays marked in the sidebar.
+  test("a search says its hits in the head row, marks them in the rows, keeps the mailbox marked, and its reset leads back", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await page.evaluate(() => Object.assign(window, { stayed: true }));
+      const field = page.locator('[data-k2-workspace] [data-slot="head"] input[type="search"]');
+      await field.fill("angebot");
+      await field.press("Enter");
+      await page.waitForURL((url) => url.searchParams.get("q") === "angebot");
+      await settled(page);
+      const head = page.locator('[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .msearch');
+      expect(await head.locator(".hits").textContent()).toBe("3 Treffer");
+      expect(await head.locator(".scope").textContent()).toBe("für „angebot“ in Kontakt");
+      // no figure and no status row: the hits are the list's one head row
+      expect(await page.locator(".mhero:not(.msearch)").count()).toBe(0);
+      expect(await page.locator('[data-k2-part="StatusRow"]').count()).toBe(0);
+      expect(await page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').count()).toBe(3);
+      // each found word marked where it stands, in its own case
+      const marked = await page.locator('[data-k2-part="List"] [data-k2-part="Hit"]').allTextContents();
+      expect(marked.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(marked)).toEqual(new Set(["Angebot"]));
+      // the mailbox stays marked while it shows the hits
+      expect(await page.locator('[data-k2-part="Nav"] [aria-current="page"]').allTextContents()).toEqual([
+        expect.stringContaining("Kontakt"),
+      ]);
+      expect(await layoutProblems(page)).toEqual([]);
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/search-light-1440.png` });
+      // the way back, from the keys: the list as it was, in place
+      await head.locator(".reset").focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL((url) => !url.searchParams.has("q"));
+      await settled(page);
+      expect(await page.locator(".mhero:not(.msearch)").count()).toBe(1);
+      expect(await page.locator('[data-k2-part="List"] [data-k2-part="Hit"]').count()).toBe(0);
+      expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The server sends the hits as the browser then shows them; without a match the row says none, in English too.
+  test("the server sends the search's head row and its marks; no match says 0, and English says results", async () => {
+    const html = await (await fetch(`${server.url}${MAIL_V2_PATH}?q=Angebot`)).text();
+    expect(html).toContain("3 Treffer");
+    expect(html).toContain('data-k2-part="Hit"');
+    const none = await open(`${MAIL_V2_PATH}?q=Angebot%202027&inbox=empty`);
+    try {
+      expect(await none.locator(".msearch .hits").textContent()).toBe("0 Treffer");
+      expect(await none.getByText("Nichts gefunden für „Angebot 2027“").count()).toBe(1);
+      // one way back: the head row's link, which stands in the same place with hits or without; the empty place adds none
+      expect(await none.getByRole("link", { name: "Suche zurücksetzen" }).count()).toBe(1);
+      expect(await none.getByRole("button", { name: "Suche zurücksetzen" }).count()).toBe(0);
+      expect(await none.locator(".msearch .reset").count()).toBe(1);
+    } finally {
+      await none.close();
+    }
+    const english = await open(`${MAIL_V2_PATH}?q=Angebot&locale=en`);
+    try {
+      expect(await english.locator(".msearch .hits").textContent()).toBe("3 results");
+      expect(await english.locator(".msearch .scope").textContent()).toBe("for “Angebot” in Kontakt");
+      expect(await english.locator(".msearch .reset").textContent()).toBe("Clear search");
+    } finally {
+      await english.close();
+    }
+  }, 60_000);
+
+  // On the phone the hits' row stands under the head as the figure did, and nothing in it runs out of the column.
+  test("on the phone the search's head row keeps its words and its way back within the column", async () => {
+    const page = await open(`${MAIL_V2_PATH}?q=Angebot`, 390);
+    try {
+      await settled(page);
+      const fits = await page.locator(".msearch").evaluate((row) => {
+        const box = row.getBoundingClientRect();
+        const reset = row.querySelector(".reset")!.getBoundingClientRect();
+        return { height: Math.round(box.height), inside: reset.right <= box.right + 0.5, overflow: row.scrollWidth > row.clientWidth + 1 };
+      });
+      expect(fits).toEqual({ height: 52, inside: true, overflow: false });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // At 1024 px "Wartet auf Antwort" has no room: it leads "Weitere", which counts it, and opens in place like the tab.
   test("at 1024 px the tabs that have room show, and the first view without room leads the Weitere menu and opens in place", async () => {
     const page = await open(MAIL_V2_PATH, 1024);

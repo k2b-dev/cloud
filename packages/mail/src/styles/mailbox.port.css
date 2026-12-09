@@ -66,6 +66,37 @@
   color: var(--k2-text);
 }
 
+/* during a search the row says its hits: their number strong, for what and where quiet, the way back at its end (V6) */
+.mail-rp.msearch {
+  gap: 10px;
+  min-height: 52px;
+  padding-block: 0;
+}
+.mail-rp.msearch .hits {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.mail-rp.msearch .scope {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mail-rp.msearch .reset {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--k2-app-text);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.mail-rp.msearch .reset:hover {
+  text-decoration: underline;
+}
+
 /* ── the head: the conversation's name, where it stands, its deeds, and its facts (tinted, as the mockup's .ohead) ── */
 .mail-rp.ohead {
   background: var(--k2-app-tint);
@@ -462,6 +493,9 @@
 @media not all and (min-width: 768px) {
   .mail-rp.mhero {
     padding: 12px 16px 10px;
+  }
+  .mail-rp.msearch {
+    padding-block: 0;
   }
   .mail-rp.ohead {
     padding: 10px 16px 12px;
