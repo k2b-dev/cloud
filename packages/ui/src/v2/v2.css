@@ -1027,9 +1027,10 @@
 .k2-ui .k2-scroll[data-split-only] > .k2-split {
   flex: 1 1 0;
 }
-/* A main column with its context column (`Pane side`): the reach of a grip (its `::after`) stays inside its line, so
-   the split, which scrolls where the context gives way, never grows by it and ends at its content. */
-.k2-ui .k2-split[data-context] > .k2-seam {
+/* A split that wraps where it lacks the room (a main column with its context column, `Pane side`; columns inside a
+   column): the reach of a grip (its `::after`) stays inside its line, so the split, which then scrolls in one piece,
+   never grows by it and ends at its content. */
+.k2-ui .k2-split[data-flows] > .k2-seam {
   overflow-y: clip;
 }
 
