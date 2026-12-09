@@ -1,14 +1,19 @@
 import { z } from "zod";
 import type { CapabilityManifest } from "./capabilities";
+import { CAPABILITY_MAX_REQUEST_BYTES } from "./capability-calls";
 import { type CapabilityContract, type CapabilityContractIssue, capabilityContractIssues } from "./capability-compatibility";
 import { CloudResourceRefSchema } from "./resource-reference";
 
 /*
- * Bounds of a drafted message. They are those of Mail's public `draft.create` (`InlineAttachmentInputSchema` and
- * `DraftCreateInputSchema` in packages/mail/src/capability-contracts.ts), the provider that existed when the role was
- * introduced, so Mail offers the role without narrowing its own Action. Together they fit the 256 KiB capability
- * request budget (`CAPABILITY_MAX_REQUEST_BYTES`): 64 KiB of text plus 140 KiB of base64 for one attachment.
+ * Bounds of a drafted message. The field limits are those of Mail's public `draft.create` (`InlineAttachmentInputSchema`
+ * and `DraftCreateInputSchema` in packages/mail/src/capability-contracts.ts), the provider that existed when the role
+ * was introduced; the text counts UTF-8 bytes, which is within Mail's 64 Ki characters. The field limits alone can add
+ * up to more than the capability request budget (`CAPABILITY_MAX_REQUEST_BYTES`, 256 KiB): 200 recipients with escaped
+ * names reach about 300 KiB. So the whole input, as JSON in UTF-8, must also fit that budget less 1 KiB for the
+ * invocation envelope (`{"input":…}` and an optional target), and a consumer learns that before the call.
  */
+/** The whole create input as JSON (`JSON.stringify`) in UTF-8 bytes. */
+export const MESSAGE_DRAFT_CREATE_INPUT_MAX_BYTES = CAPABILITY_MAX_REQUEST_BYTES - 1024;
 /** One attachment of at most 105 KiB decoded. */
 export const MESSAGE_DRAFT_ATTACHMENT_MAX_BYTES = 105 * 1024;
 /** Base64 of 105 KiB, rounded up to whole KiB. */
@@ -17,13 +22,15 @@ export const MESSAGE_DRAFT_MAX_ATTACHMENTS = 1;
 export const MESSAGE_DRAFT_MAX_RECIPIENTS = 200;
 /** RFC 5322's line limit, which Mail applies to the subject. */
 export const MESSAGE_DRAFT_SUBJECT_MAX = 998;
-export const MESSAGE_DRAFT_TEXT_MAX = 64 * 1024;
+/** Plain-text body in UTF-8 bytes. */
+export const MESSAGE_DRAFT_TEXT_MAX_BYTES = 64 * 1024;
 export const MESSAGE_DRAFT_RECIPIENT_NAME_MAX = 200;
 /** Senders per page; a sender is a few hundred bytes, so a page stays far below the 256 KiB result budget. */
 export const MESSAGE_DRAFT_SENDERS_PAGE_LIMIT = 100;
 
 /** Bytes that base64 text decodes to; contracts also run in the browser, which has no `Buffer`. */
 const decodedBase64Bytes = (value: string) => Math.floor((value.length * 3) / 4) - (value.match(/=*$/)?.[0].length ?? 0);
+const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength;
 const CursorSchema = z.string().min(1).max(2048).describe("Opaque continuation cursor; keep the other inputs unchanged.");
 const AddressSchema = z.string().email().max(320);
 
@@ -71,10 +78,17 @@ export const MessageDraftCreateInputSchema = z
     identity: CloudResourceRefSchema.describe("Sender from the senders Query."),
     to: z.array(MessageDraftRecipientSchema).min(1).max(MESSAGE_DRAFT_MAX_RECIPIENTS).describe("Primary recipients."),
     subject: z.string().max(MESSAGE_DRAFT_SUBJECT_MAX).describe("Subject."),
-    text: z.string().max(MESSAGE_DRAFT_TEXT_MAX).describe("Plain-text body."),
+    text: z
+      .string()
+      .max(MESSAGE_DRAFT_TEXT_MAX_BYTES)
+      .refine((value) => utf8Bytes(value) <= MESSAGE_DRAFT_TEXT_MAX_BYTES, "Text exceeds 64 KiB")
+      .describe("Plain-text body of at most 64 KiB in UTF-8."),
     attachments: z.array(MessageDraftAttachmentSchema).max(MESSAGE_DRAFT_MAX_ATTACHMENTS).default([]).describe("Attachments."),
   })
-  .strict();
+  .strict()
+  .refine((input) => utf8Bytes(JSON.stringify(input)) <= MESSAGE_DRAFT_CREATE_INPUT_MAX_BYTES, {
+    message: "The draft exceeds 255 KiB as JSON; shorten the text, the recipients or the attachment",
+  });
 /** The draft; consumers link it with `cloudResourceHref`, which opens it for editing. */
 export const MessageDraftCreateDataSchema = z.object({ draft: CloudResourceRefSchema }).loose();
 
@@ -106,6 +120,10 @@ export const messageDraftsIssues = (manifest: CapabilityManifest): MessageDraftI
     if (query?.appOnly || operation?.appCallers)
       issues.push({ code: "kind", path: "$", message: "Message draft operations must be person-callable" });
     if (action?.destructive) issues.push({ code: "kind", path: "$", message: "Creating a draft must not be destructive" });
+    // The account is input, not a target, so a mandate without grants would not bind it to one account.
+    const policy = action && manifest.policies && Object.hasOwn(manifest.policies, localId) ? manifest.policies[localId] : undefined;
+    if (policy && "silent" in policy && policy.routines !== false)
+      issues.push({ code: "kind", path: "$", message: "Creating a draft must declare routines: false" });
     return issues.map((issue) => ({ ...issue, function: name, localId }));
   });
 };

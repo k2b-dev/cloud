@@ -5981,7 +5981,7 @@ const messageDraftQueries = {
   "message-draft.senders": {
     title: "List message draft senders",
     description:
-      "List the verified senders of every mailbox in which the caller may write new mail, for message-draft.create. Mail's part of Cloud's message drafts role.",
+      "List the verified senders of the mailboxes in which the caller may write new mail, at most 200 mailboxes, for message-draft.create. Mail's part of Cloud's message drafts role.",
     input: MessageDraftSendersInputSchema,
     data: MessageDraftSendersDataSchema,
     openWorld: false,
@@ -6009,7 +6009,8 @@ const messageDraftQueries = {
         isDefault: item.isDefault,
       }));
       const start = cursor.data === null ? 0 : senders.findIndex((sender) => sender.identity.id === cursor.data) + 1;
-      if (cursor.data !== null && start === 0) return fail(err.badInput("Invalid cursor"));
+      if (cursor.data !== null && start === 0)
+        return fail(err.conflict("The sender this cursor continues after is gone; list the senders again without a cursor"));
       const data = senders.slice(start, start + input.limit);
       const last = data.at(-1);
       return ok({
@@ -6033,7 +6034,8 @@ const messageDraftActions = {
     destructive: false,
     openWorld: false,
     idempotency: "required",
-    policy: { silent: "shared" },
+    // The mailbox is input, not a target, so a mandate without grants must not run it unsupervised.
+    policy: { silent: "shared", routines: false },
     review: async (input: MessageDraftCreateInput, context: CapabilityExecutionContext) => {
       const call = messageDraftCall(input, context);
       return call.ok ? actionDefinitions["draft.create"].review(call.data.input, call.data.context) : call;

@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { z } from "zod";
+import type { CapabilityActionPolicy } from "../contracts/capability-calls";
 import {
+  MESSAGE_DRAFT_CREATE_INPUT_MAX_BYTES,
   MessageDraftCreateDataSchema,
   MessageDraftCreateInputSchema,
   MessageDraftSendersDataSchema,
   MessageDraftSendersInputSchema,
   messageDraftsIssues,
 } from "../contracts/message-drafts";
+import { mandatePolicyAllows, parseMandatePolicy } from "../services/mandates/policy";
 import * as settings from "../services/settings";
 import { messageDraftProviders } from "./message-draft-providers";
 import { compileCapabilityManifest } from "./testing";
@@ -36,7 +39,7 @@ const senders = (data: z.ZodType = MessageDraftSendersDataSchema, openWorld = fa
   openWorld,
   run: unused,
 });
-const create = (idempotency: "required" | "none" = "required") => ({
+const create = (idempotency: "required" | "none" = "required", policy?: CapabilityActionPolicy) => ({
   title: "Create draft",
   description: "Create a draft.",
   input: MessageDraftCreateInputSchema,
@@ -44,6 +47,7 @@ const create = (idempotency: "required" | "none" = "required") => ({
   destructive: false,
   openWorld: false,
   idempotency,
+  ...(policy ? { policy, review: unused } : {}),
   run: unused,
 });
 const provider = (appId: string, queries = { "draft.senders": senders() }, actions = { "draft.create": create() }) =>
@@ -80,6 +84,59 @@ test("a role with another schema, an open world, or a create without idempotency
       messageDrafts: { senders: "draft.senders", create: "draft.create" },
     }),
   ).toThrow("No Query or Action named draft.create");
+});
+
+test("a silent create must keep routines off, so a mandate without grants cannot draft in any account", () => {
+  expect(() => provider("post", undefined, { "draft.create": create("required", { silent: "shared" }) })).toThrow("routines: false");
+  const manifest = provider("post", undefined, { "draft.create": create("required", { silent: "shared", routines: false }) });
+  expect(messageDraftsIssues(manifest)).toEqual([]);
+  // The account is input, not a target: a mandate without grants does not bind the call to one account.
+  const mandate = parseMandatePolicy({
+    version: 1,
+    apps: ["post"],
+    operations: ["capability.action.run:draft.create", "capability.action.review:draft.create"],
+    actions: "preapproved",
+  });
+  const call = { capability: "post.draft.create", target: null, refs: {}, input: {} };
+  for (const operation of ["capability.action.run:draft.create", "capability.action.review:draft.create"]) {
+    const allows = (capabilityPolicy: CapabilityActionPolicy) =>
+      mandatePolicyAllows(mandate, {
+        appId: "post",
+        operation,
+        call,
+        actionApproval: "none",
+        capabilityApproval: "rememberable",
+        capabilityPolicy,
+      });
+    expect(allows({ silent: "shared", routines: false })).toBe(false);
+    // Without the declaration the same mandate would run it unsupervised.
+    expect(allows({ silent: "shared" })).toBe(true);
+  }
+});
+
+test("the create input fits the capability request budget, counting text and JSON in UTF-8 bytes", () => {
+  const input = (text: string, names = "", attachment = "") =>
+    MessageDraftCreateInputSchema.safeParse({
+      account: { type: "post.account", id: "Acc001" },
+      identity: { type: "post.identity", id: "Idn001" },
+      to: Array.from({ length: 200 }, (_, index) => ({ name: names, address: `person${index}@example.test` })),
+      subject: "Invitation",
+      text,
+      attachments: attachment ? [{ filename: "invitation.ics", contentType: "text/calendar", base64: attachment }] : [],
+    });
+  // One attachment of 105 KiB and 64 KiB of text: the largest ordinary draft.
+  const attachment = Buffer.alloc(105 * 1024).toString("base64");
+  expect(input("a".repeat(64 * 1024), "", attachment).success).toBe(true);
+  // 64 Ki characters are within Mail's limit, but two bytes each exceed 64 KiB.
+  expect(input("ü".repeat(33 * 1024)).success).toBe(false);
+  expect(input("ü".repeat(32 * 1024)).success).toBe(true);
+  // 200 names of escaped control characters stay within every field limit but not within the budget.
+  const escaped = input("", "\u0001".repeat(200), attachment);
+  expect(escaped.success).toBe(false);
+  expect(escaped.error?.issues.map((issue) => issue.message)).toEqual([
+    "The draft exceeds 255 KiB as JSON; shorten the text, the recipients or the attachment",
+  ]);
+  expect(MESSAGE_DRAFT_CREATE_INPUT_MAX_BYTES).toBe(255 * 1024);
 });
 
 test("discovery returns the matching providers of the person catalog and skips a role with another schema", async () => {

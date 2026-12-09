@@ -77,11 +77,12 @@ review, uses the mailbox target.
 
 Mail is the built-in provider of the
 [messageDrafts role](/en/docs/platform/message-drafts).
-`message-draft.senders` lists the verified senders of every mailbox in which
-the caller may write new mail, in Mail's picker order: mailbox name, default
-sender, label. `message-draft.create` creates a plain-text draft through
-`draft.create`, with the same access checks, sender verification, review, and
-idempotency. Its result is `{ draft }`, and `cloudResourceHref(draft)` opens
+`message-draft.senders` lists the verified senders of the mailboxes in which
+the caller may write new mail, at most 200 mailboxes, in Mail's picker order:
+mailbox name, default sender, label. `message-draft.create` creates a
+plain-text draft through `draft.create`, with the same access checks, sender
+verification, review, and idempotency. It is not available to routines and not
+in the Code SDK. Its result is `{ draft }`, and `cloudResourceHref(draft)` opens
 the draft in the composer.
 
 ## Keep calendar composition interactive

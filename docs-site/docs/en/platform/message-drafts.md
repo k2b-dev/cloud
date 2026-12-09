@@ -41,9 +41,12 @@ contracts, and `MESSAGE_DRAFT_FUNCTIONS` lists their names.
 - People call both under their own authority: the Query is not `appOnly`, and
   the Action has no `appCallers`.
 - The Action requires an idempotency key and is not destructive.
-- The Action names the account in its input, not as a target. Its review must
-  check that the caller may write in that account. Mail sets `code: false` on
-  it, so resource-owned Code keeps using Mail's targeted `draft.create`.
+- A silent Action policy declares `routines: false`. The account is input, not
+  a target, so a mandate without grants could otherwise create drafts in any
+  account of its owner without supervision.
+- Both the review and the run of the Action check that the caller may write in
+  the account. Mail sets `code: false` on it, so resource-owned Code keeps
+  using Mail's targeted `draft.create`.
 
 Startup rejects an incompatible declaration. The registry ignores an
 incompatible live role and logs it once per manifest. The other capabilities of
@@ -57,12 +60,15 @@ the application stay available.
 ### List the senders
 
 `senders` takes `{ cursor?, limit? }`. `limit` is an integer from 1 through
-`MESSAGE_DRAFT_SENDERS_PAGE_LIMIT` (100). Continue with the `page` of the
-result, as with every capability list.
+`MESSAGE_DRAFT_SENDERS_PAGE_LIMIT` (100), 50 by default. Continue with the
+`page` of the result, as with every capability list.
 
 Return only the senders that the caller can create a draft from now. For Mail,
 these are the verified senders of mailboxes in which the caller may write new
-mail. Each sender has these fields:
+mail. Mail reads at most 200 such mailboxes, the limit of its own From picker,
+and does not report the ones beyond. When the sender that a Mail cursor
+continues after is gone, Mail answers `409 CONFLICT`; list the senders again
+without a cursor. Each sender has these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -81,18 +87,24 @@ mail. Each sender has these fields:
 - `to`: 1 to `MESSAGE_DRAFT_MAX_RECIPIENTS` (200) recipients, each
   `{ name?, address }`;
 - `subject`: at most `MESSAGE_DRAFT_SUBJECT_MAX` (998) characters;
-- `text`: a plain-text body of at most `MESSAGE_DRAFT_TEXT_MAX` (64 KiB);
+- `text`: a plain-text body of at most `MESSAGE_DRAFT_TEXT_MAX_BYTES` (64 KiB in
+  UTF-8);
 - `attachments`: at most `MESSAGE_DRAFT_MAX_ATTACHMENTS` (1), each
   `{ filename, contentType, base64 }`, with at most
   `MESSAGE_DRAFT_ATTACHMENT_MAX_BYTES` (105 KiB) decoded.
 
-These limits are the limits of Mail's public `draft.create` Action. Together
-they fit in the capability request budget of 256 KiB.
+The field limits are those of Mail's public `draft.create` Action. Added up,
+they can exceed the capability request budget of 256 KiB, for example with 200
+long recipient names. So the whole input, as `JSON.stringify` output in UTF-8,
+is also limited to `MESSAGE_DRAFT_CREATE_INPUT_MAX_BYTES` (255 KiB). The schema
+checks every limit, so parse the input before the call. An input beyond a
+limit fails with `400 VALIDATION_FAILED`.
 
 The result data is `{ draft }`, a `CloudResourceRef`. The same idempotency key
-returns the same draft. Refuse an account or identity of another type with
-`BAD_INPUT`, and an unavailable sender with an error. Do not create a draft in
-another account.
+with the same input returns the same draft. The same key with another input
+fails with `IDEMPOTENCY_CONFLICT`. Refuse an account or identity of another
+type with `BAD_INPUT`, and an unavailable sender with an error. Do not create a
+draft in another account.
 
 ## Use the role
 

@@ -1448,8 +1448,9 @@ data and write reservations. Later starts preserve the new data.
 The additive `messageDrafts` declaration lets applications offer message
 drafts through their capability manifests. Mail offers it with the new
 `message-draft.senders` Query and `message-draft.create` Action. Upgrade Core
-before Mail: an older Core leaves the declaration out and logs it once, and
-Mail's other capabilities stay available. Applications without the
+before Mail: an older Core does not know the declaration and drops it without a
+log. Mail's other capabilities stay available, but no application finds a
+message-draft provider until Core is upgraded. Applications without the
 declaration keep their manifest hashes. Existing Mail capabilities, their
 permissions, and their schemas do not change. No new service, configuration,
 or permission is needed. See [Message drafts](/en/docs/platform/message-drafts).

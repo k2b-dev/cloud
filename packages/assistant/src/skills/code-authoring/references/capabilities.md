@@ -120,6 +120,7 @@ Queries: `mail.attachment.content.read`, `mail.attachment.read`, `mail.attachmen
 | `mail.mailbox.tag.delete` | `mail.mailbox(id).tag.delete` | Delete mailbox tag | mail.mailbox | required | never |
 | `mail.mailbox.tag.update` | `mail.mailbox(id).tag.update` | Update mailbox tag | mail.mailbox | — | admin approval |
 | `mail.mailing-list.unsubscribe` | `mail.mailbox(id).mailingList.unsubscribe` | Unsubscribe from mailing list | mail.mailbox | required | never |
+| `mail.message-draft.create` | — | Create message draft | — | required | not in the SDK |
 
 Mail sending stays manual: create a draft and let a person send it. A
 conversation has one reply draft; creating one with content while it exists

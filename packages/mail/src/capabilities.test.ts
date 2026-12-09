@@ -167,6 +167,14 @@ const internalIdsByTable = {
   attachments: new Map([[attachmentId, internalAttachmentId]]),
   composeTemplates: new Map([["Sign01", technicalTargetId]]),
 } as const;
+const messageDraftInput = () =>
+  mailCapabilities.actions["message-draft.create"].input.parse({
+    account: { type: "mail.mailbox", id: mailboxId },
+    identity: { type: "mail.sender-identity", id: senderIdentityId },
+    to: [{ address: "lea@example.com" }],
+    subject: "Release follow-up",
+    text: "Notes",
+  });
 const context = {
   actor: { kind: "user", user: { id: userId } },
   accessSubject: { type: "user", userId },
@@ -352,7 +360,13 @@ afterEach(() => mock.restore());
 describe("mail capabilities", () => {
   test("declares mailbox targets separately from domain input and keeps chat/MCP fields flat", () => {
     const manifest = compileCapabilityManifest("mail", mailCapabilities);
-    const mailboxActions = manifest.actions.filter((action) => !action.localId.startsWith("code.access."));
+    // message-draft.create is the one Action without a mailbox target: the shared messageDrafts contract names the
+    // mailbox in its input, and the Action checks write access to it in review and run.
+    const targetless = manifest.actions.filter((action) => action.target === undefined).map((action) => action.localId);
+    expect(targetless).toEqual(["message-draft.create"]);
+    const mailboxActions = manifest.actions.filter(
+      (action) => !action.localId.startsWith("code.access.") && action.localId !== "message-draft.create",
+    );
     expect(mailboxActions).toHaveLength(35);
     for (const action of mailboxActions) {
       expect(action.target).toBe("mailbox");
@@ -1103,6 +1117,7 @@ describe("mail capabilities", () => {
       "folder.display.set",
       "mailbox.tag.create",
       "mailbox.tag.update",
+      "message-draft.create",
     ]);
   });
 
@@ -1157,6 +1172,7 @@ describe("mail capabilities", () => {
       "mailbox.tag.list",
       "mailing-list.subscription.get",
       "mailing-list.subscription.list",
+      "message-draft.senders",
       "message.catchup",
       "message.content.read",
       "message.event",
@@ -1202,6 +1218,7 @@ describe("mail capabilities", () => {
       "mailbox.tag.delete",
       "mailbox.tag.update",
       "mailing-list.unsubscribe",
+      "message-draft.create",
     ]);
     expect(
       Object.entries(mailCapabilities.actions)
@@ -1244,6 +1261,7 @@ describe("mail capabilities", () => {
       "mailbox.tag.delete",
       "mailbox.tag.update",
       "mailing-list.unsubscribe",
+      "message-draft.create",
     ]);
   });
 
@@ -1971,6 +1989,7 @@ describe("mail capabilities", () => {
         DraftCreateInputSchema.parse({ senderIdentityId, subject: "Release follow-up" }),
         context,
       ),
+      await mailCapabilities.actions["message-draft.create"].review(messageDraftInput(), context),
       await mailCapabilities.actions["draft.update"].review(
         DraftUpdateInputSchema.parse({
           draftId,
@@ -2268,6 +2287,11 @@ describe("mail capabilities", () => {
             DraftCreateInputSchema.parse({ senderIdentityId, subject: "Release follow-up" }),
             idempotentContext,
           ),
+      },
+      {
+        localId: "message-draft.create",
+        action: mailCapabilities.actions["message-draft.create"],
+        run: () => mailCapabilities.actions["message-draft.create"].run(messageDraftInput(), idempotentContext),
       },
       {
         localId: "draft.intent",
