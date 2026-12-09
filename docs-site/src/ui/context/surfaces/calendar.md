@@ -616,6 +616,7 @@ drawer.
 The following callbacks enable matching interactions in browser code:
 
 - `onEventDrop` moves an event;
+- `onEventCopy` copies an event that is dragged with Alt (Option on a Mac);
 - `onEventResize` changes a timed event duration;
 - `onEventActivate` activates an event;
 - `onSlotActivate` activates an empty time range, or the selected days of
@@ -633,6 +634,15 @@ whether a second click will follow.
 event and `{ start: Date; end: Date; allDay?: boolean }`.
 `onSlotActivate(slot)` receives that time-range shape alone. All return `void`.
 The host validates permissions and persists changes.
+
+`onEventCopy(event, next)` takes the same arguments as `onEventDrop` and needs
+it, because `onEventDrop` starts the drag. When Alt (Option) is held as the
+entry is let go, the calendar calls `onEventCopy` instead of `onEventDrop`.
+Alt can be pressed or let go during the drag. While Alt is held, the entry
+keeps its place and look, the pointer shows a copy cursor, and the ghost of a
+timed entry in the day and week views starts with "Copy" ("Kopie"). The host
+creates the copy. Some Linux desktops use Alt with a drag to move windows; there
+the browser does not see that drag.
 
 The toolbar is one row: previous and next, the period title,
 `toolbarContent`, and then Today, the view switcher, and `toolbarActions` at
@@ -792,6 +802,7 @@ type CalendarProps<V extends string = never> = {
   onViewChange?(view: CalendarView | V): void; onDateChange?(date: Date, view: CalendarView | V): void;
   onEventActivate?: (event: CalendarEvent) => void; eventActivation?: "single" | "double";
   onEventDrop?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
+  onEventCopy?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onEventResize?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onSlotActivate?: (slot: CalendarEventTimeChange) => void; slotActivation?: "single" | "double";
   onEventCheck?: (event: CalendarEvent, checked: boolean) => void | Promise<unknown>;

@@ -54,7 +54,7 @@ test("successful maintenance exposes reconciliation failures and combines succes
     objects,
   });
 });
-test("a failed object deletion sweep leaves directory maintenance running", async () => {
+test("a failed S3 upkeep leaves directory maintenance running", async () => {
   const result = await runFilesMaintenance(
     input,
     { maintain: async () => maintenance, reconcileUserHomes: async () => homes },

@@ -309,6 +309,7 @@ import { storage as platformStorage } from "./object-store";
 export const storage = platformStorage;
 export type {
   ObjectStoreFile,
+  ObjectUpload,
   ObjectVisibility,
   ObjectWriteData,
   ObjectWriteOptions,

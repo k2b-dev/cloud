@@ -6,6 +6,7 @@ export const app = defineApp({
   sessionlessRoutes: [
     "/api/filesv2/wopi/files/:id",
     "/api/filesv2/wopi/files/:id/contents",
+    "/api/filesv2/s3-sessions/:token",
     "/share/filesv2/s/:token",
     "/share/filesv2/s/:token/*",
     "/share/filesv2/inbox/:token",
@@ -21,6 +22,7 @@ export const app = defineApp({
       "/share/filesv2/inbox/:token/*",
       "/api/filesv2/wopi/files/:id",
       "/api/filesv2/wopi/files/:id/contents",
+      "/api/filesv2/s3-sessions/:token",
       "/api/filesv2/openapi.json",
     ],
   }),

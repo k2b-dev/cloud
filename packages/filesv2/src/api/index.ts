@@ -74,6 +74,7 @@ import { machineStorageApi } from "./machine-storage";
 import { errorMessage } from "./messages";
 import { pdfApi } from "./pdf";
 import { previewApi } from "./previews";
+import { s3SessionApi } from "./s3-sessions";
 import { templateApi } from "./templates";
 import { wopiApi } from "./wopi";
 
@@ -87,6 +88,8 @@ const api = new Hono<AuthContext>()
   .use("/bases/:baseId/shares/*", middleware.noTransform())
   // Collabora reaches these routes with an editor token instead of a session; they must answer before the role check.
   .route("/wopi", wopiApi)
+  // Browsers upload to S3 storage with a sealed session lease instead of a Cloud session.
+  .route("/s3-sessions", s3SessionApi)
   .use(rateLimit())
   .use("*", auth.requireRole("authenticated"))
   .onError((error, c) => {

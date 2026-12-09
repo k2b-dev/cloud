@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { expect, setSystemTime, test } from "bun:test";
+import { expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,8 +13,11 @@ import { CODE_CHECK_LIMITS, CodeDatabaseRequestSchema, CodeRouteResponseSchema, 
 import { CodeHttpRequestSchema } from "../../packages/cloud/src/contracts";
 import type { CapabilityDefinitions, CapabilityManifest } from "../../packages/cloud/src/contracts/capabilities";
 import { acceptanceChecker } from "../../packages/core/src/code/acceptance.test-fixture";
+import { CHECKER_TEST_TIMEOUT } from "../fixtures/checker-isolate";
 import { packageIds } from "../workspace";
 import { declarationOf } from "./capability-presentation";
+
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 const workspaceRoot = resolve(import.meta.dir, "../..");
 const manifests: CapabilityManifest[] = [];
