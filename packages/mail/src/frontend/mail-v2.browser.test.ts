@@ -152,6 +152,37 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  // A mailbox mixes today's times with older dates: in the table form the time column is as wide for both, so the
+  // preview and the marks end on one edge from row to row (#6215).
+  for (const width of [1440, 1000])
+    test(`keeps the table's columns under each other at ${width} px when times and dates of another year mix`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?aged=mixed`, width);
+      try {
+        await settled(page);
+        const rows = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="List"] > [data-k2-part="Row"]')].map((row) => {
+            const right = (selector: string) => {
+              const part = row.querySelector<HTMLElement>(`:scope > ${selector}`);
+              return part ? Math.round(part.getBoundingClientRect().right) : null;
+            };
+            return {
+              time: row.querySelector(":scope > .k2-row-time")?.textContent ?? "",
+              preview: right(".k2-row-l3"),
+              marks: right(".k2-row-marks"),
+            };
+          }),
+        );
+        // both kinds stand in the list: times of today and dates of another year
+        expect(rows.some((row) => /^\d{2}:\d{2}$/.test(row.time))).toBe(true);
+        expect(rows.some((row) => row.time.endsWith("2025"))).toBe(true);
+        expect(new Set(rows.map((row) => row.preview)).size).toBe(1);
+        expect(new Set(rows.flatMap((row) => (row.marks === null ? [] : [row.marks]))).size).toBe(1);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   test("a message an organization's rule blocked says so and offers no attachment to open", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&quarantined=1`);
     try {

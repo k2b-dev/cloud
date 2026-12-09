@@ -521,15 +521,16 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       defaultSignatureTemplateId: MAIL_V2_SIGNATURE.id,
     })),
   };
-  // `?aged=1`: every conversation 425 days older, so the list shows its longest dates ("28. Sept. 2025")
-  const aged = url.searchParams.has("aged") ? 425 * DAY : 0;
+  // `?aged=1`: every conversation 425 days older, so the list shows its longest dates ("28. Sept. 2025");
+  // `?aged=mixed`: only those before today, so today's rows keep their times beside dates of another year
+  const aged = url.searchParams.get("aged");
   const items = rows.map(([from, subject, preview, minutes, overrides], index) =>
     mailTestRow(`Demo${String(index + 1).padStart(2, "0")}`, {
       participantLabels: [from],
       participantSummary: from,
       subject,
       preview,
-      latestMessageAt: minutesAgo(now, minutes + aged),
+      latestMessageAt: minutesAgo(now, minutes + (aged === "1" || (aged === "mixed" && minutes >= DAY) ? 425 * DAY : 0)),
       ...overrides,
       // the answer `?delivery=` adds is one more message of the first conversation
       ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),

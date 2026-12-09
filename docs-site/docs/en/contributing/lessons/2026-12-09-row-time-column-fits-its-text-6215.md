@@ -7,7 +7,9 @@
   past the row's end.
 - **Error class:** A fixed column width that fits only the short values a mockup shows, for text whose length depends
   on the data and the language.
-- **Guard:** The time column is `minmax(64px, max-content)`: it keeps its 64 px for short times and grows to its whole
-  text. `packages/ui/src/v2/detail-widen.browser.test.ts` checks that a long time stands inside its row in the wide
-  form, and `packages/mail/src/frontend/mail-v2.browser.test.ts` checks every row's date with `?aged=1` at 1440, 1000,
-  834 and 390 px, measured on the text itself.
+- **Guard:** The time column is `minmax(92px, max-content)`: as wide as the widest date of another year, measured over
+  every day and month in German and English, so times and dates keep the columns under each other; only a longer
+  time grows its own column. `packages/ui/src/v2/detail-widen.browser.test.ts` checks that such a date keeps the wide
+  form's columns and that a longer time stands whole. `packages/mail/src/frontend/mail-v2.browser.test.ts` checks
+  every row's date with `?aged=1` at 1440, 1000, 834 and 390 px, measured on the text itself, and with
+  `?aged=mixed` that the preview and the marks end on one edge in every row at 1440 and 1000 px.
