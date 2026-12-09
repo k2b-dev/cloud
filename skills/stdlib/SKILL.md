@@ -91,7 +91,7 @@ Load exactly the files needed for the task:
 | Complete root API: encoding, crypto, password, dates, i18n, money, timing, streaming, text, fuzzy, highlight, cache, result, QR, SVG, searchParams, fileIcons, gradients | `references/core.md` |
 | E-Invoice XML generation and XML/PDF reading | `references/einvoice.md` |
 | camt.052 account report reading | `references/camt.md` |
-| DATEV/SEPA header validation, serialization, exact amounts, independent conformance, Grids extraction | `references/finance.md` |
+| DATEV/SEPA header validation, serialization, exact amounts, independent conformance | `references/finance.md` |
 | DATEV XML-Schnittstelle online (Belegtransfer ZIP): invoices, cash, document images, XSD check | `references/datev-xml.md` |
 | Browser API: files, images, cookies, clipboard, keyboard, notifications, kvStore, theme | `references/browser.md` |
 | SolidJS API: mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y | `references/solid.md` |

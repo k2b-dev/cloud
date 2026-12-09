@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-05
+updated: 2026-12-08
 ---
 
 # Deployment requirements
@@ -688,7 +688,8 @@ an existing Traefik network and TLS configuration.
 
 Back up Postgres together with the independent encryption secrets. Also back up
 Filegate's home/group storage when used. Application attachments in Mail,
-Notebooks, Grids and Spaces use Postgres; deploying those apps does not itself
+Notebooks and Spaces use Postgres; Grids keeps record files inside each base's
+RSQL database; deploying those apps does not itself
 require Filegate or S3. Notebook S3 snapshots are an optional export, not a
 replacement for a Cloud database backup. See
 [Secrets and persistent state](/en/docs/data/secrets-and-persistent-state).
@@ -757,11 +758,10 @@ stream. Their byte limits come from the declaration:
   why durable state belongs in Postgres, from where recovery submits unfinished
   work again.
 - A job, queue, or topic declared with `retention` reserves its declared
-  `maxBytes` twice, unless it sets a smaller `deadLetterRetention`. The Grids
-  record events and workflow queue, Mail invalidations, Contacts and Spaces
-  events, and the Notebooks snapshot job limit their dead letters to 256 at the
-  payload limit, as Sync does by default; for example, 17.6 MiB for
-  `grids:records` and 3 MiB for `mail:invalidations`.
+  `maxBytes` twice, unless it sets a smaller `deadLetterRetention`. Mail
+  invalidations, Contacts and Spaces events, and the Notebooks snapshot job
+  limit their dead letters to 256 at the payload limit, as Sync does by
+  default; for example, 3 MiB for `mail:invalidations`.
 - The [live updates](/en/docs/automation/live-updates) of an application use
   the topic `cloud:live:<application ID>`, which reserves 64 MiB plus 1 MiB of
   dead letters. Its `sync.owner` is `cloud`, not the application.
@@ -776,8 +776,8 @@ Per replica, the built-in applications reserve:
 | Core, with the platform services it runs | 20 | [outgoing mail](/en/docs/operations/outgoing-mail) attachment store (`cloud-outgoing-mail-attachments`) 2 GiB and settled wakeups 4 MiB, AI turn streams 520 MiB, `cloud:live:core` 65 MiB, previous AI invalidations (`cloud-ai-invalidations`) 128 MiB until a later release removes them, FreeIPA backfill pump 64 MiB, app login hints 2 MiB, Cloud app pairing claim hints (`cloud:pwa-pairing-claims`) 2 MiB | 4.1 GiB |
 | Gateway | 0 | `cloud-gateway-telemetry` 2 GiB | 2 GiB |
 | Gateway Ops | 2 | none | 132 MiB |
-| Grids | 2 | `grids:workflow-record-events` 1 GiB, workflow runtime events 32 MiB, workflow wake hints (`cloud:workflow-wake`) 2 MiB shared with Mail, `cloud:live:grids` 65 MiB, previous record events (`grids:records`) 1 GiB, run events 512 MiB, and metadata events 128 MiB until a later release removes them | 2.9 GiB |
-| Mail | 10 | workflow wake hints 2 MiB shared with Grids, `cloud:live:mail` 65 MiB, previous invalidations (`mail:invalidations`) 1 GiB until a later release removes them, automation backfill pump 64 MiB | 1.8 GiB |
+| Grids | 1 | `cloud:live:grids` 65 MiB | 131 MiB |
+| Mail | 10 | workflow wake hints (`cloud:workflow-wake`) 2 MiB, `cloud:live:mail` 65 MiB, previous invalidations (`mail:invalidations`) 1 GiB until a later release removes them, automation backfill pump 64 MiB | 1.8 GiB |
 | Contacts | 0 | `cloud:live:contacts` 65 MiB, previous contact events 1 GiB until a later release removes them | 1.1 GiB |
 | Notebooks | 2 | snapshot job 1 GiB, [document log](/en/docs/operations/notebooks-document-log) 1 GiB, workspace events 512 MiB, awareness 128 MiB | 2.8 GiB |
 | Spaces | 0 | `cloud:live:spaces` 65 MiB, previous item events 1 GiB until a later release removes them | 1.1 GiB |
@@ -802,7 +802,10 @@ Scheduler `pulse:stores` sweeps unfinished lifecycle work every minute,
 measures usage every five minutes, and writes checkpoints on the hour.
 Scheduler definitions are separate from the six jobs in the reservation table.
 
-Together, that is about 16 GiB per replica for every built-in application.
+Together, that is about 14 GiB per replica for every built-in application.
+On an installation that ran the old Grids, its streams (`grids:records`,
+`grids:workflow-record-events`, and its workflow, run and metadata events)
+keep their reservation until they are deleted; the new Grids does not use them.
 Size `max_file_store` for the applications you deploy with headroom for
 standalone applications, and check the live reservation of your account:
 
@@ -1039,7 +1042,7 @@ or mutate real data without approval.
 | --- | --- | --- | --- |
 | [Contacts](/en/apps/contacts) (`contacts`) | Baseline | No additional external service for contact books and records. Cross-app use requires whichever consumer/provider is selected. | Create and read a disposable contact in a test book; verify another account's access boundary. |
 | [Files](/en/apps/filesv2) (`filesv2`) | Baseline; application-owned storage assignments | Filegate 7.1.0 with independent roots, backend token, a browser-reachable public origin outside Cloud cookie scope, and exact CORS origins. Personal and group Cloud storage requires local Linux identities; [machine storage](/en/docs/identity/files-machine-storage) uses independent ownership, explicit path grants and the existing Filegate service identity without Unix provisioning. FreeIPA requires valid POSIX identities and root `execution: true` with the explicitly configured Unix-execution daemon privileges. Set `managed: true` only for exclusive Filegate writers; keep it false with external writers. File references survive rename and move only on Filegate 7 roots with `index: true` and `managed: true`. Optional: Collabora Online 26.04 or later with its own browser-reachable address and TLS; Collabora must reach Cloud's public address (or the configured WOPI origin) and Cloud must reach Collabora. Several Collabora instances need sticky routing on `WOPISrc`. | Inspect existing storage in `/admin/filesv2`, browse an authorized directory and download through a lease. Verify external filesystem additions and denied access. With Collabora configured, open one `odt` from two sessions, save, and inspect history according to the root cooldown. Verify conflicts on managed roots; unmanaged roots provide only best-effort conflict checks. Test the real mount and export before production acceptance. |
-| [Grids](/en/apps/grids) (`grids`) | Baseline | Files are stored in Postgres (`grids.max_file_size_mb` controls upload size). Document PDF rendering requires Gotenberg. Workflow email uses notifications as app `core` and requires a [default outgoing mail sender profile](/en/docs/operations/outgoing-mail). Other workflow integrations require their selected providers. | Create a test base/table/record; upload a small file. If documents are enabled, render a test PDF. |
+| [Grids](/en/apps/grids) (`grids`) | Baseline | Each base is its own database on RSQL through the [shared application database connection](/en/docs/operations/runtime-configuration#shared-application-databases); the SQL console needs RSQL 1.4.0, and RSQL needs `RSQL_WRITE_TIMEOUT_MS=30000` or higher. Record files are stored inside the base (`grids.max_file_size_mb` caps one file; `grids.v2_base_bytes` sets the storage of a new base). Imports and exports need the packaged SQLite rebuild subprocess and disk-backed temporary storage, see [Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs). | Create a test base with a table and a record, upload a small file to the record, and run a query in the base's SQL console. |
 | [Mail](/en/apps/mail) (`mail`) | Baseline; an unconnected mailbox is not proof of provider readiness | Mailbox synchronization and delivery require configured IMAP/SMTP endpoints, TLS, credentials and network-policy approval. Users connect their own mailboxes through IMAP/SMTP; managed Google/Microsoft browser authorization is not available. Incoming automations need Mail's workload credential and mandates; AI steps need AI configuration, Spaces actions need Spaces. Recipient suggestions and participant contacts need the contact-directory app, Contacts by default (**Administration → Mail → Contact directory** or `cld mail admin contact-directory`). | Verify a test mailbox connection and synchronization; send only to an approved test recipient. Exercise one permitted automation if enabled. |
 | [Notebooks](/en/apps/notebooks) (`notebooks`) | Baseline | Live collaboration requires WebSockets. Notes and attachments use Postgres. PDF export requires Gotenberg. External images additionally require outbound HTTPS from the Notebooks container to a public image address without redirects. An export reveals the server's egress address and the export time to the image host. S3 snapshots need per-notebook endpoint, region, bucket and credentials; they are optional. `notebooks.reindex_cron` and `notebooks.snapshot_cron` schedule maintenance. BM25 ranking is optional; see [Optional BM25 search ranking](#optional-bm25-search-ranking). | Edit a test note from two sessions; reload it and download an attachment. If snapshots are enabled, run and inspect one snapshot. |
 | [Spaces](/en/apps/spaces) (`spaces`) | Baseline | Live updates require WebSockets. Attachments use Postgres. Mail-backed invitations require Mail and an authorized sender/mailbox. Calendar weather uses the shared weather service; the Weather app UI is not required for that in-process feature. | Create a disposable item/event, verify live updates and reload; test invitations only if configured. |
@@ -1067,7 +1070,7 @@ egress is needed from Core, while Mail needs access to its mailbox providers.
 | FreeIPA | `freeipa.enable`, connection, service credentials, trusted CA and group rules. Configure and explicitly enable the integration in Core administration; environment bootstrap is not supported. | Follow [FreeIPA setup](/en/docs/operations/freeipa), test TLS/login, and preview sync scope before directory changes. |
 | AI | `ai.enabled`, provider connections, models, variants, class/tool assignments and model access grants | Follow [Models and providers](/en/docs/ai/models-and-providers). An installed Assistant is not an enabled or authorized model. Private models need reachable inference endpoints; hosted models need provider credentials. |
 | AI web tools | `ai.firecrawl_api_key` and provider egress | Test the selected web tool; this is not required for basic chat. |
-| HTML/Markdown PDF | `gotenberg.url`, optional `gotenberg.username` / `gotenberg.password`, and configured limits/timeouts; [keep Gotenberg offline](#keep-gotenberg-offline) | Follow [PDF and templates](/en/docs/platform/pdf-and-templates). `GOTENBERG_URL` can bootstrap `gotenberg.url`; Dev Compose sets it to `http://gotenberg:3000`. A saved setting wins. Without a URL, Grids tells users that an administrator must configure PDF rendering. |
+| HTML/Markdown PDF | `gotenberg.url`, optional `gotenberg.username` / `gotenberg.password`, and configured limits/timeouts; [keep Gotenberg offline](#keep-gotenberg-offline) | Follow [PDF and templates](/en/docs/platform/pdf-and-templates). `GOTENBERG_URL` can bootstrap `gotenberg.url`; Dev Compose sets it to `http://gotenberg:3000`. A saved setting wins. |
 | Browser push | `notifications.web_push_public_key`, `notifications.web_push_private_key`, browser subscription/permission and outbound push-service access | Test native notification delivery to an opted-in browser with Cloud visible and with no open Cloud tab. Notification history does not depend on browser push. |
 | City search | Core’s Geoapify EU service (`geo.api_key`) | Sign-in required. Core `address.autocomplete` suggests up to five German cities for at least three characters and charges the installation-wide geo budget. `GEO_NOT_CONFIGURED` means an administrator must configure Core. `GEO_BUDGET_EXHAUSTED` includes its scope and reset time. Forecasts for known coordinates remain independent. |
 
@@ -1192,8 +1195,8 @@ a Gotenberg instance dedicated to Cloud and let it enforce the same:
 
 Keep the Gotenberg API reachable only by Cloud services. Its other routes, such
 as URL conversion, load remote content by design. After changing the flags,
-render a PDF that contains an image, such as a Grids document with a record
-image, to confirm that assets still load.
+render a PDF that contains an image, such as a Notebooks export of a note with
+an image, to confirm that assets still load.
 
 ## Bring up a fresh installation
 
@@ -2153,8 +2156,7 @@ This release limits workflow events and stops `workflows.event` from growing
 without bound. It needs no configuration change. Both limits are fixed:
 
 - An emit whose `data` or `context` is larger than 16 MiB fails with
-  `WORKFLOW_EVENT_TOO_LARGE`. Grids answers such a start with a bad-input
-  error. Mail emits every message without its body, and the run reads the
+  `WORKFLOW_EVENT_TOO_LARGE`. Mail emits every message without its body, and the run reads the
   body from Mail when a step needs it.
 - 30 days after dispatch or dead-lettering, Core deletes the event's
   deliveries and empties its data, context, and authorization snapshot, once no
@@ -2389,9 +2391,7 @@ work as ephemeral or recoverable from Postgres.
 First quiesce new work while old workers can finish. Complete the
 [notebook snapshot checks](/en/docs/operations/notebooks-snapshot-cutover) and
 the [FreeIPA backfill checks](/en/docs/operations/freeipa#backfill-account-expiry-dates).
-Keep retired broker resources through verification. Grids resumes publication
-from its retained Postgres outbox; historical workflow failures keep their
-explicit replay path.
+Keep retired broker resources through verification.
 
 Grids requires a fresh schema when replacing an older Grids storage layout;
 there is no in-place upgrade. See [Grids schema reset](/en/docs/reference/deprecations-and-migrations#grids-starts-with-a-fresh-schema).
@@ -2740,15 +2740,6 @@ update; its files then load from the network. Worker updates remove entries abse
 storage is limited to 16 MiB; storage denial or eviction falls back to the network.
 Pages and API responses remain network-only. See
 [Offline and updates](/en/docs/frontend/mobile-app-pages#offline-and-updates).
-
-### Grids document captures
-
-Grids migrates independent immutable document captures on startup. Include
-`grids.document_data` with the existing document, issuance, artifact and export
-claim tables in the same database backup. These captures and their issued
-artifacts remain domain evidence even when an automation is retired. Existing
-workflow documents keep their original bindings; this upgrade does not rewrite
-or remove their provenance.
 
 ## Code-version role approvals
 
