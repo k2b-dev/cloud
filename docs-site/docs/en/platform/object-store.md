@@ -62,10 +62,11 @@ sandbox and content-type protection headers. Anyone with a public URL can read
 the object. Use versioned image keys and account for cached copies when removing
 public data. The gateway uses `Cache-Control: public, max-age=300`.
 
-Keep object keys in your application's own durable records. Delete objects
-when deleting their owning records, including copies and public variants.
-Database transactions and S3 operations are separate: commit a cleanup task
-with the domain change when deletion must survive a process failure.
+Keep object keys in your application's own durable records. When you delete
+the owning records, queue the delete of their objects, including copies and
+public variants, as [Survive a restore](#survive-a-restore) describes.
+Database transactions and S3 operations are separate: commit that queued delete
+with the domain change, so it survives a process failure.
 
 ## Survive a restore
 
