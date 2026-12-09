@@ -7,7 +7,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { migrateS3Store } from "../data/s3-store-migration";
-import { S3RootClient, treeCopy } from "./s3-root";
+import { S3RootClient } from "./s3-root";
 
 const failure = async (run: Promise<unknown>) => {
   const error = await run.then(
@@ -259,9 +259,9 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
     }
     expect(statements[1]).toEqual(statements[0]!);
     // Move: begin, source, target, one rename, result, commit. Copy: the source check, then begin, and the time budget
-    // before each of source, subtree lock with its count, target and the one insert, then result, commit. Paths below
-    // the top level add one statement that locks the folders above source and target.
-    expect(statements[0]).toEqual([6, 12]);
+    // before each of source, subtree lock with its count, target, the one insert and the result, then commit. Paths
+    // below the top level add the lock of the folders above source and target, with its budget.
+    expect(statements[0]).toEqual([6, 13]);
   });
 
   test("an overwrite costs the same statements for three or thirty versions, kept or within the cooldown", async () => {
@@ -353,15 +353,24 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
     expect((await root.list("")).items).toEqual([]);
   });
 
-  test("a folder copied next to itself does not lock its source for writing", async () => {
+  test("a transfer onto its source or a folder above it does not lock that folder for writing", async () => {
     await root.mkdir("same");
-    await root.put("same/f.txt", blob("f"));
-    // A reader holds the folder shared, as a second copy of it does; a copy that wanted it for writing would wait here.
-    const node = await sql.begin(async (tx) => {
+    await root.mkdir("same/sub");
+    await root.put("same/sub/f.txt", blob("f"));
+    const quick = async (transfer: Promise<{ node?: { path: string } }>) => {
+      const result = await Promise.race([transfer, Bun.sleep(5000).then(() => "waited")]);
+      return typeof result === "string" ? result : result.node?.path;
+    };
+    // A reader holds the folder shared, as a writer below it or a second copy does; a transfer that wanted it for
+    // writing would wait here.
+    await sql.begin(async (tx) => {
       await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 'same' FOR SHARE`;
-      return Promise.race([root.transfer("same", root.name, "same", { onConflict: "rename" }), Bun.sleep(5000).then(() => "waited")]);
+      expect(await quick(root.transfer("same", root.name, "same", { onConflict: "rename" }))).toBe("same (1)");
+      expect(await quick(root.transfer("same/sub", root.name, "same", { onConflict: "rename" }))).toBe("same (2)");
+      expect(await failure(root.transfer("same/sub", root.name, "same", { move: true }))).toEqual({ status: 409, code: "path_conflict" });
+      expect(await quick(root.transfer("same/sub", root.name, "same", { onConflict: "rename", move: true }))).toBe("same (3)");
     });
-    expect(typeof node === "string" ? node : node.node?.path).toBe("same (1)");
+    expect((await root.list("")).items.map((item) => item.path)).toEqual(["same", "same (1)", "same (2)", "same (3)"]);
   });
 
   test("two moves into each other's folder: Postgres rolls one back, and it answers 409 conflict", async () => {
@@ -392,17 +401,12 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
   test("a folder copy past its time budget answers 413, also while it waits for locks; another cancelled statement 503", async () => {
     await root.mkdir("t");
     await root.put("t/f.txt", blob("f"));
-    const timeout = treeCopy.timeoutMs;
-    treeCopy.timeoutMs = 300;
-    try {
-      // A writer holds a file below the folder: the copy's subtree lock waits past the budget and rolls back.
-      await sql.begin(async (tx) => {
-        await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 't/f.txt' FOR UPDATE`;
-        expect(await failure(root.transfer("t", root.name, "t2"))).toEqual({ status: 413, code: "limit_exceeded" });
-      });
-    } finally {
-      treeCopy.timeoutMs = timeout;
-    }
+    const hurried = new S3RootClient(root.name, storage, { treeCopyMs: 300 });
+    // A writer holds a file below the folder: the copy's subtree lock waits past the budget and rolls back.
+    await sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 't/f.txt' FOR UPDATE`;
+      expect(await failure(hurried.transfer("t", root.name, "t2"))).toEqual({ status: 413, code: "limit_exceeded" });
+    });
     expect((await root.list("")).items.map((item) => item.path)).toEqual(["t"]);
 
     // A move has no budget of its own; a statement cancelled under it is a busy storage, not a size limit.

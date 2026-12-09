@@ -77,7 +77,12 @@ const VERSION_COOLDOWN_MS = 60_000;
 /** Filegate's bound for one tree copy. */
 const TREE_COPY_ENTRIES = 100_000;
 /** The longest one tree copy may run, waits for locks included: the 10 minutes Files grants a Filegate tree operation. */
-export const treeCopy = { timeoutMs: 10 * 60 * 1000 };
+const TREE_COPY_MS = 10 * 60 * 1000;
+/** Bounds of one client. Production uses the defaults; tests shrink them to reach a bound quickly. */
+export type S3Tuning = { treeCopyMs?: number };
+/** Runs before each statement of a step: a folder copy sets what is left of its time budget there. */
+type BeforeStatement = () => Promise<void>;
+const unbudgeted: BeforeStatement = async () => {};
 const METADATA_BYTES = 8192;
 
 const utcBucket: Record<Exclude<keyof Keep, "last">, (at: Date) => string> = {
@@ -122,10 +127,12 @@ const sqlState = (error: unknown) =>
     ? (("errno" in error ? error.errno : undefined) ?? ("code" in error ? error.code : undefined))
     : undefined;
 /**
- * Writers that race answer as Filegate does: a name taken in between is `409 path_conflict`, and crossed moves or copies
- * that deadlock are `409 conflict` (Postgres rolls one of them back; the caller may retry). A folder copy that outruns
- * its budget, running or waiting for locks, is `413 limit_exceeded` like a Filegate tree copy over its bounds; any other
- * cancelled statement is `503 busy`, and the caller may retry.
+ * Writers that race answer as Filegate does: a name taken in between is `409 path_conflict`. Transfers that lock the
+ * same entries in crossing order can deadlock; Postgres rolls one back, and it answers `409 conflict` (the caller may
+ * retry). Two moves that each put their source into the other's folder do. A file copy locks its target before its
+ * source and follows no common order with moves or other copies either; where such a pair deadlocks, the same holds. A
+ * folder copy that outruns its budget, running or waiting for locks, is `413 limit_exceeded` like a Filegate tree copy
+ * over its bounds; any other cancelled statement is `503 busy`, and the caller may retry.
  */
 const raced = async <T>(run: () => Promise<T>, budgeted = false): Promise<T> => {
   try {
@@ -409,6 +416,7 @@ export class S3RootClient {
   constructor(
     readonly name: string,
     private readonly objects: S3Objects = storage,
+    private readonly tuning: S3Tuning = {},
   ) {}
 
   /** S3 has no Unix identity; access is Cloud's grants alone. */
@@ -444,13 +452,14 @@ export class S3RootClient {
   /**
    * Hold every folder above a path until the transaction ends, outermost first. A writer below a folder and a delete
    * (or move) of that folder then run one after the other: without it, a delete that started before a write commits
-   * misses the new row, which stays behind without a parent. A move or copy passes source and target: their folders
-   * lock in one statement in path order, before either entry, so it cannot hold one entry while it waits for a folder
-   * that a delete of that folder already holds.
+   * misses the new row, which stays behind without a parent. A move or folder copy passes source and target: their
+   * folders lock in one statement in path order, before either entry, so it does not hold its source while it waits
+   * for a folder that a delete of that folder holds.
    */
-  async #lockAncestors(tx: typeof sql, ...paths: string[]): Promise<void> {
+  async #lockAncestors(tx: typeof sql, paths: string[], before = unbudgeted): Promise<void> {
     const ancestors = [...new Set(paths.flatMap(ancestorsOf))];
     if (ancestors.length === 0) return;
+    await before();
     const rows = await tx<{ directory: boolean }[]>`
       SELECT directory FROM filesv2.s3_entries
       WHERE root = ${this.name} AND path = ANY(${sql.array(ancestors, "text")}::text[])
@@ -845,7 +854,7 @@ export class S3RootClient {
     checkedPath(path, false);
     const parent = parentOf(path);
     return sql.begin(async (tx) => {
-      await this.#lockAncestors(tx, path);
+      await this.#lockAncestors(tx, [path]);
       const [row] = await tx<EntryRow[]>`
         INSERT INTO filesv2.s3_entries (root, path, parent, directory, modified)
         VALUES (${this.name}, ${path}, ${parent}, true, ${now()})
@@ -911,7 +920,7 @@ export class S3RootClient {
     published?: (tx: typeof sql, node: Node) => Promise<void>,
   ): Promise<Node> {
     return sql.begin(async (tx) => {
-      await this.#lockAncestors(tx, path);
+      await this.#lockAncestors(tx, [path]);
       const precondition = options.precondition;
       let source: PublishedObject | undefined;
       // A writer that creates the same name concurrently commits first: the insert then finds the name taken, and the
@@ -1074,8 +1083,8 @@ export class S3RootClient {
 
   /**
    * Resolve the target name; the caller holds the folders above it. Returns the path to use and, for a file overwritten
-   * by a file, the entry it replaces. A source renamed next to itself already holds the caller's lock: a second, stronger
-   * one would deadlock two copies of the same folder.
+   * by a file, the entry it replaces. A target that is the source or a folder above it is held by the caller already,
+   * and it exists: a second, stronger lock on it would deadlock with any other holder, such as a writer below it.
    */
   async #target(
     tx: typeof sql,
@@ -1084,17 +1093,24 @@ export class S3RootClient {
     conflict: "error" | "overwrite" | "rename",
     directory: boolean,
     ifNoneMatch = false,
+    before = unbudgeted,
   ) {
-    if (path === source) {
-      // transfer() lets the source be its own target only with rename.
+    if (path === source || source.startsWith(`${path}/`)) {
       if (ifNoneMatch) throw fail(412, "precondition_failed", "Entry already exists.");
+      // The source itself is a target only with rename (transfer() checks that); a folder above it never takes a file.
+      if (conflict !== "rename") throw fail(409, "path_conflict", "Entry already exists.");
+      await before();
       return { path: await this.#freeName(tx, path) };
     }
+    await before();
     const [existing] = await tx<{ id: string; directory: boolean }[]>`
       SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
     if (!existing) return { path };
     if (ifNoneMatch) throw fail(412, "precondition_failed", "Entry already exists.");
-    if (conflict === "rename") return { path: await this.#freeName(tx, path) };
+    if (conflict === "rename") {
+      await before();
+      return { path: await this.#freeName(tx, path) };
+    }
     if (conflict === "overwrite" && !existing.directory && !directory) return { path, replaces: existing.id };
     throw fail(409, "path_conflict", "Entry already exists.");
   }
@@ -1102,9 +1118,9 @@ export class S3RootClient {
   async #move(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename"): Promise<Node> {
     return sql.begin(async (tx) => {
       // The folders above source and target stay while the subtree moves; writers below the source wait for the move,
-      // or it for them. Then the source, then the target. Two moves that each put their source into the other's folder
-      // can still deadlock; Postgres rolls one back, and it answers 409 conflict.
-      await this.#lockAncestors(tx, path, targetPath);
+      // or it for them. Then the source, then the target. This order does not exclude every deadlock between two
+      // transfers (see `raced`); Postgres rolls one back, and it answers 409 conflict.
+      await this.#lockAncestors(tx, [path, targetPath]);
       const [source] = await tx<{ id: string; directory: boolean }[]>`
         SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!source) throw notFound();
@@ -1135,20 +1151,20 @@ export class S3RootClient {
 
   /** Copy a folder with everything below it; the copy appears whole or not at all. */
   async #copyTree(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename", ifNoneMatch: boolean): Promise<Node> {
-    const end = performance.now() + treeCopy.timeoutMs;
+    const end = performance.now() + (this.tuning.treeCopyMs ?? TREE_COPY_MS);
     return sql.begin(async (tx) => {
-      // Files' budget for tree operations covers the whole copy: each step gets what is left of it for running and for
-      // waiting on locks, and a copy that runs longer is cancelled and rolls back.
+      // Files' budget for tree operations covers the whole copy: each statement gets what is left of it for running and
+      // for waiting on locks, and a copy that runs longer is cancelled and rolls back. Time between statements is the
+      // process's own; an idle timeout would end the pooled connection with it, so there is none.
       const budget = async () => {
         const left = Math.floor(end - performance.now());
         if (left < 1) throw overBudget();
         const timeout = `${left}ms`;
-        await tx`SELECT set_config('statement_timeout', ${timeout}, true), set_config('lock_timeout', ${timeout}, true),
-          set_config('idle_in_transaction_session_timeout', ${timeout}, true)`;
+        await tx`SELECT set_config('statement_timeout', ${timeout}, true), set_config('lock_timeout', ${timeout}, true)`;
       };
-      await budget();
       // The folders above source and target first, then the source, then the target, as a move locks.
-      await this.#lockAncestors(tx, path, targetPath);
+      await this.#lockAncestors(tx, [path, targetPath], budget);
+      await budget();
       const [source] = await tx<{ directory: boolean }[]>`
         SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR SHARE`;
       if (!source) throw notFound();
@@ -1163,8 +1179,7 @@ export class S3RootClient {
           LIMIT ${TREE_COPY_ENTRIES} FOR SHARE
         ) subtree`;
       if (locked!.entries + 1 > TREE_COPY_ENTRIES) throw fail(413, "limit_exceeded", "A folder copy holds at most 100,000 entries.");
-      await budget();
-      const target = await this.#target(tx, targetPath, path, conflict, true, ifNoneMatch);
+      const target = await this.#target(tx, targetPath, path, conflict, true, ifNoneMatch, budget);
       if (target.path.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
       const modified = now();
       await budget();
@@ -1190,6 +1205,7 @@ export class S3RootClient {
         SELECT (SELECT count(*) FROM source WHERE NOT directory)::int AS files, (SELECT count(*) FROM revisions)::int AS revisions`;
       // Every copied file needs its revision; anything else means the source changed under the copy.
       if (copied!.files !== copied!.revisions) throw fail(409, "conflict", "The source changed during the copy.");
+      await budget();
       const [row] = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
         WHERE root = ${this.name} AND path = ${target.path}`;
@@ -1201,7 +1217,7 @@ export class S3RootClient {
   async remove(path: string, recursive = false): Promise<void> {
     checkedPath(path, false);
     await sql.begin(async (tx) => {
-      await this.#lockAncestors(tx, path);
+      await this.#lockAncestors(tx, [path]);
       // A writer below holds this folder shared until it commits; the delete below then sees its rows.
       const [entry] = await tx<{ id: string; directory: boolean }[]>`
         SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
