@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import "../../_components/ssr-test-plugin";
+import "../_harness/ssr-test-plugin";
 
 const { default: FieldsScreen } = await import("./FieldsScreen.island.tsx");
 const { default: ConfigPending } = await import("./ConfigPending.island.tsx");

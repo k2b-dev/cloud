@@ -226,9 +226,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
               notices={
                 <>
                   <Show when={resetNotice()}>
-                    <Notice tone="note" inset>
-                      {b().cursorReset}
-                    </Notice>
+                    <Notice tone="note">{b().cursorReset}</Notice>
                   </Show>
                 </>
               }

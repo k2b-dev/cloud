@@ -5,7 +5,7 @@ section: Operations
 order: 1195
 description: Export old Mail rules, drain their effects, and rebuild reviewed mailbox Code before activation.
 tags: [operations, upgrades, mail, code]
-updated: 2026-12-05
+updated: 2026-12-08
 ---
 
 # Replace Mail rules with mailbox Code
@@ -74,8 +74,8 @@ rule-log retention and shared engine payload expiry still apply. Back up evidenc
 before upgrading if the installation requires a longer archive.
 
 Mail commands, drafts, contacts, tags, summaries, reference numbers and provider
-sync continue through their ordinary services. Grids workflows and the public
-`@k2b/cloud/workflows` engine remain available.
+sync continue through their ordinary services. The public
+`@k2b/cloud/workflows` engine remains available.
 
 Before a rollback, disable replacement Code. Restoring old data must not start
 old rules beside active Code.

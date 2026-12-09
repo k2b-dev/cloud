@@ -5,7 +5,7 @@ section: Identity and access
 order: 359
 description: Find Code accounts by their copyable handle and show owner titles only within managed target resources.
 tags: [code, identity, permissions, service-accounts]
-updated: 2026-11-04
+updated: 2026-12-08
 ---
 
 # Find a Code service account
@@ -111,7 +111,7 @@ Pass the resource's public reference as `target: { type, id }` to
 The platform supplies **Add service account** and exact handle search. No
 application lookup function or Code declaration is needed. The target's canonical
 reader returns its current permission in `data.view`; Core admits the lookup
-only for `admin` on that target. A Grids App uses its managing base as the target.
+only for `admin` on that target.
 
 When returning an access list, pass the permission already checked by the target
 service to `resolveDisplayNames(entries, { permission, locale })` from

@@ -125,9 +125,7 @@ export default function NewPasswordForm(props: NewPasswordFormProps) {
           <Show when={mutation.error()}>
             {(error) => (
               <VisitGap small>
-                <Notice tone="bad" inset>
-                  {error().message}
-                </Notice>
+                <Notice tone="bad">{error().message}</Notice>
               </VisitGap>
             )}
           </Show>

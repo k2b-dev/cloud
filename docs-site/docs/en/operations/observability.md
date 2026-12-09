@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-11-15
+updated: 2026-12-08
 ---
 
 # Observability
@@ -121,10 +121,7 @@ than failures. The byte budget is not a promise to retain every problem for
 30 days; raise it before the first cleanup if more diagnostic history is needed.
 The routine-success rule applies to each span independently. A fast successful
 parent span may disappear while a failed or slow child remains; retaining a
-problem span does not retain its entire trace. Under high traffic, the shared
-byte budget can also remove Grids GraphQL spans before 24 hours. Grids'
-`gql.total24h`, error counts, and duration statistics then describe the retained
-24-hour subset, not all GraphQL requests.
+problem span does not retain its entire trace.
 
 An invalid byte setting (zero, fractional, or non-finite) logs a warning and
 still runs age-based cleanup; size cleanup resumes after the setting is corrected.
