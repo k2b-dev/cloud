@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { defaultCalendarFilter } from "./filter";
-import { taskTrayFiltered, taskTrayFilters, taskTrayListHref } from "./tray";
+import { taskTrayFiltered, taskTrayFilters, taskTrayListHref, taskTrayPlanBlock } from "./tray";
 
 describe("Spaces task tray queries", () => {
   test("ask for open tasks under the calendar's filter: overdue ones, and undated ones of the reader", () => {
@@ -43,5 +43,27 @@ describe("Spaces task tray queries", () => {
       // The list reads its order as field and direction (`sort=priority.asc`), as its address writes it.
       "/app/spaces/Space1?view=list&type=task&assignedTo=me&deadline=none&sort=priority.asc",
     );
+  });
+});
+
+describe("which tray tasks can be planned into the day (#1701)", () => {
+  const claim = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actor: { kind: "user" as const, id: "99999999-9999-4999-8999-999999999999" },
+    claimedAt: "2026-10-08T08:00:00.000Z",
+    displayName: "Mia Muster",
+    avatarHash: null,
+  };
+  test("a task without a claim and without an estimate can", () => {
+    expect(taskTrayPlanBlock({ claim: null, estimatedDurationMinutes: null })).toBeNull();
+    expect(taskTrayPlanBlock({ estimatedDurationMinutes: null })).toBeNull();
+  });
+  test("a claimed task cannot, whatever its estimate, as the server checks the claim first", () => {
+    expect(taskTrayPlanBlock({ claim, estimatedDurationMinutes: null })).toBe("claimed");
+    expect(taskTrayPlanBlock({ claim, estimatedDurationMinutes: 45 })).toBe("claimed");
+  });
+  test("a task with an estimate cannot, even a zero one", () => {
+    expect(taskTrayPlanBlock({ claim: null, estimatedDurationMinutes: 45 })).toBe("estimated");
+    expect(taskTrayPlanBlock({ claim: null, estimatedDurationMinutes: 0 })).toBe("estimated");
   });
 });
