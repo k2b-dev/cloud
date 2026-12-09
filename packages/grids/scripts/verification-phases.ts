@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { listTestFiles } from "../../../scripts/run-tests";
 
-export type VerificationPhase = { name: string; files: string[]; flags: string[]; pdftotext?: boolean };
+export type VerificationPhase = { name: string; files: string[]; flags: string[] };
 
 /**
  * Every certification phase in run order, with absolute file paths. Grids test files that need
@@ -25,18 +25,6 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     // The same for the entry address: a database of its own and a real session, so a process of its own as well.
     { name: "entry-route", files: entryRoute, flags: ["--timeout", "30000"] },
     {
-      name: "workflow-kernel",
-      files: [
-        ...new Bun.Glob("packages/cloud/src/workflows/store/*.integration.test.ts").scanSync(root),
-        "packages/cloud/src/workflows/store/worker-pool.test.ts",
-        ...new Bun.Glob("packages/cloud/src/workflows/runtime/*.test.ts").scanSync(root),
-      ]
-        .sort()
-        .map((file) => join(root, file)),
-      // packages/cloud runs these files with --isolate, so a module mock in one of them must not leak into the next.
-      flags: ["--isolate", "--timeout", "30000"],
-    },
-    {
       name: "database-and-standard",
       files: all.filter((file) => !separate.has(file)),
       // These suites include multi-step migrations and history baselines;
@@ -48,10 +36,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
     { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
   ];
-  // Only server-side Grids phases write records. The Cloud-kernel phase must not load the server manifest.
-  for (const phase of phases) {
-    if (phase.name !== "workflow-kernel") phase.flags.unshift("--preload", "./packages/grids/test/app-events-preload.ts");
-  }
+  for (const phase of phases) phase.flags.unshift("--preload", "./packages/grids/test/app-events-preload.ts");
   assertPhaseCoverage(all, phases);
   return phases;
 };
