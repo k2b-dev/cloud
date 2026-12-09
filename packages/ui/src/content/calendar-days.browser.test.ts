@@ -1367,7 +1367,8 @@ describe(`Calendar day and week views in ${browserName}`, () => {
 
   // #6157: the ghost of a dragged entry takes its form by the height it is drawn, as a band does: a 45-minute entry is
   // 42 px high in a wide day and 36 px on a phone, so its title and time stand whole in it, in two lines or in one, and
-  // never cut through at its foot (the form by minutes put two lines into 36 px).
+  // never cut through at its foot (the form by minutes put two lines into 36 px and 42 px). The page inherits the line
+  // height of Cloud's pages (1.5, Tailwind's base), with which the two lines took 43.5 px.
   for (const width of [390, 1440])
     test(`at ${width} px the ghost of a dragged 45-minute entry shows its title and its time whole`, async () => {
       const page = await open(
@@ -1386,6 +1387,8 @@ describe(`Calendar day and week views in ${browserName}`, () => {
         },
       );
       try {
+        await page.addStyleTag({ content: "html { line-height: 1.5; }" });
+        await settled(page);
         const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" }).first();
         const hour = await page.locator('[data-calendar-body="2026-10-09"]').evaluate((body) => {
           const lines = body.closest("[data-calendar-group]")!.querySelectorAll<HTMLElement>(".k2b-calendar-days__hour");
