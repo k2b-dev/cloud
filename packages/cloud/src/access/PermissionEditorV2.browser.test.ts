@@ -388,6 +388,7 @@ describe("the permission editor on v2", () => {
     }
   });
 
+  // Five pages, each after a scroll: 3.7 to 7 s in WebKit on the test VM (2026-12-09), so the test has its own bound.
   for (const view of [views[0]!, views[2]!])
     test(`${view.name} px: a large group draws only the members in view and loads on at the end, a failed page tries again`, async () => {
       const { context, tab, errors } = await open(view, "?members=95");
@@ -441,7 +442,7 @@ describe("the permission editor on v2", () => {
       } finally {
         await context.close();
       }
-    });
+    }, 30_000);
 
   test("read-only shows levels in words, without controls", async () => {
     const { context, tab } = await open(views[0]!, "?readonly");
