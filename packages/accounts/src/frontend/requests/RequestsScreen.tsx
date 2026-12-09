@@ -1,33 +1,24 @@
 import { mutation } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Chip, Dialog, Field, Inline, Input, Notice, Pane, StatusRow, Table, Tabs, Text, Workspace } from "@k2b/ui/v2";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
-import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
 import { useRequestMessages } from "./messages";
-import { REQUEST_STATUSES, type RequestStatusView, requestHref, requestsHref } from "./requests-url";
+import { type RequestRow, requestRow } from "./request-rows";
+import { REQUEST_STATUSES, REQUESTS_PER_PAGE, type RequestStatusView, requestHref, requestsHref } from "./requests-url";
 
-export type RequestRow = {
-  id: string;
-  name: string;
-  firstName: string;
-  email: string;
-  status: "pending" | "completed" | "denied";
-  /** When it was requested, formatted by the server. */
-  requested: string;
-  /** How long a pending request has waited, worded by the server, only where it waits longer than a week. */
-  waited: string | null;
-  comment: string | null;
-};
+export type { RequestRow } from "./request-rows";
 
 export type RequestsScreenProps = {
   status: RequestStatusView;
+  /** The server's first page. */
   requests: RequestRow[];
   total: number;
-  page: number;
-  pages: number;
+  /** The person's time zone, for the dates of the pages the list loads at its end. */
+  timeZone: string;
   /** Creating an account from a request needs FreeIPA, as before v2. */
   freeIpaEnabled: boolean;
   /** Of the pending requests on this page: when the oldest came, formatted, and how many wait longer than a week. */
@@ -37,18 +28,79 @@ export type RequestsScreenProps = {
 };
 
 const statusTone = { pending: "warn", completed: "ok", denied: "bad" } as const;
+// The table's end says that a page failed with its own words and retry; this only marks the failure.
+const MORE_FAILED = new Error("More requests could not be loaded.");
 
 /** Account requests on v2: the status views as tabs, one row per request, create and deny at the row's end. */
 export default function RequestsScreen(props: RequestsScreenProps) {
   const t = useAccountsMessages();
   const r = useRequestMessages();
-  const words = useListMessages();
+  const locale = useLocale();
   const { showChanges } = usePageSwap();
   const [denying, setDenying] = createSignal<RequestRow | null>(null);
   const statusLabel = (value: RequestStatusView) =>
     value === "all" ? t().all : value === "pending" ? t().pending : value === "completed" ? t().completed : t().denied;
 
   const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
+
+  // The server sends the first page; the next ones load as the table's end comes near (#6152). A new first page (after
+  // a denial) starts the list again.
+  const [later, setLater] = createSignal<RequestRow[]>([]);
+  const [nextPage, setNextPage] = createSignal<number | null>(null);
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  const [moreFailed, setMoreFailed] = createSignal<Error | null>(null);
+  let controller = new AbortController();
+  onCleanup(() => controller.abort());
+  createEffect(
+    on(
+      () => props.requests,
+      (first) => {
+        controller.abort();
+        controller = new AbortController();
+        setLater([]);
+        setNextPage(props.total > first.length ? 2 : null);
+        setMoreFailed(null);
+        setLoadingMore(false);
+      },
+    ),
+  );
+  const rows = createMemo(() => {
+    const first = props.requests;
+    const known = new Set(first.map((request) => request.id));
+    // a request that moved up a page since the first one was read stands once
+    return [...first, ...later().filter((request) => !known.has(request.id))];
+  });
+  const loadMore = async () => {
+    const page = nextPage();
+    if (page === null || loadingMore()) return;
+    const { signal } = controller;
+    setLoadingMore(true);
+    setMoreFailed(null);
+    try {
+      const response = await apiClient["account-requests"].$get(
+        {
+          query: {
+            page: String(page),
+            per_page: String(REQUESTS_PER_PAGE),
+            ...(props.status === "all" ? { scope: "all" as const } : { status: props.status }),
+          },
+        },
+        { init: { signal } },
+      );
+      if (!response.ok) throw MORE_FAILED;
+      const answer = await response.json();
+      if (signal.aborted) return;
+      const format = { locale: locale(), timeZone: props.timeZone, now: Date.now(), waited: (days: number) => r().waited({ days }) };
+      const known = new Set(rows().map((request) => request.id));
+      setLater([...later(), ...answer.requests.map((request) => requestRow(request, format)).filter((request) => !known.has(request.id))]);
+      setNextPage(answer.pagination.has_next ? page + 1 : null);
+    } catch {
+      if (!signal.aborted) setMoreFailed(MORE_FAILED);
+    } finally {
+      if (!signal.aborted) setLoadingMore(false);
+    }
+  };
+  const paging = { hasMore: () => nextPage() !== null, loadingMore, error: moreFailed, loadMore };
 
   return (
     <Workspace
@@ -95,13 +147,16 @@ export default function RequestsScreen(props: RequestsScreenProps) {
           />
         }
       >
-        {/* k2b-ui gap: virtualized list (lane MW). Until it lands the page bounds the rows to 100 per page. */}
         {/* k2b-ui gap: a table with column widths (data-grid) draws a line under its last row; the look rules want none. */}
         <Table
           label={t().requests}
-          rows={props.requests}
+          rows={rows()}
           rowKey={(request) => request.id}
           sticky
+          // only the rows in view stand; while the next page loads, its rows have a request's shape: the avatar and its name
+          virtual={{ restoreKey: `accounts-requests:${props.status}` }}
+          paging={paging}
+          loadingShape={{ lead: "avatar" }}
           // k2b-ui gap: a Table opens every row or none; only pending requests have a page to open (the new-user form
           // with the request). In the pending view every row opens it, so the phone keeps "create" and "deny" there.
           open={props.status === "pending" && props.freeIpaEnabled ? (request) => ({ href: requestHref(request.id) }) : undefined}
@@ -185,21 +240,6 @@ export default function RequestsScreen(props: RequestsScreenProps) {
               : []),
           ]}
         />
-        <Show when={props.pages > 1}>
-          <Bar
-            start={<Text type="meta">{words().pageOf({ page: props.page, pages: props.pages })}</Text>}
-            end={
-              <>
-                <Button icon="chevron-left" href={requestsHref(props.status, props.page - 1)} disabled={props.page <= 1}>
-                  {words().previous}
-                </Button>
-                <Button href={requestsHref(props.status, props.page + 1)} disabled={props.page >= props.pages} forward>
-                  {words().next}
-                </Button>
-              </>
-            }
-          />
-        </Show>
       </Pane>
     </Workspace>
   );

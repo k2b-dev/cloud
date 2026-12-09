@@ -78,7 +78,22 @@ const wide: View = { width: 1440, height: 900, touch: false, name: "1440" };
 const narrow: View = { width: 1024, height: 768, touch: false, name: "1024" };
 const phone: View = { width: 390, height: 844, touch: true, name: "390" };
 
-type State = { worst?: boolean; huge?: boolean; full?: boolean; empty?: boolean; freeIpa?: boolean };
+type State = { worst?: boolean; huge?: boolean; full?: boolean; paged?: boolean; empty?: boolean; freeIpa?: boolean };
+/** How many requests the server holds behind the first page of a state: the list asks the API for the rest. */
+const heldRequests = (state: State) => (state.worst ? 1204 : state.paged ? 250 : 0);
+/** One request as the API gives it, numbered as the fixture's first page numbers its rows. */
+const apiRequest = (index: number) => ({
+  id: `cccccccc-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  userId: null,
+  email: `anfrage${index + 1}@solberg-kramer.example`,
+  firstName: "Anfrage",
+  lastName: String(index + 1),
+  displayName: `Anfrage ${index + 1}`,
+  phone: null,
+  comment: null,
+  status: "pending",
+  createdAt: "2026-11-20T09:00:00.000Z",
+});
 const page = (state: State) =>
   `<!doctype html><html lang="de" class="light" data-state='${JSON.stringify(state)}'><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
@@ -101,7 +116,7 @@ const shellFrame = (content: string) =>
   `<header class="layout-header paper min-h-[2.875rem] shrink-0 items-center max-md:px-2 max-md:py-1.5 md:px-3 md:py-2 max-md:flex md:hidden" style="box-shadow:var(--ui-shadow-surface)"><span class="layout-header-title truncate font-semibold">Zugänge</span></header>` +
   `<main class="layout-content-main min-h-0 min-w-0 flex-1 flex flex-col k2-ui" data-k2-host-navigation>${content}</main></div></div>`;
 
-type Seen = { pages: string[]; denied: { id: string; body: unknown }[] };
+type Seen = { pages: string[]; lists: string[]; denied: { id: string; body: unknown }[] };
 
 const open = async (
   view: View,
@@ -125,12 +140,27 @@ const open = async (
   if (init) await tab.addInitScript(init.script, init.arg);
   tab.setDefaultTimeout(wait);
   const errors = pageErrors(tab);
-  const seen: Seen = { pages: [], denied: [] };
+  const seen: Seen = { pages: [], lists: [], denied: [] };
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app/accounts" || url.pathname === "/app/accounts/requests") {
       seen.pages.push(`${url.pathname}${url.search}`);
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(state) });
+    }
+    // the pages after the server's first, as the list asks for them at its end
+    if (url.pathname === "/api/accounts/account-requests" && route.request().method() === "GET") {
+      seen.lists.push(url.search);
+      const page = Number(url.searchParams.get("page"));
+      const perPage = Number(url.searchParams.get("per_page"));
+      const total = heldRequests(state);
+      const start = (page - 1) * perPage;
+      const items = Array.from({ length: Math.max(0, Math.min(perPage, total - start)) }, (_, index) => apiRequest(start + index));
+      return route.fulfill({
+        json: {
+          requests: items,
+          pagination: { page, per_page: perPage, total, total_pages: Math.ceil(total / perPage), has_next: start + perPage < total },
+        },
+      });
     }
     const denied = url.pathname.match(/^\/api\/accounts\/account-requests\/([^/]+)\/deny$/);
     if (denied && route.request().method() === "POST") {
@@ -230,53 +260,143 @@ describe("the request list on v2", () => {
     }
   }, 180_000);
 
-  /** Opens the list with `count` rows and returns how long the page took from navigation to its last row, and its nodes. */
-  const measure = async (state: State, count: number, clean = true) => {
-    // marks the moment the last row stands, measured from the start of the navigation (the browser's own start left out)
-    const watch = (rows: number) => {
+  /**
+   * Opens the list with `count` rows and returns how long the page took from navigation to the rows in view, its nodes,
+   * and how many rows it drew; then the last request comes into view by scrolling.
+   */
+  const measure = async (state: State, count: number) => {
+    // marks the moment the table's rows stand, measured from the start of the navigation (the browser's own start left
+    // out); the table draws the rows in view at once, so its first drawn row is the moment the view is ready
+    const watch = () => {
       const observer = new MutationObserver(() => {
-        if (document.querySelectorAll("[data-k2-part=Table] tbody tr").length < rows) return;
+        if (!document.querySelector("[data-k2-part=Table] tbody tr[data-virtual-index]")) return;
         performance.mark("rows-ready");
         observer.disconnect();
       });
       observer.observe(document, { childList: true, subtree: true });
     };
-    const { context, tab, errors } = await open(
-      wide,
-      "/app/accounts/requests",
-      state,
-      undefined,
-      { script: watch, arg: count },
-      count > 100 ? 60_000 : 10_000,
-    );
+    const { context, tab, errors } = await open(wide, "/app/accounts/requests", state, undefined, { script: watch, arg: count }, 10_000);
     try {
-      await tab
-        .locator("[data-k2-part=Table] tbody tr")
-        .nth(count - 1)
-        .waitFor({ state: "attached" });
+      await tab.locator("[data-k2-part=Table] tbody tr[data-virtual-index]").first().waitFor({ state: "attached" });
       const ready = await tab.evaluate(() => performance.getEntriesByName("rows-ready")[0]?.startTime ?? performance.now());
       const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
-      await tab.mouse.wheel(0, 20_000);
-      if (clean) await expectClean(tab);
+      const drawn = await tab.locator("[data-k2-part=Table] tbody tr[data-virtual-index]").count();
+      await expectClean(tab);
+      // every request stays reachable: the last one comes into view as a person scrolls down
+      const last = tab.getByText(`Anfrage ${count}`, { exact: true });
+      for (let step = 0; step < 60 && (await last.count()) === 0; step++) {
+        await tab.mouse.move(700, 500);
+        await tab.mouse.wheel(0, 4_000);
+        await tab.waitForTimeout(50);
+      }
+      await last.waitFor();
       expect(errors).toEqual([]);
-      return { ready, nodes };
+      return { ready, nodes, drawn };
     } finally {
       await context.close();
     }
   };
 
+  // The table draws only the rows in view (#6152), so a page of 100 and a list of 1,000 stand as fast and as small.
   test("the largest page the server sends (100 requests) is ready within 1.5 s", async () => {
-    const { ready, nodes } = await measure({ full: true }, 100);
-    console.info(`requests full page: ${nodes} DOM nodes, ready ${Math.round(ready)} ms`);
+    const { ready, nodes, drawn } = await measure({ full: true }, 100);
+    console.info(`requests full page: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms`);
     expect(ready).toBeLessThan(1500);
+    expect(drawn).toBeLessThan(100);
   }, 60_000);
 
-  // k2b-ui gap: virtualized list (lane MW). Until v2 virtualizes `Table`, 1,000 rows are 1,000 DOM rows, so this
-  // records the time and node count (the outline and measurement of 1,000 rows outlast a test); the bound (< 1.5 s, bounded nodes) follows with MW.
-  test("1,000 requests render without errors (scale record until the list is virtualized)", async () => {
-    const { ready, nodes } = await measure({ huge: true }, 1000, false);
-    console.info(`requests huge: ${nodes} DOM nodes, ready ${Math.round(ready)} ms`);
+  test("1,000 requests are ready within 1.5 s and draw no more rows than a page of 100", async () => {
+    const full = await measure({ full: true }, 100);
+    const { ready, nodes, drawn } = await measure({ huge: true }, 1000);
+    console.info(`requests huge: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms`);
+    expect(ready).toBeLessThan(1500);
+    expect(drawn).toBe(full.drawn);
+    expect(nodes).toBe(full.nodes);
   }, 120_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: the next page loads at the list's end in a request's shape, and a failed page says so there with its retry`, async () => {
+      const { context, tab, errors, seen } = await open(view, "/app/accounts/requests", { paged: true });
+      try {
+        // the list holds 250: the server sent 100, the list asks for the next 100 by itself as its end comes near
+        let fail = true;
+        let release = () => {};
+        const held = new Promise<void>((done) => {
+          release = done;
+        });
+        await tab.route(`${origin}/api/accounts/account-requests?*`, async (route) => {
+          const page = new URL(route.request().url()).searchParams.get("page");
+          if (page === "2" && fail) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+          if (page === "3") await held;
+          if (!tab.isClosed()) await route.fallback();
+        });
+        // the table on a wide screen, its list of rows on the phone
+        const scope = view === phone ? ".k2-table-phone" : "[data-k2-part=Table] table";
+        // a person scrolling down: the list's last drawn row comes into view, again until the end shows what is asked
+        const toEnd = async (until: () => Promise<boolean>) => {
+          for (let step = 0; step < 60 && !(await until()); step++) {
+            await tab.evaluate((scope) => {
+              const rows = document.querySelectorAll(`${scope} [data-virtual-index]`);
+              rows[rows.length - 1]?.scrollIntoView({ block: "end" });
+            }, scope);
+            await tab.waitForTimeout(80);
+          }
+        };
+        const failed = tab.locator(`${scope} [data-k2-part=Failed]`);
+        await toEnd(async () => (await failed.count()) > 0);
+        await failed.waitFor();
+        // no page buttons: the list grows at its end
+        expect(await tab.getByRole("button", { name: /^(Weiter|Zurück)$/ }).count()).toBe(0);
+        expect(await tab.getByRole("link", { name: /^(Weiter|Zurück)$/ }).count()).toBe(0);
+        fail = false;
+        await failed.getByRole("button").click();
+        for (let step = 0; step < 100 && seen.lists.length === 0; step++) await tab.waitForTimeout(50);
+        await failed.waitFor({ state: "detached" });
+
+        // while the third page loads, the rows at the end have a request's shape: its avatar where a request has it
+        const loading = tab.locator(`${scope} [data-k2-part=Loading]`);
+        await toEnd(async () => (await loading.count()) > 0);
+        await loading.first().waitFor();
+        const shape = await tab.evaluate((scope) => {
+          const box = (element: Element | null | undefined) => {
+            const rect = element?.getBoundingClientRect();
+            return rect ? { left: Math.round(rect.left), width: Math.round(rect.width), height: Math.round(rect.height) } : null;
+          };
+          const rows = [...document.querySelectorAll(`${scope} [data-virtual-index]`)].filter(
+            (row) => row.querySelector(".k2-av") && !row.querySelector("[data-k2-part=Loading]"),
+          );
+          const real = rows.at(-1);
+          const placeholder = document.querySelector(`${scope} [data-k2-part=Loading] .k2-row`);
+          return {
+            avatar: box(real?.querySelector(".k2-av")),
+            placeholder: box(placeholder?.querySelector(".k2-av")),
+            name: box(
+              [...(real?.querySelectorAll("*") ?? [])].find(
+                (node) => node.children.length === 0 && /^Anfrage \d+$/.test(node.textContent ?? ""),
+              ),
+            ),
+            line: box(placeholder?.querySelector(".k2-row-l1 .k2-skel")),
+            row: box(real),
+            loadingRow: box(placeholder),
+          };
+        }, scope);
+        expect(shape.placeholder).toEqual(shape.avatar);
+        // its line starts where the name does, and the loading row is as high as a request's
+        expect(shape.line?.left).toBe(shape.name?.left);
+        expect(shape.loadingRow?.height).toBe(shape.row?.height);
+        release();
+        const last = tab.getByText("Anfrage 250", { exact: true });
+        await toEnd(async () => (await last.count()) > 0);
+        await last.waitFor();
+        // the failed page 2 never reached the server's answer; its retry and page 3 did, each once
+        expect(seen.lists.map((query) => new URLSearchParams(query).get("page"))).toEqual(["2", "3"]);
+        expect(await tab.locator(`${scope} [data-virtual-index]`).count()).toBeLessThan(100);
+        await shoot(tab, `requests-end-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
 
   test("on the phone a pending request opens its page, where it is created or denied", async () => {
     const { context, tab, errors } = await open(phone, "/app/accounts/requests");
