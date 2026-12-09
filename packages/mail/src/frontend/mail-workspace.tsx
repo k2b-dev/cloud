@@ -2952,7 +2952,9 @@ export function createMailboxController(props: MailboxControllerProps) {
     const drop = (conversationIds?: ReadonlySet<string>) => {
       if (disposed || added.length === 0) return;
       setRemovals((current) =>
-        current.filter((removal) => removalOwners.get(removal) !== owner || (conversationIds && !conversationIds.has(removal.conversationId))),
+        current.filter(
+          (removal) => removalOwners.get(removal) !== owner || (conversationIds && !conversationIds.has(removal.conversationId)),
+        ),
       );
     };
     if (added.length > 0) {
@@ -2963,7 +2965,11 @@ export function createMailboxController(props: MailboxControllerProps) {
         setRemovals((current) => [...current, ...added]);
         if (focused && keys.has(mailListRowKey(focused)))
           focusConversation(
-            findMailFocusAfterRemoval({ orderedRowKeys: rows.map(mailListRowKey), activeRowKey: mailListRowKey(focused), removedRowKeys: keys }),
+            findMailFocusAfterRemoval({
+              orderedRowKeys: rows.map(mailListRowKey),
+              activeRowKey: mailListRowKey(focused),
+              removedRowKeys: keys,
+            }),
             "row",
           );
       });

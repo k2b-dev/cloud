@@ -619,8 +619,7 @@ describe("Mail on the v2", () => {
     });
     return { asked: asked.promise, answer: answer.resolve };
   };
-  const shownRows = (page: Page) =>
-    page.locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]').count();
+  const shownRows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]').count();
 
   test("Done takes the row out of the inbox before the server answers, and a refused one comes back with the reason", async () => {
     const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
@@ -646,7 +645,10 @@ describe("Mail on the v2", () => {
     try {
       const write = await holdWrite(page, /\/conversations\/Demo01\/collaboration$/);
       await startSelection(page);
-      await page.locator('[data-k2-part="StatusRow"]').getByRole("button", { name: /^Später: Morgen/ }).click();
+      await page
+        .locator('[data-k2-part="StatusRow"]')
+        .getByRole("button", { name: /^Später: Morgen/ })
+        .click();
       await write.asked;
       await page.waitForFunction(
         () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
