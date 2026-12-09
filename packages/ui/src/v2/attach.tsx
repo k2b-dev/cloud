@@ -349,6 +349,15 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     listen(toggle, "focus", prefetch);
   }
 
+  // A `Button opensSide` opens the context column of its split as a drawer while the split stacks it (the button shows
+  // only then). One listener for every such button, also one an island renders later; once the drawer is bound to a
+  // button, its own trigger answers it.
+  listen(element, "click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLElement>(".k2-btn[data-opens-side]") : null;
+    const pane = button?.closest(".k2-split")?.querySelector<HTMLElement>(":scope > .k2-pane[data-side]");
+    if (button && pane) void withLive((parts) => parts.openSide(pane, button)).catch(() => {});
+  });
+
   // The sidebar that narrows to a rail of symbols: its seam (`useGrip` `collapse`), Mod+Alt+S, and the state kept by the
   // caller. The rail stays, so the sidebar never leaves the page.
   const seam = element.querySelector<HTMLElement>(":scope > .k2-ws-side + .k2-seam > .k2-grip");
