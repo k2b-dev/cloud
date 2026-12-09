@@ -732,8 +732,8 @@ describe("floating workspace detail", () => {
     }
   });
   for (const fixed of [false, true]) {
-    test(`820×1180: a fitting ${fixed ? "permanent" : "closable"} detail is a column even with touch`, async () => {
-      const page = await load(820, 1180, fixed ? "fixed=1" : "", { hasTouch: true });
+    test(`1024×768: a fitting ${fixed ? "permanent" : "closable"} detail is a column even with touch`, async () => {
+      const page = await load(1024, 768, fixed ? "fixed=1" : "", { hasTouch: true });
       try {
         await openRow(page);
         const shape = await geometry(page);
@@ -747,8 +747,8 @@ describe("floating workspace detail", () => {
     });
   }
   for (const params of ["trail=1", "table=1&wide=1"]) {
-    test(`820×1180 touch tablet: the last ${params.startsWith("trail") ? "card" : "column"} scrolls out from under the drawer`, async () => {
-      const page = await load(820, 1180, `${params}&width=xl&initial=1`, { hasTouch: true });
+    test(`1024×768 touch: the last ${params.startsWith("trail") ? "card" : "column"} scrolls out from under the drawer`, async () => {
+      const page = await load(1024, 768, `${params}&width=xl&initial=1`, { hasTouch: true });
       try {
         expect(await page.locator(".k2b-app-workspace__detail").isVisible()).toBe(false);
         await page.locator("[data-app-workspace-detail-toggle]").click();
@@ -1251,8 +1251,8 @@ describe("floating workspace detail", () => {
       } finally {
         await phone.close();
       }
-      // An xl Detail waits at 820 px; its drawer is open on request.
-      const drawer = await load(820, 1180, "initial=1&width=xl", { hasTouch: true });
+      // An xl Detail waits at 1024 px; its drawer is open on request.
+      const drawer = await load(1024, 768, "initial=1&width=xl", { hasTouch: true });
       try {
         await drawer.locator("[data-app-workspace-detail-toggle]").click();
         expect(await drawer.locator(".k2b-app-workspace__detail").getAttribute("data-workspace-detail-drawer")).toBe("open");
