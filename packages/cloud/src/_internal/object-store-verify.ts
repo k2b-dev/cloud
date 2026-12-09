@@ -63,6 +63,7 @@ export const verifyObjects = async (
 
   let previous: string | undefined;
   for await (const entry of expected) {
+    options.signal?.throwIfAborted();
     if (typeof entry.key !== "string" || !entry.key.startsWith(prefix)) throw new TypeError("Expected keys must start with the prefix.");
     if (!Number.isSafeInteger(entry.size) || entry.size < 0) throw new TypeError("Expected sizes must be byte counts.");
     if (previous !== undefined && byteOrder(previous, entry.key) >= 0)
