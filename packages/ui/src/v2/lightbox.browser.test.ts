@@ -88,8 +88,16 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Options = { search?: string; width?: number; full?: boolean; phone?: boolean; failFrame?: { count: number }; clock?: boolean };
-const load = async ({ search = "", width = 1440, full = false, phone = false, failFrame, clock }: Options = {}): Promise<Page> => {
+type Options = {
+  search?: string;
+  width?: number;
+  full?: boolean;
+  phone?: boolean;
+  failFrame?: { count: number };
+  failPdf?: { count: number };
+  clock?: boolean;
+};
+const load = async ({ search = "", width = 1440, full = false, phone = false, failFrame, failPdf, clock }: Options = {}): Promise<Page> => {
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
     reducedMotion: "reduce",
@@ -102,7 +110,10 @@ const load = async ({ search = "", width = 1440, full = false, phone = false, fa
   if (clock) await page.clock.install();
   await page.route(`${origin}**`, (route) => {
     const path = new URL(route.request().url()).pathname.slice(1);
-    if (path === "doc.pdf") return route.fulfill({ body: Buffer.from(pdf), contentType: "application/pdf" });
+    if (path === "doc.pdf")
+      return failPdf && failPdf.count-- > 0
+        ? route.fulfill({ status: 503, body: "" })
+        : route.fulfill({ body: Buffer.from(pdf), contentType: "application/pdf" });
     if (path === "expired.webm") return route.fulfill({ status: 403, body: "" });
     if (path === "clip.webm") {
       // the ranges a video asks for, as a real server answers them
@@ -305,6 +316,36 @@ describe("v2 Lightbox", () => {
       await page.context().close();
     }
   });
+
+  for (const width of [1440, 390]) {
+    test(`${width}: a PDF that cannot load says so with Try again and Download, and Try again draws its pages`, async () => {
+      const page = await load({ width, phone: width < 768, search: "?index=1", failPdf: { count: 1 } });
+      try {
+        const notice = page.locator('.k2-lightbox-notice[role="alert"]');
+        await notice.waitFor();
+        expect(await notice.textContent()).toContain("The preview could not be loaded");
+        expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
+        await shot(page, `lightbox-pdf-failed-light-${width}.png`);
+        await notice.getByRole("button", { name: "Try again" }).click();
+        await page.locator('.k2-lightbox-pdf-page[data-pdf-page="0"] img').waitFor();
+        expect(await notice.count()).toBe(0);
+        expect(await page.locator(".k2-lightbox-page").textContent()).toBe("Page 1 / 4");
+      } finally {
+        await page.context().close();
+      }
+    });
+
+    test(`${width}: with the full stylesheet of @k2b/ui a Markdown file shows its text in the text view of @k2b/ui`, async () => {
+      const page = await load({ width, phone: width < 768, full: true, search: "?index=2&renderers" });
+      try {
+        await page.waitForFunction(() => document.querySelector(".k2-lightbox-text")?.textContent?.includes("The roof is done."));
+        expect(await name(page)).toBe("Meeting notes");
+        await shot(page, `lightbox-text-light-${width}.png`);
+      } finally {
+        await page.context().close();
+      }
+    });
+  }
 
   test("renderers that cannot load say so with Try again, which loads them anew and draws the file", async () => {
     const page = await load({ full: true, search: "?index=2&renderers&failRenderers" });
