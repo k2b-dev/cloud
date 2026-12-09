@@ -52,11 +52,30 @@ afterAll(async () => {
   await browser?.close();
 });
 
+/**
+ * Starts the page's wall clock on the fixture's Friday and lets it flow from there. Only `Date` changes: the calendar
+ * reads today from it, and the test needs no fake timers, animation frames or `performance`.
+ */
+const pinDate = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 const open = async (options: Options): Promise<Page> => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, timezoneId: "Europe/Berlin", reducedMotion: "reduce" });
-  await page.clock.setFixedTime(new Date("2026-10-09T08:48:00Z"));
   await page.setContent(
-    `<!doctype html><html lang="en"><head><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>window.zoomOptions = ${JSON.stringify(options)}</script><script>${script}</script></body></html>`,
+    `<!doctype html><html lang="en"><head><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>(${pinDate})(${Date.parse("2026-10-09T08:48:00Z")});window.zoomOptions = ${JSON.stringify(options)}</script><script>${script}</script></body></html>`,
   );
   await page.locator(".k2b-calendar-header__zoom").waitFor();
   return page;
