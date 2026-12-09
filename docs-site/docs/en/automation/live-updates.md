@@ -5,7 +5,7 @@ section: Automation
 order: 645
 description: Write an application's live updates in the transaction that makes the change and serve them to its open tabs over one socket.
 tags: [live, realtime, outbox, transactions, websocket]
-updated: 2026-11-17
+updated: 2026-12-08
 ---
 
 # Live updates
@@ -198,8 +198,8 @@ own transaction. These updates reach both mailbox-wide and assigned-only
 readers. The AI tables write Core's AI live updates this way, one for each user
 who reads the changed data, without
 a coalesce key, because each update names its own changed views. Grids writes the updates of
-record changes from the function that also records its own record events,
-with one update per record and table in a transaction.
+a base's record changes when it delivers them from the base's change log,
+one update per change, in the same transaction as their app events.
 
 ## Serve the channels
 

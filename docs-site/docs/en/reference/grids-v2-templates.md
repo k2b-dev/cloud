@@ -5,15 +5,14 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Grids v2 base templates
 
 `POST /api/grids/v2/bases` creates either a blank base or a base from a
 template. The caller needs a credential that may write and becomes the new
-base's manager. A resource-bound key cannot create another base. The Grids v2
-preview switch applies to this route.
+base's manager. A resource-bound key cannot create another base.
 
 ```json
 {

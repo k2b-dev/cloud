@@ -36,7 +36,7 @@ Known rejections return `CONFLICT` for an occupied or changed destination and
 Choose another path or reduce the file size, then prepare a new review.
 
 
-## List Filesv2 files beside Grids documents
+## List Filesv2 files and download one
 
 Discover the installed contracts first. Call `filesv2.bases.list`, then
 `filesv2.entry.list` for a folder or `filesv2.entry.search-in-base` for names
@@ -45,9 +45,7 @@ as the flat `entry` target field and keep paths relative to it. Keep the filters
 unchanged and follow `data.next` as
 `after` until null, even after an empty page. Each `data.items` entry includes
 its own `{type:"filesv2.entry",id}` ref and file metadata. Keep that ref in the
-view, alongside the `grids.document` refs from `grids.document.list`.
-Use both `type` and `id` as the identity; dispatch each type to its own
-operations. Grids uses its own `page` cursor, not Filesv2's `data.next`.
+view and use both `type` and `id` as the identity.
 
 Filesv2 refs are opaque; they do not grant access or pin a content version.
 On storage with stable file IDs (`n:…` refs), a ref keeps naming the same file
@@ -65,8 +63,7 @@ bearer credential, not a stable resource link. It expires after 60 seconds;
 use the returned `expires` timestamp and request a fresh lease when needed.
 Do not prefetch leases for list rows, persist them in App/shared data, or
 include them in logs. Do not send Cloud cookies or authorization headers to
-the storage host. Grids documents keep their authenticated download path from
-their canonical reader; never send a `grids.document` ID to Filesv2.
+the storage host.
 
 Each lease request checks the current user's storage and Unix permissions.
 A 403 means access is denied; a 404 means the ref or file is missing or the

@@ -1,7 +1,7 @@
 /**
  * A record's head that condenses (`RecordHead condense`): the head of a pane whose columns scroll under it, not with it
  * (a `Pane.Split` in the pane, such as a record's document beside its facts). Once a column of the pane has scrolled
- * past `ENTER`, the head stands in one line (`data-condensed`, v2.css): its quiet line, facts, problem and note leave,
+ * past `ENTER`, the head stands in one line (`data-condensed`, v2.css): its quiet line, facts, way, problem and note leave,
  * its brief comes beside the name, and its deeds other than the primary go into its "…" (`data-k2-fold-all`,
  * fold-measure.ts). It turns full again only below `LEAVE`, so it never flickers.
  *
@@ -25,7 +25,7 @@ const OWN = 1000;
 const MOTION = { duration: 220, easing: "ease" };
 /** The parts that leave the one line. */
 const leaving =
-  ":scope > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note), :scope > .k2-ohead-top > .k2-ohead-name > .k2-ohead-meta";
+  ":scope > :is(.k2-ohead-facts, .k2-ohead-under, .k2-ohead-problem, .k2-ohead-note), :scope > .k2-ohead-top > .k2-ohead-name > .k2-ohead-meta";
 const inputs = ["wheel", "touchstart", "touchmove", "keydown", "pointerdown"] as const;
 
 export const watchCondense = (head: HTMLElement): (() => void) => {

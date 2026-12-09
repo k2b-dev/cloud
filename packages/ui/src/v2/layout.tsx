@@ -713,6 +713,15 @@ export type PaneProps = {
    */
   ownHead?: boolean;
   /**
+   * With `ownHead`: that head's deeds (its buttons and its "…") on the phone, at the end of the way back's row, as a
+   * `RecordHead`'s stand there with `headScrolls`: each a symbol without a frame, room for two and "…". The way back's
+   * name ends before them; a deed that `closes` gives way to the way back, and one that `floats` to the floating button.
+   * A deed with a symbol keeps only its symbol, its words stay its name. Give the same deeds the head shows on a
+   * wide screen and leave them out of the head on the phone, so each deed is there once. On a wide screen they are not
+   * there, also with `wideBack`. The server draws them, so nothing moves when the page comes alive.
+   */
+  backActions?: JSX.Element;
+  /**
    * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
    * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
    * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
@@ -889,6 +898,8 @@ export const Pane = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
+  // the deeds of the content's own head at the way back's end (`backActions`), resolved once for the check and the row
+  const backActions = resolveChildren(() => props.backActions);
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
   // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
   const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
@@ -1064,6 +1075,10 @@ export const Pane = (incoming: PaneProps) => {
                   {label()}
                 </span>
               )}
+            </Show>
+            {/* the deeds of the content's own head stand at the row's end on the phone (`backActions`) */}
+            <Show when={backActions()}>
+              <span class="k2-pane-back-end">{backActions()}</span>
             </Show>
           </div>
         )}

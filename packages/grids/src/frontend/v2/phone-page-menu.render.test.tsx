@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import "../_components/ssr-test-plugin";
+import "./_harness/ssr-test-plugin";
 
 const { ShellContentStateContext } = await import("@k2b/cloud/ssr/shell-content-state");
 const { LocaleProvider } = await import("@k2b/ui");

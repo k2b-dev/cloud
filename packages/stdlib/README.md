@@ -297,4 +297,4 @@ bunx skills add k2b-dev/cloud --skill stdlib
 ISC
 
 Finance generators have a documented [validation and conformance contract](./docs/finance-conformance.md),
-including independent CI checks and the Grids migration boundary.
+including independent CI checks.

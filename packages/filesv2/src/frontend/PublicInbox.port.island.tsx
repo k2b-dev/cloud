@@ -265,7 +265,7 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         <PublicHint text={b().privateInboxHint} />
       </Show>
       <Show when={tooLarge().length}>
-        <Notice tone="warn" inset actions={[{ label: p().dismiss, onClick: () => setTooLarge([]) }]}>
+        <Notice tone="warn" actions={[{ label: p().dismiss, onClick: () => setTooLarge([]) }]}>
           {p().tooLarge(tooLarge())}
         </Notice>
       </Show>
@@ -291,7 +291,7 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         />
         <Show when={names.pages().length > 0 && namesFailed() && moreError() === null}>
           <div class="fp-feedback">
-            <Notice tone="bad" inset actions={[{ label: b().retry, icon: "refresh", onClick: retryNames }]}>
+            <Notice tone="bad" actions={[{ label: b().retry, icon: "refresh", onClick: retryNames }]}>
               {failedMessage()}
             </Notice>
           </div>

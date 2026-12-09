@@ -52,14 +52,7 @@ const entries = [
   ["Mail admin", "mail/src/frontend/_components/mailbox-access-repair.ts", "mail.mailbox", { mailboxId: "Targ01" }],
   ["Notebooks", "notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx", "notebooks.notebook", { notebook: { id: "Targ01" } }],
   ["Notebooks admin", "notebooks/src/frontend/_components/admin-notebook-actions.ts", "notebooks.notebook", { notebookId: "Targ01" }],
-  ["Grids", "grids/src/frontend/_components/permissions/ScopedAccessSection.tsx", "grids.base", { scope: { type: "base", id: "Targ01" } }],
-  [
-    "Grids App",
-    "grids/src/frontend/_components/permissions/ScopedAccessSection.tsx",
-    "grids.base",
-    { scope: { type: "customApp", id: "APP001", baseId: "Targ01" } },
-  ],
-  ["Grids admin", "grids/src/frontend/_components/AdminGridsActions.island.tsx", "grids.base", { baseId: "Targ01" }],
+  ["Grids", "grids/src/frontend/v2/bases/base-access.ts", "grids.v2_base", {}],
   ["Contacts", "contacts/src/frontend/_components/BookSettingsForm.tsx", "contacts.book", {}],
   ["Contacts admin", "contacts/src/frontend/_components/AdminBookActions.island.tsx", "contacts.book", { bookId: "Targ01" }],
   ["Pulse", "pulse/src/frontend/screens/SettingsScreen.tsx", "pulse.base", { base: { id: "Targ01" } }],
@@ -121,7 +114,7 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
   const expression = ts.transpileModule(`return (${target.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ESNext },
   }).outputText;
-  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", "s", expression)(
+  return new Function("props", "options", "currentVenue", "bookId", "item", "skill", "project", "s", "id", expression)(
     props,
     { base: { id: "Targ01" }, artifactId: "Targ01" },
     () => ({ id: "Targ01" }),
@@ -132,6 +125,8 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
     "project" in props ? props.project : { id: "Targ01" },
     // the Skill a v2 editor shows, read as `s`
     { id: "Targ01" },
+    // the ID a share entry reads from its own input, as a Grids base's does
+    "Targ01",
   );
 };
 

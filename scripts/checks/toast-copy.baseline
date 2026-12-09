@@ -115,27 +115,6 @@ packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof
 packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
 packages/filesv2/src/frontend/Workspace.island.tsx | untitled | h().actionFailed
 packages/filesv2/src/frontend/file-lightbox.ts | untitled | t.failed
-packages/grids/src/frontend/_components/dialogs/FederatedTableDialog.tsx | untitled | t().combinedDraftSaved
-packages/grids/src/frontend/_components/dialogs/FederatedTableDialog.tsx | untitled | t().combinedPublished
-packages/grids/src/frontend/_components/dialogs/FederatedTableDialog.tsx | untitled | t().combinedValid
-packages/grids/src/frontend/_components/documents/DocumentArtifactPreview.tsx | untitled | t.textNotCopied
-packages/grids/src/frontend/_components/records-view/records-view-columns.ts | untitled | await errorMessage(res, failure)
-packages/grids/src/frontend/_components/records-view/records-view-columns.ts | untitled | failure
-packages/grids/src/frontend/_components/records-view/records-view-columns.ts | untitled | message
-packages/grids/src/frontend/_components/records/RecordComments.tsx | untitled | cause instanceof Error ? cause.message : t().commentDeleteFailed
-packages/grids/src/frontend/_components/records/RecordFileField.tsx | untitled | await errorMessage(res, t().removeAttachmentFailed)
-packages/grids/src/frontend/_components/records/RecordFileField.tsx | untitled | e instanceof Error ? e.message : t().uploadFailed
-packages/grids/src/frontend/_components/records/RecordFileField.tsx | untitled | error instanceof Error ? error.message : t().pickerFailed
-packages/grids/src/frontend/_components/records/RecordFileField.tsx | untitled | error instanceof Error ? error.message : t().pickerFailed
-packages/grids/src/frontend/_components/records/RecordFileField.tsx | untitled | error instanceof Error ? error.message : t().replaceFailed
-packages/grids/src/frontend/_components/settings/ControlledDestructionSection.tsx | untitled | messages().destructionStarted
-packages/grids/src/frontend/_components/utils/feedback.ts | title | options.title
-packages/grids/src/frontend/_components/workflows/WorkflowEditor.tsx | untitled | t().latestVersionLoaded
-packages/grids/src/frontend/_components/workflows/WorkflowRunDetailPanel.tsx | untitled | t().newRunStarted
-packages/grids/src/frontend/custom-app/RecordsTable.tsx | untitled | cause instanceof Error ? cause.message : messages().recordsLoadFailed
-packages/grids/src/frontend/custom-app/RecordsTable.tsx | untitled | cause instanceof Error ? cause.message : messages().workflowStartFailed
-packages/grids/src/frontend/custom-app/WorkflowActionRecovery.island.tsx | untitled | messages().workflowStatusUnavailable
-packages/grids/src/frontend/custom-app/document-preview.ts | untitled | reason
 packages/mail/src/frontend/_components/MailCalendarInvitation.tsx | untitled | result.outcome === "created" ? messages().eventAdded : result.outcome === "unchanged" ? messages().eventUpToDate : messages().eventUpdated
 packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().providerConnectedSendingPending
 packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().readyToSend({ address: identity.fromAddress })
