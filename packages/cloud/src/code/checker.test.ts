@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
+import { CHECKER_TEST_TIMEOUT, getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
 import { chatCapabilities } from "../../../chat/src/capabilities";
 import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
 import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
@@ -37,6 +37,7 @@ import { generateCodeSdk } from "./generator";
 import { sdkFixture } from "./sdk.test-fixture";
 import type { CodeSdkInvocation } from "./types";
 
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 const isolate = await getCheckerIsolate();
 let directory = "";
 let host: Extract<CodeCheckHost, { bun: string }>;

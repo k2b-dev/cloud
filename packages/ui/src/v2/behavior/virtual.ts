@@ -568,8 +568,10 @@ export const useVirtualRows = (options: {
         let parent = root.parentElement;
         while (parent) {
           const scrolls = (element: Element) => /^(auto|scroll)$/.test(getComputedStyle(element).overflowY);
+          // v2.css grows only a table that fills its pane alone into a scroller of its own (#6124).
           const tableViewport =
             parent.matches(".k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid])") &&
+            getComputedStyle(parent).flexGrow !== "0" &&
             parent.parentElement !== null &&
             scrolls(parent.parentElement);
           // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow.
