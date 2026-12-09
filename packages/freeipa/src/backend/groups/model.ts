@@ -1,5 +1,5 @@
 import { SourceHandleSchema } from "@k2b/cloud/contracts";
-import type { GroupFacts, SnapshotScope } from "../accounts/snapshot";
+import { classifyAccount, type GroupFacts, type SnapshotScope } from "../accounts/snapshot";
 
 export type GroupActor = { userId: string; roles: readonly string[] };
 export type Relation = { kind: "user" | "group"; externalId: string };
@@ -208,12 +208,5 @@ export const membershipReader = (facts: GroupFacts, full = false) => {
 export const accountClassifier = (facts: GroupFacts, scope: SnapshotScope) => {
   const memberships = membershipReader(facts, true);
   const handleOf = new Map(facts.groups.map((group) => [group.externalId, group.handle]));
-  return (account: string) => {
-    const handles = new Set(memberships(account).map((id) => handleOf.get(id)));
-    return {
-      inScope: scope.baseGroups.some((group) => handles.has(group)),
-      profile: scope.realmGroups.some((group) => handles.has(group)) ? "user" : "guest",
-      admin: scope.adminGroups.some((group) => handles.has(group)),
-    };
-  };
+  return (account: string) => classifyAccount(new Set(memberships(account).flatMap((id) => handleOf.get(id) ?? [])), scope);
 };
