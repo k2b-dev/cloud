@@ -96,12 +96,14 @@ afterAll(async () => {
   await browser?.close();
 });
 
-// Phones get the stacked sidebar, whose rows live in the sheet All opens; 1000 px gets the compact overlay.
-const load = async (width: number, mode: Mode) => {
+// Phones get the stacked sidebar, whose rows live in the sheet All opens; an app host below 64 rem in a wider
+// window gets the overlay.
+const load = async (width: number, mode: Mode, host?: number) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
+  const app = `<div id="app" style="height:40rem"></div>`;
   await page.setContent(
     `<!doctype html><html lang="en"><head><style>${stylesheets[mode]}</style><style>*,*::before,*::after{transition:none!important;animation:none!important}</style></head>` +
-      `<body class="k2b-ui" style="margin:0"><div id="app" style="height:40rem"></div></body></html>`,
+      `<body class="k2b-ui" style="margin:0">${host ? `<div style="container:k2b-app-area / inline-size;width:${host}px">${app}</div>` : app}</body></html>`,
   );
   await page.evaluate(
     (value) => {
@@ -111,7 +113,7 @@ const load = async (width: number, mode: Mode) => {
   );
   await page.addScriptTag({ content: script });
   await page.locator(".k2b-app-workspace__sidebar-item").first().waitFor({ state: "attached" });
-  if (width === 1000) await page.locator(".k2b-app-workspace__head-toggle").click();
+  if (host) await page.locator(".k2b-app-workspace__head-toggle").click();
   if (width < 1024) {
     await page.locator(".k2b-app-workspace__sidebar-all").click();
     await page.locator(".k2b-app-workspace__sidebar-sheet").waitFor();
@@ -146,14 +148,14 @@ const read = (page: Page) =>
 
 describe(`@k2b/ui sidebar inset (${browserName})`, () => {
   test.each([
-    [1366, "track"],
-    [1366, "overlay"],
-    [1000, "track"],
-    [1000, "overlay"],
-    [390, "track"],
-    [390, "overlay"],
-  ] as const)("at %i px with the %s scrollbar, rows keep equal insets when actions appear", async (width, mode) => {
-    const page = await load(width, mode);
+    ["1366 px", "track", 1366, undefined],
+    ["1366 px", "overlay", 1366, undefined],
+    ["a 1000 px host", "track", 1024, 1000],
+    ["a 1000 px host", "overlay", 1024, 1000],
+    ["390 px", "track", 390, undefined],
+    ["390 px", "overlay", 390, undefined],
+  ] as const)("at %s with the %s scrollbar, rows keep equal insets when actions appear", async (_, mode, width, host) => {
+    const page = await load(width, mode, host);
     try {
       const rest = await read(page);
       // The sheet's list grows with its rows and the sheet scrolls instead.

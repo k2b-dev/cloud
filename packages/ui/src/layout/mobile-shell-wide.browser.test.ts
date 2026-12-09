@@ -166,11 +166,11 @@ const frame = (page: Page) =>
   });
 
 describe("MobileShell on wide screens", () => {
-  // Split View 50/50 of an iPad Pro 13" across is 678 px wide; an iPad 11" upright is 834 px.
+  // Split View 50/50 of an iPad Pro 13" across is 678 px wide; an iPad 11" upright is 834 px, a phone with its tab bar.
   for (const [width, height, sidebar] of [
     [390, 844, false],
     [678, 1024, false],
-    [834, 1194, true],
+    [834, 1194, false],
     [1024, 1366, true],
     [1366, 1024, true],
     [2560, 1440, true],
@@ -306,12 +306,13 @@ describe("AppWorkspace levels in a MobileShell", () => {
   }, 30_000);
 
   test("a workspace outside the shell keeps its own level rules", async () => {
-    const page = await open(900, 1024, "task", true);
+    const page = await open(1100, 1024, "task", true);
     try {
       const shown = await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>("#sibling [data-workspace-level]")].map((level) => level.getClientRects().length > 0),
       );
-      // Its own rule shows two levels from 48rem; the app's rule would leave one below 64rem.
+      // Its own rule shows two levels from a 64rem window; the app's rule, by the app area beside the shell's sidebar
+      // (860 px here), would leave one.
       expect(shown).toEqual([true, true]);
     } finally {
       await page.context().close();

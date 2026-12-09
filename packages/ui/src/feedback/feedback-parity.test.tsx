@@ -223,7 +223,7 @@ describe("@k2b/ui Cloud feedback parity", () => {
     // The stack reads the edge from the same variable: `column-reverse` puts the newest toast at the top edge.
     expect(source).toContain('getPropertyValue("--k2b-toast-rail-direction").trim() === "column-reverse"');
     // A phone uses the full width with a 0.5rem edge.
-    const phone = feedbackCss.match(/@media \(max-width: 47\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/)?.[1];
+    const phone = feedbackCss.match(/@media \(max-width: 63\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/)?.[1];
     expect(phone).toContain("--k2b-toast-rail-left: env(safe-area-inset-left, 0px);");
     expect(phone).toContain("--k2b-toast-rail-width: auto;");
   });

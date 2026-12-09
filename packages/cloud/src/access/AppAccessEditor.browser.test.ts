@@ -513,7 +513,8 @@ describe("App access through real browser controls and same-origin transport", (
         });
         if (width >= 1024) expect(geometry.contentWidth).toBe(440);
         else {
-          expect(geometry.width).toBe(width);
+          // The phone sheet spans the window up to 36 rem; on a large phone it stands centred at that width.
+          expect(geometry.width).toBe(Math.min(width, 576));
           expect(geometry.bottom).toBe(geometry.viewportHeight);
         }
       } finally {
@@ -652,7 +653,7 @@ for (const width of [390, 768, 1440]) {
         };
       });
       if (width >= 1024) expect(geometry.contentWidth).toBe(440);
-      else expect(geometry).toMatchObject({ width, bottom: geometry.height });
+      else expect(geometry).toMatchObject({ width: Math.min(width, 576), bottom: geometry.height });
       await expectFits(page);
       await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
       await dialog.waitFor({ state: "hidden" });

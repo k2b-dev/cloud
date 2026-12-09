@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser } from "../../test/browser";
 
-// Between 48 and 64 rem the sidebar is an overlay that a button in the
-// workspace's head opens. Which regions show, what covers what, and where focus goes depend
+// From a 64 rem window, in an app host below 64 rem (beside the panel, for example), the sidebar is an overlay that
+// a button in the workspace's head opens. Which regions show, what covers what, and where focus goes depend
 // on real layout and a real focus model, so a real engine runs the shipped
 // browser build of a hydrated workspace, which installs its own controller.
 const ui = resolve(import.meta.dir, "../..");
@@ -133,11 +133,15 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const load = async (width: number, hash = "") => {
+// An app host of 820 px in the narrowest desktop window holds the overlay sidebar; below a 64 rem window the phone
+// shell's menu holds the navigation instead.
+const compact = { window: 1024, host: 820 };
+const load = async (width: number, hash = "", host?: number) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
+  const app = `<div id="app" style="height:40rem"></div>`;
   await page.setContent(
     `<!doctype html><html lang="en"><head><style>${css}</style><style>*,*::before,*::after{transition:none!important;animation:none!important}</style></head>` +
-      `<body class="k2b-ui" style="margin:0"><div id="app" style="height:40rem"></div></body></html>`,
+      `<body class="k2b-ui" style="margin:0">${host ? `<div style="container:k2b-app-area / inline-size;width:${host}px">${app}</div>` : app}</body></html>`,
   );
   await page.evaluate((value) => {
     (window as unknown as { fixtureParams: string }).fixtureParams = value;
@@ -204,8 +208,8 @@ const focused = (page: Page) =>
   });
 
 describe("compact workspace sidebar", () => {
-  test("at 820 px the head names the page, the panes stay side by side, and the sidebar opens over them", async () => {
-    const page = await load(820);
+  test("in an 820 px host the head names the page, the panes stay side by side, and the sidebar opens over them", async () => {
+    const page = await load(compact.window, "", compact.host);
     try {
       const closed = await read(page);
       // The workspace's own 1 px frame surrounds the head; the head adds no line.
@@ -232,7 +236,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("a sidebar collapsed to its rail on a wide screen opens expanded in the overlay", async () => {
-    const page = await load(820, "collapsed=1");
+    const page = await load(compact.window, "collapsed=1", compact.host);
     try {
       await page.locator("[data-app-workspace-sidebar-toggle]").click();
       const opened = await read(page);
@@ -245,7 +249,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("the button speaks the workspace's language", async () => {
-    const page = await load(820, "locale=de");
+    const page = await load(compact.window, "locale=de", compact.host);
     try {
       expect((await read(page)).label).toBe("Navigation anzeigen");
     } finally {
@@ -267,7 +271,7 @@ describe("compact workspace sidebar", () => {
     }
   });
   test("with a tree in the sidebar, focus starts on the tree's tab stop and Tab stays in the overlay", async () => {
-    const page = await load(820, "tree=1");
+    const page = await load(compact.window, "tree=1", compact.host);
     try {
       await page.locator("[data-app-workspace-sidebar-toggle]").click();
       // The selected note's tree item is the tree's one tab stop; the link in its row is not.
@@ -285,7 +289,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("a folder that only expands keeps the overlay open, and a note inside an expanded folder closes it", async () => {
-    const page = await load(820, "tree=1");
+    const page = await load(compact.window, "tree=1", compact.host);
     try {
       await page.locator("[data-app-workspace-sidebar-toggle]").click();
       await page.getByRole("treeitem", { name: "Book" }).locator("> .k2b-app-workspace__sidebar-item").click();
@@ -301,7 +305,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("a row that opens its preview keeps the overlay open", async () => {
-    const page = await load(820, "preview=1");
+    const page = await load(compact.window, "preview=1", compact.host);
     try {
       await page.locator("[data-app-workspace-sidebar-toggle]").click();
       await page.locator(".k2b-app-workspace__sidebar-item-main", { hasText: "Recent" }).click();
@@ -333,12 +337,15 @@ describe("compact workspace sidebar", () => {
     });
 
   test("a persisted detail width stays as the stylesheet drew it, beside an overlay sidebar or a sidebar column", async () => {
-    for (const width of [820, 1100]) {
-      const page = await load(width, "detail=400");
+    for (const [width, host] of [
+      [compact.window, compact.host],
+      [1100, undefined],
+    ] as const) {
+      const page = await load(width, "detail=400", host);
       try {
         await settle(page);
         const detail = await detailSizes(page);
-        expect({ width, atRender: detail.atRender, attached: detail.attached }).toEqual({ width, atRender: 400, attached: 400 });
+        expect({ host, atRender: detail.atRender, attached: detail.attached }).toEqual({ host, atRender: 400, attached: 400 });
         expect(detail.max).toBe(Math.min(640, detail.room));
       } finally {
         await page.close();
@@ -347,14 +354,17 @@ describe("compact workspace sidebar", () => {
   });
 
   test("a detail saved wider than the window allows arrives at the width it keeps, so nothing moves when the controller attaches", async () => {
-    for (const width of [820, 1100]) {
-      const page = await load(width, "detail=600");
+    for (const [width, host] of [
+      [compact.window, compact.host],
+      [1100, undefined],
+    ] as const) {
+      const page = await load(width, "detail=600", host);
       try {
         await settle(page);
         const detail = await detailSizes(page);
         expect(detail.room).toBeLessThan(600);
-        expect({ width, atRender: detail.atRender, attached: detail.attached }).toEqual({
-          width,
+        expect({ host, atRender: detail.atRender, attached: detail.attached }).toEqual({
+          host,
           atRender: detail.room,
           attached: detail.room,
         });
@@ -365,8 +375,8 @@ describe("compact workspace sidebar", () => {
     }
   });
 
-  test("at 820 px a stacked sidebar stays above the content beside the full-height detail, with no bar", async () => {
-    const page = await load(820, "stacked=1&detail=400");
+  test("in an 820 px host a stacked sidebar stays above the content beside the full-height detail, with no bar", async () => {
+    const page = await load(compact.window, "stacked=1&detail=400", compact.host);
     try {
       await settle(page);
       const shape = await read(page);
@@ -382,7 +392,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("hiding the navigation while the overlay is open closes the overlay", async () => {
-    const page = await load(820);
+    const page = await load(compact.window, "", compact.host);
     try {
       await page.locator("[data-app-workspace-sidebar-toggle]").click();
       await page.evaluate(() => (window as unknown as { hideNavigation: () => void }).hideNavigation());
@@ -396,7 +406,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("Escape closes the overlay after a click left focus on nothing inside it", async () => {
-    const page = await load(820);
+    const page = await load(compact.window, "", compact.host);
     try {
       await page.locator("[data-app-workspace-sidebar-toggle]").click();
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -408,7 +418,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("closing the overlay leaves a region the application made inert inert", async () => {
-    const page = await load(820);
+    const page = await load(compact.window, "", compact.host);
     try {
       await page.evaluate(() => document.querySelector(".k2b-app-workspace__content")!.setAttribute("inert", ""));
       await page.locator("[data-app-workspace-sidebar-toggle]").click();
@@ -421,7 +431,7 @@ describe("compact workspace sidebar", () => {
   });
 
   test("a nested workspace's button opens its own overlay every time", async () => {
-    const page = await load(820, "nested=1");
+    const page = await load(compact.window, "nested=1", compact.host);
     try {
       const toggle = page.locator("[data-app-workspace-sidebar-toggle][aria-controls='inner-navigation']");
       for (let round = 0; round < 2; round++) {

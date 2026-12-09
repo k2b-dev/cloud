@@ -126,7 +126,7 @@ describe("@k2b/ui motion contract", () => {
     const transition = (declarations: Map<string, string[]>) => declarations.get("transition")?.join(",").replace(/\s+/g, " ") ?? "";
     const frames = {
       dialog: [".k2b-ui .k2b-dialog:not(.k2b-bottom-sheet-frame)", ""],
-      "adaptive sheet from 48rem": [".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive", "@media (min-width: 64rem)"],
+      "adaptive sheet from 64rem": [".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive", "@media (min-width: 64rem)"],
     } as const;
 
     for (const [name, [frame, context]] of Object.entries(frames)) {

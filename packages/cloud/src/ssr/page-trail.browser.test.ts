@@ -96,6 +96,7 @@ type Device = { name: string; width: number; height: number; touch: boolean };
 const phone: Device = { name: "phone", width: 390, height: 844, touch: true };
 const ipadPortrait: Device = { name: "iPad portrait", width: 820, height: 1180, touch: true };
 const ipadLandscape: Device = { name: "iPad landscape", width: 1180, height: 820, touch: true };
+const narrowDesktop: Device = { name: "narrow desktop", width: 1024, height: 768, touch: false };
 const laptop: Device = { name: "laptop", width: 1366, height: 900, touch: false };
 const desktop: Device = { name: "desktop", width: 1920, height: 1080, touch: false };
 
@@ -190,20 +191,14 @@ const trail = (page: Page): Promise<Trail> =>
 const none = [0, 0, 0, 0];
 
 describe("the rule decides the form by depth", () => {
-  for (const device of [ipadPortrait, ipadLandscape, laptop, desktop]) {
+  for (const device of [ipadLandscape, laptop, desktop]) {
     for (const theme of ["light", "dark"] as const) {
       test(`${device.name} ${theme}: one level shows the title, two a back link, more a path, in one 46 px head without lines`, async () => {
         const { context, page } = await open(device, "/app/accounts/users", { theme });
         try {
           const list = await trail(page);
           // Start and the app root are dropped, so the list is one level: its own heading is the title.
-          // Beside the overlay sidebar, the head keeps only the sidebar button, without a second title.
-          if (device.width >= 1024) expect(list.head?.display).toBe("none");
-          else {
-            expect(list).toMatchObject({ title: null, head: { display: "flex" } });
-            expect(list.head!.box.height).toBe(46);
-            expect(await page.locator(".k2b-app-workspace__head-toggle").isVisible()).toBe(true);
-          }
+          expect(list.head?.display).toBe("none");
           expect(list.shellRow?.display).toBe("none");
 
           await page.goto(`${origin}/app/accounts/users/user07`);
@@ -211,9 +206,8 @@ describe("the rule decides the form by depth", () => {
           const detail = await trail(page);
           expect(detail.head).toMatchObject({ display: "flex", borders: none });
           expect(detail.head!.box.height).toBe(46);
-          // The head sits inside the app card's top border at every tablet/desktop width.
-          if (device.width < 1024) expect(detail.head!.box.top).toBe(9);
-          else expect(detail.head!.box.top).toBeLessThanOrEqual(9);
+          // The head sits inside the app card's top border at every desktop width.
+          expect(detail.head!.box.top).toBeLessThanOrEqual(9);
           expect(detail).toMatchObject({ form: "back", title: { text: "user07", tag: "p" }, arrow: null });
           // The page's own heading is its only one; the head's title is no second.
           expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["User Seven"]);
@@ -268,7 +262,7 @@ describe("the rule decides the form by depth", () => {
       await wide.context.close();
     }
     for (const language of ["en", "de"] as const) {
-      const { context, page } = await open(ipadPortrait, path, { language });
+      const { context, page } = await open(narrowDesktop, path, { language });
       try {
         const before = await trail(page);
         // The lg detail does not fit beside Main here, so it waits behind
