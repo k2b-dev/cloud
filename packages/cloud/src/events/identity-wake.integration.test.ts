@@ -11,7 +11,12 @@ import { connections } from "../runtime/connections";
 import { accountSource } from "../services/account-source";
 import { withAccountAdminTransaction, withAdminTransaction } from "../services/accounts/admin-guard";
 import * as groups from "../services/accounts/groups";
+import { mutateMachineGroupMember } from "../services/accounts/machine-group-management";
+import * as accountUsers from "../services/accounts/users";
+import { prepareIdentitySigner, revokeIdentitySigningKey } from "../services/identity/key-ring";
 import { pwaDevices } from "../services/pwa-devices";
+import { serviceAccountCredentials } from "../services/service-account-credentials";
+import { serviceAccounts } from "../services/service-accounts";
 import { session } from "../services/session";
 
 /**
@@ -26,11 +31,26 @@ suiteFor(
 )("identity changes wake Core's live delivery", () => {
   const users = new Set<string>();
   const groupIds = new Set<string>();
+  const accountIds = new Set<string>();
 
   afterAll(async () => {
+    for (const id of accountIds) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
     for (const id of groupIds) await sql`DELETE FROM auth.groups WHERE id = ${id}::uuid`;
     for (const id of users) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
+
+  const machine = async () => {
+    const created = await serviceAccounts.createStandalone({ name: `Wake ${crypto.randomUUID()}`, kind: "standalone" });
+    if (!created.ok) throw new Error(created.error.message);
+    accountIds.add(created.data.id);
+    return created.data;
+  };
+
+  const apiKey = async (serviceAccountId: string, scopes = ["read"]) => {
+    const created = await serviceAccountCredentials.createApiToken({ serviceAccountId, name: "Wake key", scopes });
+    if (!created.ok) throw new Error(created.error.message);
+    return created.data.credential.id;
+  };
 
   const user = async () => {
     const id = crypto.randomUUID();
@@ -137,6 +157,76 @@ suiteFor(
       clearProcessApplicationId();
       if (host) bindProcessApplicationId(host);
       await sql`UPDATE auth.sources SET app_owned = ${source!.app_owned} WHERE id = 'freeipa'`;
+    }
+  });
+
+  test("disabling or deleting a service account wakes, an unknown one does not", async () => {
+    const account = await machine();
+    expect(await wakesOf(() => serviceAccounts.setStatus({ id: account.id, status: "disabled" }))).toBe(1);
+    expect(await wakesOf(() => serviceAccounts.setStatus({ id: crypto.randomUUID(), status: "disabled" }))).toBe(0);
+    expect(await wakesOf(() => serviceAccounts.delete({ id: account.id }))).toBe(1);
+    expect(await wakesOf(() => serviceAccounts.delete({ id: account.id }))).toBe(0);
+
+    const resource = { appId: "core", resourceType: "wake-example", resourceId: crypto.randomUUID() };
+    const bound = await serviceAccounts.createResourceBound({ name: "Wake resource", ...resource });
+    if (!bound.ok) throw new Error(bound.error.message);
+    accountIds.add(bound.data.id);
+    expect(await wakesOf(() => serviceAccounts.deleteForResource(resource))).toBe(1);
+    expect(await wakesOf(() => serviceAccounts.deleteForResource(resource))).toBe(0);
+  });
+
+  test("ending an API key wakes once it commits, one ended inside a caller's transaction does not", async () => {
+    const account = await machine();
+    const system = { service: "identity-wake-test", reason: "example" };
+    const [first, second] = [await apiKey(account.id), await apiKey(account.id)];
+    expect(await wakesOf(() => serviceAccountCredentials.revoke({ credentialId: first, system }))).toBe(1);
+    expect(await wakesOf(() => serviceAccountCredentials.revoke({ credentialId: crypto.randomUUID(), system }))).toBe(0);
+    expect(await wakesOf(() => sql.begin((db) => serviceAccountCredentials.revoke({ credentialId: second, system }, { db })))).toBe(0);
+
+    const id = await user();
+    const holder = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+    if (!holder.ok) throw new Error(holder.error.message);
+    const own = await apiKey(holder.data.id);
+    const owner = await accountUsers.get({ id });
+    if (!owner) throw new Error("Missing fixture account");
+    expect(await wakesOf(() => serviceAccountCredentials.revokeForDelegatedUser({ credentialId: own, user: owner }))).toBe(1);
+    expect(await wakesOf(() => serviceAccountCredentials.revokeForDelegatedUser({ credentialId: own, user: owner }))).toBe(0);
+  });
+
+  test("a group change by a managing service account wakes, a refused one does not", async () => {
+    const [id, account] = [await user(), await machine()];
+    const [group] = await sql<{ id: string }[]>`
+      INSERT INTO auth.groups (cn, provider, name) VALUES (${`wake-machine-${id}`}, 'local', 'Wake machine') RETURNING id`;
+    groupIds.add(group!.id);
+    const actor = (credentialId: string) => ({
+      kind: "service_account" as const,
+      serviceAccount: account,
+      delegatedUser: null,
+      scopes: ["write"],
+      credentialId,
+    });
+    const credentialId = await apiKey(account.id, ["write"]);
+    const change = (operation: "add" | "remove") =>
+      mutateMachineGroupMember({ actor: actor(credentialId), id: group!.id, userId: id, operation });
+    expect(await wakesOf(() => change("add"))).toBe(0);
+    await sql`INSERT INTO auth.group_manager_service_accounts(group_id, service_account_id) VALUES (${group!.id}::uuid, ${account.id}::uuid)`;
+    expect(await wakesOf(() => change("add"))).toBe(1);
+    expect(await wakesOf(() => change("remove"))).toBe(1);
+  });
+
+  test("revoking a signing key wakes, an unknown key does not", async () => {
+    await prepareIdentitySigner("oauth");
+    const kid = crypto.randomUUID();
+    await sql`INSERT INTO auth.signing_keys (purpose, state, kid, alg, public_jwk, encrypted_private_jwk, encryption_key_id,
+        created_at, activate_at, sign_until, verify_until, retired_at)
+      SELECT purpose, 'retired', ${kid}, alg, public_jwk, encrypted_private_jwk, encryption_key_id,
+        created_at, activate_at, sign_until, verify_until, now()
+      FROM auth.signing_keys WHERE purpose = 'oauth' AND state = 'active' LIMIT 1`;
+    try {
+      expect(await wakesOf(() => revokeIdentitySigningKey({ kid, reason: "identity wake test" }))).toBe(1);
+      expect(await wakesOf(() => revokeIdentitySigningKey({ kid: crypto.randomUUID(), reason: "identity wake test" }))).toBe(0);
+    } finally {
+      await sql`DELETE FROM auth.signing_keys WHERE kid = ${kid}`;
     }
   });
 });
