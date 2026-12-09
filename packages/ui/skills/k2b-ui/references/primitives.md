@@ -1878,6 +1878,13 @@ screens. Compact buttons keep 28 px.
   across where its words fit and down where they do not; a head in its one
   line (`condense`) leaves it out (recipe `record-scroll`, state `way`).
   Only the record's own way belongs there, never a way among its content.
+  `deeds` are the record's deeds that stand with their words under the
+  facts, after its way, at the name's edge, such as "Widerrufen" of a
+  shared link (`Button danger`): a row that wraps and never folds, on every
+  width and on the phone; a head in its one line (`condense`) leaves the
+  row out and lists them in its "…" after the folded `actions`. Use it for a
+  deed that must stay in sight with its words; the head's usual deeds stay
+  `actions`.
   `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
   `{ href, onNavigate? }`) pages through the list the record was opened
   from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a

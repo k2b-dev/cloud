@@ -10214,6 +10214,20 @@
 .k2-ui .k2-ohead-steps > .k2-steps {
   padding-inline: 0;
 }
+/* the record's deeds with their words (`RecordHead deeds`), in a row that wraps and never folds */
+.k2-ui .k2-ohead-deeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+/* their copies among the head's own deeds, which only a head in its one line shows, where they fold into its "…" */
+.k2-ui .k2-ohead-twins {
+  display: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) .k2-ohead-twins {
+  display: contents;
+}
 .k2-ui .k2-ohead-problem {
   display: flex;
   align-items: center;

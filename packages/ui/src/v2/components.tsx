@@ -1786,6 +1786,12 @@ export type RecordHeadProps = {
    * (the phone), measured as a `Steps` is. A head in its one line (`condense`) leaves it out whole.
    */
   steps?: StepsProps;
+  /**
+   * As a pane's `head`: the record's deeds that stand with their words under the facts (after its way), at the name's
+   * edge, such as "Widerrufen" of a shared link: buttons that never fold into "…", on every width and on the phone.
+   * A head in its one line (`condense`) leaves the row out; its deeds are then in the "…", after the folded `actions`.
+   */
+  deeds?: JSX.Element;
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
   problem?: JSX.Element;
   /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
@@ -2068,6 +2074,8 @@ const RecordHeadBlock = (
     tabsAfter: boolean;
   },
 ) => {
+  // the deeds under the facts, made once (#5378): they stand with their words and never fold
+  const deeds = resolveChildren(() => <BarFold.Provider value={undefined}>{props.deeds}</BarFold.Provider>);
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
     {
@@ -2075,7 +2083,17 @@ const RecordHeadBlock = (
       end: ":scope > .k2-ohead-end",
       name: ":scope > .k2-ohead-name > .k2-record-title",
     },
-    () => props.actions,
+    // A head in its one line (`condense`) keeps its deeds under the facts in its "…": copies of them after its own
+    // deeds, which v2.css shows only in that line, where every deed but the primary folds (`data-k2-fold-all`).
+    () =>
+      props.condense && deeds() ? (
+        <>
+          {props.actions}
+          <span class="k2-ohead-twins">{props.deeds}</span>
+        </>
+      ) : (
+        props.actions
+      ),
   );
   const actions = head.deeds;
   // a head that condenses while a column under it scrolls (record-head-condense.ts), loaded only for such a head
@@ -2149,15 +2167,20 @@ const RecordHeadBlock = (
           </For>
         </dl>
       </Show>
-      {/* what stands under the facts at the name's edge, in one rhythm: the record's way */}
-      <Show when={props.steps}>
-        {(steps) => (
-          <div class="k2-ohead-under">
-            <div class="k2-ohead-steps">
-              <Steps {...steps()} />
-            </div>
-          </div>
-        )}
+      {/* what stands under the facts at the name's edge, in one rhythm: the record's way, then its deeds */}
+      <Show when={props.steps || deeds()}>
+        <div class="k2-ohead-under">
+          <Show when={props.steps}>
+            {(steps) => (
+              <div class="k2-ohead-steps">
+                <Steps {...steps()} />
+              </div>
+            )}
+          </Show>
+          <Show when={deeds()}>
+            <div class="k2-ohead-deeds">{deeds()}</div>
+          </Show>
+        </div>
       </Show>
       <Show when={props.made.problem()}>
         <p class="k2-ohead-problem">
