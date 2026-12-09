@@ -35,15 +35,16 @@ const posixId = z
   .min(1)
   .max(2 ** 31 - 1);
 
-/**
- * The account's Unix identity as the source holds it. Core keeps it for applications that read Linux identities,
- * such as Files for network drives; a value the source does not have is null.
- */
 /** A path as Linux takes it: no control characters and no lone halves of a UTF-16 pair. */
 const posixPath = z
   .string()
   .max(1024)
   .regex(/^[^\p{Cc}\p{Cs}]*$/u, "Paths contain no control characters");
+
+/**
+ * The account's Unix identity as the source holds it. Core keeps it for applications that read Linux identities,
+ * such as Files for network drives; a value the source does not have is null.
+ */
 export const SourcePosixSchema = z
   .object({
     uidNumber: posixId.nullable(),

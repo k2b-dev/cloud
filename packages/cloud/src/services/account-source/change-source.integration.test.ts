@@ -155,24 +155,29 @@ suiteFor("database")("account source changes", () => {
     expect(await takeover(ticket, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
   });
 
-  test("a Core account with a Linux identity from Core does not move; the account, its identity and the ticket stay", async () => {
+  test("a Core account with a Linux identity from Core gets no ticket and does not move; the account, its identity and the ticket stay", async () => {
     const ada = await coreAccount("ada");
+    const refused = { ok: false, error: { code: "local_linux_identity", status: 409 } };
     const [own] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, source, name, gid_number)
       VALUES ('local:ada', 'core', 'ada', 7001) RETURNING id`;
-    await sql`INSERT INTO auth.user_posix (user_id, managed_by, uid_number, primary_gid_number, primary_group_id, home_directory,
-        login_shell)
+    const giveIdentity = () => sql`INSERT INTO auth.user_posix (user_id, managed_by, uid_number, primary_gid_number,
+        primary_group_id, home_directory, login_shell)
       VALUES (${ada}::uuid, 'local', 7001, 7001, ${own!.id}::uuid, '/home/ada', '/bin/bash')`;
+    await giveIdentity();
+    const admin = await createTestBrowserSignIn(administrator);
+    expect(await accountSourceTickets.issueForAdministrator({ signIn: admin, account: ada, source: "freeipa" })).toMatchObject(refused);
+    expect(await accountSource.ticketForRequest(await createTestBrowserSignIn(ada), { request: "r-1" })).toMatchObject(refused);
+    // An identity given after the ticket stops the move too.
+    await sql`DELETE FROM auth.user_posix WHERE user_id = ${ada}::uuid`;
     const ticket = await ticketFor(ada);
+    await giveIdentity();
 
     expect(
       await takeover(
         ticket,
         person("e-ada", "ada", { posix: { uidNumber: 9001, primaryGidNumber: 9001, homeDirectory: null, loginShell: null } }),
       ),
-    ).toMatchObject({
-      ok: false,
-      error: { code: "local_linux_identity", status: 409 },
-    });
+    ).toMatchObject(refused);
     expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
     expect(
       await sql<

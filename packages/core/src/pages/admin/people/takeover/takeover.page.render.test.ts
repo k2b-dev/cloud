@@ -223,6 +223,7 @@ test("a sign-in that became too old leads through the login back to the confirma
 test.each([
   ["account_source_not_owner", "not_owner", "FreeIPA does not manage accounts yet", false],
   ["ticket_invalid", "not_core", "This account cannot move", false],
+  ["local_linux_identity", "linux_identity", "The Linux identity stays in Core", false],
   ["account_source_unavailable", "unavailable", "The account was not moved", true],
 ] as const)("a refusal (%s) shows on the page again", async (code, refused, title, movable) => {
   issued = { ok: false, error: { code, message: "refused", status: 409 } };

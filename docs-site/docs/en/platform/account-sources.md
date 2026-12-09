@@ -501,9 +501,10 @@ replaces the old one. A ticket ends when the person signs out everywhere,
 is locked, or changes the password. An administrator account and Core's
 emergency account never get a ticket.
 
-A Core account with a Linux identity from Core does not move: the takeover
-answers `local_linux_identity` and the account stays in Core, so its files
-keep their owner.
+A Core account with a Linux identity from Core does not move: Core issues
+no ticket for it, and a takeover with a ticket issued before the identity
+answers `local_linux_identity`. The account stays in Core, so its files keep
+their owner.
 
 Reserve the account's own username first, create the directory entry with
 that username, then use the ticket once:

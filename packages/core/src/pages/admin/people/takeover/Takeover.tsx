@@ -4,7 +4,7 @@ import { VisitAction, VisitEmphasis, VisitGap, VisitNote, VisitQuiet, VisitTask 
 import { takeoverMessages } from "./messages";
 
 /** Why Core did not issue the ticket; every reason but `unavailable` holds until something else changes. */
-export type TakeoverRefusal = "administrator" | "not_core" | "not_owner" | "unavailable";
+export type TakeoverRefusal = "administrator" | "not_core" | "linux_identity" | "not_owner" | "unavailable";
 
 export type TakeoverView = {
   name: string;
@@ -37,6 +37,8 @@ export function Takeover(props: { view: TakeoverView }) {
         return { title: t().administratorTitle, body: t().administrator({ name: name() }) };
       case "not_core":
         return { title: t().notCoreTitle, body: t().notCore({ source: source() }) };
+      case "linux_identity":
+        return { title: t().linuxIdentityTitle, body: t().linuxIdentity({ name: name(), source: source() }) };
       case "not_owner":
         return { title: t().notOwnerTitle({ source: source() }), body: t().notOwner({ source: source() }) };
       case "unavailable":
