@@ -1,0 +1,831 @@
+/* MOCKUP PORT: cloud-dev/freeipa-groups-v1 v8 (approved 08.12.2026), following the MOCKUP-PORT STANDARD: the mockup's
+   markup and CSS nearly 1:1, scoped to `.fg` inside the groups screen's Canvases. The frame (Workspace, Nav, Pane, the
+   list's head Bar with Tabs) and the controls (Button, Menu, Input, SegmentedControl, Dialog, VirtualList) stay
+   @k2b/ui. It reads tokens only and never names a v2 class or sets a `--k2-` token.
+
+   The one change to v8 (maintainer, 08.12.): whether a group is a POSIX group stands as a mark beside its name
+   (`.fg-posix`), in the head and in the list; the GID fact left the facts row.
+
+   Where the mockup changes by viewport, the port asks the width of its own column (container queries): the list is
+   a table from 640 px and the name over its purpose below (the open list's 380 px, the phone); the group shows its
+   context column beside the members from 600 px (the mockup's 1280 px viewport less rail, sidebar and list), the
+   phone's stacked head below 480 px. Values without a token keep the mockup's number: the context column 300 px,
+   the table's columns (minmax 220 / 200, 88 px, 128 px, the POSIX column 150 px for its mark), the facts' indent
+   54 px (sign and gap), the FAB reserve 88 px. */
+
+.fg {
+  container: fg / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.fg :where(h1, h2, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.fg :where(ul) {
+  list-style: none;
+}
+.fg :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.fg .ti {
+  font-size: 16px;
+  line-height: 1;
+}
+.fg-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* signs */
+.fg-av {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font: 600 11px/1 var(--k2-font);
+  background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 84%, var(--k2-ink-mix));
+}
+.fg-mk {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c, var(--k2-app-text)) 12%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c, var(--k2-app-text)) 86%, var(--k2-ink-mix));
+}
+.fg-mk .ti {
+  font-size: 14px;
+}
+.fg-mk.big {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--k2-app-text);
+  color: var(--k2-surface);
+}
+.fg-mk.big .ti {
+  font-size: 22px;
+}
+
+/* whether a group is a POSIX group: a small neutral badge with its GID, or quiet words; one height either way */
+.fg-posix {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fg-posix.none {
+  padding: 0;
+  background: none;
+  color: var(--k2-subtle);
+  font-weight: 400;
+}
+
+/* ── the list ── */
+/* a table of blocks: each row is a grid of its own, so the columns keep their widths whichever rows the window holds
+   (VirtualTableBody draws only the rows in and near the view, with a spacer row before and after them) */
+.fg-gtable,
+.fg-gtable > :is(thead, tbody) {
+  display: block;
+  width: 100%;
+  border-spacing: 0;
+}
+.fg-gtable > thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.fg-grow {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(200px, 2fr) 88px 128px 150px;
+  column-gap: 16px;
+  align-items: center;
+  min-height: var(--k2-h-row);
+  padding: 0 var(--k2-edge);
+  border-top: 1px solid var(--k2-line-subtle);
+  cursor: pointer;
+}
+.fg-grow > :is(th, td) {
+  min-width: 0;
+  padding: 0;
+}
+.fg-grow > th {
+  font-weight: inherit;
+  text-align: inherit;
+}
+.fg-grow:hover {
+  background: var(--k2-n50);
+}
+.fg-grow[aria-current] {
+  background: var(--k2-app-tint);
+}
+.fg-grow.fg-ch {
+  min-height: 32px;
+  background: var(--k2-surface);
+  border-top: 0;
+  border-bottom: 1px solid var(--k2-line);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  cursor: default;
+}
+.fg-grow.fg-ch:hover {
+  background: var(--k2-surface);
+}
+.fg-gtable > tbody > .fg-grow:first-child {
+  border-top: 0;
+}
+.fg-nm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.fg-open {
+  font-weight: 500;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the whole row opens its group */
+.fg-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.fg-open:focus-visible {
+  outline: 0;
+}
+.fg-open:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.fg-tx {
+  display: flex;
+  min-width: 0;
+}
+.fg-ds {
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-ds.none {
+  color: var(--k2-n400);
+}
+.fg-r {
+  color: var(--k2-text-2);
+  white-space: nowrap;
+}
+.fg-grow > .fg-c-n {
+  text-align: right;
+}
+.fg-grow > .fg-c-gid {
+  text-align: right;
+  white-space: nowrap;
+}
+.fg-gtable > tbody .fg-c-gid {
+  color: var(--k2-subtle);
+}
+.fg-mine {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--k2-app-text);
+  white-space: nowrap;
+}
+.fg-mine .ti {
+  font-size: 14px;
+}
+.fg-l2 {
+  display: none;
+}
+.fg-tail {
+  height: 24px;
+}
+
+/* a narrow list (a group open beside it, the phone): the name over its purpose, the count at the end */
+@container fg (max-width: 639px) {
+  .fg-grow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: var(--k2-h-row2);
+    padding-block: 6px;
+  }
+  .fg-gtable > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .fg-grow > .fg-c-ds,
+  .fg-grow > .fg-c-gid,
+  .fg-grow > .fg-c-mine {
+    display: none;
+  }
+  .fg-nm {
+    align-items: flex-start;
+  }
+  .fg-nm .fg-mk {
+    margin-top: 2px;
+  }
+  .fg-tx {
+    flex-direction: column;
+  }
+  .fg-l2 {
+    display: block;
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fg-grow > .fg-c-n {
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+    align-self: start;
+    margin-top: 3px;
+  }
+}
+
+/* a deleted group Cloud still applies (F4) */
+.fg-lnote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--k2-h-row);
+  padding: 8px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+  background: var(--k2-blue-tint);
+}
+.fg-lnote b {
+  font-weight: 500;
+}
+.fg-lnote span {
+  color: var(--k2-text-2);
+}
+.fg-lempty {
+  padding: 48px var(--k2-edge);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: var(--k2-text-2);
+}
+
+/* loading: placeholders in the exact shape of what replaces them, never for the first (server) page */
+.fg-sk {
+  display: inline-block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--k2-n100);
+}
+.fg-sk.thin {
+  height: 8px;
+}
+.fg-skel,
+.fg-skel:hover {
+  cursor: default;
+  background: none;
+}
+.fg-skel .fg-mk,
+.fg-skel .fg-av {
+  background: var(--k2-n100);
+}
+
+/* ── the group: the tinted head ── */
+.fg-group {
+  container: fgd / inline-size;
+}
+.fg-ohead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  background: var(--k2-app-tint);
+  border-bottom: 1px solid var(--k2-line);
+  padding: 18px 16px 18px var(--k2-edge);
+}
+.fg-otop {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.fg-oname {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fg-oline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.fg-oname h1 {
+  font: var(--k2-t-lead);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-meta {
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--k2-h-control);
+  align-self: start;
+}
+.fg-facts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  margin: 14px 0 0 54px;
+}
+.fg-facts dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fg-facts dd {
+  margin-top: 3px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* pending: one line under the head, the same place for running and stuck */
+.fg-pnote {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+}
+.fg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--k2-blue);
+  margin-top: 6px;
+  flex: none;
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.fg-pnote b {
+  font-weight: 500;
+}
+.fg-q {
+  color: var(--k2-subtle);
+}
+.fg-pnote ul {
+  margin-top: 4px;
+  display: grid;
+  gap: 2px;
+  color: var(--k2-text-2);
+}
+.fg-pnote.warn .fg-dot {
+  background: var(--k2-warn-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-warn-dot) 22%, transparent);
+}
+.fg-pnote.warn b {
+  color: var(--k2-warn-ink);
+}
+.fg-pnote .fg-end {
+  margin-left: auto;
+  flex: none;
+}
+
+/* ── the group's body: members | context ── */
+.fg-dbody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+.fg-mcol {
+  min-width: 0;
+  padding: 0 var(--k2-edge) 24px;
+}
+.fg-ctx {
+  border-left: 1px solid var(--k2-line);
+  min-width: 0;
+}
+.fg-sh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--k2-h-status);
+}
+.fg-sh h2 {
+  font: var(--k2-t-body);
+  font-weight: 600;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.fg-sh h2 em {
+  font: var(--k2-t-meta);
+  font-style: normal;
+  color: var(--k2-subtle);
+}
+.fg-sh .fg-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fg-mrow {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: center;
+  min-height: var(--k2-h-row);
+  height: 100%;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.fg-mlist [data-index="0"] .fg-mrow,
+.fg-mrow.fg-first {
+  border-top: 0;
+}
+.fg-t {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-t span {
+  color: var(--k2-subtle);
+}
+.fg-x {
+  opacity: 0;
+}
+/* the row's ×: 32 px drawn, it answers on 44 px, a little past the 40 px row, as a v2 row's end deed does */
+button.fg-x {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-text-2);
+  font-size: 16px;
+  cursor: pointer;
+}
+button.fg-x::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+button.fg-x:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+button.fg-x:focus-visible {
+  outline: 2px solid var(--k2-primary);
+  outline-offset: -2px;
+}
+.fg-mrow:hover .fg-x,
+.fg-mrow:focus-within .fg-x,
+.fg-mrow.refused .fg-x {
+  opacity: 1;
+}
+/* the error line under a member: a row of its own in the list, directly under its member, without a line between */
+.fg-mrow.fg-errrow {
+  display: block;
+  border-top: 0;
+  padding-left: 40px;
+}
+
+.fg-csec {
+  padding: 0 16px 12px var(--k2-edge);
+  border-top: 1px solid var(--k2-line);
+}
+.fg-csec:first-child {
+  border-top: 0;
+}
+.fg-csec .fg-sh {
+  min-height: 44px;
+}
+.fg-csec .fg-sh h2 {
+  font: var(--k2-t-row);
+  font-weight: 600;
+}
+.fg-csec .fg-mrow {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  min-height: 36px;
+  height: auto;
+}
+.fg-csec .fg-sh + .fg-mrow {
+  border-top: 0;
+}
+.fg-csec .fg-mrow .fg-t {
+  display: flex;
+  flex-direction: column;
+  line-height: 18px;
+  white-space: normal;
+}
+.fg-csec .fg-mrow .fg-t b {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-csec .fg-mrow .fg-t span {
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-csec .fg-mrow.two {
+  min-height: 48px;
+  padding: 4px 0;
+}
+.fg-eff {
+  padding: 8px 0 0;
+}
+.fg-eff summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-text-2);
+  cursor: pointer;
+  list-style: none;
+}
+.fg-eff summary::-webkit-details-marker {
+  display: none;
+}
+.fg-eff summary .ti {
+  font-size: 14px;
+  color: var(--k2-subtle);
+}
+.fg-eff[open] summary .ti {
+  rotate: 90deg;
+}
+.fg-eff ul {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0 0;
+}
+.fg-eff li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.fg-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 6px;
+}
+.fg-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.fg-app em,
+.fg-lose em {
+  font-style: normal;
+  color: var(--k2-subtle);
+}
+.fg-grants {
+  color: var(--k2-text-2);
+  padding: 6px 0 4px;
+}
+.fg-noneline {
+  color: var(--k2-subtle);
+  padding-bottom: 6px;
+}
+
+/* an error at the place of the action: a red line with its way back, at most two lines */
+.fg-rline {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 0 0 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
+.fg-errrow .fg-rline {
+  padding: 2px 0 0;
+}
+.fg-msg {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.fg-msg > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fg-back {
+  display: inline-flex;
+  gap: 12px;
+  white-space: nowrap;
+  align-items: center;
+}
+.fg-rline .ti {
+  font-size: 14px;
+  flex: none;
+}
+.fg-rline .fg-back :is(a, button) {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--k2-text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* dialogs: what goes away, who must lose administrator rights first */
+.fg-lose {
+  display: grid;
+}
+.fg-lose .fg-k {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  margin-bottom: 4px;
+  min-height: 0;
+}
+.fg-lose li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.fg-refuse {
+  display: grid;
+  gap: 6px;
+}
+.fg-refuse b {
+  color: var(--k2-bad);
+  font-weight: 500;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.fg-refuse p {
+  color: var(--k2-text-2);
+}
+.fg-refuse-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.fg-nmlink {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* a dialog's port part stands at the dialog's edge, as its search field does */
+.fg-dpart {
+  padding-inline: var(--k2-edge);
+}
+.fg-pick-grp {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  padding: 8px 0 2px;
+}
+.fg-pick .fg-mrow {
+  border-top: 0;
+  min-height: 44px;
+  height: auto;
+}
+.fg-pick .fg-mrow .fg-r {
+  color: var(--k2-subtle);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.fg-pick .fg-mrow.done .fg-r {
+  color: var(--k2-ok);
+}
+.fg-pick .fg-mrow.in-it {
+  opacity: 0.55;
+}
+
+/* ── whole-page states ── */
+.fg-empty {
+  display: grid;
+  place-items: center;
+  padding: 96px var(--k2-edge);
+}
+.fg-empty > div {
+  max-width: 460px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  text-wrap: balance;
+}
+.fg-empty .fg-mk.big {
+  margin-bottom: 8px;
+  background: color-mix(in srgb, var(--k2-app-text) 12%, var(--k2-surface));
+  color: var(--k2-app-text);
+}
+.fg-empty .fg-mk.big .ti {
+  font-size: 20px;
+}
+.fg-empty h1 {
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.fg-empty p {
+  color: var(--k2-text-2);
+}
+.fg-empty > div > :last-child:not(p, h1, .fg-mk) {
+  margin-top: 10px;
+}
+
+/* on a wide group the context column carries "Enthält" and "Verwalter": the head does not repeat them */
+@container fgd (min-width: 600px) {
+  .fg-ctxfact {
+    display: none;
+  }
+}
+@container fgd (max-width: 599px) {
+  .fg-dbody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fg-ctx {
+    border-left: 0;
+  }
+  .fg-csec,
+  .fg-csec:first-child {
+    border-top: 1px solid var(--k2-line);
+    padding-right: var(--k2-edge);
+  }
+}
+@container fgd (max-width: 479px) {
+  .fg-ohead {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+  /* a narrow head gives the name the whole width; its deeds take a row of their own under it */
+  .fg-acts {
+    grid-row: 2;
+    flex-wrap: wrap;
+    margin: 12px 0 0;
+  }
+  .fg-facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 16px;
+    margin: 14px 0 0;
+  }
+  .fg-mcol {
+    padding: 0 16px 16px;
+  }
+  .fg-csec,
+  .fg-csec:first-child {
+    padding: 0 16px 12px;
+  }
+  .fg-x {
+    opacity: 1;
+  }
+  /* the floating "Mitglied" never covers the last row */
+  .fg-group {
+    padding-bottom: 88px;
+  }
+}
+
+/* on the phone the head's deeds leave it: the floating button repeats "Mitglied", the way back closes the group, and
+   "Bearbeiten" and "…" stand at the way back's end (`Pane backActions`) */
+@media not all and (min-width: 768px) {
+  .fg-ohead > .fg-acts {
+    display: none;
+  }
+}

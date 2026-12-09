@@ -20,6 +20,7 @@ import {
   type Relation,
   viaGroups,
 } from "./model";
+import { byName, OVERVIEW_MEMBERS } from "./order";
 import { corePendingRuntime, drainPending } from "./pending";
 import { commitChange, keepHandleRelease, markSyncDue, pendingForGroup, readFacts } from "./store";
 
@@ -483,6 +484,56 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       if (!state.ok) return state;
       const result = await deps.source.groupAccess({ externalId: id });
       return result.ok ? { ok: true as const, data: result.data } : fail("unavailable", result.error.message);
+    },
+    /**
+     * Everything the group screen shows of one group from one read of the facts: the group, its parents, the groups it
+     * contains and its managers with their effective people, the first `limit` members of the chosen kind (by name),
+     * both member counts, the delivery state and, for an administrator, the grants deleting it removes. `members` and
+     * `managers` stay the routes for the whole lists.
+     */
+    overview: async (actor: GroupActor, id: string, input: { direct?: boolean; limit?: number } = {}) => {
+      const state = await view(actor);
+      if (!state.ok) return state;
+      const { facts, before, after } = state.data;
+      const group = facts.groups.find((g) => g.externalId === id && !g.excluded);
+      if (!group) return fail("not_found", "No such group in the current directory facts.");
+      const effective = effectiveMembers(facts);
+      const people = new Set(facts.users.map((u) => u.externalId));
+      const count = (groupId: string) => [...(effective.get(groupId) ?? [])].filter((p) => people.has(p)).length;
+      const visible = (ids: Set<string>) => facts.groups.filter((g) => !g.excluded && ids.has(g.externalId));
+      const counted = <G extends { externalId: string }>(g: G) => ({ ...g, members: count(g.externalId) });
+      const via = viaGroups(facts, id);
+      const direct = new Set(facts.memberUsers.filter((e) => e.group === id).map((e) => e.member));
+      const all = peopleOf(facts, new Set(via.keys()));
+      const listed = (input.direct ? all.filter((p) => direct.has(p.externalId)) : all)
+        .map((person) => ({ ...person, via: via.get(person.externalId) ?? null }))
+        .sort(byName);
+      const admin = actor.roles.includes("admin");
+      const access = admin ? await deps.source.groupAccess({ externalId: id }) : null;
+      return {
+        ok: true as const,
+        data: {
+          group,
+          canManage: !group.privateGroup && mayManage(actor, facts, id, before, after, effective),
+          parents: visible(new Set(facts.memberGroups.filter((e) => e.member === id).map((e) => e.group))),
+          contained: visible(new Set(facts.memberGroups.filter((e) => e.group === id).map((e) => e.member)))
+            .filter((g) => g.externalId !== id)
+            .map(counted),
+          managers: {
+            users: peopleOf(facts, new Set(facts.managerUsers.filter((e) => e.group === id).map((e) => e.member))),
+            groups: visible(new Set(facts.managerGroups.filter((e) => e.group === id).map((e) => e.member))).map(counted),
+            effective: peopleOf(facts, new Set(managersOf(facts, id, effective))).sort(byName),
+          },
+          members: {
+            all: all.length,
+            direct: all.filter((p) => direct.has(p.externalId)).length,
+            first: listed.slice(0, input.limit ?? OVERVIEW_MEMBERS),
+          },
+          pending: await pendingForGroup(id),
+          // undefined: not an administrator; null: no grants; a failed read shows as unknown, never as none
+          access: access === null ? undefined : access.ok ? access.data : ("unavailable" as const),
+        },
+      };
     },
     pending: async (actor: GroupActor, id: string) => {
       if (!actor.roles.includes("user") && !actor.roles.includes("admin")) return fail("forbidden", "A full Cloud account is required.");

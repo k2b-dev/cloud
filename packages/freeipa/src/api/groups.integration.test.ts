@@ -169,4 +169,64 @@ suiteFor(
       binding.mockRestore();
     }
   });
+
+  test("the group screen's overview reads one group for one fact read and its delivery state, at any group count", async () => {
+    const user = buildProjectedUser({ id: uid, uid: "ivy", provider: "ipa", profile: "user" });
+    const auth = spyOn(session, "authenticateRequest").mockResolvedValue({
+      user,
+      data: { userId: user.id, sid: "web", authEpoch: 0, expiresAt: "2099-01-01T00:00:00Z", kind: "web" },
+    });
+    const binding = spyOn(accountSource, "externalIdOf").mockResolvedValue({
+      ok: true,
+      data: { owned: true, generation: 42, externalId: "u-ivy", usable: true, profile: "user" },
+    });
+    type Overview = {
+      group: { externalId: string };
+      canManage: boolean;
+      contained: { externalId: string; members: number }[];
+      managers: { groups: { externalId: string; members: number }[]; effective: { handle: string }[] };
+      members: { all: number; direct: number; first: { handle: string; via: { handle: string } | null }[] };
+      access?: unknown;
+    };
+    const cost = async (teams: number, query: string) => {
+      await seed(teams);
+      expect((await call("GET", `/g-staff/overview${query}`)).status).toBe(200);
+      const meter = await meterSql();
+      try {
+        let body: Overview | undefined;
+        const statements = await meter.during(async () => {
+          const response = await call("GET", `/g-staff/overview${query}`);
+          expect(response.status).toBe(200);
+          body = (await response.json()) as Overview;
+        });
+        return { statements, body };
+      } finally {
+        await meter.close();
+      }
+    };
+    try {
+      const small = await cost(1, "");
+      const large = await cost(48, "");
+      const direct = await cost(48, "?direct=true");
+      expect(small.body).toMatchObject({
+        group: { externalId: "g-staff" },
+        canManage: true,
+        contained: [{ externalId: "g-team-00", members: 1 }],
+        managers: { groups: [{ externalId: "g-leads", members: 1 }], effective: [{ handle: "ivy" }] },
+        members: { all: 1, direct: 0, first: [{ handle: "ada", via: { handle: "team-00" } }] },
+      });
+      // a person who is not an administrator learns nothing about the grants
+      expect(small.body && "access" in small.body).toBe(false);
+      expect(large.body?.contained).toHaveLength(48);
+      expect(direct.body?.members).toEqual({ all: 1, direct: 0, first: [] });
+      // the facts in one statement and the delivery state in one, whatever the directory holds
+      expect(small.statements.filter((s) => s.includes("'generation'"))).toHaveLength(1);
+      expect(small.statements).toHaveLength(2);
+      expect(large.statements).toEqual(small.statements);
+      expect(direct.statements).toEqual(small.statements);
+    } finally {
+      auth.mockRestore();
+      binding.mockRestore();
+    }
+  });
 });

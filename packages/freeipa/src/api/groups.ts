@@ -47,6 +47,7 @@ const listed = group.extend({
   members: z.number().int().describe("Effective people, the users `members` returns by default"),
   canManage: z.boolean().describe("Whether the caller may change this group's members, as on the detail route"),
 });
+const counted = group.extend({ members: z.number().int().describe("Effective people") });
 const pending = z.object({ people: z.number(), changes: z.number(), failures: z.array(z.string()), message: z.string().nullable() });
 const error = z.object({
   code: z.string(),
@@ -129,6 +130,37 @@ const groups = new Hono<AuthContext>()
     ),
     v("param", params),
     async (c) => respond(c, await groupService.get(actorOf(c), c.req.valid("param").id)),
+  )
+  .get(
+    "/:id/overview",
+    describe(
+      "Read what the group screen shows of a directory group",
+      z.object({
+        group,
+        canManage: z.boolean(),
+        parents: z.array(group).describe("Groups that contain this group directly"),
+        contained: z.array(counted).describe("Groups directly inside this group"),
+        managers: z.object({ users: z.array(person), groups: z.array(counted), effective: z.array(person) }),
+        members: z.object({
+          all: z.number().int().describe("Effective people"),
+          direct: z.number().int().describe("Direct people"),
+          first: z.array(member).describe("The first people of the chosen kind by display name, then handle"),
+        }),
+        pending,
+        access: z
+          .union([
+            z.object({ grants: z.number(), apps: z.array(z.object({ id: z.string(), manages: z.boolean() })) }),
+            z.null(),
+            z.literal("unavailable"),
+          ])
+          .optional()
+          .describe("Administrators only: the grants deleting the group removes; null when there are none"),
+      }),
+    ),
+    v("param", params),
+    v("query", z.object({ direct: z.enum(["true", "false"]).default("false") })),
+    async (c) =>
+      respond(c, await groupService.overview(actorOf(c), c.req.valid("param").id, { direct: c.req.valid("query").direct === "true" })),
   )
   .get(
     "/:id/members",
