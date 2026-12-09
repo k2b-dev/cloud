@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { s3Encode, s3Query, signS3 } from "./s3-request";
+import { s3Encode, s3Query, s3Request, signS3 } from "./s3-request";
 
 // The published examples of AWS Signature Version 4 for S3 (\"Examples: Signature Calculations\").
 const example = {
@@ -48,4 +48,41 @@ test("signs the AWS bucket examples, including the listing query", () => {
   expect(signature(signS3({ ...example, method: "GET", path: "/", query: s3Query({ lifecycle: "" }), headers }))).toBe(
     "fea454ca298b7da1c68078a5d1bdbfbbe0d65c699e0f91ac7a200a0136783543",
   );
+});
+
+test("sends each header value exactly as it signs it, with inner whitespace collapsed", async () => {
+  const headers = { "x-amz-content-sha256": empty, "x-amz-date": "20130524T000000Z" };
+  const plain = signS3({
+    ...example,
+    method: "PUT",
+    path: "/a",
+    query: "",
+    headers: { ...headers, "content-type": "text/plain; charset=utf-8" },
+  });
+  expect(
+    signS3({ ...example, method: "PUT", path: "/a", query: "", headers: { ...headers, "content-type": " text/plain;  charset=utf-8 " } }),
+  ).toBe(plain);
+  let received: string | null = null;
+  using server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      received = request.headers.get("content-type");
+      return new Response(null);
+    },
+  });
+  const connection = {
+    endpoint: server.url.origin,
+    bucket: "cloud-test",
+    region: "us-east-1",
+    access_key_id: "key",
+    secret_access_key: "secret",
+  };
+  await s3Request(connection, {
+    method: "PUT",
+    key: "a",
+    body: new TextEncoder().encode("x"),
+    headers: { "content-type": "text/plain;  charset=utf-8" },
+    signal: AbortSignal.timeout(5_000),
+  });
+  expect(received as string | null).toBe("text/plain; charset=utf-8");
 });

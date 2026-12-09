@@ -70,25 +70,36 @@ const singleRequestOutcome = (error: unknown): ObjectWriteOutcome =>
 const CANCEL_WAIT_MS = 5_000;
 
 type Part = { bytes: S3Bytes; ended: boolean };
-/** Read up to one part into one buffer of `partBytes`, so memory holds that buffer and one source chunk. */
-const partReader = (source: ReadableStream<Uint8Array>, partBytes: number, maxBytes: number) => {
+/**
+ * Read up to one part. The first part collects its chunks and joins them at their exact size, so a small write holds
+ * only its own bytes; later parts fill one buffer of `partBytes`. Memory holds at most two parts and one source chunk.
+ */
+export const partReader = (source: ReadableStream<Uint8Array>, partBytes: number, maxBytes: number) => {
   const reader = source.getReader();
   let carry: Uint8Array | undefined;
   let total = 0;
+  let parts = 0;
   const read = async (signal: AbortSignal): Promise<Part> => {
+    const first = parts++ === 0;
+    const chunks: Uint8Array[] = [];
     let buffer: S3Bytes | undefined;
     let size = 0;
+    const bytes = (): S3Bytes =>
+      first ? new Uint8Array(Bun.concatArrayBuffers(chunks)) : buffer ? buffer.subarray(0, size) : new Uint8Array();
     for (;;) {
       if (carry) {
         const take = Math.min(carry.byteLength, partBytes - size);
-        buffer ??= new Uint8Array(partBytes);
-        buffer.set(carry.subarray(0, take), size);
+        if (first) chunks.push(carry.subarray(0, take));
+        else {
+          buffer ??= new Uint8Array(partBytes);
+          buffer.set(carry.subarray(0, take), size);
+        }
         size += take;
         carry = take < carry.byteLength ? carry.subarray(take) : undefined;
       }
-      if (size === partBytes) return { bytes: buffer!, ended: false };
+      if (size === partBytes) return { bytes: bytes(), ended: false };
       const next = await awaitNetworkOperation(reader.read(), signal);
-      if (next.done) return { bytes: buffer ? buffer.subarray(0, size) : new Uint8Array(), ended: true };
+      if (next.done) return { bytes: bytes(), ended: true };
       total += next.value.byteLength;
       assertWriteSize(total, maxBytes);
       carry = next.value;
@@ -105,7 +116,9 @@ const partReader = (source: ReadableStream<Uint8Array>, partBytes: number, maxBy
         .cancel(reason)
         .catch(() => {})
         .then(() => reader.releaseLock());
-      await Promise.race([cancelled, Bun.sleep(CANCEL_WAIT_MS)]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([cancelled, new Promise<void>((resolve) => (timer = setTimeout(resolve, CANCEL_WAIT_MS)))]);
+      clearTimeout(timer);
     },
     release() {
       reader.releaseLock();
