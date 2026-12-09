@@ -134,11 +134,16 @@ test("from 768 px the bar wraps between whole statements; “+ Filter” and “
         expect(add.y > last.y + 1 || add.x > last.x).toBe(true);
         // each further line is 34 px: 28 for the control, 6 between
         const lines = rows.size;
-        // set beside its StatusRow above a table, the statements leave their line to the table head and the status
-        // row above them keeps its own (`data-pair="set"`)
+        // The table's columns need 820 px: from 1024 px it stands as a table, at 768 px (a pane of 766 px) as its rows
+        // (#6117), which have no column head
+        const rowsForm = await page.locator(".k2-table-phone").isVisible();
+        expect(rowsForm).toBe(width === 768);
+        // set beside its StatusRow above a table, the statements leave their line to the table head; above the rows,
+        // which have none, they keep the block's closing line, as in a narrow pane; the status row above them keeps
+        // its own (`data-pair="set"`)
         // in a row of its own the bar has as much room above its first control as at its start (the edge), 6 px below
-        expect(Math.round(bar.height)).toBe(textEdge.wide + heights.controlSmall + 6 + (lines - 1) * 34);
-        expect(await page.locator(".k2-fbar").evaluate((node) => getComputedStyle(node).borderBottomWidth)).toBe("0px");
+        expect(Math.round(bar.height)).toBe(textEdge.wide + heights.controlSmall + 6 + (lines - 1) * 34 + (rowsForm ? 1 : 0));
+        expect(await page.locator(".k2-fbar").evaluate((node) => getComputedStyle(node).borderBottomWidth)).toBe(rowsForm ? "1px" : "0px");
         expect(
           await page
             .locator('[data-slot="status"][data-pair="set"] > [data-status-row]')
