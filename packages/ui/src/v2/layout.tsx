@@ -28,7 +28,16 @@ import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { ActionButton, ButtonPart, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
+import {
+  type Column,
+  ColumnsContext,
+  type DetailEmpty,
+  type HostedSplit,
+  InnerContext,
+  type Rail,
+  RailContext,
+  type RailLook,
+} from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
@@ -648,14 +657,6 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
-/**
- * A split in a column tells the column what it renders: its box, and whether its rule's `<style>` stands before it. The
- * column then knows, on the server and in the browser alike, whether the split is all it holds (`data-split-only`). A
- * structural selector cannot ask it: the island build turns `:first-child`, `:last-child` and `+` into `:has()` and
- * `:nth-child(… of …)`, which restyle the whole page on every change (shell-restyle.browser.test).
- */
-type HostedSplit = { box: unknown; styled: Accessor<boolean> };
-const SplitHostContext = createContext<(split: HostedSplit) => void>();
 /** What a list of resolved children holds that renders something (`Show` and `{open && …}` leave the rest). */
 const rendered = (item: unknown) => item !== undefined && item !== null && typeof item !== "boolean" && item !== "";
 /** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
@@ -841,15 +842,13 @@ export const Pane = (incoming: PaneProps) => {
   // what a split inside this column needs beside each other (see `InnerContext`); the column needs the larger of that
   // and its own minimum, and says so to the split it stands in or to the workspace, at any depth
   const [inner, setInner] = createSignal<readonly Accessor<number>[]>([]);
+  // the split that stands in this column's content, at any depth; `splitOnly` below asks whether it is all the column
+  // holds, by its box, so a split that has gone (`Show`) no longer counts
+  const [hosted, hostSplit] = createSignal<HostedSplit>();
   const registerInner = (need: Accessor<number>) => {
     setInner((list) => [...list, need]);
     onCleanup(() => setInner((list) => list.filter((other) => other !== need)));
-  };
-  // the split that stands in this column's content, at any depth; `splitOnly` below asks whether it is all the column holds
-  const [hosted, setHosted] = createSignal<HostedSplit>();
-  const hostSplit = (split: HostedSplit) => {
-    setHosted(() => split);
-    onCleanup(() => setHosted((current) => (current === split ? undefined : current)));
+    return hostSplit;
   };
   // a fixed column needs its one width; one that can be dragged, its minimum
   const own = () => (props.width === undefined ? flexibleMin : draggable(props.width) ? props.width.min : columnPx(props.width));
@@ -915,9 +914,7 @@ export const Pane = (incoming: PaneProps) => {
   const content = resolveChildren(() => (
     <ColumnsContext.Provider value={undefined}>
       <PaneFloatContext.Provider value={float}>
-        <InnerContext.Provider value={registerInner}>
-          <SplitHostContext.Provider value={hostSplit}>{props.children}</SplitHostContext.Provider>
-        </InnerContext.Provider>
+        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
       </PaneFloatContext.Provider>
     </ColumnsContext.Provider>
   ));
@@ -1168,16 +1165,17 @@ Pane.Split = (props: {
   // with the lines between them; a context column that gives way needs nothing
   // A context column that gives way asks nothing beyond its column's own minimum; a detail counts nothing either (the
   // workspace's declared `detail` holds its room, open or closed, so the sidebar does not jump when it opens).
-  if (!columns)
-    useContext(InnerContext)?.(() => {
-      if (contextual()) return 0;
-      const beside = entries().filter((entry) => !entry.detail);
-      return beside.reduce((sum, entry) => sum + entry.need, 0) + Math.max(0, beside.length - 1);
-    });
+  const host = columns
+    ? undefined
+    : useContext(InnerContext)?.(() => {
+        if (contextual()) return 0;
+        const beside = entries().filter((entry) => !entry.detail);
+        return beside.reduce((sum, entry) => sum + entry.need, 0) + Math.max(0, beside.length - 1);
+      });
   return (
     <SplitContext.Provider value={register}>
       <ContextualContext.Provider value={contextual}>
-        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()}>
+        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()} host={host}>
           {props.children}
         </SplitBody>
       </ContextualContext.Provider>
@@ -1196,11 +1194,13 @@ const SplitBody = (props: {
   empty: DetailEmpty | undefined;
   /** One main column and one context column after it (see `Pane side`). */
   contextual: boolean;
+  /** Where the split tells the column it stands in what it renders (`InnerContext`); none at the top of a workspace. */
+  host?: (split: HostedSplit) => unknown;
   children: JSX.Element;
 }) => {
   const resolved = resolveChildren(() => props.children);
   // a pane hidden by `Show` or `{open && <Pane …/>}` stays in the list as what renders nothing: it gets no seam
-  const panes = () => resolved.toArray().filter((pane) => pane !== undefined && pane !== null && typeof pane !== "boolean" && pane !== "");
+  const panes = () => resolved.toArray().filter(rendered);
   const entryOf = (index: number) => {
     const pane = panes()[index];
     if (pane === undefined) return undefined;
@@ -1360,7 +1360,7 @@ const SplitBody = (props: {
       </Show>
     </div>
   );
-  useContext(SplitHostContext)?.({ box, styled: () => rule() !== undefined });
+  props.host?.({ box, styled: rule });
   return (
     <>
       {style}
