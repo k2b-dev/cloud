@@ -49,7 +49,11 @@ const budgets = [
   // Measured 2026-12-09 on the test VM after the UnsavedBar's cut reason opens whole in a popover (its first popover:
   // the popover primitive comes with it; a lazy part does not help, as the shared overlays module holds it):
   // 3,444,650 B (main 7caf076e1a before it: 3,442,056 B, +2,594 B); three more KiB, 1,110 B headroom.
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3365 },
+  // Measured 2026-12-09 on the test VM (Bun 1.4.4) after a Project's chats and the Code list draw only the rows in view
+  // (#6158): 3,456,160 B (main 32962dcd36 before it: 3,444,675 B, +11,485 B: `VirtualList` with its paging end, the
+  // list's first in the island; Code's `VirtualTableBody` was in it already). Both lists render on the server, so a lazy
+  // part would lose their first picture (#4419). Twelve more KiB, 1,888 B headroom; the coordinator's decision on #6158.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3377 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
