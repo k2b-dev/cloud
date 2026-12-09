@@ -66,7 +66,7 @@ Use unique row keys. If a response repeats a key, the first row wins; developmen
 
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
-- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A width that a grip or a kept width gave a column does not count, and a large table (`select`, `sticky`) keeps scrolling sideways.
+- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A width that a grip or a kept width gave a column does not count, so dragging a grip never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
 
 `Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
 
