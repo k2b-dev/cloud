@@ -1910,7 +1910,10 @@ describe("Assistant on v2", () => {
         const loading = table.locator("tr.cp-loading");
         await loading.first().waitFor();
         const heights = await table.evaluate((element) => ({
-          code: element.querySelector("tr[data-virtual-index]:not(.cp-grp)")!.getBoundingClientRect().height,
+          // a Code of two lines; on the phone a long name wraps and its row grows, the loading rows keep two lines
+          code: Math.min(
+            ...[...element.querySelectorAll("tr[data-virtual-index]:not(.cp-grp)")].map((row) => row.getBoundingClientRect().height),
+          ),
           loading: [...element.querySelectorAll("tr.cp-loading")].map((row) => row.getBoundingClientRect().height),
         }));
         // the last of them is the table's last row, without the line under it, as a last Code row would be
