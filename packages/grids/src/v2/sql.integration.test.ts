@@ -199,7 +199,7 @@ describe("Grids v2 SQL console", () => {
     expect(kept.length).toBe(RUNS_KEPT);
     expect(kept[0]?.sql).toBe(`SELECT ${RUNS_KEPT + 1} AS n`);
     const [stored] = await sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM grids.v2_sql_runs WHERE base_id = ${id}::uuid AND owner = ${`account:${ben.user.id}`}`;
+      SELECT count(*)::int AS n FROM grids.sql_runs WHERE base_id = ${id}::uuid AND owner = ${`account:${ben.user.id}`}`;
     expect(stored?.n).toBe(RUNS_KEPT);
   });
 
@@ -263,7 +263,7 @@ describe("Grids v2 SQL console", () => {
     expect(must(await runSql(id, long, ben.caller))).toMatchObject({ outcome: "error", problem: { code: "too_long" } });
     expect(must(await listRuns(id, ben.caller)).items).toEqual([]);
     await expect(
-      sql`INSERT INTO grids.v2_sql_runs (base_id, owner, sql, summary) VALUES (${id}::uuid, 'account:x', ${long}, '{}'::jsonb)`.execute(),
+      sql`INSERT INTO grids.sql_runs (base_id, owner, sql, summary) VALUES (${id}::uuid, 'account:x', ${long}, '{}'::jsonb)`.execute(),
     ).rejects.toThrow();
   });
 

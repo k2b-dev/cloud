@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { expect, setSystemTime, test } from "bun:test";
+import { expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,8 +13,11 @@ import { CODE_CHECK_LIMITS, CodeDatabaseRequestSchema, CodeRouteResponseSchema, 
 import { CodeHttpRequestSchema } from "../../packages/cloud/src/contracts";
 import type { CapabilityDefinitions, CapabilityManifest } from "../../packages/cloud/src/contracts/capabilities";
 import { acceptanceChecker } from "../../packages/core/src/code/acceptance.test-fixture";
+import { CHECKER_TEST_TIMEOUT } from "../fixtures/checker-isolate";
 import { packageIds } from "../workspace";
 import { declarationOf } from "./capability-presentation";
+
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 const workspaceRoot = resolve(import.meta.dir, "../..");
 const manifests: CapabilityManifest[] = [];
@@ -183,9 +186,9 @@ test("the documented Gustav export compiles and runs against the built-in catalo
   expect(await output.promise).toContain("name\r\nExample\r\n");
   expect(calls).toEqual([
     {
-      name: "grids.v2.records.list",
+      name: "grids.records.list",
       input: { table: "orders", limit: 50 },
-      options: { target: { type: "grids.v2_base", id: "00000000-0000-4000-8000-0000000000b1" }, refs: {} },
+      options: { target: { type: "grids.base", id: "00000000-0000-4000-8000-0000000000b1" }, refs: {} },
     },
   ]);
   expect(chunks).toEqual(["csv"]);
@@ -198,11 +201,11 @@ test("built-in SDK paths use camelCase and the Files export while preserving cap
   expect(loaded.files.id).toBe("filesv2");
   expect(loaded.filesv2).toBeUndefined();
   expect(typeof loaded.spaces.space("Space001").task.setCompleted).toBe("function");
-  expect(typeof loaded.grids.v2Base("00000000-0000-4000-8000-0000000000b1").v2.records.list).toBe("function");
+  expect(typeof loaded.grids.base("00000000-0000-4000-8000-0000000000b1").records.list).toBe("function");
   expect(typeof loaded.mail.mailbox("Mail001").mailingList.subscription.get).toBe("function");
   for (const [capability, methodPath] of [
     ["spaces.task.set-completed", ["task", "setCompleted"]],
-    ["grids.v2.record.next-number", ["v2", "record", "nextNumber"]],
+    ["grids.record.next-number", ["record", "nextNumber"]],
     ["pulse.base.saved_query.list", ["savedQuery", "list"]],
     ["pulse.base.sql.run", ["sql", "run"]],
   ] as const)

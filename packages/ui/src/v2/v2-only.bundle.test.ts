@@ -205,6 +205,12 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // `Pane.Split = …` at the module's top, which kept the column and its split in every island that loads layout.tsx;
 // rule `v2-pure-parts`), so this island, which draws no `Pane`, loads neither (#6070). Measured 09.12.2026 on main
 // d7fb0c8601: 82 200 bytes, with it 67 897 (14 303 fewer); the budget drops by that, the reserve stays.
+// An empty detail place can give its width to the list (`Workspace detailEmpty.widen`), whose rows then stand on one
+// line; the island loads only the column's context for it, since #6070 no longer the split. Measured 09.12.2026 on main
+// 875285e978: 67 897 bytes, with it 67 920 (23 more); the reserve stays.
+// A menu at a field's end (a search's filter) keeps that field open while it is open (`data-held`, #6134): the menu marks
+// the field it stands in, so a head's search on the phone no longer folds and takes the menu's sheet with it. Measured
+// 09.12.2026 on main 3e519a9b4a: 67 920 bytes, with it 67 978 (58 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -233,7 +239,9 @@ const leanBudget =
   227 +
   151 +
   86 -
-  14_303;
+  14_303 +
+  23 +
+  58;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -392,11 +400,12 @@ for (const bound of [false, true])
 // opens, and the renderers of PDFs and text in a further one when such a file shows. Both measures hold, so neither the
 // shell nor the frame grows unnoticed; a v1 module in the frame other than the listed helpers fails too.
 const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n`;
-// Measured 09.12.2026 (Bun 1.4.4, minified) on feat/ui-v2-lightbox: the shell 9 845 bytes (with `Failed` for a frame that
-// cannot load), the frame 54 223 (with `Menu` and `Button`, which an island with a head has already); plus a tenth.
-const lightboxShellBudget = Math.ceil(9_845 * 1.1);
-const lightboxFrameBudget = Math.ceil(54_223 * 1.1);
-/** The v1 modules the frame may load: helpers only, never a component of v1. */
+// Measured 09.12.2026 (Bun 1.4.4, minified) on feat/ui-v2-lightbox: the shell 14 735 bytes, the frame 51 513 (with `Menu`
+// and `Button`, which an island with a head has already); plus a tenth. The shell carries the v2 `Button` of its notice
+// for a frame that cannot load, as that notice has to work without the frame's chunk.
+const lightboxShellBudget = Math.ceil(14_735 * 1.1);
+const lightboxFrameBudget = Math.ceil(51_513 * 1.1);
+/** The v1 modules the shell and the frame may load: helpers, and of a module with components only a helper. */
 const frameHelpers = [
   "content/file-view-preview.ts",
   "content/lightbox-messages.ts",
@@ -414,8 +423,10 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
   expect(shell["v2/lightbox-frame.tsx"]).toBeUndefined();
   expect(sum(shell)).toBeLessThanOrEqual(lightboxShellBudget);
   expect(sum(frame)).toBeLessThanOrEqual(lightboxFrameBudget);
-  const outside = Object.keys(frame).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
-  expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);
+  for (const modules of [shell, frame]) {
+    const outside = Object.keys(modules).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
+    expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);
+  }
   for (const renderer of ["content/FileView.tsx", "content/PdfViewer.tsx", "content/VideoPlayer.tsx", "v2/lightbox-pdf.tsx"])
     expect(frame[renderer], renderer).toBeUndefined();
 }, 60_000);

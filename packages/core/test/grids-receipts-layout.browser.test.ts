@@ -38,7 +38,7 @@ beforeAll(async () => {
   const { receiptSource } = z.object({ receiptSource: z.function({ input: [z.string()], output: z.string() }) }).parse(sourceModule);
   const generated = generateCodeSdk([provider.manifest], {
     mode: "resource",
-    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+    owner: { kind: "resource", ref: { type: "grids.base", id: "11111111-1111-4111-8111-111111111111" } },
   });
   for (const locale of ["de", "en"]) {
     let current = record;

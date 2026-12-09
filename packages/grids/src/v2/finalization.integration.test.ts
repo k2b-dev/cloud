@@ -83,7 +83,7 @@ const entries: Table = {
   },
 };
 const values = { title: "Eintrag", amount: 3, items: [{ units: 3 }] };
-const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+const router = new Hono().route("/api/grids/bases", v2BasesApi);
 
 describe("Grids v2 finalisation at the service and HTTP boundary", () => {
   const manager = person("Mia");
@@ -162,7 +162,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     return made.id;
   };
   const call = (baseId: string, method: string, path: string, body?: unknown, credential = token) =>
-    router.request(`/api/grids/v2/bases/${baseId}/tables/entries/records${path}`, {
+    router.request(`/api/grids/bases/${baseId}/tables/entries/records${path}`, {
       method,
       headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -470,7 +470,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect((await call(id, "GET", "/next-number")).status).toBe(200);
     expect((await call(id, "PATCH", path, { revision: 0, values: {}, options: { expectNumber: "N-0001" } })).status).toBe(400);
     expect((await call(id, "PATCH", path, { revision: 0, values: {}, options: { finalize: true } }, readToken)).status).toBe(403);
-    const uploaded = await router.request(`/api/grids/v2/bases/${id}/tables/entries/files?field=document&name=one.pdf`, {
+    const uploaded = await router.request(`/api/grids/bases/${id}/tables/entries/files?field=document&name=one.pdf`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/pdf", "x-forwarded-for": uniqueCallerAddress() },
       body: "one",
@@ -523,7 +523,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
       WHERE app_id = 'grids' AND kind = 'event' AND payload->'place'->>'id' = ${id} ORDER BY seq`;
     expect(await deliverChanges(id)).toBe(2);
     const first = await events();
-    expect(first.map((event) => event.type)).toEqual(["grids.v2_record.saved", "grids.v2_record.saved", "grids.v2_record.finalized"]);
+    expect(first.map((event) => event.type)).toEqual(["grids.record.saved", "grids.record.saved", "grids.record.finalized"]);
     expect(first[1]!.data.change).toBe(first[2]!.data.change);
     expect(new Set(first.map((event) => event.id)).size).toBe(3);
     const engine = must(await openEngine(id));

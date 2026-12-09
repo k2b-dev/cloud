@@ -450,6 +450,12 @@ export type ListProps = {
    */
   flush?: boolean;
   /**
+   * Every line of the rows stays on one line, cut with "…" at its end, as in a `VirtualList`: the title too, which
+   * otherwise wraps in a row of one or two lines. Rows of a kind then keep one height, such as a long list of file
+   * names or subjects. The full text still names the row; a link in a cut line keeps its whole focus ring.
+   */
+  cut?: boolean;
+  /**
    * The keyboard walks the rows, such as a picker of categories; each `Row` then needs its `value`. The list is one
    * stop of the Tab key (the row last focused, else the first chosen, else the first): ↑ and ↓ move one row, Home and
    * End to the first and the last, Enter acts on the row (`onAction`, else what the row opens: `href` or `onOpen`). The
@@ -629,6 +635,7 @@ export const List = (props: ListProps) => {
       data-k2-owner={props.color ? "" : undefined}
       data-tree-lines={props.treeLines ? "" : undefined}
       data-flush={props.flush ? "" : undefined}
+      data-cut={props.cut ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
       role={walks ? (props.onExpandedChange ? "tree" : "listbox") : "list"}
       aria-multiselectable={walks && props.selection?.multiple ? "true" : undefined}
@@ -3552,7 +3559,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               class="k2-virtual-end"
                               role="presentation"
                               data-virtual-index={phonePositions().get(item)}
-                              style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
+                              style={{ "min-height": `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
                               <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
@@ -3663,7 +3670,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       class="k2-virtual-end"
                       role="listitem"
                       data-virtual-index={phoneItems().length}
-                      style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
+                      style={{ "min-height": `${phoneWindow.size(phoneItems().length)}px` }}
                     >
                       <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />

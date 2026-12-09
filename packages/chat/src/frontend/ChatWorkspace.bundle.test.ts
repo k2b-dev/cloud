@@ -92,6 +92,12 @@ const STATIC_BUDGET = 1280 * 1024;
 // column learns from the split what it renders (`data-split-only`, #6070). Measured 09.12.2026 (Bun 1.4.4) on the test
 // VM on main d7fb0c8601, the page 1,700,423 and the panel 1,696,468 bytes; with the change 1,700,719 and 1,696,764
 // (+296 each). The budget takes that share.
+// An empty detail place can give its width to the list before it, whose rows then stand on one line (`Workspace
+// detailEmpty.widen`): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 875285e978, the page 1,700,719 and the
+// panel 1,696,764 bytes; with the change 1,700,861 and 1,696,906 (+142 each). The budget takes that share.
+// A menu at a field's end (a search's filter) keeps that field open while it is open (`data-held`, #6134), and the head's
+// search no longer watches for it: measured 09.12.2026 (Bun 1.4.4) on the test VM on main 3e519a9b4a, the page 1,701,058
+// and the panel 1,697,103 bytes; with the change 1,701,114 (+56) and 1,696,882 (-221). The budget takes the page's share.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -112,7 +118,9 @@ const V2_STATIC_BUDGET =
   209 +
   497 +
   377 +
-  296;
+  296 +
+  142 +
+  56;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

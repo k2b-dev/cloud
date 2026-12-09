@@ -59,16 +59,16 @@ describe("Grids v2 record capabilities", () => {
     idempotencyKey: testUuid(),
     origin: "app",
     signal: new AbortController().signal,
-    target: { type: "grids.v2_base", id: baseId },
+    target: { type: "grids.base", id: baseId },
   });
   const caller = (user: User) => ({ actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: user.id } });
 
-  const list = v2RecordQueries["v2.records.list"];
-  const read = v2RecordQueries["v2.record.read"];
-  const nextNumber = v2RecordQueries["v2.record.next-number"];
-  const create = v2RecordActions["v2.record.create"];
-  const update = v2RecordActions["v2.record.update"];
-  const finalize = v2RecordActions["v2.record.finalize"];
+  const list = v2RecordQueries["records.list"];
+  const read = v2RecordQueries["record.read"];
+  const nextNumber = v2RecordQueries["record.next-number"];
+  const create = v2RecordActions["record.create"];
+  const update = v2RecordActions["record.update"];
+  const finalize = v2RecordActions["record.finalize"];
   const code = (result: { ok: boolean; error?: { code: string } }) => (result.ok ? "OK" : result.error?.code);
 
   beforeAll(async () => {
@@ -108,10 +108,10 @@ describe("Grids v2 record capabilities", () => {
       { expectVersion: 1, backupName: "code_fixture" },
     );
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
-      VALUES(${`code:grids.v2_base:${baseId}`},'code','code-7k2q9m4xwt','Code permissions') RETURNING id`;
+      VALUES(${`code:grids.base:${baseId}`},'code','code-7k2q9m4xwt','Code permissions') RETURNING id`;
     const serviceAccount = ServiceAccountSchema.parse({
       id: account!.id,
-      name: `code:grids.v2_base:${baseId}`,
+      name: `code:grids.base:${baseId}`,
       kind: "code",
       status: "active",
       delegatedUserId: null,
@@ -151,7 +151,7 @@ describe("Grids v2 record capabilities", () => {
       expect(await deliverChanges(baseId)).toBe(1);
       const saved = () => sql<{ payload: { data: { record: number; revision: number } } }[]>`
         SELECT payload FROM events.outbox WHERE app_id='grids' AND kind='event'
-          AND payload->>'type'='grids.v2_record.saved' AND payload->'place'->>'id'=${baseId} ORDER BY seq`;
+          AND payload->>'type'='grids.record.saved' AND payload->'place'->>'id'=${baseId} ORDER BY seq`;
       let runs = 0;
       // Model the subscriber's write for each saved event; a second delivery must have no work to trigger.
       for (const { payload } of await saved()) {

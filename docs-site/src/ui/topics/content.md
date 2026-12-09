@@ -89,6 +89,8 @@ import { Lightbox } from "@k2b/ui/v2";
 <Lightbox items={files} index={index()} onIndexChange={setIndex} onClose={close} renderers={lightboxRenderers} />;
 ```
 
+`renderers` is a choice every caller makes: `null` on a page with `v2.css` alone. `actions` returns v2 `Button`s with `variant="ghost"`, the look of the other commands in the pill; a file's own `actions` stand there with their words, and on the phone behind "…".
+
 <Props of="Lightbox" />
 
 ### Canvas

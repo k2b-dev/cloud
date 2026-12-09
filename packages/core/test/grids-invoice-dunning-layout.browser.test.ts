@@ -25,7 +25,7 @@ beforeAll(async () => {
     .parse(await import(new URL("../../grids/src/v2/templates/invoice-source.ts", import.meta.url).href));
   const generated = generateCodeSdk([provider.manifest], {
     mode: "resource",
-    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+    owner: { kind: "resource", ref: { type: "grids.base", id: "11111111-1111-4111-8111-111111111111" } },
   });
   for (const locale of ["de", "en"]) {
     const sdkUrl = moduleUrl(`${generated.runtime}\n// Dunning ${locale}`);
@@ -38,7 +38,7 @@ beforeAll(async () => {
     runtime.__codeSdk.bind({
       async call(operation, input) {
         calls.push(input);
-        expect(operation).toBe("grids.v2.records.list");
+        expect(operation).toBe("grids.records.list");
         if (mode === "failure") throw new Error("Internal detail must stay private");
         const {
           call: { input: query },

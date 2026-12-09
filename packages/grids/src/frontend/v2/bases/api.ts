@@ -5,7 +5,7 @@ import type { BaseColor, V2Base } from "../../../v2/bases";
 import type { HoldInput } from "../../../v2/retention-contracts";
 import type { AVAILABLE_TEMPLATE_IDS } from "../../../v2/templates/summaries";
 
-/** A base as its pages show it: what `GET /api/grids/v2/bases/:id` answers. */
+/** A base as its pages show it: what `GET /api/grids/bases/:id` answers. */
 export type BaseView = V2Base;
 
 /** A base in the switcher: its id, its name and, once listed, its sign (icon and colour name). */
@@ -17,7 +17,7 @@ export type BaseLevel = V2Base["permission"];
 /** The words a failed call says: a missing Manage apart, any other failure alike. */
 export type FailureWords = { failed: string; needsManage: string };
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 
 const failure = (response: { status: number }, words: FailureWords) =>
   new Error(response.status === 403 ? words.needsManage : words.failed);

@@ -392,6 +392,38 @@ test("a workspace draws the empty detail's place only while no detail is open, a
   expect(page(false)).toContain("data-detail-empty");
 });
 
+// `detailEmpty widen`: while no detail is open, the server already gives its place to the column before it (the split
+// says so, no empty place stands), so the first picture is the wide list; an open detail brings the plain split back.
+test("a workspace whose empty detail widens marks its split only while no detail is open, also on the server", () => {
+  const page = (open: boolean) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        detail: true,
+        detailEmpty: { widen: true },
+        get children() {
+          return createComponent(Pane.Split, {
+            get children() {
+              return [
+                createComponent(Pane, {
+                  label: "Liste",
+                  width: { min: 320, default: 432 },
+                  children: createComponent(Text, { children: "Eintrag" }),
+                }),
+                open
+                  ? createComponent(Pane, { label: "Nachricht", detail: true, children: createComponent(Text, { children: "Text" }) })
+                  : undefined,
+              ];
+            },
+          });
+        },
+      }),
+    );
+  expect(page(false)).toMatch(/class="k2-split"[^>]*data-widen=""/);
+  expect(page(false)).not.toContain("data-detail-empty");
+  expect(page(true)).not.toContain("data-widen");
+  expect(page(true)).not.toContain("data-detail-empty");
+});
+
 // HTML drops one newline at the start of a textarea's text: the server sends one more, so leading blank lines stay.
 // A first start in the middle of the page (W2/W4): the server's markup already places it, so nothing moves when the
 // page hydrates. Both are CSS alone, set by the attributes and the one inline value the server sends.

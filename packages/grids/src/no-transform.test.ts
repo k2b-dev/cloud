@@ -6,7 +6,7 @@ const { default: api } = await import("./api/index");
 const { v2PageRoutes: pages } = await import("./frontend/v2/index");
 
 describe("compression boundaries", () => {
-  for (const path of ["/v2/bases", "/v2/transfers", "/v2/trash/bases", "/bases", "/gql"]) {
+  for (const path of ["/bases", "/transfers", "/trash/bases", "/gql"]) {
     test(`api/index ${path} opts out`, async () => {
       const response = await api.request(path);
       expect(response.status).toBeLessThan(500);

@@ -1016,7 +1016,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     const picker = () => (
       <PrincipalPicker
         label={labelOf(cell.field)}
-        target={{ type: "grids.v2_base", id: props.base.id }}
+        target={{ type: "grids.base", id: props.base.id }}
         single={!cell.field.multiple}
         value={picked()}
         allowAuthenticated={false}

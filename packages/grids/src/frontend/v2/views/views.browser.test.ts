@@ -183,7 +183,7 @@ describe("a real table's views", () => {
     try {
       // the records API, as the base answers: the same parts for any query
       const answer = { rows: PART_ROWS, total: 642, matching: PART_ROWS.length, groups: [], titles: {}, people: {} };
-      await tab.route("**/api/grids/v2/bases/**", (route) => route.fulfill({ json: answer }));
+      await tab.route("**/api/grids/bases/**", (route) => route.fulfill({ json: answer }));
       const search = () => new URLSearchParams(new URL(tab.url()).search);
       await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
       // the address that named only the view now holds its state
@@ -212,14 +212,14 @@ describe("a real table's views", () => {
     try {
       const asked: unknown[] = [];
       const answer = { rows: PART_ROWS, total: 642, matching: PART_ROWS.length, groups: [], titles: {}, people: {} };
-      await tab.route("**/api/grids/v2/bases/**", (route) => {
+      await tab.route("**/api/grids/bases/**", (route) => {
         asked.push(route.request().postDataJSON());
         return route.fulfill({ json: answer });
       });
       await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
       // the view's own filter, and no "Zurücksetzen": the address's `q` is no part of the state
       expect(await tab.getByText("Zurücksetzen").count()).toBe(0);
-      const read = tab.waitForRequest("**/api/grids/v2/bases/**");
+      const read = tab.waitForRequest("**/api/grids/bases/**");
       await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
       await read;
       await tab.waitForFunction(() => !new URLSearchParams(location.search).has("lagerort"));
@@ -243,7 +243,7 @@ describe("a real table's views", () => {
         release = resolve;
       });
       const answer = { rows: PART_ROWS.slice(0, 3), total: 642, matching: 642, groups: [], titles: {}, people: {} };
-      await tab.route("**/api/grids/v2/bases/**", async (route) => {
+      await tab.route("**/api/grids/bases/**", async (route) => {
         asked += 1;
         if (down) return route.fulfill({ status: 500, json: { message: "down" } });
         await held;
@@ -265,7 +265,7 @@ describe("a real table's views", () => {
       // again, once the base answers: the records of the state that shows, with their count
       down = false;
       const before = asked;
-      const retried = tab.waitForRequest("**/api/grids/v2/bases/**");
+      const retried = tab.waitForRequest("**/api/grids/bases/**");
       await failed.getByRole("button").click();
       await retried;
       // while it reads: placeholders in the failure's place, so there is no second retry to press, and one read runs

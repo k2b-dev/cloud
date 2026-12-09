@@ -14,7 +14,7 @@ import {
 
 /**
  * Records of Grids tables, through the records API at
- * `/api/grids/v2/bases/:id/tables/:table/records`. A base is named by its ID and a table by its name; every change
+ * `/api/grids/bases/:id/tables/:table/records`. A base is named by its ID and a table by its name; every change
  * names the revision it was made from, as the record page does.
  */
 
@@ -29,7 +29,7 @@ const record = arg.required({ valueLabel: "record", description: "Record ID" });
 const revision = flag.int({ required: true, min: 0, description: "Revision the change was made from (from show)" });
 
 const recordsPath = (baseId: string, tableName: string) =>
-  `/v2/bases/${encodeURIComponent(baseId)}/tables/${encodeURIComponent(tableName)}/records`;
+  `/bases/${encodeURIComponent(baseId)}/tables/${encodeURIComponent(tableName)}/records`;
 const recordPath = (baseId: string, tableName: string, id: string) => `${recordsPath(baseId, tableName)}/${encodeURIComponent(id)}`;
 
 /** A cell for a text table: scalars as they are, lists and objects as compact JSON, cut to one readable line. */
@@ -52,8 +52,8 @@ const sortOf = (value: string | undefined) =>
       : { field: value, direction: "asc" };
 
 export const v2RecordCommands = [
-  command("v2 records ls", {
-    summary: "List records of a Grids v2 table",
+  command("records ls", {
+    summary: "List records of a Grids table",
     description:
       "One page of records, newest first unless --sort says otherwise. --json returns every field, the people named and the counts.",
     args: { base, table },
@@ -63,10 +63,7 @@ export const v2RecordCommands = [
       limit: flag.int({ default: 50, min: 1, max: 1000, description: "Records per page" }),
       offset: flag.int({ default: 0, min: 0, max: 100_000, description: "Records to skip" }),
     },
-    examples: [
-      "cld grids v2 records ls <base-id> rechnungen --sort -betrag --limit 20",
-      "cld grids v2 records ls <base-id> rechnungen --json",
-    ],
+    examples: ["cld grids records ls <base-id> rechnungen --sort -betrag --limit 20", "cld grids records ls <base-id> rechnungen --json"],
     async run({ ctx, args, flags }) {
       const query = { search: flags.search, sort: sortOf(flags.sort), limit: flags.limit, offset: flags.offset };
       const page = await readApi<V2RecordPage>(ctx, `${recordsPath(args.base, args.table)}/query`, jsonRequest("POST", query));
@@ -83,11 +80,11 @@ export const v2RecordCommands = [
       }
     },
   }),
-  command("v2 records show", {
-    summary: "Show a record of a Grids v2 table",
+  command("records show", {
+    summary: "Show a record of a Grids table",
     description: "Every field with its stored value, and the revision a change names.",
     args: { base, table, record },
-    examples: ["cld grids v2 records show <base-id> rechnungen 12 --json"],
+    examples: ["cld grids records show <base-id> rechnungen 12 --json"],
     async run({ ctx, args }) {
       const read = await readApi<V2Record>(ctx, recordPath(args.base, args.table, args.record));
       if (printCliStructured(ctx, read)) return;
@@ -95,14 +92,14 @@ export const v2RecordCommands = [
         ctx.print(`${key}: ${value !== null && typeof value === "object" ? JSON.stringify(value) : String(value)}`);
     },
   }),
-  command("v2 records create", {
-    summary: "Create a record in a Grids v2 table",
+  command("records create", {
+    summary: "Create a record in a Grids table",
     description: "Pass the values as a JSON object keyed by field name. The table's rules check them as on the record page.",
     args: { base, table },
     flags: { body: JSON_BODY_INPUT },
     examples: [
-      'cld grids v2 records create <base-id> rechnungen --body \'{"titel":"Werkstatt Mai","betrag":12000}\'',
-      "cld grids v2 records create <base-id> rechnungen --body-file record.json",
+      'cld grids records create <base-id> rechnungen --body \'{"titel":"Werkstatt Mai","betrag":12000}\'',
+      "cld grids records create <base-id> rechnungen --body-file record.json",
     ],
     async run({ ctx, args, flags }) {
       const values = await readValues(flags.body);
@@ -110,13 +107,13 @@ export const v2RecordCommands = [
       printJsonOrMessage(ctx, written, `Created record ${String(written.record.id)} (revision ${String(written.record.revision)}).`);
     },
   }),
-  command("v2 records update", {
-    summary: "Change fields of a record in a Grids v2 table",
+  command("records update", {
+    summary: "Change fields of a record in a Grids table",
     description:
       "Only the fields in the JSON object change. A record changed since --revision is refused; read it again with show and repeat the change.",
     args: { base, table, record },
     flags: { body: JSON_BODY_INPUT, revision },
-    examples: ["cld grids v2 records update <base-id> rechnungen 12 --revision 3 --body '{\"betrag\":12500}'"],
+    examples: ["cld grids records update <base-id> rechnungen 12 --revision 3 --body '{\"betrag\":12500}'"],
     async run({ ctx, args, flags }) {
       const values = await readValues(flags.body);
       const written = await readApi<V2Written>(
@@ -127,8 +124,8 @@ export const v2RecordCommands = [
       printJsonOrMessage(ctx, written, `Updated record ${args.record} (revision ${String(written.record.revision)}).`);
     },
   }),
-  command("v2 records finalize", {
-    summary: "Finalise a record of a Grids v2 table",
+  command("records finalize", {
+    summary: "Finalise a record of a Grids table",
     description:
       "Draws the table's next number and locks the record for good; a correction is then a reversal. --body changes fields in the same step. --expect-number refuses the step when the number drawn would differ (see next-number).",
     args: { base, table, record },
@@ -138,7 +135,7 @@ export const v2RecordCommands = [
       expectNumber: flag.string({ name: "expect-number", description: "Number the record must receive" }),
       yes: confirmFlag("Finalise this record and lock it for good"),
     },
-    examples: ["cld grids v2 records finalize <base-id> rechnungen 12 --revision 3 --expect-number R-0042 --yes"],
+    examples: ["cld grids records finalize <base-id> rechnungen 12 --revision 3 --expect-number R-0042 --yes"],
     async run({ ctx, args, flags }) {
       if (!flags.yes) throw new Error("Pass --yes to finalise the record and lock it for good.");
       const values = flags.body.provided ? await readValues(flags.body) : {};
@@ -151,8 +148,8 @@ export const v2RecordCommands = [
       printJsonOrMessage(ctx, written, `Finalised record ${args.record} (revision ${String(written.record.revision)}).`);
     },
   }),
-  command("v2 records next-number", {
-    summary: "Show the number a Grids v2 table's next finalising draws",
+  command("records next-number", {
+    summary: "Show the number a Grids table's next finalising draws",
     description: "A preview, not a reservation: someone else may finalise first. Pass it to finalize --expect-number. Needs Write.",
     args: { base, table },
     async run({ ctx, args }) {
@@ -160,8 +157,8 @@ export const v2RecordCommands = [
       printJsonOrMessage(ctx, next, next.number);
     },
   }),
-  command("v2 records history", {
-    summary: "Show the writes of a record of a Grids v2 table, newest first",
+  command("records history", {
+    summary: "Show the writes of a record of a Grids table, newest first",
     description: "One page of the record's history, also after it was deleted. --json returns each write's stored values before and after.",
     args: { base, table, record },
     flags: {

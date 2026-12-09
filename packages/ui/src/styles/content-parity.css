@@ -2217,18 +2217,28 @@
   writing-mode: vertical-rl;
 }
 
-/* The menu opens toward the day's start, so it can reach over the sticky hour
-   gutter; it stays above it. */
+/* The menu is a popover in the top layer: it opens toward the day's start over
+   the hour gutter, and no scrollport cuts it in a narrow Main (#1465). The
+   script places it beside its button and inside the window. */
 .k2b-ui .k2b-calendar-time-grid__overflow-menu {
-  position: absolute;
-  right: 2.25rem;
-  z-index: 90;
+  position: fixed;
+  inset: unset;
   width: 14rem;
+  /* room for its padding and border, inside the window's 0.5 rem margins */
+  max-width: calc(100vw - 3rem);
+  max-height: calc(100dvh - 3rem);
+  margin: 0;
+  overflow: auto;
   padding: 0.5rem;
+  color: var(--k2b-text);
   border: 1px solid var(--k2b-border);
   border-radius: var(--k2b-radius-surface);
   background: var(--k2b-surface-elevated);
   box-shadow: var(--k2b-shadow-float);
+}
+
+.k2b-ui .k2b-calendar-time-grid__overflow-menu:not(:popover-open) {
+  display: none;
 }
 
 .k2b-ui .k2b-calendar-time-grid__overflow-title {
@@ -2282,6 +2292,12 @@
 
 .k2b-ui :is(.k2b-calendar-days, .k2b-calendar-week)[data-dragging] {
   cursor: grabbing;
+}
+
+/* A move with Alt copies (#922): the pointer says so, and the entry keeps its place and look. */
+.k2b-ui :is(.k2b-calendar-days, .k2b-calendar-week, .k2b-calendar-month, .k2b-calendar-time-grid)[data-copying],
+.k2b-ui :is(.k2b-calendar-days, .k2b-calendar-week, .k2b-calendar-month, .k2b-calendar-time-grid)[data-copying] * {
+  cursor: copy;
 }
 
 .k2b-ui :is(.k2b-calendar-days, .k2b-calendar-week):is([data-dragging="draw"], [data-dragging="start"], [data-dragging="end"]) {
@@ -6252,13 +6268,12 @@
 }
 /* The pages scroll across the whole screen, on the veil; they start below the head and end above the pills. */
 .k2b-ui .k2b-lightbox__pdf {
+  --k2b-pdf-viewer-top: var(--k2b-lightbox-top);
+  --k2b-pdf-viewer-bottom: var(--k2b-lightbox-bottom);
   width: 100%;
   height: 100%;
   border-radius: 0;
   background: transparent;
-}
-.k2b-ui .k2b-lightbox__pdf .k2b-pdf-viewer__stack {
-  padding-block: var(--k2b-lightbox-top) var(--k2b-lightbox-bottom);
 }
 /* The player keeps its 16:9 frame between the pills, so its own controls stay free. */
 .k2b-ui .k2b-lightbox__video {
@@ -6962,7 +6977,8 @@
   width: max-content;
   min-width: 100%;
   box-sizing: border-box;
-  padding: 0.75rem 0.75rem 3.5rem;
+  /* a frame around the viewer, such as a Lightbox, keeps the first and the last page clear of its bars */
+  padding: var(--k2b-pdf-viewer-top, 0.75rem) 0.75rem var(--k2b-pdf-viewer-bottom, 3.5rem);
 }
 
 /* PdfThumbnails: small pages on a hairline, a strip (sm) or a grid to pick

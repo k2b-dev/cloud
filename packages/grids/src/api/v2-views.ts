@@ -50,14 +50,14 @@ const errors = {
 const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 
 /**
- * Saved views of a Grids v2 table and how the table shows its records, mounted at `/api/grids/v2/bases/:id/tables/:table`
+ * Saved views of a Grids v2 table and how the table shows its records, mounted at `/api/grids/bases/:id/tables/:table`
  * behind the bases router's switch. Reading needs Read, changing views Write, changing the display Manage.
  */
 const v2ViewsApi = new Hono<AuthContext>()
   .get(
     "/views",
     describeRoute({
-      tags: ["Grids v2:View"],
+      tags: ["Grids:View"],
       summary: "The table's views and how it shows its records",
       responses: { 200: jsonResponse(TableViewsSchema, "Views and display"), ...errors },
     }),
@@ -70,7 +70,7 @@ const v2ViewsApi = new Hono<AuthContext>()
   .post(
     "/views",
     describeRoute({
-      tags: ["Grids v2:View"],
+      tags: ["Grids:View"],
       summary: "Save a new view of the table (Write)",
       responses: { 200: jsonResponse(ViewSchema, "The new view"), ...errors },
     }),
@@ -84,7 +84,7 @@ const v2ViewsApi = new Hono<AuthContext>()
   .patch(
     "/views/:view",
     describeRoute({
-      tags: ["Grids v2:View"],
+      tags: ["Grids:View"],
       summary: "Change a view's name or settings (Write)",
       responses: { 200: jsonResponse(ViewSchema, "The view after the change"), ...errors },
     }),
@@ -108,7 +108,7 @@ const v2ViewsApi = new Hono<AuthContext>()
   .delete(
     "/views/:view",
     describeRoute({
-      tags: ["Grids v2:View"],
+      tags: ["Grids:View"],
       summary: "Remove a view; the records stay (Write)",
       responses: { 200: jsonResponse(z.null(), "Removed"), ...errors },
     }),
@@ -121,7 +121,7 @@ const v2ViewsApi = new Hono<AuthContext>()
   .put(
     "/display",
     describeRoute({
-      tags: ["Grids v2:View"],
+      tags: ["Grids:View"],
       summary: "Set the record's title and head, the tiles and the calendar of the table (Manage)",
       responses: { 200: jsonResponse(DisplaySchema, "The display"), ...errors },
     }),

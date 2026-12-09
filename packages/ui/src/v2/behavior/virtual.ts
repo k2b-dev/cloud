@@ -205,7 +205,9 @@ export const VIRTUAL_PREFETCH_PX = 600;
  */
 export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 
-// The status-height failure owns its compact control and touch target; loading reserves three real rows.
+// The status-height failure owns its compact control and touch target; loading reserves three real rows. The end is the
+// list's last box and stands at least this tall (`min-height`): a failure whose words wrap in a narrow pane grows it, and
+// nothing after it moves, so the engine needs no measure of it (#6131).
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
 export type VirtualOptions = {
@@ -568,8 +570,10 @@ export const useVirtualRows = (options: {
         let parent = root.parentElement;
         while (parent) {
           const scrolls = (element: Element) => /^(auto|scroll)$/.test(getComputedStyle(element).overflowY);
+          // v2.css grows only a table that fills its pane alone into a scroller of its own (#6124).
           const tableViewport =
             parent.matches(".k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid])") &&
+            getComputedStyle(parent).flexGrow !== "0" &&
             parent.parentElement !== null &&
             scrolls(parent.parentElement);
           // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow.

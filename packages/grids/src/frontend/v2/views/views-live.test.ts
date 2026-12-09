@@ -55,15 +55,15 @@ describe("a calendar's week", () => {
 });
 
 describe("a view's live changes", () => {
-  const saved = { type: "v2.record.saved", table: "termine", record: 1, revision: 2 } as const;
+  const saved = { type: "record.saved", table: "termine", record: 1, revision: 2 } as const;
   test("records of its table refresh what shows; the fields or a restore read the page again", () => {
     expect(refreshReason([saved], { records: "termine" })).toBe("records");
-    expect(refreshReason([{ ...saved, type: "v2.record.deleted" }], { records: "termine" })).toBe("records");
+    expect(refreshReason([{ ...saved, type: "record.deleted" }], { records: "termine" })).toBe("records");
     expect(refreshReason([{ ...saved, table: "kunden" }], { records: "termine" })).toBeUndefined();
     expect(refreshReason([saved], {})).toBeUndefined();
-    expect(refreshReason([saved, { type: "v2.schema.changed", version: 3 }], { records: "termine", schemaChanges: true })).toBe("schema");
-    expect(refreshReason([{ type: "v2.schema.changed", version: 3 }], { records: "termine" })).toBeUndefined();
-    expect(refreshReason([saved, { type: "v2.base.restored", version: 4 }], { records: "termine" })).toBe("restore");
+    expect(refreshReason([saved, { type: "schema.changed", version: 3 }], { records: "termine", schemaChanges: true })).toBe("schema");
+    expect(refreshReason([{ type: "schema.changed", version: 3 }], { records: "termine" })).toBeUndefined();
+    expect(refreshReason([saved, { type: "base.restored", version: 4 }], { records: "termine" })).toBe("restore");
   });
 });
 

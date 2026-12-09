@@ -2,6 +2,7 @@ import { createSignal, type JSX, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { LightboxProps as FileLightboxProps } from "../content/Lightbox";
 import type { LightboxRenderers } from "../content/lightbox-renderer-loader";
+import { Button } from "./button";
 import { Failed } from "./failed";
 import { useLightboxShellMessages } from "./lightbox-messages";
 
@@ -11,10 +12,11 @@ export type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 export type LightboxProps = FileLightboxProps & {
   /**
    * Loads the text view for text, Markdown and code: `lightboxRenderers` of `@k2b/ui`, on a page with its full
-   * stylesheet (as every Cloud page with the shell has). Without them, or on a page with `v2.css` alone, such a file
-   * shows its icon, facts and Download. Pictures, PDFs, video, audio and content need none.
+   * stylesheet (as every Cloud page with the shell has). `null` on a page with `v2.css` alone; there, as without the
+   * stylesheet, such a file shows its icon, facts and Download. Pictures, PDFs, video, audio and content need none. A
+   * choice every caller makes, so a Lightbox moved from @k2b/ui does not lose its text view unnoticed.
    */
-  renderers?: () => Promise<LightboxRenderers>;
+  renderers: (() => Promise<LightboxRenderers>) | null;
 };
 
 /*
@@ -49,7 +51,9 @@ export const Lightbox = (props: LightboxProps): JSX.Element => {
   const [loaded, setLoaded] = createSignal<typeof import("./lightbox-frame")["LightboxFrame"]>();
   const [failed, setFailed] = createSignal(false);
   let notice: HTMLDialogElement | undefined;
+  // closing the notice gives the focus back to the opener before the frame takes it as its own
   const load = () => {
+    notice?.close();
     setFailed(false);
     loadFrame().then(
       (module) => setLoaded(() => module.LightboxFrame),
@@ -67,7 +71,6 @@ export const Lightbox = (props: LightboxProps): JSX.Element => {
             queueMicrotask(() => element.isConnected && !element.open && element.showModal());
           }}
           class="k2-lightbox-failed"
-          aria-label={t().failed}
           onCancel={(event) => {
             event.preventDefault();
             notice?.close();
@@ -75,9 +78,15 @@ export const Lightbox = (props: LightboxProps): JSX.Element => {
           }}
         >
           <Failed text={t().failed} onRetry={load} />
-          <button type="button" class="k2-btn" data-k2-part="Button" data-variant="ghost" onClick={() => props.onClose()}>
-            <span class="k2-btn-label">{t().close}</span>
-          </button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              notice?.close();
+              props.onClose();
+            }}
+          >
+            {t().close}
+          </Button>
         </dialog>
       </Show>
     </>

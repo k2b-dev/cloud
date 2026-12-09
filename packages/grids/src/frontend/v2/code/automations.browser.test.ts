@@ -229,7 +229,7 @@ describe("Grids v2 › Automationen", () => {
       expect(await tab.getByRole("link", { name: "Zugriff geben" }).getAttribute("href")).toBe(`${PAGE}?tab=rights`);
       await tab.goto(`${origin}${PAGE}?s=verweigert&tab=rights`);
       const calls: { method: string; path: string; body: unknown }[] = [];
-      await tab.route(`${origin}/api/grids/v2/bases**`, (route) => {
+      await tab.route(`${origin}/api/grids/bases**`, (route) => {
         const request = route.request();
         calls.push({ method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() as unknown });
         if (request.method() === "GET") return route.fulfill({ json: WERKSTATT_ACCESS });
@@ -249,7 +249,7 @@ describe("Grids v2 › Automationen", () => {
       const row = dialog.getByRole("listitem").filter({ hasText: "Code von Werkstatt" });
       expect(await row.innerText()).toContain("Neu");
       // the dialog reads the stored grants as it opens; nothing is written before Save
-      expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /api/grids/v2/bases/${WERKSTATT_BASE.id}/access`]);
+      expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /api/grids/bases/${WERKSTATT_BASE.id}/access`]);
       const reload = tab.waitForEvent("load");
       await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
@@ -258,7 +258,7 @@ describe("Grids v2 › Automationen", () => {
       expect(calls.slice(1)).toEqual([
         {
           method: "POST",
-          path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`,
+          path: `/api/grids/bases/${WERKSTATT_BASE.id}/access`,
           body: { principal: WERKSTATT_CODE_ACCOUNT.principal, permission: "write" },
         },
       ]);
