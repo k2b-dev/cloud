@@ -23,17 +23,33 @@ const sameTagSelection = (left: MailListItem["localTags"], right: MailListItem["
 export const mailListMessagePendingKey = (messageId: string): string => `message:${messageId}`;
 
 /** The pending states that apply to a row: its conversation's, and in a message list its own message's. */
-const pendingKeys = (item: MailListItem): string[] => [
+export const mailListPendingKeys = (item: MailListItem): string[] => [
   ...(item.conversationId ? [item.conversationId] : []),
   ...(item.selectionKind === "message" ? [mailListMessagePendingKey(item.id)] : []),
 ];
 
+/**
+ * Applies the person's pending changes to the rows of a page, and drops each change the page confirms. A `held` page is
+ * one kept from an earlier load (a later page a live change did not reload): it shows every pending change of its rows,
+ * expired or not, and confirms none, since its rows are as old as the page. `keep` names the rows of held pages, whose
+ * changes outlive their expiry until the rows come on a fresh page.
+ */
 export const reconcileMailListOptimisticState = (
   items: MailListItem[],
   pending: ReadonlyMap<string, PendingMailListState>,
   now = Date.now(),
+  options: { held?: boolean; keep?: ReadonlySet<string> } = {},
 ): { items: MailListItem[]; pending: Map<string, PendingMailListState> } => {
-  const nextPending = new Map([...pending].filter(([, state]) => state.expiresAt > now));
+  if (options.held) {
+    const shown = items.map((item) =>
+      mailListPendingKeys(item).reduce((row, key) => {
+        const { expiresAt: _expiresAt, ...patch } = pending.get(key) ?? { expiresAt: 0 };
+        return { ...row, ...patch };
+      }, item),
+    );
+    return { items: shown, pending: new Map(pending) };
+  }
+  const nextPending = new Map([...pending].filter(([key, state]) => state.expiresAt > now || options.keep?.has(key)));
   const applyPending = (item: MailListItem, key: string): MailListItem => {
     const state = nextPending.get(key);
     if (!state) return item;
@@ -74,7 +90,7 @@ export const reconcileMailListOptimisticState = (
       ...(remaining.revision === undefined ? {} : { revision: remaining.revision }),
     };
   };
-  const nextItems = items.map((item) => pendingKeys(item).reduce(applyPending, item));
+  const nextItems = items.map((item) => mailListPendingKeys(item).reduce(applyPending, item));
 
   return { items: nextItems, pending: nextPending };
 };

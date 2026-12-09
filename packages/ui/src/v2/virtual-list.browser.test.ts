@@ -1078,6 +1078,53 @@ for (const mode of ["list", "table"] as const)
     });
   });
 
+// A new name without a stored place is a list seen anew: it starts at its top, also when its rows come first in the same
+// task and the list puts their offset back after the keyed moves, and also when the new rows share keys with the old
+// ones at other places (another view of the same entries, here with 30 entries before them): the row held for the old
+// name does not pin the view.
+for (const mode of ["list", "table"] as const)
+  for (const rowsFirst of [true, false])
+    for (const shared of [false, true])
+      test(`${mode}: a new restoreKey without a place starts at the top, ${rowsFirst ? "its rows first" : "its name first"}, ${shared ? "shared" : "other"} rows`, async () => {
+        await withPage({ mode, initial: 100, total: 100 }, async (page) => {
+          const table = mode === "table";
+          await scroll(page, 1500, table);
+          await page.evaluate(
+            ({ rowsFirst, shared }) => {
+              const rows = () => (shared ? window.__virtual.prepend(30) : window.__virtual.show(1000, 100));
+              if (rowsFirst) rows();
+              window.__virtual.name("folder-new");
+              if (!rowsFirst) rows();
+            },
+            { rowsFirst, shared },
+          );
+          await settled(page);
+          expect(await scroller(page, table).evaluate((element) => element.scrollTop)).toBe(0);
+        });
+      });
+
+// A list out of sight that gets a new name without a place starts at its top once it shows again, with its new rows.
+// The wheel scrolls the other content its scroller shows meanwhile; that is no scroll of the list.
+test("a hidden list that gets a new restoreKey without a place starts at the top when it shows again", async () => {
+  await withPage({ mode: "list", initial: 100, total: 100, hideable: true }, async (page) => {
+    await scroll(page, 1500);
+    await page.evaluate(() => window.__virtual.hide(true, 4000));
+    await settled(page);
+    await page.evaluate(() => {
+      window.__virtual.name("folder-hidden");
+      window.__virtual.show(50, 100);
+    });
+    await settled(page);
+    const box = (await page.locator(".k2-pane > .k2-scroll").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 400);
+    await settled(page);
+    await page.evaluate(() => window.__virtual.hide(false));
+    await settled(page);
+    expect(await scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
+  });
+});
+
 // Both places lie within the loaded rows, so each restore only waits one frame to finish. A second new name before that
 // frame must still finish its own restore, and the list keeps its places again afterwards.
 for (const mode of ["list", "table"] as const)

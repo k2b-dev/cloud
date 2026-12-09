@@ -17,6 +17,7 @@ import {
   type OnNavigate,
   Pane,
   phoneQuery,
+  type RowsHandle,
   StatusRow,
   type Tab,
   Tabs,
@@ -41,7 +42,7 @@ import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
-import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
+import { buildMailListHref, buildMailSearchHref, mailRouteUrl } from "../mail-navigation";
 import { ListHero } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
@@ -59,19 +60,21 @@ import { mailV2NavFoot, mailV2NavItems } from "./mail-v2-nav";
 const HEAD_TABS = new Set(["all", "needs_action", "mine", "waiting"]);
 
 /**
- * Where the v2 rows stand in the DOM, for the controller's focus and keys. A row opens its conversation through its
- * own link, so that link's href names it; the list registers the href of each row key while it renders. The link
- * takes the focus; the whole row holds it.
+ * Where the v2 parts stand in the DOM, for the controller's focus and keys. The conversation list is windowed: the
+ * controller reaches its rows through the list's own handle, and a row is the list's item that holds its key.
  */
-export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, string> } => {
-  const rows = new Map<string, string>();
-  const link = (href: string | undefined) =>
-    href ? document.querySelector<HTMLElement>(`[data-k2-workspace] [data-k2-part="Row"] a[href="${CSS.escape(href)}"]`) : null;
+export const createMailV2Dom = (): { dom: MailWorkspaceDom; list: (handle: RowsHandle) => void } => {
+  let list: RowsHandle | undefined;
   return {
-    rows,
+    list: (handle) => {
+      list = handle;
+    },
     dom: {
-      row: (rowKey) => link(rows.get(rowKey)),
-      entry: (item) => link(rows.get(mailListRowKey(item)))?.closest<HTMLElement>('[data-k2-part="Row"]') ?? null,
+      windowed: { reveal: (rowKey) => list?.reveal(rowKey) ?? false },
+      // the list's item around the focus names its row key: the row's link or one of its own controls
+      holdsFocus: (item) =>
+        document.activeElement?.closest("[data-k2-workspace] [data-virtual-key]")?.getAttribute("data-virtual-key") ===
+        mailListRowKey(item),
       // The reader's head has no focusable title; its first action takes the focus.
       readerHeading: () =>
         document.querySelector<HTMLElement>(
@@ -79,7 +82,16 @@ export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, st
         ),
       listHeading: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
       selectionTrigger: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
-      listScroller: () => document.querySelector<HTMLElement>("[data-k2-workspace] [data-scroll-preserve^='mail-list-']"),
+      // the list pane's own scroller, there for an empty or failed list too (the reader is the detail pane, an empty
+      // reader place is no list): the pane's part that scrolls
+      listScroller: () => {
+        const pane = document.querySelector('[data-k2-workspace] [data-k2-part="Pane"]:not([data-detail], [data-detail-empty])');
+        return (
+          [...(pane?.children ?? [])].find(
+            (part): part is HTMLElement => part instanceof HTMLElement && /auto|scroll/.test(getComputedStyle(part).overflowY),
+          ) ?? null
+        );
+      },
       sideBySide: () => !window.matchMedia(phoneQuery).matches,
     },
   };
@@ -88,7 +100,8 @@ export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, st
 export type MailV2Shell = {
   mailboxes: MailSidebarMailbox[];
   preferences: MailboxPreferences;
-  rows: Map<string, string>;
+  /** Takes the conversation list's handle, through which the controller reveals and focuses its rows. */
+  list: (handle: RowsHandle) => void;
   /** Opens a mailbox in place (the shown one again at its start); a failed switch loads its page. */
   openMailbox: OnNavigate;
 };
@@ -418,11 +431,8 @@ export default function MailWorkspaceV2(props: {
 
   // ── List ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const items = () => c().listView().items;
-  // Where each row's link points, for the controller's focus (createMailV2Dom); kept current before the rows render.
-  createComputed(() => {
-    props.shell.rows.clear();
-    for (const item of items()) props.shell.rows.set(mailListRowKey(item), buildMailSelectionHref(requestUrl(), item));
-  });
+  /** The conversations (or messages) list, which is windowed; Drafts, Scheduled and Events draw their own lists. */
+  const conversationList = () => !c().data.draftsMode && !c().data.eventsMode && !c().data.scheduledMode;
   const unreadCount = () => {
     const data = c().data;
     const folders = c().listCounts().folders;
@@ -587,7 +597,8 @@ export default function MailWorkspaceV2(props: {
             label={text().listWidth}
             // The list keeps its width, open mail or not: the reader's empty place holds the rest.
             width={{ min: 320, default: 432 }}
-            scrollKey={`mail-list-${c().data.mailbox.id}`}
+            // the conversation list keeps its own place per list (VirtualList); the other lists keep the pane's
+            scrollKey={conversationList() ? undefined : `mail-list-${c().data.mailbox.id}`}
             // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
             head={
               c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode ? (
@@ -677,7 +688,9 @@ export default function MailWorkspaceV2(props: {
                   dateConfig={props.dateConfig}
                   error={c().data.listError}
                   empty={emptyList()}
-                  nextCursor={c().data.nextListCursor}
+                  restoreKey={c().listRestoreKey()}
+                  paging={c().listPaging}
+                  rowsRef={props.shell.list}
                   assigneeNames={c().assigneeNames}
                   text={text()}
                   label={c().t().conversationList}
@@ -692,7 +705,6 @@ export default function MailWorkspaceV2(props: {
                       : undefined
                   }
                   onRetry={() => void c().refreshList()}
-                  onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
                 />
               }
             >

@@ -122,4 +122,21 @@ describe("Mail list optimistic state", () => {
     const reconciled = reconcileMailListOptimisticState([row("message-a"), row("message-b")], pending, 1_000);
     expect(reconciled.items.map((entry) => entry.unread)).toEqual([false, true]);
   });
+
+  // a later page a live change kept (stdlib keepPages) is as old as its load: it can neither confirm nor expire a change
+  test("keeps a change on a row of a held page past its expiry, until the row comes on a fresh page", () => {
+    const id = item(true, false).conversationId!;
+    const pending = new Map([[id, { unread: false, expiresAt: 2_000 }]]);
+    const other = item(true, false, { id: "other", conversationId: "other" });
+    // long after the expiry, page 1 (without the row) keeps the change the held page needs
+    const first = reconcileMailListOptimisticState([other], pending, 60_000, { keep: new Set([id]) });
+    expect(first.pending.get(id)).toEqual({ unread: false, expiresAt: 2_000 });
+    const held = reconcileMailListOptimisticState([item(true, false)], first.pending, 60_000, { held: true, keep: new Set([id]) });
+    expect(held.items[0]?.unread).toBe(false);
+    expect(held.pending.get(id)).toEqual({ unread: false, expiresAt: 2_000 });
+    // the row on a fresh page: the server's state stands, and the expired change goes
+    const fresh = reconcileMailListOptimisticState([item(true, false)], held.pending, 60_000);
+    expect(fresh.items[0]?.unread).toBe(true);
+    expect(fresh.pending.size).toBe(0);
+  });
 });

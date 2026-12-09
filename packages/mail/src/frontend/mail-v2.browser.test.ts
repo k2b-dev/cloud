@@ -17,7 +17,7 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
   1440: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
     status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
+    row: ['[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
     readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x195"],
@@ -28,7 +28,7 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
   390: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
     status: ['[data-k2-part="StatusRow"]', "0,108 390x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,160 390x73"],
+    row: ['[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]', "0,160 390x73"],
   },
 };
 
@@ -78,8 +78,14 @@ const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900
   await waitForMailV2(page);
   return page;
 };
-/** A conversation of the list (the reader's message heads are rows too). */
-const row = (page: Page, sender: string) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]', { hasText: sender });
+/**
+ * A row of the list (the reader's message heads are rows too): a conversation in the windowed list, or an entry of a list
+ * that draws its own (Drafts, Scheduled, Events).
+ */
+const row = (page: Page, sender: string) =>
+  page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"], [data-k2-part="List"] > [data-k2-part="Row"]', {
+    hasText: sender,
+  });
 /** The row's own link that opens its conversation; it takes the focus. */
 const rowLink = (page: Page, sender: string) => row(page, sender).locator(":scope > a[href]");
 /** The text of the row that holds the focus. */
@@ -257,7 +263,7 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH, 1440, 560);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
-      const list = page.locator('[data-k2-part="Pane"] > [data-scroll-preserve^="mail-list-"]');
+      const list = page.locator('[data-k2-part="Pane"] > .k2-scroll:has([data-k2-part="VirtualList"])');
       const position = () => list.evaluate((element) => element.scrollTop);
       const scrollTo = async (y: number) => {
         await list.evaluate((element, y) => {
@@ -280,6 +286,15 @@ describe("Mail on the v2", () => {
       await page.waitForURL(/\/app\/mail\/Box002$/);
       await settled(page);
       expect(await position(), "Forward restores the second mailbox's place").toBe(60);
+      // a mailbox chosen again is a new visit: it starts at the top, though Back and Forward keep its older places
+      await page.locator('[data-k2-part="Nav.Item"][href="/app/mail/Box001"]').click();
+      await page.waitForURL(/\/app\/mail\/Box001$/);
+      await settled(page);
+      expect(await position(), "the first mailbox, chosen again, starts at its top").toBe(0);
+      await page.locator('[data-k2-part="Nav.Item"][href="/app/mail/Box002"]').click();
+      await page.waitForURL(/\/app\/mail\/Box002$/);
+      await settled(page);
+      expect(await position(), "the second mailbox, chosen again, starts at its top").toBe(0);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
     } finally {
       await page.close();
@@ -332,7 +347,7 @@ describe("Mail on the v2", () => {
       const status = page.locator('[data-k2-part="StatusRow"]');
       await status.getByRole("checkbox").click();
       await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
-      const boxes = page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').getByRole("checkbox");
+      const boxes = page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]').getByRole("checkbox");
       const count = await boxes.count();
       expect(count).toBeGreaterThan(1);
       for (let index = 0; index < count; index += 1) expect(await boxes.nth(index).isChecked()).toBe(true);
@@ -671,7 +686,9 @@ describe("Mail on the v2", () => {
       try {
         const place = () =>
           page.evaluate(() => {
-            const row = document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"]')!.getBoundingClientRect();
+            const row = document
+              .querySelector('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]')!
+              .getBoundingClientRect();
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return { rowLeft: Math.round(row.left), rowWidth: Math.round(row.width), sidebar: Boolean(nav && nav.width > 0) };
           });
@@ -1726,7 +1743,7 @@ describe("Mail on the v2", () => {
   test("a live mail keeps the focused row focused and a scrolled list where it was", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 560);
     try {
-      const list = page.locator('[data-k2-part="Pane"] > [data-scroll-preserve^="mail-list-"]');
+      const list = page.locator('[data-k2-part="Pane"] > .k2-scroll:has([data-k2-part="VirtualList"])');
       await list.evaluate((element) => {
         element.scrollTop = 120;
       });
@@ -2579,7 +2596,9 @@ describe("Mail on the v2 in its live states", () => {
         if (column && box.width > 0 && (box.right > column.right + 0.5 || box.left < column.left - 0.5))
           found.push(`${control.getAttribute("aria-label") ?? control.textContent?.trim()} runs past its column`);
       }
-      for (const line of Array.from(document.querySelectorAll('[data-k2-part="List"] > [data-k2-part="Row"] > .k2-row-l1')))
+      for (const line of Array.from(
+        document.querySelectorAll('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"] > .k2-row-l1'),
+      ))
         if (line.getBoundingClientRect().height > 20.5) found.push(`"${line.textContent?.trim()}" wraps in its row`);
       return found;
     });
@@ -2610,5 +2629,359 @@ describe("Mail on the v2 in its live states", () => {
   // "…" before its note (#4083).
   test("at 1024 px nothing is cut: the head's actions keep their room, every row's first line on one line", async () => {
     expect(await cutAt(1024, false)).toEqual([]);
+  }, 60_000);
+});
+
+// Mail's conversation list is a VirtualList (#5064): a big mailbox draws only the rows in view, loads the next page
+// near the end, and keeps its place per list (`?many=300`: 300 conversations, 50 to a page).
+describe("Mail's windowed conversation list", () => {
+  const BIG = `${MAIL_V2_PATH}?many=300`;
+  const scroller = (page: Page) => page.locator('[data-k2-part="Pane"] > .k2-scroll:has([data-k2-part="VirtualList"])');
+  // all-forms: the rows the window draws, in view or in its overscan, are what stays bounded
+  const drawn = (page: Page) => page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]').count();
+  /** The sender of the first conversation whose row stands in the list's view. */
+  const topRow = (page: Page) =>
+    scroller(page).evaluate((list) => {
+      const top = list.getBoundingClientRect().top;
+      const rows = [...list.querySelectorAll<HTMLElement>('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]')];
+      const first = rows.find((row) => row.getBoundingClientRect().bottom > top + 1);
+      return first?.querySelector(".k2-row-l1")?.textContent?.trim() ?? null;
+    });
+
+  test("a big mailbox draws only the rows in view, each in its three-line slot, and loads the next page near its end", async () => {
+    const page = await open(BIG);
+    try {
+      await row(page, "Kunde 1").first().waitFor();
+      expect(await drawn(page)).toBeLessThan(40);
+      // each row stands whole in its slot of three lines
+      const slots = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-k2-part="VirtualList"] > .k2-virtual-item')].slice(0, 5).map((item) => {
+          const slot = item.getBoundingClientRect();
+          const inner = item.querySelector('[data-k2-part="Row"]')!.getBoundingClientRect();
+          return { slot: slot.height, inside: inner.top >= slot.top && inner.bottom <= slot.bottom };
+        }),
+      );
+      expect(slots).toEqual(Array.from({ length: 5 }, () => ({ slot: 73, inside: true })));
+      // the second row is the worst case (long words, unread, every mark): it keeps its slot, and nothing runs past it
+      const worst = await page.evaluate(() => {
+        const item = [...document.querySelectorAll('[data-k2-part="VirtualList"] > .k2-virtual-item')].find((entry) =>
+          entry.textContent?.includes("Kunde 2 –"),
+        )!;
+        const row = item.querySelector('[data-k2-part="Row"]')!.getBoundingClientRect();
+        const past = [...item.querySelectorAll<HTMLElement>("*")].filter((part) => {
+          const box = part.getBoundingClientRect();
+          return box.width > 0 && (box.right > row.right + 0.5 || box.left < row.left - 0.5);
+        });
+        return {
+          slot: item.getBoundingClientRect().height,
+          past: past.map((part) => {
+            const box = part.getBoundingClientRect();
+            return `${part.outerHTML.slice(0, 60)} l${(box.left - row.left).toFixed(1)} r${(box.right - row.right).toFixed(1)}`;
+          }),
+        };
+      });
+      expect(worst).toEqual({ slot: 73, past: [] });
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = list.scrollHeight;
+      });
+      await row(page, "Kunde 51").first().waitFor();
+      await settled(page);
+      expect(await drawn(page)).toBeLessThan(40);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("the arrow keys walk past the drawn rows: the row they reach stands in view with the focus", async () => {
+    const page = await open(BIG);
+    try {
+      await rowLink(page, "Kunde 1").first().focus();
+      for (let step = 0; step < 30; step++) await page.keyboard.press("ArrowDown");
+      await settled(page);
+      expect(await focusedRow(page)).toContain("Kunde 31");
+      const inView = await page.evaluate(() => {
+        const box = document.activeElement!.closest('[data-k2-part="Row"]')!.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight;
+      });
+      expect(inView).toBe(true);
+      expect(await drawn(page)).toBeLessThan(40);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Escape from a conversation far down the list returns the focus to its row, in view", async () => {
+    const page = await open(BIG);
+    try {
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 2500;
+      });
+      await settled(page);
+      await rowLink(page, "Kunde 40").first().click();
+      await page.waitForURL(/conversation=Many0040/);
+      await settled(page);
+      // the person clicks into the text they read (the focus leaves the list) and scrolls the list far away: the row is no
+      // longer drawn
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 0;
+      });
+      await settled(page);
+      expect(await row(page, "Kunde 40").count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await page.waitForURL((url) => !url.searchParams.has("conversation"));
+      await settled(page);
+      expect(await focusedRow(page)).toContain("Kunde 40");
+      const inView = await scroller(page).evaluate((list) => {
+        const view = list.getBoundingClientRect();
+        const box = document.activeElement!.closest('[data-k2-part="Row"]')!.getBoundingClientRect();
+        return box.top >= view.top - 0.5 && box.bottom <= view.bottom + 0.5;
+      });
+      expect(inView).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /** The pages the list asks for while `act` runs: "1" for the first page, else the cursor. */
+  const pagesAsked = async (page: Page, act: () => Promise<void>) => {
+    const asked: string[] = [];
+    const listen = (request: { url(): string }) => {
+      const url = new URL(request.url());
+      if (!/\/workspace-(route|list)$/.test(url.pathname)) return;
+      asked.push(new URL(url.searchParams.get("href") ?? "/", url).searchParams.get("cursor") ?? "1");
+    };
+    page.on("request", listen);
+    try {
+      await act();
+    } finally {
+      page.off("request", listen);
+    }
+    return asked;
+  };
+  /**
+   * Brings conversation `n` to the list's top: a drawn row by its own place, else by its slot of 73 px (an offset past
+   * the loaded rows stops at their end, where the next page loads).
+   */
+  const scrollToRow = async (page: Page, n: number) => {
+    for (let step = 0; step < 6 && (await topRow(page)) !== `Kunde ${n}`; step++) {
+      await scroller(page).evaluate((list, n) => {
+        const top = list.getBoundingClientRect().top;
+        const drawn = [...list.querySelectorAll<HTMLElement>('[data-k2-part="VirtualList"] > .k2-virtual-item')].find(
+          (item) => item.querySelector(".k2-row-l1")?.textContent?.trim() === `Kunde ${n}`,
+        );
+        const rows = list.querySelector('[data-k2-part="VirtualList"]')!.getBoundingClientRect().top - top;
+        list.scrollTop += drawn ? drawn.getBoundingClientRect().top - top : rows + (n - 1) * 73;
+      }, n);
+      await settled(page);
+    }
+    expect(await topRow(page)).toBe(`Kunde ${n}`);
+  };
+  /** The senders of the drawn rows, top to bottom. */
+  const drawnSenders = (page: Page) =>
+    scroller(page).evaluate((list) =>
+      [...list.querySelectorAll<HTMLElement>('[data-k2-part="VirtualList"] > .k2-virtual-item')]
+        .sort((one, other) => one.getBoundingClientRect().top - other.getBoundingClientRect().top)
+        .map((item) => item.querySelector(".k2-row-l1")?.textContent?.trim() ?? ""),
+    );
+  /** The big mailbox without `?many=` in its URLs, as a real view's (the fixture server's cookie). */
+  const openBigView = async (path = MAIL_V2_PATH) => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    await page.context().addCookies([{ name: "mailV2Many", value: "300", url: server.url }]);
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${path}`);
+    await waitForMailV2(page);
+    return page;
+  };
+
+  test("a reload far down the list loads the pages up to its place and comes back to it", async () => {
+    const page = await open(BIG);
+    try {
+      await settled(page);
+      await scrollToRow(page, 120);
+      const before = await topRow(page);
+      const asked = await pagesAsked(page, async () => {
+        await page.reload();
+        await waitForMailV2(page);
+        await row(page, "Kunde 120").first().waitFor();
+        await settled(page);
+      });
+      expect(await topRow(page)).toBe(before);
+      // the server sends page 1; the list asks for the two pages to row 120's, and no more
+      expect(asked).toEqual(["Many0050", "Many0100"]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // New mail on top moves the end of page 1 (the server pages by key, 50 to a page): the conversation that page 1 gives
+  // up must not fall between page 1 and the later pages the list keeps (RV6020b).
+  test("a live mail reloads page 1 and one bridge page, keeps the later pages and its place, and loses no row", async () => {
+    const page = await open(BIG);
+    try {
+      await settled(page);
+      await scrollToRow(page, 120);
+      const before = await topRow(page);
+      const asked = await pagesAsked(page, async () => {
+        const bridged = page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return /\/workspace-list$/.test(url.pathname) && new URL(url.searchParams.get("href") ?? "/", url).searchParams.has("cursor");
+        });
+        server.arrive();
+        await bridged;
+        await settled(page);
+      });
+      // page 1 holds every mail that arrived (also in earlier tests) and ends that many conversations earlier: the bridge
+      // page starts after its last one
+      const arrived = server.arrivals();
+      expect(asked).toEqual(["1", `Many${String(50 - arrived).padStart(4, "0")}`]);
+      expect(await topRow(page)).toBe(before);
+      // every conversation around the seam of page 1 and page 2 is there, in order
+      await scrollToRow(page, 46);
+      const senders = await drawnSenders(page);
+      const at = senders.indexOf("Kunde 46");
+      expect(senders.slice(at, at + 11)).toEqual(Array.from({ length: 11 }, (_, index) => `Kunde ${46 + index}`));
+      // the new mail stands on top
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 0;
+      });
+      await settled(page);
+      expect(await topRow(page)).toBe("Spedition Falk");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A kept later page is as old as its load: the person's own change to one of its rows stays past the 30 s a pending
+  // change waits for its confirmation, until the row comes on a fresh page (RV6020b).
+  test("the person's change to a row far down the list stays after its 30 s and a live mail", async () => {
+    const page = await open(BIG);
+    try {
+      await settled(page);
+      await scrollToRow(page, 120);
+      const target = () => scroller(page).locator('[data-k2-part="Row"]', { has: page.getByText("Kunde 120", { exact: true }) });
+      expect(await target().getAttribute("data-unread")).toBe("");
+      await target().click({ button: "right" });
+      const acted = page.waitForRequest((request) => request.method() === "POST" && /\/actions$/.test(new URL(request.url()).pathname));
+      await page.getByRole("menuitem", { name: "Als gelesen markieren" }).click();
+      await acted;
+      await settled(page);
+      expect(await target().getAttribute("data-unread")).toBeNull();
+      // 31 s later on the page's clock: the change no longer waits as a pending one
+      await page.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 31_000;
+      });
+      const answered = page.waitForResponse((response) => /\/workspace-(route|list)$/.test(new URL(response.url()).pathname));
+      server.arrive();
+      await answered;
+      await settled(page);
+      expect(await target().getAttribute("data-unread")).toBeNull();
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a search that closes brings a big list back to its place and loads only the pages up to it", async () => {
+    const page = await openBigView();
+    try {
+      await settled(page);
+      await scrollToRow(page, 120);
+      const field = page.locator('input[type="search"]').first();
+      await field.fill("Anfrage");
+      await field.press("Enter");
+      await page.waitForURL((url) => url.searchParams.get("q") === "Anfrage");
+      await settled(page);
+      // the search's own list goes to its top; the list it started from keeps its place
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 0;
+      });
+      await settled(page);
+      expect(await topRow(page)).not.toBe("Kunde 120");
+      const asked = await pagesAsked(page, async () => {
+        await field.fill("");
+        await field.press("Enter");
+        await page.waitForURL((url) => !url.searchParams.has("q"));
+        await row(page, "Kunde 120").first().waitFor();
+        await settled(page);
+      });
+      expect(await topRow(page)).toBe("Kunde 120");
+      // the list's page 1, then the two pages to row 120's, and no more (where each starts depends on the new mail that
+      // earlier tests brought on top)
+      expect(asked).toHaveLength(3);
+      expect(asked[0]).toBe("1");
+      expect(asked.slice(1).every((cursor) => /^Many\d{4}$/.test(cursor))).toBe(true);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // Choosing the list that is shown again keeps its visit, as opening and closing a conversation do; another list of the
+  // mailbox starts a visit of its own, at its top (a mailbox chosen again starts at its top, see the mailbox test).
+  test("a view chosen again keeps the list's place; another view starts at its top", async () => {
+    const page = await open(MAIL_V2_PATH, 1440, 560);
+    try {
+      const position = () => scroller(page).evaluate((list) => list.scrollTop);
+      const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
+      const waiting = tabs.getByRole("link", { name: /Wartet auf Antwort/ });
+      await waiting.click();
+      await page.waitForURL((url) => url.searchParams.get("view") === "waiting");
+      await settled(page);
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 150;
+      });
+      await settled(page);
+      expect(await position(), "the list really scrolls").toBe(150);
+      await waiting.click();
+      await settled(page);
+      expect(await position(), "the view chosen again keeps its place").toBe(150);
+      await tabs.getByRole("link").first().click();
+      await page.waitForURL((url) => url.searchParams.get("view") !== "waiting");
+      await settled(page);
+      expect(await position(), "another view starts at its top").toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a search that closes brings a short list back to the place it left", async () => {
+    const page = await open(MAIL_V2_PATH, 1440, 560);
+    try {
+      const position = () => scroller(page).evaluate((list) => list.scrollTop);
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 300;
+      });
+      await settled(page);
+      expect(await position(), "the list really scrolls").toBe(300);
+      const before = await topRow(page);
+      // a row further down than the first: the search's own list starts with another
+      expect(before).not.toBe("Holzwerk Brandt");
+      const field = page.locator('input[type="search"]').first();
+      await field.fill("Angebot");
+      await field.press("Enter");
+      await page.waitForURL((url) => url.searchParams.get("q") === "Angebot");
+      await settled(page);
+      // the search's own list goes to its top; the list it started from keeps its place
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 0;
+      });
+      await settled(page);
+      expect(await position()).toBe(0);
+      expect(await topRow(page)).not.toBe(before);
+      await field.fill("");
+      await field.press("Enter");
+      await page.waitForURL((url) => !url.searchParams.has("q"));
+      await settled(page);
+      expect(await topRow(page)).toBe(before);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
   }, 60_000);
 });

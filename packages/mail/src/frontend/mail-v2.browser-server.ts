@@ -72,6 +72,8 @@ export type MailV2Server = {
   islandDirectory: string;
   /** A new, newest mail arrives: open pages hear it over the live socket and load it on top of the list. */
   arrive: () => void;
+  /** How many mails arrived so far: they stand on top of every first page from then on. */
+  arrivals: () => number;
   stop: () => Promise<void>;
 };
 
@@ -101,10 +103,20 @@ export const startMailV2Server = async (
   const now = options.now ?? Date.now;
   const subscriptions = new Set<{ socket: { send(data: string): unknown }; id: string }>();
   let arrived = 0;
-  const data = (target: URL) => {
-    const shown = mailV2Data(target, now());
+  /**
+   * The cookie `mailV2Many=<n>` makes every page of this browser the big mailbox of n conversations, as `?many=<n>` does,
+   * with the URLs of a real view (a search's `searchFrom` keeps only a view's own parameters).
+   */
+  const manyOf = (request: Request) => {
+    const many = /(?:^|;\s*)mailV2Many=(\d+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+    return many === undefined ? undefined : Number(many);
+  };
+  const data = (target: URL, many?: number) => {
+    const shown = mailV2Data(target, now(), many);
     const first = shown.listItems[0];
-    if (!first || arrived === 0) return shown;
+    // new mail stands on top of the list: on its first page, not on a later one, which starts after the conversation its
+    // cursor names
+    if (!first || arrived === 0 || target.searchParams.has("cursor")) return shown;
     const fresh = Array.from({ length: arrived }, (_, index) => ({
       ...first,
       id: `DemoNew${index + 1}`,
@@ -116,7 +128,11 @@ export const startMailV2Server = async (
       localTags: [],
       latestMessageAt: new Date(now() - 60_000 + index * 1000).toISOString(),
     }));
-    return { ...shown, listItems: [...fresh.reverse(), ...shown.listItems] };
+    const listItems = [...fresh.reverse(), ...shown.listItems];
+    // a big mailbox keeps 50 to a page: new mail pushes page 1's last conversations onto page 2, and page 1 ends earlier
+    if ((!many && !target.searchParams.has("many")) || shown.nextListCursor === null) return { ...shown, listItems };
+    const page = listItems.slice(0, 50);
+    return { ...shown, listItems: page, nextListCursor: page.at(-1)!.id };
   };
 
   // `?rail=1` (images): Cloud's own app bar in the place the frame keeps for it, as server markup without its runtime
@@ -156,10 +172,10 @@ export const startMailV2Server = async (
         },
       }),
     );
-  const page = (url: URL) => {
+  const page = (url: URL, many?: number) => {
     const locale = url.searchParams.get("locale") === "en" ? "en" : "de";
     const html = renderToString(() =>
-      createComponent(Fixture, { source: `${url.pathname}${url.search}`, locale, now: now(), cloudUrl: url.origin }),
+      createComponent(Fixture, { source: `${url.pathname}${url.search}`, locale, now: now(), cloudUrl: url.origin, many }),
     );
     // The shell runs once the body is parsed (it appends to it), and before the islands, as the module below waits.
     // The islands load while the fonts load, as on Mail's own page: one after the other cost each test a few hundred
@@ -205,8 +221,8 @@ throw error;
         const target = new URL(url.searchParams.get("href") ?? MAIL_V2_PATH, server.url);
         // as Mail's API: the year of mail only when the request asks for it
         return Response.json({
-          ...data(target),
-          receivedPerDay: url.searchParams.get("receivedPerDay") === "load" ? data(target).receivedPerDay : null,
+          ...data(target, manyOf(request)),
+          receivedPerDay: url.searchParams.get("receivedPerDay") === "load" ? data(target, manyOf(request)).receivedPerDay : null,
         });
       }
       if (url.pathname.endsWith("/received-per-day")) return Response.json(mailV2ReceivedPerDay(url, now()));
@@ -217,7 +233,7 @@ throw error;
       if (detail) {
         const target = new URL(MAIL_V2_PATH, server.url);
         target.searchParams.set("conversation", detail[1]!);
-        const page = data(target);
+        const page = data(target, manyOf(request));
         return Response.json({
           conversationId: detail[1],
           localTags: page.localTags,
@@ -350,7 +366,7 @@ throw error;
       if (url.pathname.endsWith("/activity")) return Response.json({ items: [], nextCursor: null });
       if (url.pathname.startsWith("/api/")) return Response.json({ error: "Outside the v2 fixture" }, { status: 404 });
       if (url.pathname.startsWith("/app/mail/Box"))
-        return new Response(page(url), { headers: { "content-type": "text/html; charset=utf-8" } });
+        return new Response(page(url, manyOf(request)), { headers: { "content-type": "text/html; charset=utf-8" } });
       return new Response("Not found", { status: 404 });
     },
     websocket: {
@@ -373,6 +389,7 @@ throw error;
       for (const { socket, id } of subscriptions)
         socket.send(JSON.stringify({ t: "event", id, cursor: `s6t.mail.${4 + arrived}`, data: { conversationId: null } }));
     },
+    arrivals: () => arrived,
     stop: () => server.stop(true),
   };
 };

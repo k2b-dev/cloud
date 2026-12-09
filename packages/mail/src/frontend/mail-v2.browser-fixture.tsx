@@ -498,7 +498,8 @@ const v2Summary = (url: URL, now: number) => {
   }
 };
 
-export const mailV2Data = (url: URL, now: number): MailboxPageData => {
+/** `many`: the size of the big mailbox, from `?many=` or from the fixture server's `mailV2Many` cookie. */
+export const mailV2Data = (url: URL, now: number, many = Number(url.searchParams.get("many") ?? 0)): MailboxPageData => {
   // The mailbox sends as "Kontakt", so the reply names its sender.
   const source = new URL(url);
   source.searchParams.set("identity", "1");
@@ -515,18 +516,55 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       defaultSignatureTemplateId: MAIL_V2_SIGNATURE.id,
     })),
   };
-  const items = rows.map(([from, subject, preview, minutes, overrides], index) =>
-    mailTestRow(`Demo${String(index + 1).padStart(2, "0")}`, {
-      participantLabels: [from],
-      participantSummary: from,
-      subject,
-      preview,
-      latestMessageAt: minutesAgo(now, minutes),
-      ...overrides,
-      // the answer `?delivery=` adds is one more message of the first conversation
-      ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
-    }),
-  );
+  // `many`: a big mailbox of n conversations, 50 to a page after the conversation `cursor` names, as Mail's server
+  // pages its list by key (new mail on top moves the end of page 1; mail-v2.browser-server.ts); the second is the worst
+  // case of a row: long words everywhere, unread, and every mark at once
+  const after = url.searchParams.get("cursor");
+  const offset = after ? Number(after.slice("Many".length)) : 0;
+  const worst = (n: number): Partial<MailListItem> =>
+    n === 2
+      ? {
+          participantLabels: ["Kunde 2 – Großhandelsgesellschaft für Holzwerkstoffe, Lacke und Beschläge Nordwest"],
+          participantSummary: "Kunde 2 – Großhandelsgesellschaft für Holzwerkstoffe, Lacke und Beschläge Nordwest",
+          subject: "Anfrage 2: Rahmenvertragsverlängerung mit Preisgleitklausel für Eichenmassivholzplatten und Zubehör",
+          preview: "Nachricht 2: Sehr geehrte Damen und Herren, anbei die überarbeiteten Konditionen, Liefertermine und Muster …",
+          unread: true,
+          messageCount: 128,
+          workStatus: "waiting",
+          localTags: Object.values(tags),
+          snoozedUntil: "2026-11-30T07:00:00.000Z",
+          drafts: { count: 1, editors: [{ kind: "service_account", id: "sa-gustav", displayName: "Gustav" }], suggestedBy: "Gustav" },
+          attachmentCount: 12,
+          kept: true,
+          assigneeUserIds: ["user-mira"],
+        }
+      : {};
+  const manyItems = Array.from({ length: Math.max(0, Math.min(50, many - offset)) }, (_, at) => {
+    const n = offset + at + 1;
+    return mailTestRow(`Many${String(n).padStart(4, "0")}`, {
+      participantLabels: [`Kunde ${n}`],
+      participantSummary: `Kunde ${n}`,
+      subject: `Anfrage ${n}`,
+      preview: `Nachricht ${n}`,
+      latestMessageAt: minutesAgo(now, 60 + n * 30),
+      ...worst(n),
+    });
+  });
+  const items =
+    many > 0
+      ? manyItems
+      : rows.map(([from, subject, preview, minutes, overrides], index) =>
+          mailTestRow(`Demo${String(index + 1).padStart(2, "0")}`, {
+            participantLabels: [from],
+            participantSummary: from,
+            subject,
+            preview,
+            latestMessageAt: minutesAgo(now, minutes),
+            ...overrides,
+            // the answer `?delivery=` adds is one more message of the first conversation
+            ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
+          }),
+        );
   const german = url.searchParams.get("locale") !== "en";
   const selected = url.searchParams.get("conversation");
   const open = selected === "Demo01";
@@ -573,7 +611,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       data.eventsMode
         ? []
         : items,
-    nextListCursor: null,
+    nextListCursor: many > offset + 50 ? `Many${String(offset + 50).padStart(4, "0")}` : null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
     // as Mail's page: only a page that opens no mail brings the year of mail
@@ -803,6 +841,8 @@ export default function MailV2Fixture(props: {
   locale?: "en" | "de";
   now: number;
   cookieHeader?: string | null;
+  /** A big mailbox of this many conversations, without `?many=` in its URL (`mailV2Data`). */
+  many?: number;
   /** The fixture server's own origin, which serves the shared typeface. */
   cloudUrl?: string;
 }) {
@@ -955,7 +995,7 @@ export default function MailV2Fixture(props: {
         />
       </LocaleProvider>
     );
-  const data = mailV2Data(url, props.now);
+  const data = mailV2Data(url, props.now, props.many);
   return (
     <LocaleProvider locale={locale}>
       <MailWorkspaceV2

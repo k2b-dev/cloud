@@ -355,6 +355,12 @@ export const useVirtualRows = (options: {
   /** The list's last look: its offset and how many rows it held, and the `restoreKey` it was shown under. */
   let saved: Place | undefined;
   let shownKey: string | undefined;
+  /** A new name without a place: the list starts at its top the next time it stands in sight (`toTop`). */
+  let fresh = false;
+  let recycling = false;
+  let recycleVersion = 0;
+  let retainedFocus: HTMLElement | undefined;
+  let retainedOffset: number | undefined;
   /** Keeps the list's last look under `key`. */
   const keepUnder = (key: string | undefined) => {
     if (!key || !saved || restore()) return;
@@ -381,23 +387,37 @@ export const useVirtualRows = (options: {
         try {
           place = key ? placeOf(key) : undefined;
         } catch {
-          /* An unavailable snapshot keeps the list where it is. */
+          /* An unavailable snapshot is no place: a new name starts at the top. */
         }
         // the old name's restore, if one still runs, is over
         setRestore(place);
+        // A new name without a place is a list seen anew: it starts at its top, also when its rows change in the same
+        // update (the rows held for the old name do not pin a row that the new rows share) or changed just before and
+        // the list would put their offset back (`sync`). A list out of sight starts there once it shows again.
+        fresh = Boolean(key) && !place;
+        if (fresh) {
+          held = [];
+          before = undefined;
+          toTop();
+        }
       },
       { defer: true },
     ),
   );
-  let recycling = false;
-  let recycleVersion = 0;
-  let retainedFocus: HTMLElement | undefined;
-  let retainedOffset: number | undefined;
+  /** A list seen anew goes to its top once it stands in sight, before its offset is read or put back. */
+  function toTop() {
+    if (!fresh || !scroller || !inSight()) return;
+    fresh = false;
+    scroller.scrollTop = 0;
+    // an offset kept from before the change is the top now; none stays none
+    retainedOffset &&= 0;
+  }
   const sync = () => {
     const root = options.root();
     // out of sight the list keeps the window it was last seen with; asked of the page, since the list learns that it
     // went out of sight only when it places itself, a frame later, and a scroll in between must not move it
     if (!core || !root || root.getClientRects().length === 0) return;
+    toTop();
     const active = document.activeElement;
     if (active instanceof HTMLElement && root?.contains(active)) retainedFocus = active;
     if (!recycling) retainedOffset = scroller?.scrollTop;
@@ -607,7 +627,10 @@ export const useVirtualRows = (options: {
         return overlay !== null && !overlay.contains(root);
       };
       const abandon = (event: Event) => {
-        if (restore() && !overlaid(event.target)) setRestore(undefined);
+        if (overlaid(event.target)) return;
+        // a wheel over other content of the scroller, while the list is out of sight, leaves the list's new start alone
+        fresh &&= !inSight();
+        if (restore()) setRestore(undefined);
       };
       // on the document before anything else, so a row that takes the key (`preventDefault`) still gives the place up
       const keyed = (event: KeyboardEvent) => {
@@ -653,6 +676,7 @@ export const useVirtualRows = (options: {
         setVisible(shown);
         if (!shown) held = [];
         if (!shown || !scroller) return;
+        toTop();
         options.measure?.();
         origin =
           root.getBoundingClientRect().top +
@@ -692,6 +716,7 @@ export const useVirtualRows = (options: {
       const observer = new ResizeObserver(() => {
         const back = restore();
         if (back && scroller && !visible() && root.getClientRects().length > 0) scroller.scrollTop = back.offset;
+        else if (!visible()) toTop();
         cancelAnimationFrame(placing);
         placing = requestAnimationFrame(measure);
       });
@@ -794,7 +819,7 @@ export const useVirtualRows = (options: {
   createEffect(() => {
     if (!mounted() || !enabled() || visible() || !drawn()) return;
     const count = options.count();
-    const top = untrack(() => Math.max(0, (restore()?.offset ?? origin + view().top) - origin));
+    const top = untrack(() => Math.max(0, (restore()?.offset ?? (fresh ? origin : origin + view().top)) - origin));
     const bottom = top + untrack(view).height;
     const starts: number[] = [];
     let from = -1;
@@ -856,7 +881,9 @@ export const useVirtualRows = (options: {
     if (scroller) scroller.scrollTop = offset;
     core?.refresh();
     read();
-    retainedOffset = scroller?.scrollTop;
+    // the offset this step set, not the one read back: while the window is written anew the browser may clamp it to a
+    // height in between (WebKit does), and sync's restore puts back what is kept here
+    retainedOffset = offset;
     if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
   };
   // a place given up or replaced ends its steps (read first: `settling` is no signal, and the effect must follow `restore`)
