@@ -4776,7 +4776,10 @@
 .k2-ui .k2-table[data-grid] tr:last-child td {
   border-bottom: var(--k2-table-end, var(--k2-hairline));
 }
-.k2-ui .k2-table[data-grid] :is(th, td)[data-sticky] {
+/* two selectors, not `:is(th, td)`: a build for older browsers adds `:-webkit-any(th, td)`, which weighs a class in
+   Chromium and so outranks `th[data-sticky]` below: the head's sticky cell then fell under the rows' sticky cells */
+.k2-ui .k2-table[data-grid] th[data-sticky],
+.k2-ui .k2-table[data-grid] td[data-sticky] {
   position: sticky;
   left: var(--k2-sticky-left, 0px);
   z-index: 1;
