@@ -3030,13 +3030,29 @@ const OverflowMenu = (props: { anchor: () => HTMLElement | undefined; onClose: (
     // without room toward the day's start it opens below its button rather than over it
     placeCalendarPopover(start >= 8 ? new DOMRect(start, rect.top - 4, menu.offsetWidth, 0) : rect, menu);
   };
+  // A scroll of the grid or the page moves the button: the menu follows it, and closes once the button has left the
+  // grid's scrollport.
+  const follow = () => {
+    const anchor = props.anchor();
+    const port = anchor?.closest(".k2b-calendar-time-grid__scroll")?.getBoundingClientRect();
+    const rect = anchor?.getBoundingClientRect();
+    if (port && rect && (rect.bottom <= port.top || rect.top >= port.bottom || rect.right <= port.left || rect.left >= port.right)) {
+      if (menu?.matches(":popover-open")) menu.hidePopover();
+      return;
+    }
+    place();
+  };
   onMount(() => {
     if (!menu) return;
     menu.showPopover();
     place();
     const observer = new ResizeObserver(place);
     observer.observe(menu);
-    onCleanup(() => observer.disconnect());
+    document.addEventListener("scroll", follow, { capture: true, passive: true });
+    onCleanup(() => {
+      observer.disconnect();
+      document.removeEventListener("scroll", follow, { capture: true });
+    });
   });
   return (
     <div
