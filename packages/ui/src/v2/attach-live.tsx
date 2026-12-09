@@ -26,6 +26,8 @@ export type Live = {
   /** Brings a grip of the server's workspace alive; nothing when the page holds no column for it. */
   bindGrip: (grip: HTMLElement) => GripHandle | undefined;
   openDrawer: () => void;
+  /** Opens the context column `pane` as a drawer for its `Button opensSide` (`trigger`). */
+  openSide: (pane: HTMLElement, trigger: HTMLElement) => void;
   ask: (options: ConfirmOptions) => Promise<boolean>;
   show: (message: string, options: ToastOptions | undefined, id: string) => void;
   dismiss: (id: string) => void;
@@ -38,6 +40,7 @@ const Parts = (props: {
   toggle?: HTMLElement;
   aside?: HTMLElement;
   drawer: (set: (open: (was: boolean) => boolean) => void) => void;
+  side: (open: (pane: HTMLElement, trigger: HTMLElement) => void) => void;
 }) => {
   const t = useUiMessages();
   const element = props.element;
@@ -47,6 +50,15 @@ const Parts = (props: {
   const phone = usePhone();
   const [sheet, setSheet] = createSignal(phone());
   props.drawer((next) => setOpen(next(open())));
+  // A context column that gives way (`Button opensSide`): the button that opened it is bound to its drawer, so from then
+  // on the drawer's own trigger answers it; another button binds the drawer anew.
+  const [side, setSide] = createSignal<{ pane: HTMLElement; trigger: HTMLElement }>();
+  const [sideOpen, setSideOpen] = createSignal(false);
+  props.side((pane, trigger) => {
+    if (side()?.trigger === trigger) return;
+    setSide({ pane, trigger });
+    setSideOpen(true);
+  });
 
   // The drawer holds the sidebar's one stable box while it is open (the column is hidden then) and gives it back when it
   // closes: what Solid renders in it keeps rendering there, islands in it stay alive, and its scroll position and open
@@ -64,6 +76,7 @@ const Parts = (props: {
           refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
           setOpen(false);
         }
+        setSideOpen(false);
         setSheet(next);
       },
       { defer: true },
@@ -100,7 +113,11 @@ const Parts = (props: {
   // When the window grows while the drawer is open, the sidebar is a column again and the drawer closes. Its button is
   // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there. Where a
   // host's bar takes the navigation instead (a hosted workspace under 48rem), it goes to the host's button for it.
+  // The same holds for a context column's drawer: where its split no longer stacks it, its button is gone, and the
+  // column stands beside again.
   const sizes = new ResizeObserver(() => {
+    const trigger = side()?.trigger;
+    if (sideOpen() && trigger && trigger.getClientRects().length === 0) setSideOpen(false);
     if (!open() || !toggle || toggle.getClientRects().length > 0) return;
     refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
     setOpen(false);
@@ -139,12 +156,53 @@ const Parts = (props: {
     );
   };
 
+  // The drawer holds the column's scroller while it is open and gives it back when it closes, as it does the sidebar's
+  // body: what Solid renders in it keeps rendering there. A pane of its own around it keeps the column's look.
+  const Side = (props: { pane: HTMLElement; trigger: HTMLElement; sheet?: boolean }) => {
+    const overlay = props.sheet
+      ? useDialog(() => ({ open: sideOpen(), onOpenChange: setSideOpen, presentation: "sheet" }))
+      : useDrawer(() => ({ open: sideOpen(), onOpenChange: setSideOpen, side: "end" }));
+    onCleanup(overlay.bindTrigger(props.trigger));
+    const pane = props.pane;
+    const hold = (column: HTMLElement) => {
+      const scroll = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
+      if (!scroll) return;
+      const next = scroll.nextSibling;
+      column.append(scroll);
+      onCleanup(() => {
+        if (pane.isConnected) pane.insertBefore(scroll, next?.parentNode === pane ? next : null);
+      });
+    };
+    return (
+      <overlay.Popup
+        class={props.sheet ? "k2-drawer k2-dialog" : "k2-drawer"}
+        data-k2-part="Drawer"
+        data-k2-side=""
+        aria-label={pane.getAttribute("aria-label") ?? undefined}
+        style={custom({ "--k2-drawer-w": pane.style.getPropertyValue("--k2-pane-w") || undefined })}
+        backdrop={{ class: "k2-backdrop" }}
+      >
+        <Show when={props.sheet}>
+          <div class="k2-dialog-grip" aria-hidden="true" />
+        </Show>
+        <section ref={hold} class="k2-pane" data-side="" />
+      </overlay.Popup>
+    );
+  };
+
   return (
     <>
       <Show when={aside}>
         <Show when={sheet()} fallback={<Navigation />}>
           <Navigation sheet />
         </Show>
+      </Show>
+      <Show when={side()} keyed>
+        {(column) => (
+          <Show when={sheet()} fallback={<Side pane={column.pane} trigger={column.trigger} />}>
+            <Side pane={column.pane} trigger={column.trigger} sheet />
+          </Show>
+        )}
       </Show>
       {/* it answers on the live host; the workspace keeps the asking function the page finds (`attachWorkspace`) */}
       <ConfirmDialog host={() => props.host} />
@@ -431,14 +489,25 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
   const toggle = element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? undefined;
   const aside = element.querySelector<HTMLElement>(":scope > .k2-ws-side") ?? undefined;
   let setDrawer: (next: (was: boolean) => boolean) => void = () => {};
+  let openSide: (pane: HTMLElement, trigger: HTMLElement) => void = () => {};
   const stop = render(
-    () => <Parts element={element} host={host} toggle={toggle} aside={aside} drawer={(set) => (setDrawer = set)} />,
+    () => (
+      <Parts
+        element={element}
+        host={host}
+        toggle={toggle}
+        aside={aside}
+        drawer={(set) => (setDrawer = set)}
+        side={(open) => (openSide = open)}
+      />
+    ),
     host,
   );
   const region = host.querySelector("[data-k2-toaster]");
   return {
     bindGrip,
     openDrawer: () => setDrawer(() => true),
+    openSide: (pane, trigger) => openSide(pane, trigger),
     // a question or a toast after `stop` finds no dialog or toaster: it is not asked (false) and not shown
     ask: (options) => {
       const ask: unknown = Reflect.get(host, confirmKey);

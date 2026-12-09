@@ -1,5 +1,5 @@
 import { Canvas, Input, Pane, Select, TagsInput, useLocale } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createComputed, createSignal, type JSX, on, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
@@ -22,6 +22,8 @@ export type DisplayScreenProps = {
   preview: { values: Record<string, string>; picture: { color: string; icon: string }; colour: string };
   /** Every change applies at once (no schema change): the page saves it. */
   onChange?: (settings: DisplaySettings) => void;
+  /** The page's mark of settings it could not save (an `UnsavedBar`), last in the pane. */
+  unsaved?: JSX.Element;
 };
 
 /**
@@ -38,6 +40,14 @@ export default function DisplayScreen(props: DisplayScreenProps) {
   const tv = () => v2Messages.resolve([locale()]).t;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const [settings, setSettings] = createSignal(props.settings);
+  // the page may set the settings back, such as to what is stored after "Verwerfen"
+  createComputed(
+    on(
+      () => props.settings,
+      (next) => setSettings(() => next),
+      { defer: true },
+    ),
+  );
   const change = (next: DisplaySettings) => {
     setSettings(next);
     props.onChange?.(next);
@@ -203,6 +213,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
             </div>
           </div>
         </Canvas>
+        {props.unsaved}
       </Pane>
     </GridsV2Frame>
   );
