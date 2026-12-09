@@ -1,6 +1,6 @@
 import { useLocale } from "@k2b/ui";
 import { Button, confirm, Empty, Failed, Inline, List, Loading, Menu, Notice, Popover, Row, Select, Text, VirtualList } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, mergeProps, onCleanup, Show } from "solid-js";
+import { children, createSignal, For, type JSX, mergeProps, onCleanup, onMount, Show } from "solid-js";
 import type { AccessEntry } from "../contracts/shared";
 import { accessDialogMessages } from "./access-dialog-messages";
 import { createGroupCoverage, type GroupCoverage } from "./group-coverage";
@@ -118,7 +118,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         const anchor = [...anchors].find((element) => element.isConnected);
         const list = anchor?.closest('[data-k2-part="List"]');
         if (!list) return;
-        const removes = [...list.querySelectorAll<HTMLButtonElement>("[data-access-remove-anchor] button")];
+        const removes = [...list.querySelectorAll<HTMLButtonElement>("button")].filter((button) => anchors.has(button));
         // The next or previous Remove; when only the protected last manager remains, the first control left in the list.
         const next =
           [removes[index], removes[index - 1]].find((button) => button && !button.disabled) ??
@@ -164,6 +164,26 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         : state.canEdit() && lastManager()
           ? t().lastManager({ level: manage() })
           : kindLine(entry(), allowed());
+    // Track the button itself: a DOM wrapper would interrupt the row-end spacing rules.
+    const Remove = () => {
+      const button = children(() => (
+        <Button
+          variant="ghost"
+          icon="x"
+          label={lastManager() ? t().lastManager({ level: manage() }) : t().remove({ name: state.labelOf(entry()) })}
+          disabled={state.saving() || entry().id === state.pending() || lastManager()}
+          busy={entry().id === state.revoking()}
+          onClick={() => state.startRevoke(entry())}
+        />
+      ));
+      onMount(() => {
+        const element = button();
+        if (!(element instanceof HTMLElement)) return;
+        anchors.add(element);
+        onCleanup(() => anchors.delete(element));
+      });
+      return button();
+    };
     return (
       <Row
         {...principalFace(entry().principal, state.labelOf(entry()), entry())}
@@ -223,23 +243,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
               </Menu>
             </Show>
             <Show when={state.canEdit()}>
-              {/* The remove button keeps its place: disabled for the last manager, with the reason as its name. */}
-              <span
-                ref={(element) => {
-                  anchors.add(element);
-                  onCleanup(() => anchors.delete(element));
-                }}
-                data-access-remove-anchor=""
-              >
-                <Button
-                  variant="ghost"
-                  icon="x"
-                  label={lastManager() ? t().lastManager({ level: manage() }) : t().remove({ name: state.labelOf(entry()) })}
-                  disabled={state.saving() || entry().id === state.pending() || lastManager()}
-                  busy={entry().id === state.revoking()}
-                  onClick={() => state.startRevoke(entry())}
-                />
-              </span>
+              <Remove />
             </Show>
           </>
         }

@@ -78,6 +78,25 @@ Rule 3, fixed places. A wrapper element in a `Pane`, `List`, `Section`,
 </Pane>
 ```
 
+### `app wrapper without box: div… breaks a v2 spacing selector` (layout and browser outline)
+
+A plain wrapper between v2 parts stops the library’s child and sibling
+spacing rules. Even `display: contents` on an app wrapper does not make
+selectors see through it. Remove it, or use the v2 part for the group.
+
+```tsx
+// wrong: the div interrupts the Section’s rules for its rows
+<Section title="Contacts"><Row title="First" /><div><Row title="Second" /></div></Section>
+// right
+<Section title="Contacts"><Row title="First" /><Row title="Second" /></Section>
+```
+
+`measureV2Layout` and `describeV2Page` name the wrapper and affected parts
+using the spacing selectors in the loaded v2 stylesheet. A wrapper with
+its own border, background, padding or layout is outside this finding;
+that does not exempt it from the app layout rule. SSR island elements are
+transparent to the shipped selectors and need no replacement.
+
 ### `loose text "…" in Pane` (outline)
 
 Text needs a type role: `<Text>`, `<Text type="body" weight="strong">`, or a
