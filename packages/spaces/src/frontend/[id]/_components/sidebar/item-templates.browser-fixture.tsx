@@ -2,6 +2,7 @@ import type { DateContext } from "@k2b/stdlib";
 import { LocaleProvider } from "@k2b/ui";
 import type { SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import SpaceScreen from "../workspace/SpaceScreen.island";
+import { packWorkspaceState } from "../workspace/workspace-transport";
 
 type Props = {
   locale: string;
@@ -43,7 +44,7 @@ export default function ItemTemplatesFixture(props: Props) {
         people={[]}
         mailIntegrationAvailable={false}
         dateConfig={props.dateConfig}
-        state={{
+        state={packWorkspaceState({
           kind: "ok",
           title: [{ title: "Spaces", href: "/app/spaces" }, { title: space.name }],
           currentUserId: "33333333-3333-4333-8333-333333333333",
@@ -68,7 +69,7 @@ export default function ItemTemplatesFixture(props: Props) {
           calendarTray: null,
           selectedItemDetail: null,
           wormholes: [],
-        }}
+        })}
       />
     </LocaleProvider>
   );

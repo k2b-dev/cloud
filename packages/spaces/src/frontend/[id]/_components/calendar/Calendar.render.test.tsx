@@ -8,10 +8,13 @@ import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceColumn, SpaceItem } from "@/contracts";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
 import { spaceMessages } from "../../messages";
-import { CALENDAR_NEUTRAL_COLOR, CALENDAR_PRIORITY_COLORS, calendarPersonColor } from "./colors";
+import { CALENDAR_NEUTRAL_COLOR, CALENDAR_PRIORITY_COLORS, calendarMarkColor, calendarPersonColor } from "./colors";
 import { type CalendarColorBy, defaultCalendarFilter } from "./filter";
 import { spaceCalendarQuery } from "./query";
 import type { CalendarView } from "./types";
+
+/** A text as a regular expression matches it, `light-dark(...)` of a mark color included. */
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 beforeEach(() => setSystemTime(new Date("2026-10-24T12:00:00Z")));
 afterEach(() => setSystemTime());
@@ -303,11 +306,13 @@ describe("Spaces calendar colors", () => {
         const urgent = chip(html, "Send the press kit");
         const calm = chip(html, "Count the chairs");
 
-        // The event's first tag fills its band; its second tag is a dot where there is room.
+        // The event's first tag fills its band; its second tag is a dot where there is room, in the tag's mark color.
         expect(event).toContain("--k2b-calendar-accent:#8b5cf6");
         expect(event).not.toContain('data-display="marker"');
         expect(event).toMatch(
-          /data-spaces-calendar-dots[^>]*>(?:<!--[^>]*-->)*<span class="size-1\.5 rounded-full" style="background-color:#ec4899"/,
+          new RegExp(
+            `data-spaces-calendar-dots[^>]*>(?:<!--[^>]*-->)*<span class="size-1\\.5 rounded-full" style="background-color:${escaped(calendarMarkColor("#ec4899")!)}"`,
+          ),
         );
         expect(event).not.toContain("ti-checkbox");
         // A task takes its tag's color too, as a marker instead of a band: in the month with the mockup's ring in its
@@ -337,11 +342,13 @@ describe("Spaces calendar colors", () => {
       });
     }
 
-    test(`year view in ${locale}: day indicators show the same item colors`, () => {
+    test(`year view in ${locale}: day indicators show the same item colors, as marks`, () => {
       const byTag = renderView("year", locale);
       expect(byTag).toContain(locale === "de" ? "Oktober" : "October");
-      expect(byTag).toMatch(/class="k2b-calendar-year__indicator"[^>]*style="background-color:#8b5cf6"/);
-      expect(renderView("year", locale, "status")).toMatch(/class="k2b-calendar-year__indicator"[^>]*style="background-color:#6b7280"/);
+      const indicator = (color: string) =>
+        new RegExp(`class="k2b-calendar-year__indicator"[^>]*style="background-color:${escaped(calendarMarkColor(color)!)}"`);
+      expect(byTag).toMatch(indicator("#8b5cf6"));
+      expect(renderView("year", locale, "status")).toMatch(indicator("#6b7280"));
     });
   }
 

@@ -1,5 +1,5 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
-import { liveConnection } from "@k2b/cloud/browser/live";
+import { live } from "@k2b/cloud/browser/live";
 import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
@@ -202,41 +202,32 @@ export default function SpaceList(props: Props) {
       { defer: true },
     ),
   );
-  refreshOnReturn(() => void refresh());
 
-  // The list follows the Space's own channel; every change reads it again, which keeps rows and focus in place.
-  // Only losing or regaining access restarts the channel; a fresh read of the Space does not.
+  // The list follows the Space's own channel; every change reads it again, which keeps rows and focus in place, and
+  // the channel's cursor moves only once that read shows the change. Only losing or regaining access restarts the
+  // channel; a fresh read of the Space does not.
   const readable = createMemo(() => space.data()?.space !== null);
-  createEffect(() => {
-    if (!readable()) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const soon = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), 150);
-    };
-    let initial = true;
-    const subscription = liveConnection("/api/spaces/live").subscribe(
-      "space",
-      { space: props.spaceShortId },
-      {
-        cursor: null,
-        parse: (data) => SpaceLiveEventSchema.parse(data),
-        apply: async () => soon(),
-        resync: async () => soon(),
-        caughtUp: (ready) => {
-          if (ready && initial) {
-            initial = false;
-            soon();
-          }
-        },
-        revoked: () => soon(),
-        unavailable: () => soon(),
-      },
-    );
-    onCleanup(() => {
-      clearTimeout(timer);
-      subscription.close();
-    });
+  const updates = live.create({
+    url: "/api/spaces/live",
+    channel: "space",
+    scope: () => ({ space: props.spaceShortId }),
+    cursor: null,
+    enabled: readable,
+    parse: (data) => SpaceLiveEventSchema.parse(data),
+    refresh: [space],
+    revoked: () => void refresh(),
+  });
+  // Live changes that stopped reaching the list say so until the person answers, with the way to follow them again;
+  // returning to the list follows them again too.
+  createEffect(
+    on(
+      () => updates.status() === "failed",
+      (failed) => failed && retryToast(t().refreshFailed, t().retry, updates.retry, { untilClosed: true }),
+    ),
+  );
+  refreshOnReturn(() => {
+    void refresh();
+    updates.retry();
   });
 
   const toggle = (status: PwaStatus) => {

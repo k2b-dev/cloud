@@ -21,7 +21,7 @@
     "@k2b/stdlib": "workspace:*",
     "@k2b/ui": "workspace:*",
     "@k2b/cloud": "workspace:*",
-    "dayjs": "catalog:",
+    "@k2b/editor": "workspace:*",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
     "ical-generator": "11.1.3",

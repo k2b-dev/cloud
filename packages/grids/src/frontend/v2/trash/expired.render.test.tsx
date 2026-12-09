@@ -38,7 +38,7 @@ describe("Grids review of expired drafts, initial HTML", () => {
       createComponent(ExpiredScreen, { ...props, page: null, after: "YWx0", failure: { status: 409, code: "CONFLICT" } }),
     );
     expect(moved).toContain("Diese Seite gehört zu einer früheren Prüfung der Base.");
-    expect(moved).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/-/papierkorb/frist"`);
+    expect(moved).toContain(`href="/app/grids/${WERKSTATT_BASE.id}/-/papierkorb/frist"`);
     expect(moved).toContain("Von vorn");
     // a first page that cannot be read now offers to read it again, not to start over
     const restoring = render(() =>

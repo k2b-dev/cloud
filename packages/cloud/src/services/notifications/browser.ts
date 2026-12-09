@@ -5,6 +5,7 @@ import { notificationGroupTag } from "../../contracts/notification-group";
 import { isSafeNotificationTargetHref } from "../../contracts/notification-types";
 import { type BrowserPushSubscription, BrowserPushSubscriptionSchema } from "../../contracts/user-notifications";
 import { sql } from "../../runtime/clients";
+import { withoutRequestSql } from "../../runtime/request-sql";
 import { decryptSecret, encryptSecret } from "../secrets";
 import { coreSettings } from "../settings/api";
 import { invalidateSettingsCache, readKeyState, SettingUnreadableError, writeKey } from "../settings/store";
@@ -79,39 +80,41 @@ const ensureVapidConfig = (): Promise<{ publicKey: string; privateKey: string }>
   if (vapidConfigPromise) return vapidConfigPromise;
   const keys = ["notifications.web_push_public_key", "notifications.web_push_private_key"] as const;
   let created = false;
-  vapidConfigPromise = sql
-    .begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(hashtextextended('notifications:web-push-vapid', 0))`;
-      // Stay on the lock-owning connection. A pool query can queue behind a
-      // concurrent index build waiting for this transaction to finish.
-      const states = await Promise.all(keys.map((key) => readKeyState(key, tx)));
-      for (const [index, state] of states.entries()) {
-        if (state.stored === "unreadable") {
-          const key = keys[index]!;
-          console.warn(`[notifications] cannot read setting "${key}"; keeping stored VAPID keys unchanged`);
-          throw new SettingUnreadableError(key);
+  vapidConfigPromise = withoutRequestSql(() =>
+    sql
+      .begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended('notifications:web-push-vapid', 0))`;
+        // Stay on the lock-owning connection. A pool query can queue behind a
+        // concurrent index build waiting for this transaction to finish.
+        const states = await Promise.all(keys.map((key) => readKeyState(key, tx)));
+        for (const [index, state] of states.entries()) {
+          if (state.stored === "unreadable") {
+            const key = keys[index]!;
+            console.warn(`[notifications] cannot read setting "${key}"; keeping stored VAPID keys unchanged`);
+            throw new SettingUnreadableError(key);
+          }
         }
-      }
-      let [publicKey, privateKey] = states.map((state) => (typeof state.value === "string" ? state.value : ""));
-      if (!publicKey || !privateKey) {
-        const generated = webpush.generateVAPIDKeys();
-        publicKey = generated.publicKey;
-        privateKey = generated.privateKey;
-        await writeKey(keys[0], publicKey, tx);
-        await writeKey(keys[1], privateKey, tx);
-        created = true;
-      }
-      return { publicKey, privateKey };
-    })
-    .then(async (config) => {
-      // Both keys commit together before other processes can refill their cache.
-      if (created) await invalidateSettingsCache(keys);
-      return config;
-    })
-    .catch((error) => {
-      vapidConfigPromise = null;
-      throw error;
-    });
+        let [publicKey, privateKey] = states.map((state) => (typeof state.value === "string" ? state.value : ""));
+        if (!publicKey || !privateKey) {
+          const generated = webpush.generateVAPIDKeys();
+          publicKey = generated.publicKey;
+          privateKey = generated.privateKey;
+          await writeKey(keys[0], publicKey, tx);
+          await writeKey(keys[1], privateKey, tx);
+          created = true;
+        }
+        return { publicKey, privateKey };
+      })
+      .then(async (config) => {
+        // Both keys commit together before other processes can refill their cache.
+        if (created) await invalidateSettingsCache(keys);
+        return config;
+      })
+      .catch((error) => {
+        vapidConfigPromise = null;
+        throw error;
+      }),
+  );
   return vapidConfigPromise;
 };
 
@@ -135,14 +138,16 @@ const vapidSubject = async (): Promise<string> => {
 
 const ensureWebPushConfigured = (): Promise<void> => {
   if (webPushConfigurationPromise) return webPushConfigurationPromise;
-  webPushConfigurationPromise = Promise.all([ensureVapidConfig(), vapidSubject()])
-    .then(([config, subject]) => {
-      webpush.setVapidDetails(subject, config.publicKey, config.privateKey);
-    })
-    .catch((error) => {
-      webPushConfigurationPromise = null;
-      throw error;
-    });
+  webPushConfigurationPromise = withoutRequestSql(() =>
+    Promise.all([ensureVapidConfig(), vapidSubject()])
+      .then(([config, subject]) => {
+        webpush.setVapidDetails(subject, config.publicKey, config.privateKey);
+      })
+      .catch((error) => {
+        webPushConfigurationPromise = null;
+        throw error;
+      }),
+  );
   return webPushConfigurationPromise;
 };
 

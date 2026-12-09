@@ -57,11 +57,11 @@ When the whole place of a main page is empty, failed or opened for the first tim
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
 - A failed refresh or "load more" beside content that stays: a band with "Erneut versuchen" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
 - Set that action's `busy` while retrying. Keep its label and icon unchanged: the shared Button shows progress, keeps its dimensions and keyboard focus, and ignores another press. It sends `aria-busy="true"` without a native `disabled` attribute, including in the server HTML. Report the result in the notice or refreshed content.
-- It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note`, `neutral` or `ai`. `note` is yellow and asks for care. Words to read that are no warning, such as an internal note or a fact about the place, take `neutral`: a grey ground, the line of the page as its edge and a quiet sign. The words are one size in every tone: a warning or an error reads as large as a note.
+- It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note`, `neutral` or `ai`. `note`, a calm hint or a note of a person, and `neutral`, words to read that are no warning such as an internal note or a fact about the place, both stand on the quiet grey ground with a sign in the ink of the words. `warn` is the one warm tone; use it for what asks for attention. The words are one size in every tone: a warning or an error reads as large as a note.
 - A `bad` notice is an alert: assistive technology reads it out at once, for a problem that arrives while a person works. A problem that already stands when the page loads, such as a record in error, takes `announce={false}`: it then reads as a note and is not announced on every visit. "Problem" above is such a notice.
 - With a title, adjacent deeds align with its first line, even when the title or message wraps. Phone deeds below the text keep their place.
 - Without a title, the sign and any deed beside the text align with its first line, including when the message wraps. On the phone, a deed below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
-- In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.
+- A notice is a band from line to line, also in a `Section` and in a `Dialog`: its tint reaches from edge to edge of what holds it, its words stand on the text edge, and it draws no frame and no line of its own. Notices one under the other touch. A notice whose title says what it is, such as an internal note, may take `icon={false}`: its words start at its inner edge. `inset` is deprecated and changes nothing.
 
 ## Parts
 
@@ -114,6 +114,22 @@ The skeleton uses the result row's text roles, padding, minimum heights and cont
 
 <Props of="Loading" />
 
+### Loading parts in your own markup
+
+An own drawing, such as a port's rows in a `Canvas` or a virtual list's placeholder row, keeps its own markup while it loads. Put a placeholder in each place that will hold something: `Loading.Text` where words will stand and `Loading.Lead` where a sign, picture or avatar will stand. The rows keep their height, because each placeholder takes the size of what replaces it.
+
+- `Loading.Text` is one bar as high as a line of the text where it stands; the font and line height of that place decide. `lines` reserves wrapped lines. The bar fills 60 % of its box; `width` sets pixels (`40`) or a share (`"45%"`).
+- `Loading.Lead` stands in the box that will hold the sign, picture or avatar and fills it: it takes that place's size and corners. With `shape="round"` it is a circle.
+- Both are hidden from assistive technology and take no focus. Set `said` on the first bar of one load, and it says "loading" once.
+
+<Example recipe="loading-parts" height="360" default="Loaded" />
+
+A list of `Row`s loads with `Loading`, and a `Table` with its own `loading`: use the parts only where the markup is your own.
+
+<Props of="Loading.Text" />
+
+<Props of="Loading.Lead" />
+
 ### Failed
 
 Data that never loaded, with "Erneut versuchen" in the language of the page.
@@ -142,7 +158,7 @@ A whole page that could not open (403, 404, 5xx), alone in its pane and without 
 
 ## Not in v2 yet
 
-A placeholder for content that is no list, such as `Facts` or `Cells`: `Loading` draws rows only. Until it ships, use `Loading` with the lines that come closest, and write `// k2b-ui gap: loading facts` at that place.
+A whole data area whose headings and labels are placeholders too: `Table loading` keeps its column head, and `Facts loading` and `Cells.Cell loading` keep their labels, as the result will have the same ones. Where a whole area must be blank, write `// k2b-ui gap: loading labels` at that place.
 
 ## Do and don't
 

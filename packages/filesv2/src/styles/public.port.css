@@ -141,7 +141,14 @@
   align-items: center;
   border-bottom: 1px solid var(--k2-line-subtle);
 }
-.fp-row:last-child {
+/* The rows of a windowed list fill their slots: a file's two lines 56 px and the line (`rowHeight`), a name 52 px and the
+   line; the list's last row has no line. */
+.fp-row[data-slot] {
+  box-sizing: border-box;
+  height: 100%;
+}
+.fp-row:last-child:not([data-slot]),
+.fp-row[data-last] {
   border-bottom: 0;
 }
 .fp-row-face {
@@ -230,20 +237,14 @@ button.fp-row-face:focus-visible {
   height: 10px;
   border-radius: 2px;
 }
-.fp-path[data-loading],
-.fp-more[data-loading] {
-  position: relative;
-  min-height: var(--k2-h-control);
-}
 .fp-path[data-loading] {
+  position: relative;
   min-height: var(--k2-h-control-small);
 }
-.fp-path[data-loading] > *,
-.fp-more[data-loading] > * {
+.fp-path[data-loading] > * {
   visibility: hidden;
 }
-.fp-path[data-loading]::after,
-.fp-more[data-loading]::after {
+.fp-path[data-loading]::after {
   content: "";
   position: absolute;
   top: calc(50% - 5px);
@@ -264,10 +265,6 @@ button.fp-row-face:focus-visible {
 .fp-hint {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-}
-.fp-more {
-  display: flex;
-  justify-content: center;
 }
 
 /* ── the password, a dead link: the sentence, the field, the one action across the column ── */
@@ -317,7 +314,8 @@ button.fp-row-face:focus-visible {
 .fp-names {
   margin-top: 20px;
 }
-/* Inset notices carry the shared text-edge allowance; the port already owns its reading-column padding. */
+/* A notice carries the shared text edge; the port already owns its reading-column padding, so the band reaches into it
+   and its words stand on the column's text edge. */
 .fp-feedback {
   margin-inline: calc(-1 * var(--k2-edge));
 }

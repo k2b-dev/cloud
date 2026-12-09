@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Build and deploy
@@ -140,15 +140,6 @@ and agent accounts. Group coverage includes these members.
 Existing memberships and grants are preserved. IPA groups, directory
 visibility, human group management, resource bindings, and credential scope
 limits keep their existing rules.
-
-### Update Grids principal fields and app sharing
-
-Rebuild and deploy Grids to use machine accounts in principal fields and
-published-app sharing. Grids App `@auth.subjects` includes local group memberships
-for active standalone and agent accounts; Core must have applied the membership
-migration described above. Existing field values and grants keep their meaning.
-Previous images do not accept the new `service_account` principal field
-values; use a compatible image once records contain those values.
 
 ## Build a standalone application
 
@@ -641,7 +632,7 @@ for validation limits, provider mappings and CLI commands.
 
 Apps now ship their own Assistant Skills; Core no longer contains built-in
 Skill templates. The first Core start of this release links the installed
-built-in Skills to their apps: `cloud-grids` to Grids, `cloud-mail` to Mail,
+built-in Skills to their apps: `cloud-mail` to Mail,
 `cloud-notebooks` to Notebooks, `cloud-contacts` to Contacts, `cloud-spaces` to
 Spaces, `cloud-weather` to Weather, and `cloud-assistant`,
 `skill-creator`, `assistant-code-mode`, and `assistant-data-analysis` to
@@ -669,7 +660,7 @@ no Skills. Afterwards, open **Administration > AI Skills**:
 
 App Skills are offered only to people who may open the app, by the same rule
 as app access. Guests no longer see the Skills of apps that require a full account,
-such as Grids, Mail, Contacts, Spaces, and Weather. See
+such as Mail, Contacts, Spaces, and Weather. See
 [Ship Assistant Skills](/en/docs/platform/assistant-skills#who-can-use-an-app-skill).
 
 ### Update Project and Skill service callers

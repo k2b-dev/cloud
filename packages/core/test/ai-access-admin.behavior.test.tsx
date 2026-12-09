@@ -248,13 +248,19 @@ describe("AI administration access", () => {
     const ui = await import("@k2b/ui/v2");
     const Loading = ui.Loading;
     let disposed = false;
-    // Keep the actual loading surface, with a sentinel in its lifecycle. Production Solid does not emit warnings.
-    const loading = spyOn(ui, "Loading").mockImplementation((props) => {
-      onCleanup(() => {
-        disposed = true;
-      });
-      return Loading(props);
-    });
+    // Keep the actual loading surface and its parts, with a sentinel in its lifecycle. Production Solid does not emit
+    // warnings.
+    const loading = spyOn(ui, "Loading").mockImplementation(
+      Object.assign(
+        (props: Parameters<typeof Loading>[0]) => {
+          onCleanup(() => {
+            disposed = true;
+          });
+          return Loading(props);
+        },
+        { Text: Loading.Text, Lead: Loading.Lead },
+      ),
+    );
     try {
       const screen = await setup("skill");
       expect(loading).toHaveBeenCalledTimes(1);

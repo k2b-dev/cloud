@@ -119,11 +119,11 @@ type DbSidebarSpace = { short_id: string; name: string; color: string; open_item
 
 /**
  * The Spaces of the sidebar in one statement, among the Spaces the person reaches (`listReachableSpaceIds`, the access
- * condition of `spacesService.space.list`), in its order by name: the first `limit` of them (`null` reads all), and
+ * condition of `spacesService.space.list`), in its order by name: the first `limit` of them, and
  * the `named` ones (pinned, recent, open) wherever they stand, each with its open tasks, and the count of every
  * reachable Space for "+n more".
  */
-async function readSidebarSpaces(params: { spaceIds: ReachableSpaceIds; named: string[]; limit: number | null }) {
+async function readSidebarSpaces(params: { spaceIds: ReachableSpaceIds; named: string[]; limit: number }) {
   const rows = await sql<DbSidebarSpace[]>`
     WITH reachable AS MATERIALIZED (
       SELECT s.id, s.short_id, s.name, s.color
@@ -157,7 +157,7 @@ async function readSidebarSpaces(params: { spaceIds: ReachableSpaceIds; named: s
 /**
  * Authorized sidebar snapshot, shared by the overview and each Space: what the sidebar and the phone menu show before a
  * search (the pinned, the recent and the open Space, and the first 20 by name) and how many reachable Spaces it left
- * out. The PWA's switcher has no "+n more" and passes `complete` for every Space.
+ * out. The PWA's title switcher lists the same Spaces and finds the rest with a search.
  */
 export async function loadSpacesSidebar(params: {
   userId: string;
@@ -166,7 +166,6 @@ export async function loadSpacesSidebar(params: {
   myWorkCount?: number | Promise<number>;
   /** The short ID of the open Space, listed wherever it stands. */
   openSpaceId?: string;
-  complete?: boolean;
   /** The ids of the Spaces the person reaches, when the request resolved them already; omitted, they are read here. */
   spaceIds?: ReachableSpaceIds | Promise<ReachableSpaceIds>;
 }): Promise<SpacesSidebarData> {
@@ -175,7 +174,7 @@ export async function loadSpacesSidebar(params: {
   const named = [...pinnedSpaceIds, ...recentSpaceIds, ...(params.openSpaceId ? [params.openSpaceId] : [])];
   const spaceIds = await (params.spaceIds ?? listReachableSpaceIds({ type: "user", userId: params.userId }));
   const [listed, myWorkCount] = await Promise.all([
-    readSidebarSpaces({ spaceIds, named, limit: params.complete ? null : SIDEBAR_SPACES }),
+    readSidebarSpaces({ spaceIds, named, limit: SIDEBAR_SPACES }),
     params.myWorkCount ??
       // The sidebar is the web's: its "My work" counts what For me lists there, events included.
       dashboardSnapshot({

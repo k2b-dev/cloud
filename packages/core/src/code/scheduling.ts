@@ -75,7 +75,7 @@ async function enqueue(
   }
   if (entry.kind === "event" && !input.tick && !input.rerunOf)
     throw new CodeDataError("BAD_INPUT", "Event entrypoints only accept platform deliveries.");
-  const defaultTimeZone = await coreSettings.get<string>("app.timezone");
+  const defaultTimeZone = await coreSettings.get<string>("app.timezone", { cacheMissDb: db });
   const timeZone = entry.timeZone ?? defaultTimeZone;
   if (input.tick?.cron !== undefined && (input.tick.cron !== entry.cron || (input.tick.timeZone ?? defaultTimeZone) !== timeZone))
     return null;
@@ -112,7 +112,7 @@ async function enqueue(
     }
   }
   if (entry.kind === "event") {
-    const backlog = await codeSettings.get("core.code.event_backlog");
+    const backlog = await codeSettings.get("core.code.event_backlog", { cacheMissDb: db });
     const [waiting] = await db<{ count: number }[]>`SELECT count(*)::int AS count FROM code.runs
       WHERE code_id=${code.id} AND trigger='event' AND state IN ('queued','running')`;
     if ((waiting?.count ?? 0) >= backlog)
@@ -502,6 +502,7 @@ export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: Runne
 /** Bounded crash recovery runs on every Core replica; SKIP LOCKED permits safe competing reconcilers. */
 export async function reconcileCodeRuns(): Promise<void> {
   const limits = await readCodeRunLimits();
+  const runnerPollMs = await codeSettings.get("core.code.runner_poll_ms");
   await sql.begin(async (db) => {
     await db`UPDATE code.runs SET input='null'::jsonb,output=NULL WHERE id IN(
       SELECT id FROM code.runs WHERE trigger='path' AND deadline_at<=clock_timestamp() AND (input<>'null'::jsonb OR output IS NOT NULL)
@@ -528,7 +529,7 @@ export async function reconcileCodeRuns(): Promise<void> {
       SELECT code_id,request_key FROM code.run_requests WHERE tick_at<=clock_timestamp()-${CODE_SCHEDULE_TICK_RETENTION_MS}*interval '1 millisecond'
       ORDER BY tick_at LIMIT 1000 FOR UPDATE SKIP LOCKED)`;
     await db`DELETE FROM code.runner_instances WHERE instance_id IN(SELECT instance_id FROM code.runner_instances
-      WHERE last_seen_at<clock_timestamp()-${(await codeSettings.get("core.code.runner_poll_ms")) + CODE_RUN_LEASE_MS}*interval '1 millisecond' LIMIT 100)`;
+      WHERE last_seen_at<clock_timestamp()-${runnerPollMs + CODE_RUN_LEASE_MS}*interval '1 millisecond' LIMIT 100)`;
   });
   aiLive.wake();
 }

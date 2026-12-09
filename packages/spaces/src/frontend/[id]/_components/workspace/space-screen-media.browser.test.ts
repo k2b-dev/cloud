@@ -8,7 +8,7 @@ import { spaceOpener } from "./space-screen.browser-open";
 import { itemDetail, spaceScreenProps } from "./space-screen.fixture";
 
 // A video attached to a task plays in the shared Lightbox of the v2 detail, as on main (v1's item-detail browser
-// suite): its row shows a decoded first frame, the player takes the focus, the whole reel stays in view, the content
+// suite): its tile shows a decoded first frame, the player takes the focus, the whole reel stays in view, the content
 // route is read in ranges, and a video the browser cannot play says so without dropping the focus to the page.
 const screen = createScreenBrowser(resolve(import.meta.dir, "space-screen.browser-harness.tsx"));
 beforeAll(screen.start, launchHookMs);
@@ -68,16 +68,26 @@ describe("videos of a task on v2", () => {
         const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
         const tile = detail.getByRole("button", { name: "Reel for approval.webm", exact: true });
         await tile.scrollIntoViewIfNeeded();
-        // The row shows a decoded frame, not only the video's size and length.
+        // The tile shows a decoded frame as its picture, flat (72 px high) among the task's sections, the file's type on
+        // its corner, and only its name under it: the size stands in the Lightbox.
         await tab.waitForFunction(
           () => (document.querySelector('[data-k2-part="Pane"][data-detail] video') as HTMLVideoElement | null)?.readyState! >= 2,
         );
-        const row = tile.locator("xpath=ancestor::*[contains(@class, 'k2b-file-grid__item')][1]");
-        expect(await row.locator(".k2b-file-grid__meta").textContent()).toMatch(/^Video · /);
+        const card = tile.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' k2-tile ')][1]");
+        await card.locator('[data-k2-part="Mark"][data-image="shown"] > video').waitFor();
+        expect(await card.locator(".k2-mk-kind").textContent()).toBe("WEBM");
+        expect(await card.locator(".k2-tile-meta").count()).toBe(0);
+        await settled(tab);
+        const picture = (await card.locator('[data-k2-part="Mark"]').boundingBox())!;
+        expect(Math.round(picture.height)).toBe(72);
+        expect(picture.width / picture.height).toBeGreaterThan(1.8);
+        // a video in the server's markup would start a load the island cuts off: only the browser names it
+        expect(await card.locator("video").getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Reel01/content#t=0.001");
 
         await tile.click();
         await tab.waitForSelector("dialog.k2b-lightbox[open] .k2b-video-player__video");
         await tab.waitForFunction(() => (document.querySelector(".k2b-lightbox video") as HTMLVideoElement).readyState >= 1);
+        expect(await tab.locator("dialog.k2b-lightbox[open]").textContent()).toMatch(/· \d+(\.\d+)? (B|KB|MB)/);
         // The player has the focus, so Space and the arrows work in the video at once.
         await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Reel for approval.webm");
         const stage = (await tab.locator(".k2b-lightbox__stage").boundingBox())!;

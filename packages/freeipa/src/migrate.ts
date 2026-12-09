@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 
 export const migrate = async (): Promise<void> => {
   await sql`CREATE SCHEMA IF NOT EXISTS freeipa`.simple();
@@ -15,7 +15,7 @@ export const migrate = async (): Promise<void> => {
       platform TEXT,
       os_version TEXT,
       ssh_fingerprints TEXT[] NOT NULL DEFAULT '{}',
-      synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      synced_at TIMESTAMPTZ DEFAULT now()
     )
   `.simple();
   console.log("  ✓ freeipa.hosts table");
@@ -24,10 +24,33 @@ export const migrate = async (): Promise<void> => {
     CREATE TABLE IF NOT EXISTS freeipa.hostgroups (
       cn TEXT PRIMARY KEY,
       description TEXT,
-      synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      synced_at TIMESTAMPTZ DEFAULT now()
     )
   `.simple();
   console.log("  ✓ freeipa.hostgroups table");
+
+  // `synced_at` stays empty until a sync takes the record: a host or group read for one accepted change must not move
+  // the last sync time. Installs from before created it NOT NULL; only while the catalog still says so does a start
+  // change the column, under a bounded lock wait.
+  const [notNull] = await sql<{ count: number }[]>`
+    SELECT count(*)::int AS count FROM pg_catalog.pg_attribute
+    WHERE attrelid IN (to_regclass('freeipa.hosts'), to_regclass('freeipa.hostgroups')) AND attname = 'synced_at' AND attnotnull
+  `;
+  if (notNull?.count) {
+    await withTableLock(sql, ["freeipa.hosts", "freeipa.hostgroups"], (tx) =>
+      tx`
+        DO $$ BEGIN
+          IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'freeipa.hosts'::regclass AND attname = 'synced_at' AND attnotnull) THEN
+            ALTER TABLE freeipa.hosts ALTER COLUMN synced_at DROP NOT NULL;
+          END IF;
+          IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'freeipa.hostgroups'::regclass AND attname = 'synced_at' AND attnotnull) THEN
+            ALTER TABLE freeipa.hostgroups ALTER COLUMN synced_at DROP NOT NULL;
+          END IF;
+        END $$
+      `.simple(),
+    );
+    console.log("  ✓ freeipa synced_at may stay empty");
+  }
 
   await sql`
     CREATE TABLE IF NOT EXISTS freeipa.host_hostgroups (

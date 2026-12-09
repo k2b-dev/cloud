@@ -341,27 +341,31 @@ test("a workspace that leaves the page before it comes alive lets go of the wind
   }
 }, 60_000);
 
-test("a workspace hidden and then removed lets go once a font it waits for is ready", async () => {
-  const scene: Scene = { scene: "views", widths: [480] };
-  const { page, errors, release } = await serverPage(scene, "late", { before: counting });
-  try {
-    // the fonts are on their way; the workspace hides (its size tells nothing more) and leaves the page
-    await page.evaluate(() => {
-      document.querySelector<HTMLElement>(".case")!.style.display = "none";
-    });
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    await page.evaluate(() => document.querySelector(".case [data-k2-workspace]")!.remove());
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    expect((await holds(page)).fonts).toBe(0);
-    await release();
-    await page.waitForFunction(() => (window as unknown as { __k2Holds: Holds }).__k2Holds.fonts > 0);
-    const { fonts, observers } = await holds(page);
-    expect({ fonts, observers }).toEqual({ fonts: 1, observers: 1 });
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 60_000);
+// a hidden workspace's size tells nothing more as it leaves the page: the script lets go as it leaves, whether a font
+// is on its way or none comes any more
+for (const fonts of ["late", "inline"] as const)
+  test(`a workspace hidden and then removed lets go as it leaves the page (${fonts === "late" ? "a font on its way" : "no font to come"})`, async () => {
+    const scene: Scene = { scene: "views", widths: [480] };
+    const { page, errors, release } = await serverPage(scene, fonts, { before: counting });
+    try {
+      expect((await holds(page)).added).toBe(1);
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>(".case")!.style.display = "none";
+      });
+      // the hidden workspace's size has told its zero
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect((await holds(page)).fonts).toBe(0);
+      await page.evaluate(() => document.querySelector(".case [data-k2-workspace]")!.remove());
+      await page.waitForFunction(() => (window as unknown as { __k2Holds: Holds }).__k2Holds.fonts > 0, undefined, { timeout: 2000 });
+      // a font that arrives after it left finds nothing more to let go
+      await release();
+      const { fonts: removed, observers } = await holds(page);
+      expect({ removed, observers }).toEqual({ removed: 1, observers: 1 });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
 test("a workspace with a pane's foot lets go of the window's fonts and its size once its heads are alive", async () => {
   const scene: Scene = { scene: "foot", widths: [480] };

@@ -12,7 +12,7 @@ const sources = (appId: string, tests: boolean) =>
 
 test("every discussion provider asserts that its containers page matches data.next", () => {
   const providers = appIds().filter((appId) => sources(appId, false).some((source) => /\bdiscussions:\s*\{\s*item:/.test(source)));
-  expect(providers).toEqual(expect.arrayContaining(["contacts", "filesv2", "grids", "notebooks", "spaces"]));
+  expect(providers).toEqual(expect.arrayContaining(["contacts", "filesv2", "notebooks", "spaces"]));
   const missing = providers.filter((appId) => !sources(appId, true).some((source) => source.includes("assertDiscussionContainersPage(")));
   expect(missing).toEqual([]);
 });

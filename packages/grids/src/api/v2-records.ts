@@ -135,7 +135,7 @@ const errors = {
     "A rule refused the values, with its configured message and available rule, referenced fields, field or list-row details",
   ),
   403: jsonResponse(ErrorResponseSchema, "Needs Write"),
-  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+  404: jsonResponse(ErrorResponseSchema, "Not found"),
   409: jsonResponse(
     RecordErrorSchema.extend({ current: RecordSchema.optional() }),
     "The record or schema changed, the base is being restored, or an immutable final record refused deletion (FINAL_RECORD)",

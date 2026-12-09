@@ -147,7 +147,7 @@ const checkIdle = async (
   query: typeof sql,
 ): Promise<{ ended: true } | { ended: false; idle: SessionIdle | null }> => {
   if (row.idle_seconds === null || row.idle_seconds === undefined) return { ended: false, idle: null };
-  const timeoutSeconds = await sharedWorkstationIdleSeconds();
+  const timeoutSeconds = await sharedWorkstationIdleSeconds({ cacheMissDb: query });
   const idleSeconds = Math.max(0, Number(row.idle_seconds));
   if (idleSeconds >= timeoutSeconds && (await endIdleFamily(sid, timeoutSeconds, query))) return { ended: true };
   return { ended: false, idle: { remainingSeconds: Math.max(0, Math.floor(timeoutSeconds - idleSeconds)), timeoutSeconds } };

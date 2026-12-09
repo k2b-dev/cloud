@@ -1,5 +1,6 @@
 import { notifyPgOutbox, pgOutboxKey, subscribeWorkWake } from "../_internal/work-wake";
 import { sql } from "../runtime/clients";
+import { withoutRequestSql } from "../runtime/request-sql";
 
 import { logger } from "./logging";
 import { processQuiesce, type QuiesceParticipant } from "./runtime-quiesce";
@@ -125,13 +126,15 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
     if (deadline >= dueDeadline) return;
     clearTimeout(dueTimer);
     dueDeadline = deadline;
-    dueTimer = setTimeout(
-      () => {
-        dueTimer = undefined;
-        dueDeadline = Infinity;
-        if (running) void run();
-      },
-      Math.min(2_147_483_647, Math.ceil(delay)),
+    dueTimer = withoutRequestSql(() =>
+      setTimeout(
+        () => {
+          dueTimer = undefined;
+          dueDeadline = Infinity;
+          if (running) void run();
+        },
+        Math.min(2_147_483_647, Math.ceil(delay)),
+      ),
     );
     dueTimer.unref();
   };
@@ -292,7 +295,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
   const reconcile: PgOutbox<Row>["reconcile"] = () => {
     reconcileRequested = true;
     if (activeReconcile) return activeReconcile;
-    activeReconcile = (async () => {
+    activeReconcile = withoutRequestSql(async () => {
       let processed = 0;
       let rows: Row[];
       do {
@@ -305,7 +308,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
         // Maintenance quiesce ends the pass after its batch; the rest waits in the table until resume.
       } while (!processQuiesce.quiesced && (reconcileRequested || rows.length > 0));
       return processed;
-    })().finally(() => {
+    }).finally(() => {
       activeReconcile = null;
     });
     return activeReconcile;

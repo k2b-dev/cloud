@@ -34,7 +34,7 @@ beforeAll(async () => {
   werkstatt = await werkstattEngine();
 });
 
-const TABLE = "/app/grids/v2/werkstatt/rechnungen";
+const TABLE = "/app/grids/werkstatt/rechnungen";
 const mia = (ids = werkstatt.ids) => `${TABLE}/${ids.get("re-mia")}`;
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");

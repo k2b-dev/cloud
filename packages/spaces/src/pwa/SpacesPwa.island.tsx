@@ -31,7 +31,8 @@ import { listOf, listTaskHref, NO_FILTER, type PwaList, pwaListHref, type SpaceL
 import { AddBar, firstOpenStatus, type QuickAddTarget } from "./QuickAdd";
 import { refreshOnReturn } from "./refresh-on-return";
 import SpaceList from "./SpaceList";
-import type { PwaRow, PwaSpace, PwaSpaceEntry } from "./space";
+import type { PwaRow, PwaSpace, PwaSpaceChoices } from "./space";
+import { createSpaceSearch, type FoundSpace } from "./space-search";
 import TaskDetail, { type OpeningItem, type TaskDetailState } from "./TaskDetail";
 import type { PwaTask } from "./task";
 
@@ -41,8 +42,8 @@ type Props = {
   initialList: PwaList;
   /** "My tasks" in the address's view, or in "For me" beside a Space. */
   initialWork: OverviewWork;
-  /** Every Space the title switches to. */
-  spaces: PwaSpaceEntry[];
+  /** The Spaces the title switches to and a new task from "My tasks" may go to, bounded; a search finds the rest. */
+  spaces: PwaSpaceChoices;
   /** The server's read of the Space the address names; null when it cannot be opened. */
   initialSpace?: PwaSpace | null;
   dateConfig: DateContext;
@@ -125,7 +126,7 @@ export default function SpacesPwa(props: Props) {
     const current = list();
     return current.kind === "space" ? current : undefined;
   };
-  const entryOf = (shortId: string) => props.spaces.find((entry) => entry.shortId === shortId);
+  const entryOf = (shortId: string) => props.spaces.entries.find((entry) => entry.shortId === shortId);
 
   const address = () => {
     const target = selection();
@@ -305,7 +306,7 @@ export default function SpacesPwa(props: Props) {
     {
       label: t().myTasks,
       icon: "ti ti-user-check",
-      description: props.spaces.length ? t().openInAllSpaces({ count: mineTotal() }) : undefined,
+      description: props.spaces.entries.length ? t().openInAllSpaces({ count: mineTotal() }) : undefined,
       choice: "radio",
       checked: () => list().kind === "mine",
       href: pwaListHref({ kind: "mine", view: "mine" }),
@@ -313,8 +314,8 @@ export default function SpacesPwa(props: Props) {
     },
     {
       sectionLabel: t().spacesSection,
-      items: props.spaces.length
-        ? props.spaces.map((entry) => ({
+      items: props.spaces.entries.length
+        ? props.spaces.entries.map((entry) => ({
             label: entry.name,
             color: entry.color,
             choice: "radio" as const,
@@ -332,8 +333,37 @@ export default function SpacesPwa(props: Props) {
     },
   ];
 
+  // Beyond the listed Spaces the switcher's search asks the server; with every Space listed it finds among them.
+  const searchWords = () => ({
+    label: t().findSpace,
+    loading: t().spacesLoading,
+    failed: t().spacesFailed,
+    retry: t().retry,
+    none: t().noSpaceFound,
+    more: (count: number) => t().moreSpacesFound({ count }),
+  });
+  const switcherSearch = createSpaceSearch({
+    write: false,
+    words: searchWords,
+    entry: (found: FoundSpace) => ({
+      label: found.name,
+      color: found.color,
+      choice: "radio",
+      checked: () => spaceList()?.spaceShortId === found.shortId,
+      description: found.canWrite ? undefined : t().readOnlyShort,
+      href: pwaListHref({ kind: "space", spaceShortId: found.shortId, filter: NO_FILTER }),
+      action: () => showList({ kind: "space", spaceShortId: found.shortId, filter: NO_FILTER }),
+    }),
+  });
+  const switcherSearchFor = () =>
+    props.spaces.more > 0
+      ? switcherSearch.search
+      : props.spaces.entries.length >= APP_WORKSPACE_SWITCHER_SEARCH_FROM
+        ? { label: t().findSpace }
+        : undefined;
+
   // ------------------------------------------------------------- adding tasks
-  const writable = () => props.spaces.filter((entry) => entry.canWrite);
+  const writable = () => props.spaces.writable;
   const [composing, setComposing] = createSignal<{ template?: SpaceItemTemplate } | null>(null);
   // The field loads when it first opens, with its pickers; the list does not carry it.
   const [composer, setComposer] = createSignal<typeof import("./Composer").default>();
@@ -343,6 +373,18 @@ export default function SpacesPwa(props: Props) {
   createEffect(on(outgoing, (entries) => outbox.write(props.userId, entries), { defer: true }));
   /** In "My tasks": the Space a new task goes to, the last one used on this device. */
   const [mineSpace, setMineSpace] = createSignal<string>();
+  // The field's Space chip finds a writable Space beyond the listed ones on the server.
+  const composerSearch = createSpaceSearch({
+    write: true,
+    words: searchWords,
+    entry: (found: FoundSpace) => ({
+      label: found.name,
+      color: found.color,
+      choice: "radio",
+      checked: () => found.shortId === mineSpace(),
+      action: () => void chooseMineSpace(found.shortId),
+    }),
+  });
   const [mineShape, setMineShape] = createSignal<Shape | null>();
   const chooseMineSpace = async (shortId: string) => {
     setMineSpace(shortId);
@@ -360,8 +402,18 @@ export default function SpacesPwa(props: Props) {
     const shape = mineShape();
     return shape ? { shortId: shape.shortId, name: shape.name, color: shape.color, statuses: shape.statuses, templates: [] } : undefined;
   };
+  /** Whether the reader may add to a Space before its read arrives: its entry or a search result says so. */
+  const mayWrite = (shortId: string) =>
+    entryOf(shortId)?.canWrite ?? switcherSearch.found().spaces.find((found) => found.shortId === shortId)?.canWrite ?? false;
+  /** The Space's list is still being read. */
+  const spaceLoading = () => Boolean(spaceList()) && space() === undefined;
   /** Whether this list offers "New task": a Space the person may change, or "My tasks" with such a Space. */
-  const canAdd = () => (spaceList() ? Boolean(space()?.canWrite) : writable().length > 0);
+  const canAdd = () => {
+    const current = spaceList();
+    if (!current) return writable().length > 0;
+    // While its list loads, the bar keeps its place, off, so it does not leave and come back (#2695).
+    return spaceLoading() ? mayWrite(current.spaceShortId) : Boolean(space()?.canWrite);
+  };
   const blocked = () => {
     if (!online()) return t().offlineChanges;
     const known = space();
@@ -557,7 +609,7 @@ export default function SpacesPwa(props: Props) {
             switcher={{
               label: t().switchSpace,
               items: switcherItems(),
-              search: props.spaces.length >= APP_WORKSPACE_SWITCHER_SEARCH_FROM ? { label: t().findSpace } : undefined,
+              search: switcherSearchFor(),
             }}
             actions={listActions()}
             href={pwaListHref(list())}
@@ -598,7 +650,7 @@ export default function SpacesPwa(props: Props) {
                       </Show>
                     )}
                   </Match>
-                  <Match when={!props.spaces.length}>
+                  <Match when={!props.spaces.entries.length}>
                     <div class="spaces-pwa spaces-pwa-space__state">
                       <Placeholder
                         icon="ti ti-layout-kanban"
@@ -659,6 +711,7 @@ export default function SpacesPwa(props: Props) {
                     <AddBar
                       target={spaceList() ? target() : undefined}
                       blocked={blocked()}
+                      loading={spaceLoading()}
                       onOpen={(template) => void openComposer(template)}
                     />
                   </Show>
@@ -671,6 +724,7 @@ export default function SpacesPwa(props: Props) {
                     me={props.me}
                     target={target()}
                     spaces={spaceList() ? undefined : writable()}
+                    spaceSearch={spaceList() || props.spaces.moreWritable === 0 ? undefined : composerSearch.search}
                     onSpaceChange={(shortId: string) => void chooseMineSpace(shortId)}
                     targetShortId={mineSpace()}
                     targetFailed={!spaceList() && mineShape() === null}

@@ -31,7 +31,7 @@ let open: (view: View, configure?: Configure) => ReturnType<typeof openV2>;
 let openLong: (view: View) => ReturnType<typeof openV2>;
 beforeAll(async () => {
   const [usual, long] = await Promise.all([werkstattEngine(), werkstattEngine({ names: [LONG] })]);
-  const mia = (ids: Map<string, number>) => `/app/grids/v2/werkstatt/rechnungen/${ids.get("re-mia")}`;
+  const mia = (ids: Map<string, number>) => `/app/grids/werkstatt/rechnungen/${ids.get("re-mia")}`;
   open = (view, configure) =>
     openV2(
       view,
@@ -46,8 +46,10 @@ beforeAll(async () => {
   openLong = (view) => openV2(view, mia(long.ids), (tab) => serveWerkstatt(tab, long.engine), undefined, { pageMenu: true });
 });
 
-/** A customer's name too long to stand beside the record's deeds, so its head folds them. */
-const LONG = "Fahrradwerkstatt Lindqvist-Hohenberg am Bodensee für Lastenräder, Tandems und Liegeräder GmbH & Co. KG";
+/** A customer's name too long to stand beside the record's deeds even on two lines (a head's name wraps before its
+ * deeds fold), so its head folds them. */
+const LONG =
+  "Fahrradwerkstatt Lindqvist-Hohenberg am Bodensee für Lastenräder, Tandems und Liegeräder GmbH & Co. KG, Ersatzteilversorgung, Kundendienst und Werkstattkoordination für den ganzen Landkreis Konstanz";
 
 const pages = [
   {
@@ -55,8 +57,7 @@ const pages = [
     shot: "base-home",
     label: "Mehr zu dieser Base",
     entries: ["Einstellungen", "Zugriff", "In den Papierkorb"],
-    open: (view: View, configure?: Configure) =>
-      openV2(view, `/app/grids/v2/${WERKSTATT_BASE.id}`, configure, undefined, { pageMenu: true }),
+    open: (view: View, configure?: Configure) => openV2(view, `/app/grids/${WERKSTATT_BASE.id}`, configure, undefined, { pageMenu: true }),
   },
   {
     name: "record",

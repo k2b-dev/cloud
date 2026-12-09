@@ -59,7 +59,7 @@ type SyncSummary = {
   localHostgroupsBefore: number;
 };
 
-const transformSyncHost = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHost => ({
+export const transformSyncHost = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHost => ({
   fqdn: freeipa.util.str(raw.fqdn),
   description: freeipa.util.str(raw.description) || null,
   location: freeipa.util.str(raw.nshostlocation) || null,
@@ -71,7 +71,7 @@ const transformSyncHost = (raw: Record<string, unknown>, excludedGroupsSet: Set<
   sshFingerprints: Array.isArray(raw.sshpubkeyfp) ? raw.sshpubkeyfp : [],
 });
 
-const transformSyncHostgroup = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHostgroup => ({
+export const transformSyncHostgroup = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHostgroup => ({
   cn: freeipa.util.str(raw.cn),
   description: freeipa.util.str(raw.description) || null,
   hosts: (raw.member_host as string[]) ?? [],

@@ -50,7 +50,7 @@ export const ersatzteileQuery = defineListQuery({
   },
 });
 
-const href = (id: string) => `/app/grids/v2/werkstatt/ersatzteile/${id}`;
+const href = (id: string) => `/app/grids/werkstatt/ersatzteile/${id}`;
 const tile = (
   id: string,
   title: string,

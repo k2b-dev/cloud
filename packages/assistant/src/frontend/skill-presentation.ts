@@ -11,7 +11,6 @@ const builtInSkillKeys = new Map(
     "assistant.skill-creator": { title: "skillSkillCreatorTitle", description: "skillSkillCreatorDescription" },
     "chat.cloud-chat": { title: "skillCloudChatTitle", description: "skillCloudChatDescription" },
     "contacts.cloud-contacts": { title: "skillCloudContactsTitle", description: "skillCloudContactsDescription" },
-    "grids.cloud-grids": { title: "skillCloudGridsTitle", description: "skillCloudGridsDescription" },
     "mail.cloud-mail": { title: "skillCloudMailTitle", description: "skillCloudMailDescription" },
     "notebooks.cloud-notebooks": { title: "skillCloudNotebooksTitle", description: "skillCloudNotebooksDescription" },
     "pulse.cloud-pulse": { title: "skillCloudPulseTitle", description: "skillCloudPulseDescription" },

@@ -5,7 +5,7 @@ section: Work
 order: 150
 description: Browse Cloud and FreeIPA storage, manage directories, and download files directly through Filegate.
 tags: [files, storage, freeipa, filegate]
-updated: 2026-11-15
+updated: 2026-12-08
 ---
 
 # Files
@@ -1190,8 +1190,8 @@ are the same `filesv2.entry` refs as everywhere else; see
 
 ## Compose private file lists and downloads
 
-Code and chat scripts can combine Files entries and stored Grids documents without
-copying their bytes or creating public shares. Discover the installed
+Code and chat scripts can list and download Files entries without copying their
+bytes or creating public shares. Discover the installed
 capabilities, list accessible bases with `filesv2.bases.list`, and browse with
 `filesv2.entry.list` or search a known base with `filesv2.entry.search-in-base`,
 which accepts the same `match`, `in`, `sort`, `ext`, size, and time options as
@@ -1200,8 +1200,8 @@ Keep the path and filters unchanged while passing `data.next` as `after` until
 null, including empty filtered pages.
 
 Every Files item carries `{type:"filesv2.entry",id}` beside its metadata.
-Keep this ref with the row, alongside `grids.document` refs from Grids. Use
-both fields as the identity and each type's own reader/download operation.
+Keep this ref with the row as its identity, and use the Files reader and
+download operations.
 Files refs do not pin bytes or grant permissions. On roots with stable file
 IDs, a ref keeps naming the same entry across rename and move; elsewhere it
 names a base and path, so a rename or move changes it. See
@@ -1215,7 +1215,7 @@ calls the existing permission-aware download service and returns
 or authorization headers. It is a bearer credential valid for 60 seconds;
 use the storage-supplied `expires` timestamp. Keep it out of persisted App
 state, shared lists, logs, and public shares. No storage URL construction is
-needed. Grids documents retain their own authenticated download links.
+needed.
 
 A new lease request checks current storage membership and FreeIPA Unix
 permissions. A 403 is denied access to the base or to a folder on the way; a 404
