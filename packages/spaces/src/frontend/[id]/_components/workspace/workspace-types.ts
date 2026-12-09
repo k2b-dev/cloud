@@ -18,7 +18,6 @@ import {
   SpaceVirtualColumnKindSchema,
   SpaceWormholeSchema,
 } from "@/contracts";
-import { EventInvitationContextSchema } from "@/integration";
 import { SpaceUserSettingsSchema } from "@/settings-context";
 import { TaskWorkSchema } from "../../../../work-contracts";
 import { type CalendarFilter, CalendarFilterSchema, writeCalendarFilter } from "../calendar/filter";
@@ -96,7 +95,6 @@ export const SpaceItemRecurringContextSchema = z.object({
 
 export const SpaceItemDetailSchema = z.object({
   work: TaskWorkSchema.optional(),
-  invitationContext: EventInvitationContextSchema.nullable().optional(),
   item: SpaceItemSchema,
   comments: SpaceCommentPageSchema,
   commentTarget: z.object({

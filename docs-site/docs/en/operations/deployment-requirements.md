@@ -1045,7 +1045,7 @@ or mutate real data without approval.
 | [Grids](/en/apps/grids) (`grids`) | Baseline | Each base is its own database on RSQL through the [shared application database connection](/en/docs/operations/runtime-configuration#shared-application-databases); the SQL console needs RSQL 1.4.0, and RSQL needs `RSQL_WRITE_TIMEOUT_MS=30000` or higher. Record files are stored inside the base (`grids.max_file_size_mb` caps one file; `grids.base_bytes` sets the storage of a new base). Imports and exports need the packaged SQLite rebuild subprocess and disk-backed temporary storage, see [Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs). | Create a test base with a table and a record, upload a small file to the record, and run a query in the base's SQL console. |
 | [Mail](/en/apps/mail) (`mail`) | Baseline; an unconnected mailbox is not proof of provider readiness | Mailbox synchronization and delivery require configured IMAP/SMTP endpoints, TLS, credentials and network-policy approval. Users connect their own mailboxes through IMAP/SMTP; managed Google/Microsoft browser authorization is not available. Incoming automations need Mail's workload credential and mandates; AI steps need AI configuration, Spaces actions need Spaces. Recipient suggestions and participant contacts need the contact-directory app, Contacts by default (**Administration → Mail → Contact directory** or `cld mail admin contact-directory`). | Verify a test mailbox connection and synchronization; send only to an approved test recipient. Exercise one permitted automation if enabled. |
 | [Notebooks](/en/apps/notebooks) (`notebooks`) | Baseline | Live collaboration requires WebSockets. Notes and attachments use Postgres. PDF export requires Gotenberg. External images additionally require outbound HTTPS from the Notebooks container to a public image address without redirects. An export reveals the server's egress address and the export time to the image host. S3 snapshots need per-notebook endpoint, region, bucket and credentials; they are optional. `notebooks.reindex_cron` and `notebooks.snapshot_cron` schedule maintenance. BM25 ranking is optional; see [Optional BM25 search ranking](#optional-bm25-search-ranking). | Edit a test note from two sessions; reload it and download an attachment. If snapshots are enabled, run and inspect one snapshot. |
-| [Spaces](/en/apps/spaces) (`spaces`) | Baseline | Live updates require WebSockets. Attachments use Postgres. Mail-backed invitations require Mail and an authorized sender/mailbox. Calendar weather uses the shared weather service; the Weather app UI is not required for that in-process feature. | Create a disposable item/event, verify live updates and reload; test invitations only if configured. |
+| [Spaces](/en/apps/spaces) (`spaces`) | Baseline | Live updates require WebSockets. Attachments use Postgres. Calendar weather uses the shared weather service; the Weather app UI is not required for that in-process feature. | Create a disposable item/event, verify live updates and reload. |
 | [Venues](/en/apps/venue) (`venue`) | Baseline | No additional external service for venue records, hours, shifts and feedback. Menu images need the platform [object store](/en/docs/operations/object-store); without it, a save with a new menu image answers 503 `storage_not_configured` and everything else works. Image addresses are public to anyone who has them. | Create a test venue and verify its public status page and intended staff-only access. With an object store, save a menu item with an image and open its address without signing in. |
 
 ### Directory and utility applications
@@ -1482,6 +1482,21 @@ entries on every day after upgrading. The first HTML carries the days in
 view and their display fields; opening an entry loads its details.
 An incomplete-calendar warning remains after a successful detail read;
 use **Try again** to reload the calendar.
+
+### Upgrade Spaces event invitation drafts
+
+Spaces no longer prepares invitation drafts from an event. Ship matching server,
+browser and CLI assets together: the **Prepare invitation** dialog,
+`spaces.event.invite` Command and `cld spaces invitation` commands are removed.
+The item detail snapshot no longer includes `invitationContext`.
+The removed routes are `GET /api/spaces/:id/items/:itemId/invitation-context`
+and `POST /api/spaces/:id/items/:itemId/invitation-draft`; update callers before
+upgrading. Existing Mail drafts and the invitation delivery table and data stay
+in place. No data migration or new configuration is needed.
+
+Mail's calendar invitation import, responses and event attachments remain
+available. Verify that an event opens without invitation draft controls and
+that an incoming Mail invitation still imports into a writable Space.
 
 ### Enable Code access to Spaces
 

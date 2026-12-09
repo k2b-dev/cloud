@@ -829,14 +829,19 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
-  // The frame "event": an open event's invitations are a section of the same form, the ways to prepare an invitation in
-  // its head, where the invitation stands and the people invited as rows.
-  test("an open event's invitations are the frame's section with Prepare invitation in its head", async () => {
-    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06&mail");
+  test("an open event has no invitation draft controls or Mail reads", async () => {
+    const mailReads: string[] = [];
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06", "usual", {
+      api: (url) => {
+        if (url.pathname.includes("invitation") || url.pathname.startsWith("/api/mail/")) mailReads.push(url.pathname);
+      },
+    });
     try {
-      const section = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
-      await section.waitFor();
-      expect(await section.locator("h3 .it-sh-act").getByRole("button", { name: "Prepare invitation" }).count()).toBe(1);
+      const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
+      await detail.waitFor();
+      expect(await detail.getByRole("button", { name: "Prepare invitation" }).count()).toBe(0);
+      expect(await detail.locator('.it-sec[aria-label="Invitations"]').count()).toBe(0);
+      expect(mailReads).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

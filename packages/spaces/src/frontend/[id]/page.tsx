@@ -5,7 +5,6 @@ import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
 import { spacesService } from "../../service";
 import { isEstimateSuggestionAvailable } from "../../service/estimate-suggestion";
-import { isMailInvitationIntegrationAvailable } from "../../service/mail-integration";
 import { loadSpacesSidebar } from "../../service/overview";
 import { spacesPublicResources } from "../../service/public-resources";
 import { legacyFilterHref } from "./_components/filter/query";
@@ -26,16 +25,8 @@ export default ssr<AuthContext>(async (c) => {
   const legacy = legacyFilterHref(new URL(c.req.url));
   if (legacy) return c.redirect(legacy);
   const user = expectUserBackedActor(c);
-  const mailAvailable = isMailInvitationIntegrationAvailable(appAccessAuthority(c));
   const statePromise = loadSpacesWorkspaceState({
     user,
-    mailIntegrationAvailable: mailAvailable,
-    mailRequest: {
-      requestId: c.req.header("X-Request-Id") ?? null,
-      traceparent: c.req.header("traceparent"),
-      tracestate: c.req.header("tracestate"),
-      signal: c.req.raw.signal,
-    },
     spaceId,
     spaceShortId,
     href: c.req.url,
@@ -52,9 +43,8 @@ export default ssr<AuthContext>(async (c) => {
   const estimatePromise = statePromise.then((state) =>
     state.kind === "ok" && state.canWrite ? isEstimateSuggestionAvailable(c.get("accessSubject")) : false,
   );
-  const [state, mailIntegrationAvailable, sidebar, people, estimateSuggestions] = await Promise.all([
+  const [state, sidebar, people, estimateSuggestions] = await Promise.all([
     statePromise,
-    mailAvailable,
     loadSpacesSidebar({ userId: user.id, cookieHeader: c.req.header("Cookie"), dateConfig, openSpaceId: spaceShortId }),
     peoplePromise,
     estimatePromise,
@@ -77,14 +67,7 @@ export default ssr<AuthContext>(async (c) => {
       headTitle="page"
       title={state.title}
     >
-      <SpaceScreen
-        state={packed}
-        dateConfig={dateConfig}
-        mailIntegrationAvailable={mailIntegrationAvailable}
-        estimateSuggestions={estimateSuggestions}
-        sidebar={sidebar}
-        people={people}
-      />
+      <SpaceScreen state={packed} dateConfig={dateConfig} estimateSuggestions={estimateSuggestions} sidebar={sidebar} people={people} />
     </Layout>
   );
 });

@@ -7946,33 +7946,6 @@
       "path": "/app/spaces"
     },
     {
-      "localId": "event.invite",
-      "title": "Prepare event invitation",
-      "description": "Open sender and recipient selection for an event invitation, update or cancellation. Nothing is sent.",
-      "icon": "ti ti-calendar-share",
-      "keywords": [],
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "pattern": "^[0-9A-Za-z]{6}$",
-            "description": "Public ID of the event whose invitation to prepare."
-          },
-          "method": {
-            "default": "request",
-            "description": "Prepare an invitation/update or a cancellation; never send automatically.",
-            "type": "string",
-            "enum": ["request", "cancel"]
-          }
-        },
-        "required": ["itemId"],
-        "additionalProperties": false
-      },
-      "path": "/app/spaces"
-    },
-    {
       "localId": "task.compose",
       "title": "New task",
       "description": "Create a task in Spaces.",

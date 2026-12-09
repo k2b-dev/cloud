@@ -16,7 +16,7 @@ Use `cld spaces` to list and change work, track agent handoffs, manage task depe
 - [Track implementation work and handoffs](#track-implementation-work-and-handoffs)
 - [Dependencies](#dependencies)
 - [Comments, checklists, references, links, and attachments](#comments-checklists-references-links-and-attachments)
-- [Calendar and invitations](#calendar-and-invitations)
+- [Calendar](#calendar)
 - [Access](#access)
 - [Command reference](#command-reference)
 - [JSON contracts](#json-contracts)
@@ -204,24 +204,15 @@ On storage with stable file IDs (`n:…`), the reference keeps opening the file 
 
 Comments can be edited and deleted by their author for a short time. Attachments are task images; `attachments add` uploads the file as-is, subject to the 10 MB stored-file limit. An attachment is named by ID or file name; a file name used twice fails with both IDs. Preview and download links returned by `spaces.item.read` need the same read access as the task; they are not public links.
 
-## Calendar and invitations
+## Calendar
 
 ```bash
 cld spaces calendar 2026-10-01 2026-10-31 --json
 cld spaces calendar 2026-10-01 2026-10-31 --space "Roadmap" --json
 cld spaces overlap 2026-10-20T10:00:00Z 2026-10-20T11:00:00Z --exclude Item01 --json
-cld --json spaces invitation context "Roadmap":"Launch review"
-cld --json spaces invitation draft "Roadmap":"Launch review" \
-  --mailbox <mailbox-id> --identity <identity-id> \
-  --to alex@example.org --to sam@example.org \
-  --idempotency-key 5d3a802d-d9e1-46e4-9779-4823c55c6c04
-cld --json spaces invitation draft Item01 --mailbox <mailbox-id> --identity <identity-id> \
-  --to alex@example.org --cancel --idempotency-key b534fe9e-60db-4b23-a35c-5844ab984ec4
 ```
 
 `calendar` and `overlap` take a start and an end; dates are local days, and a date-only end includes that whole day. `overlap` checks a proposed time range; `--exclude <item>` ignores the item being moved.
-
-Spaces generates iCalendar REQUEST, update, and CANCEL payloads from the canonical event. Mail only supplies an authorized verified sender and an editable delivery draft; Mail mailbox, identity, and idempotency IDs stay UUIDs. `invitation context` includes the latest draft failure. Reuse an idempotency key only to retry the same request.
 
 ## Access
 
@@ -257,7 +248,7 @@ Run `cld spaces <command> --help` for every flag.
 | Checklists | `checklist list`, `add`, `update`, `delete` |
 | References | `references list`, `add`, `delete` |
 | Links | `links ls`, `add <item> <url>`, `rm <item> <url>` |
-| Calendar | `calendar <start> <end>`, `overlap <start> <end>`, `invitation context`, `invitation draft` |
+| Calendar | `calendar <start> <end>`, `overlap <start> <end>` |
 | Access | `access list`, `grant`, `set`, `revoke`, `search-principals` |
 
 Inline text containing the two characters `\n` and no real line break is rejected; pass multi-line text with `--from <file|->`.

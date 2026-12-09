@@ -111,7 +111,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: null,
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -143,7 +142,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: null,
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -187,7 +185,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(OVERRIDE_ID, true),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -223,7 +220,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(SERIES_ID),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -276,7 +272,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(SERIES_ID),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -316,7 +311,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(SERIES_ID),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -360,7 +354,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: null,
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -403,7 +396,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(SERIES_ID),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -452,7 +444,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(SERIES_ID),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -501,7 +492,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(SERIES_ID),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );
@@ -560,7 +550,6 @@ describe("Spaces detail navigation", () => {
           wormholes: [],
           initialDetail: detail(SERIES_ID),
           canWrite: false,
-          mailIntegrationAvailable: false,
         }),
       dom.root,
     );

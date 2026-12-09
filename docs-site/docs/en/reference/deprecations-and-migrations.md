@@ -10,6 +10,17 @@ updated: 2026-12-09
 
 # Deprecations and migrations
 
+## Spaces event invitation drafts removed
+
+Spaces removes the event's **Prepare invitation** dialog, the
+`spaces.event.invite` Command and `cld spaces invitation` commands.
+`GET /api/spaces/:id/items/:itemId/invitation-context` and
+`POST /api/spaces/:id/items/:itemId/invitation-draft` are removed, and item
+detail snapshots no longer include `invitationContext`. Remove calls to these
+surfaces before upgrading. Calendar invitations opened in Mail still support
+Spaces import, responses and event attachments; existing Mail drafts stay
+available. See [the upgrade note](/en/docs/operations/deployment-requirements#upgrade-spaces-event-invitation-drafts).
+
 ## The new Grids replaces the old Grids
 
 Grids at `/app/grids` is the new Grids for everyone, and the
@@ -2824,7 +2835,7 @@ leading space argument or `--space`, and the local default space (`use`,
 | `references remove` | `references delete` |
 | `calendar --from --to` | `calendar <start> <end>` |
 | `overlap --from --to --exclude-item` | `overlap <start> <end> --exclude <item>` |
-| `activity`, `work`, `claim`, `release`, `progress`, `done`, `reopen`, `invitation context`, `invitation draft`, `access …` | unchanged names; the item is one address argument |
+| `activity`, `work`, `claim`, `release`, `progress`, `done`, `reopen`, `access …` | unchanged names; the item is one address argument |
 | `--file`, `--stdin` | `--from <file\|->` |
 | `--page-size` | `--per-page` |
 

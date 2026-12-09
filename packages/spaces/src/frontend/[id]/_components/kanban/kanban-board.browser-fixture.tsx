@@ -50,7 +50,6 @@ export default function KanbanFixture(props: Props) {
           myWorkCount: 0,
         }}
         people={[]}
-        mailIntegrationAvailable={false}
         state={packWorkspaceState({
           kind: "ok",
           title: [{ title: "Spaces", href: "/app/spaces" }, { title: space.name }],

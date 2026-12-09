@@ -23,7 +23,6 @@ import { spacesService } from "../service";
 import { listSourceCalendars, readSourceEvents } from "../service/calendar-source";
 import * as calendarView from "../service/calendar-view";
 import * as estimate from "../service/estimate-suggestion";
-import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
 import {
@@ -302,16 +301,16 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 11_401,
     "home today": 10_551,
     "home upcoming": 16_269,
-    list: 31_670,
-    table: 31_095,
-    kanban: 28_102,
-    "kanban filtered": 20_735,
-    "kanban one column": 7_084,
-    "kanban one column filtered": 6_062,
-    month: 22_368,
-    week: 13_085,
-    day: 11_686,
-    "list with item": 37_867,
+    list: 31_629,
+    table: 31_054,
+    kanban: 28_061,
+    "kanban filtered": 20_694,
+    "kanban one column": 7_043,
+    "kanban one column filtered": 6_021,
+    month: 22_327,
+    week: 13_044,
+    day: 11_645,
+    "list with item": 37_792,
     settings: 7_486,
     "settings integrations": 9_413,
     calendar: 9_749,
@@ -322,16 +321,16 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 60_757,
     "home today": 26_669,
     "home upcoming": 26_986,
-    list: 50_773,
-    table: 50_660,
-    kanban: 48_097,
-    "kanban filtered": 41_583,
-    "kanban one column": 10_883,
-    "kanban one column filtered": 9_558,
-    month: 188_831,
-    week: 106_551,
-    day: 36_732,
-    "list with item": 102_013,
+    list: 50_732,
+    table: 50_619,
+    kanban: 48_056,
+    "kanban filtered": 41_542,
+    "kanban one column": 10_842,
+    "kanban one column filtered": 9_517,
+    month: 188_790,
+    week: 106_510,
+    day: 36_691,
+    "list with item": 101_938,
     settings: 31_694,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_267,
@@ -514,7 +513,6 @@ suite("every Spaces page's first view (integration)", () => {
     stubs.push(
       stubRailSnapshot(),
       // Other apps answer these over HTTP; they read nothing of Spaces.
-      spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
       spyOn(estimate, "isEstimateSuggestionAvailable").mockResolvedValue(false),
       // Core forwards the calendar's reads to each app; Spaces answers them with its own source, as here.
       spyOn(calendarView, "loadCalendarSources").mockImplementation(async () => [
