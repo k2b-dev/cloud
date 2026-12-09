@@ -148,6 +148,19 @@ export const eventAccent = (event: Pick<CalendarEvent, "color" | "colorHex">): s
 /** A colour as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`; anything else would leave a band without fill and edge. */
 const HEX_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 
+/**
+ * Gives a moved entry the focus without scrolling its view: a plain focus on the sticky all-day row scrolls the hours to
+ * the row's place at their top. Only an entry outside what the view shows is scrolled into it.
+ */
+export const focusInView = (element: HTMLElement) => {
+  element.focus({ preventScroll: true });
+  const view = element.closest(".k2b-calendar-week__scroll, .k2b-calendar-days__scroll")?.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  if (view && (box.top < view.top || box.bottom > view.bottom || box.left < view.left || box.right > view.right)) {
+    element.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+};
+
 /** Swallows the click a browser sends right after a gesture ends, never the next one. */
 export const swallowNextClick = () => {
   const stop = (event: Event) => {
@@ -649,7 +662,8 @@ export const createTimeView = (props: TimeViewProps) => {
             if (!active.closest(chip)) refocusId = "";
             return;
           }
-          refocusRoot?.querySelector<HTMLElement>(chip)?.focus();
+          const moved = refocusRoot?.querySelector<HTMLElement>(chip);
+          if (moved) focusInView(moved);
         });
       },
       { defer: true },

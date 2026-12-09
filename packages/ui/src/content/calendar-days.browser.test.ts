@@ -1293,12 +1293,22 @@ describe(`Calendar day and week views in ${browserName}`, () => {
         const rent = page.locator('.k2b-calendar-event[data-move-entry="rent"]').first();
         expect(await rent.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowLeft Alt+ArrowRight");
         await rent.focus();
+        // an all-day entry leaves these keys to the browser, which may scroll with them
         await page.keyboard.press("Alt+ArrowUp");
         await page.keyboard.press("Alt+Shift+ArrowDown");
+        await settled(page);
+        // in the week the all-day row stays on screen, so the hours stay where they were when the focus follows the entry
+        const scroller = page.locator(".k2b-calendar-week__scroll, .k2b-calendar-days__scroll").first();
+        const hours = () => scroller.evaluate((element) => element.scrollTop);
+        await scroller.evaluate((element) => {
+          element.scrollTop = 120;
+        });
+        const before = await hours();
         await page.keyboard.press("Alt+ArrowLeft");
         await heard("Pay rent moved to Thursday, October 8");
         await settled(page);
         expect(await focused()).toBe("rent");
+        if (view === "week") expect(await hours()).toBe(before);
         expect((await fixture()).moves).toEqual([["rent", "2026-10-07T22:00:00.000Z", "2026-10-08T22:00:00.000Z", true]]);
         expect((await fixture()).resizes).toHaveLength(4);
       } finally {

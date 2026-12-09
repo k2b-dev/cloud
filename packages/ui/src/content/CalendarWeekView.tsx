@@ -39,6 +39,7 @@ import {
   dayBands,
   dayGaps,
   eventAccent,
+  focusInView,
   foldedEntries,
   gapAside,
   isNearNow,
@@ -602,7 +603,8 @@ export const CalendarWeekView = (props: TimeViewProps) => {
           const moved = entry === undefined ? undefined : all.find((stop) => entryOfStop(stop.dataset.stop) === entry);
           setRoving(moved?.dataset.stop ?? "");
           if (!document.activeElement || document.activeElement === document.body) {
-            (moved ?? scroller.querySelector<HTMLElement>(`[data-stop="h:${focusDayKey()}"]`))?.focus({ preventScroll: !moved });
+            if (moved) focusInView(moved);
+            else scroller.querySelector<HTMLElement>(`[data-stop="h:${focusDayKey()}"]`)?.focus({ preventScroll: true });
           }
         });
       },
