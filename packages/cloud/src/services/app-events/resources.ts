@@ -17,6 +17,7 @@ import { issueInvocationToken, requireRegisteredAppAccess, resolveIssuanceAuthor
 import { NESTED_INVOCATION_SETUP_BUDGET_MS, nestedInvocationLeases } from "../identity/nested-invocation";
 import { logger } from "../logging";
 import { mandates } from "../mandates";
+import { toPgTextArray } from "../postgres";
 
 /** Core-owned workloads bind one immutable revision, mandate and exact place. Never browser input. */
 export const ResourceEventBindingSchema = z
@@ -84,6 +85,19 @@ export async function cancelResourceEventSubscriptions(db: SQL, consumer: string
     claimed_until=NULL,updated_at=now() FROM events.app_subscriptions subscription
     WHERE subscription.id=delivery.subscription_id AND subscription.resource_binding->>'consumer'=${consumer}
       AND subscription.resource_binding->>'key'=${key} AND subscription.state='cancelled'
+      AND delivery.state IN ('pending','retrying','failed')`;
+}
+
+/** `cancelResourceEventSubscriptions` for several workloads of one consumer in two statements. */
+export async function cancelResourceEventSubscriptionsOf(db: SQL, consumer: string, keys: readonly string[]): Promise<void> {
+  if (!keys.length) return;
+  const list = toPgTextArray([...keys]);
+  await db`UPDATE events.app_subscriptions SET state='cancelled',reason='workload_changed',updated_at=now()
+    WHERE resource_binding->>'consumer'=${consumer} AND resource_binding->>'key' = ANY(${list}::text[]) AND state<>'cancelled'`;
+  await db`UPDATE events.app_deliveries delivery SET state='cancelled',code='workload_changed',claim_token=NULL,
+    claimed_until=NULL,updated_at=now() FROM events.app_subscriptions subscription
+    WHERE subscription.id=delivery.subscription_id AND subscription.resource_binding->>'consumer'=${consumer}
+      AND subscription.resource_binding->>'key' = ANY(${list}::text[]) AND subscription.state='cancelled'
       AND delivery.state IN ('pending','retrying','failed')`;
 }
 

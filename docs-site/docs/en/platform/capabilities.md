@@ -1871,8 +1871,9 @@ for the earlier meaning:
   confirmation gets "Mandate revision changed" (409) on confirm and is
   created again.
 - every active Code whose approved version declares the operation. It shows
-  as paused with its approval revoked until a person resumes it or activates a
-  new version.
+  as paused with its approval revoked until an execution editor resumes it or
+  activates a new version. An unfinished activation of a version that declares
+  the operation is cancelled.
 
 Approvals made afterwards stay active. A mandate that allows every operation
 (`operations: "*"`), or only Universal Search (`search.query`), and has no

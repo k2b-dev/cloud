@@ -55,6 +55,7 @@ suite("capability revisions", () => {
   const mandateIds: string[] = [];
   const codeIds: string[] = [];
   const appIds: string[] = [];
+  const subscriptionIds: string[] = [];
 
   const app = (name: string) => {
     const appId = `${name}${suffix}`;
@@ -97,6 +98,7 @@ suite("capability revisions", () => {
   afterAll(async () => {
     await sql`DELETE FROM audit.events WHERE target_id = ANY(${toPgTextArray([...mandateIds, ...codeIds])}::text[])`;
     await sql`DELETE FROM auth.mandates WHERE id = ANY(${toPgTextArray(mandateIds)}::uuid[])`;
+    await sql`DELETE FROM events.app_subscriptions WHERE id = ANY(${toPgTextArray(subscriptionIds)}::text[])`;
     await sql`DELETE FROM code.codes WHERE id = ANY(${toPgTextArray(codeIds)}::text[])`;
     await sql`DELETE FROM auth.capability_revisions WHERE app_id = ANY(${toPgTextArray(appIds)}::text[])`;
     if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
@@ -118,10 +120,10 @@ suite("capability revisions", () => {
     await mandate("other-app", { version: 1, apps: [`other${suffix}`], operations: [query], actions: "deny" });
     await mandate("wildcard", { version: 1, apps: "*", operations: "*", actions: "require_approval" });
 
-    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, lowered: 0 });
+    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, activations: 0, lowered: 0 });
     expect(Object.values(await mandateStates()).every((state) => state === "active")).toBe(true);
 
-    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 3, codes: 0, lowered: 0 });
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 3, codes: 0, activations: 0, lowered: 0 });
     expect(await mandateStates()).toEqual({
       operation: "paused",
       grant: "paused",
@@ -134,14 +136,14 @@ suite("capability revisions", () => {
 
     // Approved under the new meaning: a restart applies nothing again.
     await mandate("approved-later", { version: 1, apps: [appId], operations: [query], actions: "deny" });
-    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 0, codes: 0, lowered: 0 });
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 0, codes: 0, activations: 0, lowered: 0 });
     expect((await mandateStates())["approved-later"]).toBe("active");
 
-    expect(await applyCapabilityRevisions(appId, manifest(3))).toEqual({ mandates: 1, codes: 0, lowered: 0 });
+    expect(await applyCapabilityRevisions(appId, manifest(3))).toEqual({ mandates: 1, codes: 0, activations: 0, lowered: 0 });
     expect((await mandateStates())["approved-later"]).toBe("paused");
   });
 
-  test("Code whose approved version declares the operation pauses until a person resumes it", async () => {
+  test("Code whose approved version declares the operation pauses, loses its events and its waiting activation", async () => {
     const { appId, manifest } = app("code");
     const code = async (name: string, operation: string, state: "active" | "manual") => {
       const id = `c_${name}${suffix.slice(0, 8)}`;
@@ -160,8 +162,32 @@ suite("capability revisions", () => {
     const named = await code("named", `${appId}.thing.find`, "active");
     const pages = await code("pages", `${appId}.thing.find`, "manual");
     const other = await code("other", `${appId}.thing.count`, "active");
+    // An activation of a newer version, still waiting, for Code that is about to pause.
+    const [next] = await sql<{ id: string }[]>`
+      INSERT INTO code.versions (code_id, number, source_files, bundle, source_hash, bundle_hash, manifest, source_bytes, bundle_bytes)
+      VALUES (${named}, 2, '{}', 'fixture', ${"c".repeat(64)}, ${"d".repeat(64)},
+        ${JSON.stringify({ permissions: [{ operation: `${appId}.thing.find`, target: null }] })}::text::jsonb, 0, 7)
+      RETURNING id
+    `;
+    const activationId = crypto.randomUUID();
+    await sql`INSERT INTO code.activations (id, code_id, version_id, locale, cloud_admin, state)
+      VALUES (${activationId}::uuid, ${named}, ${next!.id}::uuid, 'en', false, 'waiting')`;
+    const subscriptions = { [named]: `code-sub-named-${suffix}`, [other]: `code-sub-other-${suffix}` };
+    subscriptionIds.push(...Object.values(subscriptions));
+    for (const [key, id] of Object.entries(subscriptions))
+      await sql`INSERT INTO events.app_subscriptions (id, app_id, event_type, version, state, resource_binding)
+        VALUES (${id}, 'core', ${`${appId}.thing.changed`}, 1, 'active', ${JSON.stringify({ consumer: "core.code", key })}::text::jsonb)`;
 
-    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 0, codes: 2, lowered: 0 });
+    expect(await applyCapabilityRevisions(appId, manifest(2))).toEqual({ mandates: 0, codes: 2, activations: 1, lowered: 0 });
+    const [activation] = await sql<{ state: string; cancel_requested: boolean }[]>`
+      SELECT state, cancel_requested FROM code.activations WHERE id = ${activationId}::uuid`;
+    expect(activation).toEqual({ state: "rolling_back", cancel_requested: true });
+    const subscriptionStates = await sql<{ id: string; state: string }[]>`
+      SELECT id, state FROM events.app_subscriptions WHERE id = ANY(${toPgTextArray(Object.values(subscriptions))}::text[])`;
+    expect(Object.fromEntries(subscriptionStates.map((row) => [row.id, row.state]))).toEqual({
+      [subscriptions[named]!]: "cancelled",
+      [subscriptions[other]!]: "active",
+    });
     const states = await sql<{ id: string; state: string; pause_reason: string | null }[]>`
       SELECT id, state, pause_reason FROM code.codes WHERE id = ANY(${toPgTextArray([named, pages, other])}::text[]) ORDER BY id`;
     expect(Object.fromEntries(states.map((row) => [row.id, [row.state, row.pause_reason]]))).toEqual({
@@ -170,6 +196,7 @@ suite("capability revisions", () => {
       [other]: ["active", null],
     });
     expect(await pausedAudits("code.capability_revision.pause", [named, pages, other])).toBe(2);
+    expect(await pausedAudits("code.capability_revision.activation_cancel", [named])).toBe(1);
   });
 
   test("an earlier app version lowers the revision, and the next raise pauses what was approved in between", async () => {
@@ -177,7 +204,7 @@ suite("capability revisions", () => {
     const query = "capability.query:thing.find";
     await mandate("before", { version: 1, apps: [appId], operations: [query], actions: "deny" });
     expect(await applyCapabilityRevisions(appId, manifest(2))).toMatchObject({ mandates: 1, lowered: 0 });
-    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, lowered: 2 });
+    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, activations: 0, lowered: 2 });
     expect((await sql`SELECT 1 FROM auth.capability_revisions WHERE app_id = ${appId}`).length).toBe(0);
     await mandate("rolled-back", { version: 1, apps: [appId], operations: [query], actions: "deny" });
     expect(await applyCapabilityRevisions(appId, manifest(2))).toMatchObject({ mandates: 1, lowered: 0 });

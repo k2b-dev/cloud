@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import type { CapabilityManifest } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
-import { cancelResourceEventSubscriptions } from "../app-events/resources";
+import { cancelResourceEventSubscriptionsOf } from "../app-events/resources";
 import { type AuditRecordParams, audit } from "../audit";
 import { logger } from "../logging";
 
@@ -12,6 +12,7 @@ type StoredRevision = { capability_id: string; revision: number };
 const CODE_EVENT_CONSUMER = "core.code";
 /** Bounds one audit INSERT; a larger pause writes several. */
 const AUDIT_BATCH = 500;
+const CANCELLED_ACTIVATION = "Activation cancelled because a capability this version declares now has a new meaning.";
 const log = logger("capability-revisions");
 
 const revisedOperations = (manifest: CapabilityManifest): RevisedOperation[] => [
@@ -52,7 +53,16 @@ const changes = (revised: RevisedOperation[], stored: StoredRevision[]) => {
   };
 };
 
-const pauseCode = async (tx: SQL, appId: string, operation: RevisedOperation): Promise<AuditRecordParams[]> => {
+/**
+ * Code approvals live in Core's `code` schema, and Code is the main background workload with approvals. The platform
+ * pauses them here, in the same transaction as the mandates, because Core may not run before the app serves the new
+ * meaning. A change to these Code tables must keep this path working; its integration test covers it.
+ */
+const pauseCode = async (
+  tx: SQL,
+  appId: string,
+  operation: RevisedOperation,
+): Promise<{ paused: number; activations: number; events: AuditRecordParams[] }> => {
   const permission = JSON.stringify([{ operation: `${appId}.${operation.capabilityId}` }]);
   // The version a person approved names the operation in its permissions; the GIN index on them finds it.
   const paused = await tx<{ id: string; version_id: string }[]>`
@@ -68,15 +78,36 @@ const pauseCode = async (tx: SQL, appId: string, operation: RevisedOperation): P
     FROM named WHERE code.id = named.id
     RETURNING code.id, named.active_version_id AS version_id
   `;
-  for (const code of paused) await cancelResourceEventSubscriptions(tx, CODE_EVENT_CONSUMER, code.id);
-  return paused.map((code) => ({
-    action: "code.capability_revision.pause",
+  await cancelResourceEventSubscriptionsOf(
+    tx,
+    CODE_EVENT_CONSUMER,
+    paused.map((code) => code.id),
+  );
+  // An unfinished activation would make its version active later on the consent given for the earlier meaning.
+  const cancelled = await tx<{ code_id: string; version_id: string }[]>`
+    UPDATE code.activations activation SET cancel_requested = TRUE, state = 'rolling_back',
+      failure = ${JSON.stringify({ target: null, code: "cancelled", reason: CANCELLED_ACTIVATION })}::text::jsonb, updated_at = now()
+    FROM code.versions version
+    WHERE version.id = activation.version_id AND activation.state NOT IN ('active', 'failed', 'cancelled', 'rolling_back')
+      AND version.manifest->'permissions' @> ${permission}::text::jsonb
+    RETURNING activation.code_id, activation.version_id
+  `;
+  const event = (action: string, codeId: string, versionId: string): AuditRecordParams => ({
+    action,
     outcome: "allowed",
     actor: { uid: appId, provider: "system" },
-    target: { type: "code", id: code.id },
+    target: { type: "code", id: codeId },
     reason: "The capability now has a new meaning; approve the Code again",
-    metadata: { appId, capabilityId: operation.capabilityId, capabilityRevision: operation.revision, versionId: code.version_id },
-  }));
+    metadata: { appId, capabilityId: operation.capabilityId, capabilityRevision: operation.revision, versionId },
+  });
+  return {
+    paused: paused.length,
+    activations: cancelled.length,
+    events: [
+      ...paused.map((code) => event("code.capability_revision.pause", code.id, code.version_id)),
+      ...cancelled.map((activation) => event("code.capability_revision.activation_cancel", activation.code_id, activation.version_id)),
+    ],
+  };
 };
 
 const pauseMandates = async (tx: SQL, appId: string, operation: RevisedOperation): Promise<AuditRecordParams[]> => {
@@ -128,11 +159,11 @@ export const applyCapabilityRevisions = async (
   appId: string,
   manifest: CapabilityManifest,
   options: { db?: SQL } = {},
-): Promise<{ mandates: number; codes: number; lowered: number }> => {
+): Promise<{ mandates: number; codes: number; activations: number; lowered: number }> => {
   const db = options.db ?? sql;
   const revised = revisedOperations(manifest);
   const first = changes(revised, await readStored(db, appId));
-  if (!first.raised.length && !first.lowered.length) return { mandates: 0, codes: 0, lowered: 0 };
+  if (!first.raised.length && !first.lowered.length) return { mandates: 0, codes: 0, activations: 0, lowered: 0 };
   const run = async (tx: SQL) => {
     // Serialize replicas of one app; the first one moves the revision, the others find it moved.
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`auth.capability_revisions:${appId}`}, 0))`;
@@ -150,17 +181,20 @@ export const applyCapabilityRevisions = async (
         to: declared,
       });
     }
-    // Lock order shared with Code activation and pausing: Code policy, then Code, then mandates.
-    if (raised.length) await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
+    // Lock order shared with Code activation and pausing: Code policy, then Code, then mandates. Like a Code policy
+    // change, the exclusive policy lock waits for every activation, resume or creation in flight and holds new ones.
+    if (raised.length) await tx`SELECT singleton FROM code.policy WHERE singleton FOR UPDATE`;
     const events: AuditRecordParams[] = [];
     let mandates = 0;
     let codes = 0;
+    let activations = 0;
     for (const operation of raised) {
-      const pausedCode = await pauseCode(tx, appId, operation);
+      const code = await pauseCode(tx, appId, operation);
       const pausedMandates = await pauseMandates(tx, appId, operation);
-      codes += pausedCode.length;
+      codes += code.paused;
+      activations += code.activations;
       mandates += pausedMandates.length;
-      events.push(...pausedCode, ...pausedMandates);
+      events.push(...code.events, ...pausedMandates);
       await tx`
         INSERT INTO auth.capability_revisions (app_id, capability_id, revision)
         VALUES (${appId}, ${operation.capabilityId}, ${operation.revision})
@@ -168,7 +202,7 @@ export const applyCapabilityRevisions = async (
       `;
     }
     for (let start = 0; start < events.length; start += AUDIT_BATCH) await audit.recordMany(events.slice(start, start + AUDIT_BATCH), tx);
-    return { mandates, codes, lowered: lowered.length };
+    return { mandates, codes, activations, lowered: lowered.length };
   };
   return options.db ? run(options.db) : sql.begin(run);
 };
