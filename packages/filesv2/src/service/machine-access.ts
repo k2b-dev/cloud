@@ -22,6 +22,7 @@ import {
   serviceAccountCredentials,
   serviceAccounts,
   toPgTextArray,
+  toPgUuidArray,
 } from "@k2b/cloud/services";
 import { z } from "zod";
 import type { Binding } from "../data/bases";
@@ -110,11 +111,14 @@ const principalCondition = (actor: RequestActor) =>
   });
 /**
  * Which of the actor's own Cloud bases live in S3, as `kind:identity_id`. Every request reads the bases it may use from
- * other storage anyway; this rides in that statement, so knowing the backend costs no statement of its own.
+ * other storage anyway; this rides in that statement, so knowing the backend costs no statement of its own. Without own
+ * identities, as for a service account, there is nothing to look up.
  */
 const s3Bases = (identityIds: readonly string[]) =>
-  sql`ARRAY(SELECT o.kind || ':' || o.identity_id FROM filesv2.bases o
-    WHERE o.area = 'cloud' AND o.root = ${S3_ROOT} AND o.identity_id = ANY(${[...identityIds]}::uuid[]))`;
+  identityIds.length
+    ? sql`ARRAY(SELECT o.kind || ':' || o.identity_id FROM filesv2.bases o
+      WHERE o.area = 'cloud' AND o.root = ${S3_ROOT} AND o.identity_id = ANY(${toPgUuidArray([...identityIds])}::uuid[]))`
+    : sql`'{}'::text[]`;
 type LookedUpStorage = Binding & { server_url: string; owner: MachineOwner };
 /** Search resolves only its requested storage bases, with presentation facts in the same statement. */
 export async function lookupStorageCandidates(

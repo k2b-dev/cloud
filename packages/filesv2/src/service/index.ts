@@ -2050,20 +2050,22 @@ export function createFilesService(
           output.issues.push({ area, code: issue });
           if (issue !== "local_linux_disabled") continue;
         }
-        try {
-          // Bases of one area may live in its Filegate root or in S3; each root is asked once.
-          const roots = new Map<string, Promise<{ root: FilesRoot; info: RootInfo }>>();
-          const rootOf = (name: string) => {
-            let found = roots.get(name);
-            if (!found) {
-              const root = deps.connect(state.config).root(name);
-              found = root.info().then((info) => ({ root, info }));
-              roots.set(name, found);
-            }
-            return found;
-          };
-          for (const item of items) {
-            if (issue === "local_linux_disabled" && !item.storage) continue;
+        // Bases of one area may live in its Filegate root or in S3; each root is asked once, and a root that fails hides
+        // only its own bases.
+        const roots = new Map<string, Promise<{ root: FilesRoot; info: RootInfo }>>();
+        const rootOf = (name: string) => {
+          let found = roots.get(name);
+          if (!found) {
+            const root = deps.connect(state.config).root(name);
+            found = root.info().then((info) => ({ root, info }));
+            roots.set(name, found);
+          }
+          return found;
+        };
+        let unavailable = false;
+        for (const item of items) {
+          if (issue === "local_linux_disabled" && !item.storage) continue;
+          try {
             const { root, info } = await rootOf(item.root);
             let entry = await inspect(root, item, info, state.config.url, actor, false, call);
             if (!item.storage && entry.summary.status === "missing" && area === "cloud" && state.config.cloud.autoCreate) {
@@ -2081,9 +2083,10 @@ export function createFilesService(
               }
             }
             output.items.push(entry.summary);
+          } catch {
+            if (!unavailable) output.issues.push({ area, code: "unavailable" });
+            unavailable = true;
           }
-        } catch {
-          output.issues.push({ area, code: "unavailable" });
         }
       }
       return output;

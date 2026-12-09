@@ -66,6 +66,9 @@ const self = (actor: RequestActor) => {
   if (actor.kind !== "user") throw new Error("Only people have a Cloud base here.");
   return actor.user;
 };
+type Group = Awaited<ReturnType<typeof accountIdentities.groups>>["items"][number];
+/** The Cloud groups each person belongs to, by person. */
+const memberships = new Map<string, Group[]>();
 const service = createFilesService({
   identities: {
     ...accountIdentities,
@@ -76,8 +79,8 @@ const service = createFilesService({
         availability: { localLinuxEnabled: true, freeipaEnabled: false },
       };
     },
-    async groups() {
-      return { items: [], nextCursor: null };
+    async groups(actor: RequestActor) {
+      return { items: memberships.get(self(actor).id) ?? [], nextCursor: null };
     },
   },
   displayNames: resolveDisplayNames,
@@ -110,8 +113,9 @@ suite("A Cloud base on S3, from upload to preview", () => {
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, group_id uuid, service_account_id uuid, authenticated_only boolean NOT NULL DEFAULT false, permission auth.permission_level NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await migrate();
-    // Every S3 base of this file lives below one shared folder, as Cloud homes do.
+    // Every S3 base of this file lives below one shared folder per kind, as Cloud homes and group folders do.
     await new S3RootClient(S3_ROOT).mkdir("users");
+    await new S3RootClient(S3_ROOT).mkdir("groups");
   }, 30_000);
   useTestSettings({
     "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
@@ -138,17 +142,38 @@ suite("A Cloud base on S3, from upload to preview", () => {
     await processSync?.stop();
   });
 
-  /** A person whose Cloud base lives in S3: the bound row names the S3 root, and its folder exists there. */
-  const s3Person = async () => {
+  /**
+   * A person whose Cloud base lives in S3: the bound row names the S3 root, and its folder exists there. With `home:
+   * "filegate"` the person has no bound row, so the home stays on the area's Filegate root.
+   */
+  const s3Person = async (home: "s3" | "filegate" = "s3") => {
     const actor = person(`s3-${crypto.randomUUID().slice(0, 8)}`);
     const user = self(actor);
     await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${user.id},${user.uid},'local','user',false)`;
-    const root = new S3RootClient(S3_ROOT);
-    await root.mkdir(`users/${user.uid}`);
-    await sql`
-      INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
-      VALUES ('cloud', 'users', ${user.id}, ${user.uid}, ${S3_ROOT}, ${`users/${user.uid}`})`;
+    if (home === "s3") {
+      await new S3RootClient(S3_ROOT).mkdir(`users/${user.uid}`);
+      await sql`
+        INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
+        VALUES ('cloud', 'users', ${user.id}, ${user.uid}, ${S3_ROOT}, ${`users/${user.uid}`})`;
+    }
     return { actor, baseId: `cloud:users:${user.id}` };
+  };
+  let gidNumber = 71_000;
+  /** A Cloud group of `members` whose base lives in S3. */
+  const s3Group = async (...members: RequestActor[]) => {
+    const group: Group = {
+      id: crypto.randomUUID(),
+      provider: "local",
+      name: `team-${crypto.randomUUID().slice(0, 8)}`,
+      gidNumber: gidNumber++,
+      personal: false,
+    };
+    await new S3RootClient(S3_ROOT).mkdir(`groups/${group.name}`);
+    await sql`
+      INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path, gid_number)
+      VALUES ('cloud', 'groups', ${group.id}, ${group.name}, ${S3_ROOT}, ${`groups/${group.name}`}, ${group.gidNumber})`;
+    for (const member of members) memberships.set(self(member).id, [...(memberships.get(self(member).id) ?? []), group]);
+    return { group, baseId: `cloud:groups:${group.id}` };
   };
   const upload = async (actor: RequestActor, baseId: string, path: string, body: Blob) => {
     const opened = await service.upload(testCall(actor), {
@@ -163,12 +188,11 @@ suite("A Cloud base on S3, from upload to preview", () => {
     return (await service.commitUpload(testCall(actor), { baseId, id: opened.id })).entry;
   };
 
-  test("a bound base names its backend, and only a Cloud base may be in S3", async () => {
+  test("a bound base stays in S3, and only a Cloud base may be there", async () => {
+    filegateRequests.length = 0;
     const { actor, baseId } = await s3Person();
-    const [row] = await sql<{ backend: string }[]>`
-      SELECT backend FROM filesv2.bases WHERE identity_id = ${self(actor).id}::uuid`;
-    expect(row).toEqual({ backend: "s3" });
     expect((await service.bases(testCall(actor))).items).toMatchObject([{ id: baseId, status: "existing" }]);
+    expect(filegateRequests).toEqual([]);
     await expect(
       sql`INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
         VALUES ('freeipa', 'users', ${crypto.randomUUID()}, 'nobody', ${S3_ROOT}, 'users/nobody')`.execute(),
@@ -224,6 +248,36 @@ suite("A Cloud base on S3, from upload to preview", () => {
       code: "not_found",
     });
     expect(filegateRequests).toEqual([]);
+  });
+
+  test("group bases in S3 stay there, each found by its own kind and id", async () => {
+    filegateRequests.length = 0;
+    const { actor, baseId } = await s3Person();
+    const design = await s3Group(actor);
+    const finance = await s3Group(actor);
+    const { items, issues } = await service.bases(testCall(actor));
+    expect(issues).toEqual([]);
+    expect(items.map((item) => [item.id, item.status]).sort()).toEqual(
+      [
+        [baseId, "existing"],
+        [design.baseId, "existing"],
+        [finance.baseId, "existing"],
+      ].sort(),
+    );
+    const budget = new Blob(["Fictional budget for the finance team\n"]);
+    expect(await upload(actor, finance.baseId, "budget.txt", budget)).toMatchObject({ path: "budget.txt", size: budget.size });
+    const stored = await new S3RootClient(S3_ROOT).stat(`groups/${finance.group.name}/budget.txt`);
+    expect(stored.size).toBe(budget.size);
+    expect(filegateRequests).toEqual([]);
+  });
+
+  test("a root that fails hides only its own bases", async () => {
+    // The home stays on Filegate, which answers nothing here; the group's base lives in S3 and stays listed.
+    const { actor } = await s3Person("filegate");
+    const team = await s3Group(actor);
+    const { items, issues } = await service.bases(testCall(actor));
+    expect(items).toMatchObject([{ id: team.baseId, status: "existing" }]);
+    expect(issues).toEqual([{ area: "cloud", code: "unavailable" }]);
   });
 
   test("knowing that a base lives in S3 costs a request no statement of its own", async () => {
