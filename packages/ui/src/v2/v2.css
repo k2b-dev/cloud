@@ -13163,8 +13163,9 @@
   font-weight: 600;
 }
 /* The count stays whole; "nicht gespeichert" stands beside it where it fits, else it goes to a second line the bar
-   does not show (German beside both buttons on the phone). A failure's reason keeps its "…" instead. */
-.k2-ui .k2-unsaved:not([data-failed]) > .k2-unsaved-text {
+   does not show (German beside both buttons on the phone). */
+.k2-ui .k2-unsaved > .k2-unsaved-text {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   column-gap: 0.3em;
@@ -13176,6 +13177,17 @@
 .k2-ui .k2-unsaved-text {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+}
+/* A failure's reason is longer than the count and would widen the centred bar and move both buttons, Verwerfen under
+   the pointer that pressed Speichern (#6199). It takes the count's room instead, out of the flow, and keeps its "…"
+   there; the bar keeps the width the count gave it, its words stand whole in the alert and the hint. */
+.k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text > :is(b, .k2-unsaved-more) {
+  visibility: hidden;
+}
+.k2-ui .k2-unsaved-why {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
