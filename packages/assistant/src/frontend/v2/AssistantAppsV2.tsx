@@ -161,8 +161,8 @@ export default function AssistantAppsV2(
   const more = () => Boolean(o.page()?.nextCursor || managedLast()?.nextCursor);
   // Code of places follows the person's own Code once all of it stands, so a further page never comes above the view.
   const managedHere = () => !o.page()?.nextCursor && managedShown();
-  /** The rows of the list: each group's head and its Code, own Code first. */
-  type GroupEntry = { kind: "group"; key: string; title: string; count: number };
+  /** The rows of the list: each group's head and its Code, own Code first. A group with further pages counts with "+". */
+  type GroupEntry = { kind: "group"; key: string; title: string; count: string };
   type OwnEntry = { kind: "own"; key: string; item: CodeOverviewItem; end: boolean };
   type ManagedEntry = { kind: "managed"; key: string; row: ManagedCodeRow };
   type Entry = GroupEntry | OwnEntry | ManagedEntry;
@@ -170,11 +170,13 @@ export default function AssistantAppsV2(
     const out: Entry[] = [];
     const own = o.items();
     if (!o.empty()) {
-      out.push({ kind: "group", key: "group:own", title: v2().codeGroupMine, count: own.length });
+      const count = v2().codeCount({ count: own.length, more: Boolean(o.page()?.nextCursor) });
+      out.push({ kind: "group", key: "group:own", title: v2().codeGroupMine, count });
       own.forEach((item, index) => out.push({ kind: "own", key: `own:${item.id}`, item, end: managedHere() && index === own.length - 1 }));
     }
     if (managedHere()) {
-      out.push({ kind: "group", key: "group:managed", title: v2().codeGroupManaged, count: managedRows().length });
+      const count = v2().codeCount({ count: managedRows().length, more: Boolean(managedLast()?.nextCursor) });
+      out.push({ kind: "group", key: "group:managed", title: v2().codeGroupManaged, count });
       for (const row of managedRows()) out.push({ kind: "managed", key: `managed:${row.id}`, row });
     }
     return out;
@@ -452,7 +454,7 @@ function CodeRowsLoading() {
   );
 }
 
-function GroupRow(props: { title: string; count: number }) {
+function GroupRow(props: { title: string; count: string }) {
   return (
     <tr class="cp-grp">
       <td colSpan={5}>
