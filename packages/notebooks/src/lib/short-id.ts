@@ -14,10 +14,8 @@
  * birthday-paradox collision probability is negligible, but we still
  * use a `UNIQUE` index + `EXISTS`-check loop to be absolutely safe.
  *
- * Mirrors the slug helper in `packages/grids/src/service/slug.ts`,
- * which uses 5-char per-scope slugs. We use 6 here because notebooks,
- * notes and attachments live in a single global scope (one short-id
- * column per table, no compound uniqueness).
+ * 6 characters because notebooks, notes and attachments live in a single
+ * global scope (one short-id column per table, no compound uniqueness).
  */
 
 import { sql } from "@k2b/cloud";

@@ -750,6 +750,10 @@ const DaySection = (props: {
         role="group"
         aria-label={view.messages().calendarAllDayAndDue}
         aria-hidden={model().spans.length === 0 ? "true" : undefined}
+        data-drop={(() => {
+          const drop = view.allDayDrop();
+          return drop && drop.first <= props.dayKey && props.dayKey <= drop.last ? "" : undefined;
+        })()}
       >
         <AllDayChips view={view} dayKey={props.dayKey} spans={model().spans} />
       </div>

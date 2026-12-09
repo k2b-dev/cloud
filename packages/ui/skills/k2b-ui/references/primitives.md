@@ -191,6 +191,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   ported head with the item's name and facts), so the way back carries
   itself alone ("‹ Planning") and the name stands once, in that head.
   Without it a pane with no `head` names itself after the way back.
+- `backActions` (with `ownHead`): that head's deeds stand on the phone at
+  the end of the way back's row ("‹ Gruppen   ✎ …"), placed and drawn as a
+  `RecordHead`'s deeds there with `headScrolls`: symbols without a frame,
+  room for two and "…", the way back's name ending before them, a deed that
+  `closes` or `floats` giving way. The content's own head leaves them out on the phone,
+  so each deed is there once. On a wide screen they are not there, also
+  with `wideBack`; the head shows them.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Frühlingsausstellung").
@@ -748,9 +755,9 @@ from its mockup (its own markup in a `Canvas`, the root marked
 `data-port`), a `Row` placed directly in the port's own column starts at
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
-primitive's edge. `Facts`, `Empty`, `Failed`, `Notice inset` and a whole
-`Section` (its head and what it holds) start at the port's edge the same
-way. Do not pull them out with a negative margin; a port whose rows reach
+primitive's edge. `Facts`, `Empty`, `Failed` and a whole `Section` (its
+head and what it holds) start at the port's edge the same way; a `Notice`
+is a band across the column with its words on its own edge. Do not pull them out with a negative margin; a port whose rows reach
 the pane's edges gives them a padded column. A dialog keeps its own edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
@@ -1752,10 +1759,13 @@ screens. Compact buttons keep 28 px.
   object while it changes (a store), so its controls keep their focus. Not
   for one field per row (a `Field` each) or data to read (`Table`).
   Recipe `row-box`.
-- `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
-  yellow and asks for care; `neutral` is grey with a quiet sign, for words
-  that are no warning, such as an internal note; the words are the row's
-  type in every tone); `title`, `meta`, `icon`,
+- `Notice`: a band from line to line, also in a `Section` and a `Dialog`:
+  its tint from edge to edge, its words on the text edge, no frame and no
+  line of its own; notices one under the other touch. `tone` `note`,
+  `neutral`, `ai`, `bad`, `warn` (`note`, a calm hint, and `neutral`, words
+  that are no warning such as an internal note, both stand on the quiet
+  grey ground with a sign in the ink of the words; `warn` is the one warm
+  tone; the words are the row's type in every tone); `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
@@ -1764,10 +1774,9 @@ screens. Compact buttons keep 28 px.
   line of their own under the words, on their edge, all of one size, the
   first framed and the others quiet; two to a line on a phone; the band
   then has as much room above and below as at its side), children (the sentence and its
-  consequence), `inset` (a card in a reading column: on the text edges,
-  framed in its tone, rounded; such as "Kurz gesagt" or an internal note
-  above a conversation; `icon={false}` drops the sign, its words then start
-  at the inner edge, as the internal note), `announce` (`false` for a `bad`
+  consequence), `icon={false}` (drops the sign, its words then start at
+  the inner edge, as an internal note whose title says what it is; `inset`
+  is deprecated and changes nothing), `announce` (`false` for a `bad`
   problem already there on load: it reads as a note, not an alert; the
   default announces it). Use it for errors with a way out instead of
   "try again" buttons of your own. Without a title its sign and adjacent
@@ -1869,6 +1878,13 @@ screens. Compact buttons keep 28 px.
   across where its words fit and down where they do not; a head in its one
   line (`condense`) leaves it out (recipe `record-scroll`, state `way`).
   Only the record's own way belongs there, never a way among its content.
+  `deeds` are the record's deeds that stand with their words under the
+  facts, after its way, at the name's edge, such as "Widerrufen" of a
+  shared link (`Button danger`): a row that wraps and never folds, on every
+  width and on the phone; a head in its one line (`condense`) leaves the
+  row out and lists them in its "…" after the folded `actions`. Use it for a
+  deed that must stay in sight with its words; the head's usual deeds stay
+  `actions`.
   `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
   `{ href, onNavigate? }`) pages through the list the record was opened
   from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a

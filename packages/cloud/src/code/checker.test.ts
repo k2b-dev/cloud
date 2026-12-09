@@ -32,6 +32,7 @@ import { requireCodeCapabilityDeclared } from "./capability-set";
 import { type CodeCheckHost, checkCode } from "./checker";
 import { CODE_CHECK_LIMITS, type CodeCheckRequest, CodeVersionManifestSchema } from "./checker-contract";
 import { fileImportManifest } from "./file-ref.test-fixture";
+import { importGenerated } from "./generated-module.test-fixture";
 import { generateCodeSdk } from "./generator";
 import { sdkFixture } from "./sdk.test-fixture";
 import type { CodeSdkInvocation } from "./types";
@@ -969,9 +970,7 @@ export default app;`,
     { kind: "schedule", entrypoint: "schedule-0", cron: null, at: "2030-01-02T09:00:00Z", timeZone: "UTC" },
     { kind: "schedule", entrypoint: "schedule-1", cron: "0 9 * * *", timeZone: "Europe/Berlin" },
   ]);
-  const file = join(directory, "event-bundle.mjs");
-  await writeFile(file, result.bundle);
-  const module = await import(file);
+  const module = await importGenerated(directory, "event-bundle", result.bundle);
   const input = {
     id: "11111111-1111-4111-8111-111111111111",
     type: "work-shop.changed",
@@ -983,7 +982,7 @@ export default app;`,
     data: { title: "fixture" },
   };
   // Each runner starts a fresh module with its own one-use bridge.
-  const routeModule = await import(`${file}?route`);
+  const routeModule = await importGenerated(directory, "event-bundle", result.bundle);
   expect(
     await routeModule["route:GET:/health"](
       {
@@ -1009,7 +1008,7 @@ export default app;`,
     },
   });
   expect(calls).toMatchObject([{ operation: "work-shop.stock.list", value: { call: { input: { cursor: "item-a" } } } }]);
-  const onceModule = await import(`${file}?once`);
+  const onceModule = await importGenerated(directory, "event-bundle", result.bundle);
   const onceCalls: unknown[] = [];
   await onceModule["schedule-0"](null, {
     call: async (operation: string, value: unknown) => {
@@ -1018,7 +1017,7 @@ export default app;`,
     },
   });
   expect(onceCalls).toMatchObject([{ operation: "work-shop.stock.list", value: { call: { input: { cursor: "once" } } } }]);
-  const dailyModule = await import(`${file}?daily`);
+  const dailyModule = await importGenerated(directory, "event-bundle", result.bundle);
   const dailyCalls: unknown[] = [];
   await dailyModule["schedule-1"](null, {
     call: async (operation: string, value: unknown) => {

@@ -3,7 +3,7 @@ import { appEvents } from "@k2b/cloud/events";
 import type { SQL } from "bun";
 import type { gridsCapabilities } from "../capabilities";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { gridsLive, gridsLiveKey } from "../service/live";
+import { gridsLive, gridsLiveKey } from "./live";
 
 const publisher = appEvents<typeof gridsCapabilities>("grids");
 /** Changes read and published in one batch. */
