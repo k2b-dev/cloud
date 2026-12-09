@@ -677,6 +677,11 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
   `end` (a few icon buttons, or the state chip of a one- or two-line row).
+  The end stands beside the words while it takes no more room than it
+  leaves them, measured at every width before the first paint; else it
+  takes a line under the text, its first deed's words on the title's edge
+  (deeds with their words in a narrow column or on the phone). A "…", an
+  icon, a chip or an amount stay beside the title; `meta` always does.
   `endOnHover`: the end shows only under the pointer or with the focus in
   the row, its place kept; a touch screen does not draw it (the second
   line then takes its column), so give the

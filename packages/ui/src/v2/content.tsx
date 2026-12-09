@@ -49,6 +49,7 @@ import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
 import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
+import { watchRowEnd } from "./row-end-fit";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps, HeldValue, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
@@ -941,6 +942,20 @@ export const Row = (incoming: RowProps) => {
     const given = props.level;
     return given !== undefined && Number.isInteger(given) && given >= 1 && given <= 6 ? given : undefined;
   };
+  // An end beside the words or under them (`data-end-under`), as it fits (row-end-fit.ts): measured before the first
+  // paint (here, and on the server's page by the page's script) and on every new width. A row's one deed (`action`)
+  // keeps its own rule.
+  const endFits = () => end() !== undefined && !props.action;
+  let element: HTMLDivElement | undefined;
+  onMount(() => {
+    createEffect(() => {
+      if (!element || !endFits()) {
+        element?.removeAttribute("data-end-under");
+        return;
+      }
+      onCleanup(watchRowEnd(element));
+    });
+  });
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-level is set only with the listitem role, which supports it (ARIA 1.2).
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys act on the row's own link and box (Space chooses, Shift+arrow extends); the row takes no focus itself
@@ -981,6 +996,7 @@ export const Row = (incoming: RowProps) => {
       data-menu-open={deeds?.open() ? "" : undefined}
       data-pending={deeds?.pending() ? "" : undefined}
       ref={(row) => {
+        element = row;
         chooseInRange.set(row, (range) => {
           const select = chosen();
           if (!select || select.unavailable !== undefined) return;
@@ -1025,6 +1041,7 @@ export const Row = (incoming: RowProps) => {
       data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
+      data-end-fit={endFits() ? "" : undefined}
     >
       {/* In a tree the arrow at the row's level folds its level open and shut, as in a Table tree, for the pointer and
           for touch; → and ← on the row do the same. A press on it chooses nothing. */}

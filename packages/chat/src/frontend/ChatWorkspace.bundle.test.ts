@@ -78,8 +78,28 @@ const STATIC_BUDGET = 1280 * 1024;
 // A record's head draws the record's way under its facts (`RecordHead steps`, so `Steps`, its measure and its words
 // come with every head): measured 08.12.2026 (Bun 1.4.4) on the test VM on main ae2d46cf74, the page 1,695,814 and the
 // panel 1,691,859 bytes; with the change 1,699,530 and 1,695,575 (+3,716 each). The budget takes that share.
+// A row's end stands beside its words or under them as it fits, measured before the first paint and at every width
+// (row-end-fit.ts): measured 09.12.2026 (Bun 1.4.4) on the test VM on main f2773861e7 (with the record head's way), the
+// page 1,699,400 and the panel 1,695,445 bytes; with the change 1,701,181 and 1,697,226 (+1,781 each). The budget takes
+// that share.
 const V2_STATIC_BUDGET =
-  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737 + 808 + 3_716;
+  1640 * 1024 +
+  Math.ceil(1_813 * 1.1) +
+  5_518 +
+  1_313 +
+  857 +
+  1_563 +
+  317 +
+  167 +
+  891 +
+  207 +
+  1_142 +
+  635 +
+  350 +
+  737 +
+  808 +
+  3_716 +
+  1_781;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
