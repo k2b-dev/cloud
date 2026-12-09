@@ -52,6 +52,9 @@ export interface ObjectStoreFile {
   readonly url: Promise<string>;
 }
 
+/** `text()` and `bytes()` hold the whole object in memory, so they read at most this much whatever the operator allows. */
+export const MAX_IN_MEMORY_OBJECT_BYTES = 256 * 1024 ** 2;
+
 /** A call may lower the operator's budget, never raise it. */
 const callBudget = (requested: number | undefined, limit: number): number => {
   if (requested === undefined) return limit;
@@ -173,8 +176,8 @@ const file = (
       if (source === null) return writeObjectBytes(config, path, new Uint8Array(), target);
       return writeObjectStream(config, path, source, { ...target, maxBytes });
     },
-    text: () => new Response(stream()).text(),
-    bytes: () => new Response(stream()).bytes(),
+    text: () => new Response(stream({ maxBytes: MAX_IN_MEMORY_OBJECT_BYTES })).text(),
+    bytes: () => new Response(stream({ maxBytes: MAX_IN_MEMORY_OBJECT_BYTES })).bytes(),
     stream,
     async exists() {
       return (await backend()).client.file(path).exists();

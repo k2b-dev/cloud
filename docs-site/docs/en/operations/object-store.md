@@ -35,7 +35,7 @@ Save these settings in the Storage area:
 | Signing region | Garage's configured S3 region; default `garage` |
 | Bucket | Existing private bucket name |
 | Access key ID / Secret access key | Installation-wide Garage key with read/write access to the bucket |
-| Maximum object size (bytes) | Default 33,554,432 (32 MiB), maximum 5 GiB |
+| Maximum object size (bytes) | Default 33,554,432 (32 MiB), maximum 64 GiB |
 
 Gateways now need the installation's `DATABASE_URL`, `APP_SECRET` and
 `REDIS_URL` as well as access to Garage. The production Compose template supplies

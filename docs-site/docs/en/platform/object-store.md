@@ -194,8 +194,10 @@ this API with keys that fail its validation.
 The operator’s **Storage > Maximum object size (bytes)** setting defaults to
 **32 MiB** and applies to every bucket. It is the ceiling of every call: no
 path writes, copies or reads more. This covers documents up to 25 MB and images
-of 1–5 MB. `text()` and `bytes()` hold the whole object in memory and always
-use it.
+of 1–5 MB; the setting allows up to 64 GiB. `text()` and `bytes()` hold the
+whole object in memory, so they read at most 256 MiB even when the setting is
+higher, and reject a larger object with a `RangeError`. Use `stream()` for
+larger objects.
 
 `write()`, `stream()` and `copy()` accept `{ maxBytes }` to **lower** the budget
 for one call, for example to your own input contract. A value above the
@@ -226,15 +228,16 @@ A write or copy that does not finish throws `ObjectWriteError` (exported from
 | --- | --- |
 | `storage_write_too_large` | The data exceeds the budget, whether its size was known before sending or a stream grew past it later. |
 | `storage_write_aborted` | The `signal` aborted after the write contacted S3. |
-| `storage_write_failed` | S3 refused the write or did not answer, or the copy source changed after it was measured. |
+| `storage_write_failed` | S3 refused the write or did not answer, the source stream failed after its first part, or the copy source changed after it was measured. |
 
 | `outcome` | Meaning |
 | --- | --- |
 | `not_written` | This attempt has ended. It never creates or changes the object, also not later. |
 | `unknown` | The object may have been written, also after the error. Check it, or treat the key as used. |
 
-`cause` holds the abort reason or the failure. Invalid input and a signal that
-was already aborted before the call throw unchanged, because nothing was sent.
+`cause` holds the abort reason or the failure. Invalid input, a signal that was
+already aborted before the call, and an abort or a source error while the first
+part is still being read throw unchanged, because nothing was sent yet.
 A failed part stops reading the source at once, and a failed read stops the
 part. A multipart write ends its upload in S3 before it throws and gives the
 source at most five seconds to cancel, so its outcome is `not_written` unless

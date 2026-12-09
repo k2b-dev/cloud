@@ -24,6 +24,9 @@ export type S3RequestInput = {
   signal: AbortSignal;
 };
 
+/** A header value as SigV4 signs it: trimmed, inner whitespace collapsed to one space. */
+export const s3HeaderValue = (value: string): string => value.trim().replace(/\s+/g, " ");
+
 /**
  * AWS Signature Version 4 for one request: every given header is signed, `host` always. Pure, so it can be checked
  * against AWS's published examples.
@@ -46,7 +49,7 @@ export const signS3 = (input: {
   const scope = `${day}/${input.region}/s3/aws4_request`;
   const all: Record<string, string> = { ...input.headers, host: input.host };
   const signedNames = Object.keys(all).sort();
-  const canonicalHeaders = signedNames.map((name) => `${name}:${all[name]!.trim()}\n`).join("");
+  const canonicalHeaders = signedNames.map((name) => `${name}:${s3HeaderValue(all[name]!)}\n`).join("");
   const signed = signedNames.join(";");
   const canonical = `${input.method}\n${input.path}\n${input.query}\n${canonicalHeaders}\n${signed}\n${input.headers["x-amz-content-sha256"]}`;
   const key = hmac(hmac(hmac(hmac(`AWS4${input.secretAccessKey}`, day), input.region), "s3"), "aws4_request");
@@ -77,7 +80,8 @@ export const s3Request = (connection: S3Connection, input: S3RequestInput): Prom
     "x-amz-content-sha256": sha256(input.body ?? ""),
     "x-amz-date": new Date().toISOString().replace(/[:-]|\.\d{3}/g, ""),
   };
-  for (const [name, value] of Object.entries(input.headers ?? {})) headers[name.toLowerCase()] = value.trim();
+  // Sent exactly as signed: SigV4 trims each value and collapses its inner whitespace.
+  for (const [name, value] of Object.entries(input.headers ?? {})) headers[name.toLowerCase()] = s3HeaderValue(value);
   const authorization = signS3({
     method: input.method,
     host: url.host,

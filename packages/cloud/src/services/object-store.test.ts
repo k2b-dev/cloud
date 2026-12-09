@@ -3,7 +3,7 @@ import { S3Client } from "bun";
 import { objectStoreBackend, testObjectStoreConnection } from "../_internal/object-store-config";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
 import { DEFAULT_STORAGE_BUCKET_ID, StorageBucketIdSchema } from "../contracts/storage-buckets";
-import { storage } from "./object-store";
+import { MAX_IN_MEMORY_OBJECT_BYTES, storage } from "./object-store";
 import * as settingsStore from "./settings/store";
 
 const defaults = {
@@ -358,6 +358,40 @@ describe("object-store call budgets and cancellation", () => {
       for (const maxBytes of [0, 1.5]) await expect(file.write("x", { maxBytes })).rejects.toThrow("maxBytes");
       await expect(new Response(file.stream()).bytes()).rejects.toThrow("32-byte");
       await expect(new Response(file.stream({ maxBytes: 64 })).bytes()).rejects.toThrow("32-byte");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("text() and bytes() keep their own memory ceiling below a larger operator budget", async () => {
+    const size = MAX_IN_MEMORY_OBJECT_BYTES + 1;
+    const chunk = new Uint8Array(1024 ** 2);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        let sent = 0;
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent >= size) return controller.close();
+            const next = chunk.subarray(0, Math.min(chunk.byteLength, size - sent));
+            sent += next.byteLength;
+            controller.enqueue(next);
+          },
+        });
+        return new Response(body, { headers: { "content-length": String(size) } });
+      },
+    });
+    config["storage.endpoint"] = server.url.origin;
+    config["storage.max_object_bytes"] = 64 * 1024 ** 3;
+    try {
+      const file = storage.file("huge.bin");
+      await expect(file.bytes()).rejects.toThrow(`${MAX_IN_MEMORY_OBJECT_BYTES}-byte`);
+      await expect(file.text()).rejects.toThrow(`${MAX_IN_MEMORY_OBJECT_BYTES}-byte`);
+      // A stream reads past it, up to the operator budget.
+      let read = 0;
+      for await (const part of file.stream()) read += part.byteLength;
+      expect(read).toBe(size);
     } finally {
       await server.stop(true);
     }
