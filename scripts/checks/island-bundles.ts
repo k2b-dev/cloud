@@ -46,7 +46,10 @@ const budgets = [
   // Measured 2026-12-09 on the test VM after the capability contracts split into calls and manifests (#6163; Chat loads
   // the manifest schemas only with the first catalog, the Assistant still loads both at once): 3,441,750 B (main
   // e00b54dd37 before it: 3,441,354 B, +396 B); one more KiB, 938 B headroom.
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3362 },
+  // Measured 2026-12-09 on the test VM after the UnsavedBar's cut reason opens whole in a popover (its first popover:
+  // the popover primitive comes with it; a lazy part does not help, as the shared overlays module holds it):
+  // 3,444,617 B (main 7caf076e1a before it: 3,442,056 B, +2,561 B); three more KiB, 1,143 B headroom.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3365 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

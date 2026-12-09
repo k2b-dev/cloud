@@ -3,7 +3,6 @@ import { type Accessor, createComputed, createEffect, createSignal, on, onCleanu
 import { announce } from "./announce";
 import { usePopover } from "./behavior/overlays";
 import { Button } from "./button";
-import { Text } from "./content";
 import type { Draft } from "./draft";
 import { Dot } from "./marks";
 import { confirm } from "./overlays";
@@ -80,8 +79,8 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   const count = () => (props.changes ? props.changes.count() : (props.draft?.changes() ?? 0));
   const dirty = () => (props.changes ? props.changes.count() > 0 : props.draft?.dirty() === true);
   const shown = () => dirty() || saving();
-  // the whole reason behind its cut words, also where no pointer can rest on them: a panel beside them, a sheet on
-  // the phone
+  // the whole reason behind its cut words, also where no pointer can rest on them: a panel above them, on the phone a
+  // sheet
   const phone = usePhone();
   const reason = usePopover(() => ({ presentation: phone() ? "sheet" : "popover" }));
   let bar: HTMLElement | undefined;
@@ -197,22 +196,19 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
           <span class="k2-unsaved-more"> {t().notSaved}</span>
           <Show when={failed()}>
             {(text) => (
-              // the alert holds the button: an alert inside it would leave the button without its name
-              <span class="k2-unsaved-why" role="alert">
-                <reason.Trigger>{text()}</reason.Trigger>
-              </span>
+              // the alert holds the button (an alert inside it would leave the button without its name), the panel
+              // stands beside it, so opening it says nothing twice
+              <>
+                <span class="k2-unsaved-why" role="alert">
+                  <reason.Trigger class="k2-unsaved-reason">{text()}</reason.Trigger>
+                </span>
+                <reason.Popup class="k2-pop" data-k2-part="Popover" side="top" sideOffset={8} collisionPadding={8}>
+                  <div class="k2-pop-body">{text()}</div>
+                </reason.Popup>
+              </>
             )}
           </Show>
         </span>
-        <Show when={failed()}>
-          {(text) => (
-            <reason.Popup class="k2-pop" data-k2-part="Popover" side="top" sideOffset={8} collisionPadding={8}>
-              <div class="k2-pop-body">
-                <Text>{text()}</Text>
-              </div>
-            </reason.Popup>
-          )}
-        </Show>
         <Button variant="ghost" disabled={saving()} onClick={discard}>
           {t().discard}
         </Button>

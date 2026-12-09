@@ -13277,16 +13277,19 @@
 .k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text {
   overflow: visible;
 }
-/* its panel stands in the bar's DOM and wraps its words, which the bar keeps on one line */
-.k2-ui .k2-unsaved > .k2-pop {
+/* its panel stands in the bar's DOM and wraps its words, which the bar keeps on one line, at the text edge */
+.k2-ui .k2-unsaved-text > .k2-pop {
   white-space: normal;
+}
+.k2-ui .k2-unsaved-text > .k2-pop > .k2-pop-body {
+  padding-inline: var(--k2-edge);
 }
 .k2-ui .k2-unsaved-why {
   position: absolute;
   inset: -8px 0;
   display: flex;
 }
-.k2-ui .k2-unsaved-why > button {
+.k2-ui .k2-unsaved-reason {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -13299,13 +13302,16 @@
   font: inherit;
   text-align: start;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* a dotted line under its words says there is more */
+.k2-ui button.k2-unsaved-reason {
   text-decoration: underline dotted;
   text-decoration-color: var(--k2-bar-quiet);
   text-underline-offset: 3px;
-  white-space: nowrap;
   cursor: pointer;
 }
-.k2-ui .k2-unsaved-why > button:focus-visible {
+.k2-ui button.k2-unsaved-reason:focus-visible {
   outline: 2px solid var(--k2-bar-ink);
   outline-offset: -2px;
 }
