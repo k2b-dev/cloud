@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { CHECKER_TEST_TIMEOUT } from "../../../../scripts/fixtures/checker-isolate";
 import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
 import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
 import { acceptanceChecker } from "../../../core/src/code/acceptance.test-fixture";
@@ -8,6 +9,8 @@ import { analyzeCode } from "./checker-analysis";
 import { codeCheckerMessages } from "./checker-messages";
 import { generateCodeSdk } from "./generator";
 import { sdkFixture } from "./sdk.test-fixture";
+
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 const ai = compileCapabilityManifest(
   "core",

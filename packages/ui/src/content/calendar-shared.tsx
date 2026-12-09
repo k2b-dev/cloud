@@ -3,7 +3,7 @@ import type { JSX } from "solid-js";
 import { createMemo, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { AvatarFaces } from "../surfaces/AvatarStack";
-import type { CalendarEvent, CalendarProps } from "./Calendar";
+import type { CalendarEvent, CalendarEventTimeChange, CalendarProps } from "./Calendar";
 import type { NormalizedEvent } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
 
@@ -19,6 +19,17 @@ export type CalendarOwner = Omit<CalendarProps, "view" | "customViews" | "childr
   calendarNow?: () => Date;
   /** Without `onEventActivate`: opens the calendar's own detail of an entry beside the element that opened it. */
   openEventDetail?: (event: CalendarEvent, anchor: HTMLElement) => void;
+};
+
+/** Ends a drag of an entry at `next`: a copy when Alt was held and the owner copies (#922), else a move. */
+export const dropEntry = (
+  owner: Pick<CalendarOwner, "onEventDrop" | "onEventCopy">,
+  event: CalendarEvent,
+  next: CalendarEventTimeChange,
+  copy: boolean,
+): void => {
+  if (copy && owner.onEventCopy) owner.onEventCopy(event, next);
+  else owner.onEventDrop?.(event, next);
 };
 
 /** `data` keys the calendar writes as `data-*` attributes: camelCase letters and digits, none of the calendar's own. */

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
@@ -19,8 +19,11 @@ import {
   capabilityActionPolicy,
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
+import { CHECKER_TEST_TIMEOUT } from "../../../../../scripts/fixtures/checker-isolate";
 import { acceptanceChecker } from "../../../../core/src/code/acceptance.test-fixture";
 import { codeOperationPolicyRow, codePolicyPreset, isCodeAiOperation } from "../../../../core/src/code/policy-contracts";
+
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 // The skill's examples, templates and fixtures are its contract with Gustav and application authors.
 // Each one is checked against an SDK generated from the real manifests of the apps it documents,
