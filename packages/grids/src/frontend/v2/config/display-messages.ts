@@ -25,6 +25,8 @@ export const displayMessages = i18n.define({
       previewTile: "Tile",
       previewEntry: "Calendar entry",
       pickField: "Add a field",
+      retry: "Try again",
+      saveFailed: "The display could not be saved",
       views: "Views",
     },
     de: {
@@ -48,6 +50,8 @@ export const displayMessages = i18n.define({
       previewTile: "Kachel",
       previewEntry: "Termin im Kalender",
       pickField: "Feld hinzufügen",
+      retry: "Erneut versuchen",
+      saveFailed: "Die Darstellung ließ sich nicht speichern",
       views: "Ansichten",
     },
   },
