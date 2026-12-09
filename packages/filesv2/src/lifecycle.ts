@@ -12,7 +12,7 @@ const log = logger("filesv2:maintenance");
 let worker: Awaited<ReturnType<ReturnType<typeof scheduler>["process"]>> | undefined;
 
 /** End idle upload sessions, then delete objects whose deletion delay has passed. */
-const sweepS3Storage = async (input: { signal: AbortSignal }) => ({
+const sweepS3Storage = async (input: { signal: AbortSignal; heartbeat: () => Promise<void> }) => ({
   sessions: await sweepS3Sessions(input),
   deletions: await sweepObjectDeletions(input),
 });
@@ -20,7 +20,7 @@ const sweepS3Storage = async (input: { signal: AbortSignal }) => ({
 export async function runFilesMaintenance(
   input: { signal: AbortSignal; heartbeat: () => Promise<void> },
   service: Pick<typeof filesService, "maintain" | "reconcileUserHomes"> = filesService,
-  sweep: (input: { signal: AbortSignal }) => Promise<unknown> = sweepS3Storage,
+  sweep: (input: { signal: AbortSignal; heartbeat: () => Promise<void> }) => Promise<unknown> = sweepS3Storage,
 ) {
   // S3 storage needs no Filegate, so its upkeep runs first and its failure only waits for the next run.
   const objects = await sweep(input).catch((error: unknown) => {

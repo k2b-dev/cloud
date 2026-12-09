@@ -271,10 +271,10 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
       }
       expect(await root.versions(path)).toHaveLength(size === 3 ? 4 : 10);
     }
-    // Both: the storage settings, begin, target, update, new revision, the cooldown check. Kept: retire, read versions,
-    // commit; a prune adds one delete and one queue insert, whether it drops one version or twenty-one. Cooldown: drop,
-    // queue, commit.
-    expect(statements).toEqual({ 3: [9, 9], 30: [11, 9] });
+    // Both: the storage settings, the deletion queued before the bytes, begin, target, object lock, update, new revision,
+    // the cooldown check. Kept: retire, read versions, commit; a prune adds one delete and one queue insert, whether it
+    // drops one version or twenty-one. Cooldown: drop, queue, commit.
+    expect(statements).toEqual({ 3: [11, 11], 30: [13, 11] });
   });
 
   test("conflicts and errors answer like Filegate, also for concurrent writers", async () => {

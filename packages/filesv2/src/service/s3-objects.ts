@@ -11,7 +11,11 @@ const RETRY_MINUTES = [1, 5, 30, 120, 720];
 
 /** Writers that add a reference to an existing object and the sweep that deletes it take the same lock per object. */
 export async function lockObjects(tx: typeof sql, keys: readonly string[]): Promise<void> {
-  for (const key of [...new Set(keys)].sort()) await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`filesv2:s3-object:${key}`}, 0))`;
+  if (keys.length === 0) return;
+  // One statement, in one key order for every caller, so two lockers never wait on each other in a cycle.
+  await tx`
+    SELECT pg_advisory_xact_lock(hashtextextended('filesv2:s3-object:' || key, 0))
+    FROM (SELECT DISTINCT key COLLATE "C" AS key FROM unnest(${sql.array([...keys], "text")}::text[]) AS given(key) ORDER BY 1) ordered`;
 }
 
 /**
@@ -31,13 +35,14 @@ export async function scheduleObjectDeletions(tx: typeof sql, keys: readonly str
  * its error, so the next maintenance run retries it.
  */
 export async function sweepObjectDeletions(
-  input: { signal: AbortSignal },
+  input: { signal: AbortSignal; heartbeat?: () => Promise<unknown> },
   objects: { file(key: string): Pick<ObjectStoreFile, "delete"> } = storage,
 ) {
   let deleted = 0;
   let kept = 0;
   let failed = 0;
   for (let batch = 0; batch < DELETION_BATCHES_PER_RUN && !input.signal.aborted; batch++) {
+    await input.heartbeat?.();
     const claimed = await sql.begin(async (tx) => {
       const rows = await tx<{ id: string; object_key: string; attempts: number }[]>`
         SELECT id, object_key, attempts FROM filesv2.s3_object_deletions WHERE due_at <= now()
@@ -53,9 +58,12 @@ export async function sweepObjectDeletions(
       );
       const errors = new Map<string, string>();
       const unused = keys.filter((key) => !used.has(key));
-      for (let start = 0; start < unused.length; start += DELETION_CONCURRENCY)
+      const tried = new Set<string>();
+      for (let start = 0; start < unused.length && !input.signal.aborted; start += DELETION_CONCURRENCY) {
+        const group = unused.slice(start, start + DELETION_CONCURRENCY);
+        for (const key of group) tried.add(key);
         await Promise.all(
-          unused.slice(start, start + DELETION_CONCURRENCY).map((key) =>
+          group.map((key) =>
             objects
               .file(key)
               .delete()
@@ -64,16 +72,32 @@ export async function sweepObjectDeletions(
               }),
           ),
         );
+      }
       kept += used.size;
-      deleted += unused.length - errors.size;
+      deleted += tried.size - errors.size;
       failed += errors.size;
+      // After an abort, keys not tried yet stay queued as they were and are due again on the next run.
+      const done = rows.filter((row) => used.has(row.object_key) || (tried.has(row.object_key) && !errors.has(row.object_key)));
       const retry = rows.filter((row) => errors.has(row.object_key));
-      const done = rows.filter((row) => !errors.has(row.object_key)).map((row) => row.id);
-      await tx`DELETE FROM filesv2.s3_object_deletions WHERE id = ANY(${sql.array(done, "uuid")}::uuid[])`;
-      for (const row of retry)
-        await tx`UPDATE filesv2.s3_object_deletions SET attempts = attempts + 1, last_error = ${errors.get(row.object_key)},
-          due_at = now() + make_interval(mins => ${RETRY_MINUTES[Math.min(row.attempts, RETRY_MINUTES.length - 1)]})
-          WHERE id = ${row.id}`;
+      await tx`DELETE FROM filesv2.s3_object_deletions WHERE id = ANY(${sql.array(
+        done.map((row) => row.id),
+        "uuid",
+      )}::uuid[])`;
+      if (retry.length > 0)
+        await tx`
+          UPDATE filesv2.s3_object_deletions d SET attempts = d.attempts + 1, last_error = r.error,
+            due_at = now() + make_interval(mins => r.minutes)
+          FROM unnest(${sql.array(
+            retry.map((row) => row.id),
+            "uuid",
+          )}::uuid[], ${sql.array(
+            retry.map((row) => errors.get(row.object_key)!),
+            "text",
+          )}::text[], ${sql.array(
+            retry.map((row) => String(RETRY_MINUTES[Math.min(row.attempts, RETRY_MINUTES.length - 1)])),
+            "text",
+          )}::int[]) AS r(id, error, minutes)
+          WHERE d.id = r.id`;
       return rows.length;
     });
     if (claimed < DELETION_BATCH) break;
