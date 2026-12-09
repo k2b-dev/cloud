@@ -1,18 +1,18 @@
 import { Composer, type ComposerField } from "@k2b/editor/composer";
-import { Button, Menu, type MenuEntry, Text } from "@k2b/ui/v2";
+import { Button, Menu, type MenuEntry, type MenuItem, SplitButton, Text } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import type { MailComposeFrameParts, MailComposeFrameSend } from "../mail-compose-frame";
-import type { MailReplyFrameChoice } from "../mail-reply-frame";
+import type { MailReplyFrameChoice, MailReplyFrameMenu } from "../mail-reply-frame";
 import type { MailV2Text } from "./mail-v2-messages";
 
 /**
  * A new message, or a draft in its own place, in the v2: the mockup's window ("Neue Nachricht") around Mail's own
  * draft. Three rows say from whom, to whom and about what (Cc and Bcc join as rows of their own); the text scrolls
- * between them and the bar, which holds Formatting, Attach, Signature, Calendar and "More", Discard, the status,
- * "Send later" and Send. Every deed is the composer's own (`MailComposer`): the frame places it and decides nothing.
+ * between them and the bar, which holds Formatting, Attach, Signature, Calendar and "More", Discard, the status and
+ * Send with "Send later" in its menu. Every deed is the composer's own (`MailComposer`): the frame places it and decides nothing.
  *
  * k2b-ui gaps, until v2 has them: no recipient field and no text field without its box (Mail's chips and its subject
- * stand in the rows), no window (the floating window is v1), no split button (Send later is its own menu beside Send).
+ * stand in the rows), no window (the floating window is v1).
  */
 export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: MailV2Text }) {
   const parts = () => props.parts;
@@ -130,18 +130,20 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
           />
           {/* what the mockup's bar does not show (assistant, preview, options) waits here, after its own tools */}
           <Menu variant="ghost" icon="dots" label={parts().tools.more.label()} items={parts().tools.more.items()} />
-          {/* Send later beside the tools, as the mockup has it. Where the composer itself is narrow (a phone, a narrow
-              window) its symbol alone keeps the bar one row: the composer's own width decides, not the screen's. */}
-          <Menu variant="secondary" icon="clock" disabled={parts().sendLater.disabled?.()} items={parts().sendLater.items()}>
-            {parts().sendLater.label()}
-          </Menu>
+          {/* Send later waits in Send's menu (cloud-dev/mail-v3-study v3, V8). Where the host holds Send itself (a phone
+              sheet's head, by the keyboard) it stays here beside the tools, so it is never lost. */}
+          <Show when={!parts().send.inBar()}>
+            <Menu variant="secondary" icon="clock" disabled={parts().sendLater.disabled?.()} items={parts().sendLater.items()}>
+              {parts().sendLater.label()}
+            </Menu>
+          </Show>
         </>
       }
       actions={
         <>
           {parts().status}
           <Show when={parts().send.inBar()}>
-            <MailComposeSendV2 send={parts().send} />
+            <MailComposeSendV2 send={parts().send} later={parts().sendLater} text={props.text} />
           </Show>
         </>
       }
@@ -153,8 +155,41 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
   );
 }
 
-/** Send as the mockup draws it, in the frame's bar or where the host holds it (a phone sheet's head, by the keyboard). */
-export function MailComposeSendV2(props: { send: MailComposeFrameSend }) {
+/**
+ * Send as the mockup draws it, in the frame's bar or where the host holds it (a phone sheet's head, by the keyboard).
+ * With `later` it is one Send with a chevron (cloud-dev/mail-v3-study v3, V8): the times of "Später senden" wait in its
+ * menu, under their heading.
+ */
+export function MailComposeSendV2(props: { send: MailComposeFrameSend; later?: MailReplyFrameMenu; text?: MailV2Text }) {
+  // the times under their heading; each time already waits while Send waits
+  const later = (): MenuEntry[] =>
+    props.later
+      ? [
+          {
+            title: props.later.label(),
+            items: props.later.items().filter((entry): entry is MenuItem => entry !== "separator" && !("title" in entry)),
+          },
+        ]
+      : [];
+  return (
+    <Show when={props.later && props.text} fallback={<SendButton send={props.send} />}>
+      <SplitButton
+        variant="primary"
+        label={props.text?.sendOptions ?? ""}
+        action={{
+          label: props.send.label(),
+          icon: "send",
+          onClick: () => props.send.run(),
+          ...(props.send.busy() ? { busy: true } : {}),
+          ...(props.send.disabled() ? { disabled: true, ...(props.send.blocked() ? { reason: props.send.blocked()! } : {}) } : {}),
+        }}
+        items={later()}
+      />
+    </Show>
+  );
+}
+
+function SendButton(props: { send: MailComposeFrameSend }) {
   return (
     <Button
       variant="primary"

@@ -38,6 +38,8 @@ const budgets = [
   // B before main 2b6992ba5a came in; main 367d62a3c0: 3,431,557 B). The growth is the live fold's code (fold-measure/bar-fold +2 KB minified, the tabs'
   // reset, focus and count room +0.8 KB); the page's script itself goes in the page head, not the island. About 0.2 %
   // headroom; the coordinator's decision on #5921.
+  // Measured 2026-12-09 on the test VM after a split tells its column it is the column's only content (#6070):
+  // 3,440,043 B (main af6411ee17 before it: 3,439,748 B, +295 B); 597 B headroom, so the budget stays.
   { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3360 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.

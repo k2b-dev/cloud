@@ -1019,6 +1019,14 @@
 .k2-ui .k2-scroll > .k2-split {
   flex: 1 0 auto;
 }
+/* A split that is all a column holds (a record's document beside its facts, under the record's head): on a wide screen
+   it takes the column's height, and each of its columns scrolls on its own, as a split at the top of the workspace
+   does. With anything else in the column (cells before it, a head that scrolls away, a foot) the column scrolls in one
+   piece; on the phone every split stacks and the page scrolls (below). The pane marks its column (`data-split-only`,
+   layout.tsx): a structural selector here would become `:has()` and `:nth-child(… of …)` in the island build. */
+.k2-ui .k2-scroll[data-split-only] > .k2-split {
+  flex: 1 1 0;
+}
 /* A main column with its context column (`Pane side`): the reach of a grip (its `::after`) stays inside its line, so
    the split, which scrolls where the context gives way, never grows by it and ends at its content. */
 .k2-ui .k2-split[data-context] > .k2-seam {
@@ -12758,17 +12766,18 @@
 /* A list in a column of another pane (a split in a column with its filters, as Files) does not scroll by itself: the
    column around it does. Its pane fills that column, and the bar stands in the list's flow at its end, sticking 22 px
    above the bottom of what is in sight: at the column's foot while the list is short, over the rows while it is long,
-   and its own height is the room at the end. */
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
+   and its own height is the room at the end. A split that is all its column holds scrolls per column on a
+   wide screen (above): its list scrolls itself and keeps its bar as at the top of the workspace. */
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
   flex: 1 0 auto;
   position: static;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
   flex: 1 0 auto;
   overflow: visible;
   padding-bottom: 0;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
   position: sticky;
   left: auto;
   right: auto;
@@ -12852,6 +12861,16 @@
   /* the floating main action gives way while entries are chosen */
   .k2-ui .k2-ws:has(.k2-selbar[data-on]) > .k2-fab {
     display: none;
+  }
+  /* a split that is all its column holds stacks here too, and the column scrolls: its list keeps the bar in its flow */
+  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane:has(> .k2-scroll > .k2-selbar) {
+    flex: 1 0 auto;
+    position: static;
+  }
+  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+    flex: 1 0 auto;
+    overflow: visible;
+    padding-bottom: 0;
   }
   /* a split's list is the page on the phone and the page scrolls: the bar keeps its place at the bottom of the window,
      in the list's flow, and its height is the room at the end */
@@ -13674,6 +13693,10 @@
   .k2-ui .k2-split {
     flex-direction: column;
     overflow: visible;
+  }
+  /* the page scrolls as one: a split that is all its column holds grows with its panes again */
+  .k2-ui .k2-scroll[data-split-only] > .k2-split {
+    flex: 1 0 auto;
   }
   /* While its panes stand one under the other, the split of the main column is the page's scroll: the frame around it
      clips and never scrolls, so a finger, the wheel or a jump moves this split (fab-room.browser.test). */
@@ -14538,7 +14561,8 @@
     grid-template-columns: 16px minmax(0, 1fr) auto;
     grid-template-areas: "lead l0 go" "lead l1 go" "lead l3 go" "lead l2 go";
   }
-  /* a large table becomes rows of two lines (rule 7: columns drop, they do not shrink) */
+  /* a large table becomes rows of two lines (rule 7: columns drop, they do not shrink); a table with `phone` writes the
+     same phone-form rules for a pane narrower than its columns (`fitRule`, content.tsx), so change both together */
   /* one primitive: the large and the phone form of a Table */
   .k2-ui .k2-table-scroll:has(+ .k2-table-phone) {
     display: none;

@@ -88,6 +88,10 @@ const STATIC_BUDGET = 1280 * 1024;
 // measured 09.12.2026 (Bun 1.4.4) on the test VM on main af6411ee17, the page 1,700,041 and the panel 1,696,086 bytes;
 // with the change, its fold context in a module of its own, 1,700,418 and 1,696,463 (+377 each). The budget takes that
 // share.
+// A `Pane.Split` that is all its column holds takes the column's height, and each of its panes scrolls on its own: the
+// column learns from the split what it renders (`data-split-only`, #6070). Measured 09.12.2026 (Bun 1.4.4) on the test
+// VM on main d7fb0c8601, the page 1,700,423 and the panel 1,696,468 bytes; with the change 1,700,719 and 1,696,764
+// (+296 each). The budget takes that share.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -107,7 +111,8 @@ const V2_STATIC_BUDGET =
   3_716 +
   209 +
   497 +
-  377;
+  377 +
+  296;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
