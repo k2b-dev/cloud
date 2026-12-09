@@ -1,7 +1,7 @@
 import { ART } from "./views/view-address";
 
 /** Where Grids lives (bauplan §14: one route base). The preview's addresses under `/app/grids/v2` redirect here. */
-export const GRIDS_V2_BASE = "/app/grids";
+export const GRIDS_BASE = "/app/grids";
 
 /** The areas of a table's configuration, in the order of its tabs. */
 export const CONFIG_TABS = ["felder", "regeln", "darstellung"] as const;
@@ -17,35 +17,34 @@ export const v2Paths = {
     if (after) query.set("after", after);
     if (base) query.set("base", base);
     if (table) query.set("table", table);
-    return `${GRIDS_V2_BASE}/papierkorb${query.size ? `?${query}` : ""}`;
+    return `${GRIDS_BASE}/papierkorb${query.size ? `?${query}` : ""}`;
   },
   trash: (base: string, table?: string, after?: string) => {
     const query = new URLSearchParams();
     if (table) query.set("table", table);
     if (after) query.set("after", after);
-    return `${GRIDS_V2_BASE}/${base}/-/papierkorb${query.size ? `?${query}` : ""}`;
+    return `${GRIDS_BASE}/${base}/-/papierkorb${query.size ? `?${query}` : ""}`;
   },
   /** The trash's tab "Frist erreicht": a base's drafts past their table's period, to review and destroy. */
-  expired: (base: string, after?: string) =>
-    `${GRIDS_V2_BASE}/${base}/-/papierkorb/frist${after ? `?${new URLSearchParams({ after })}` : ""}`,
-  base: (base: string) => `${GRIDS_V2_BASE}/${base}`,
+  expired: (base: string, after?: string) => `${GRIDS_BASE}/${base}/-/papierkorb/frist${after ? `?${new URLSearchParams({ after })}` : ""}`,
+  base: (base: string) => `${GRIDS_BASE}/${base}`,
   /** A base's settings; the tab Allgemein has the plain address. */
   settings: (base: string, tab: BaseSettingsTab = "allgemein") =>
-    `${GRIDS_V2_BASE}/${base}/einstellungen${tab === "allgemein" ? "" : `/${tab}`}`,
-  table: (base: string, table: string) => `${GRIDS_V2_BASE}/${base}/${table}`,
+    `${GRIDS_BASE}/${base}/einstellungen${tab === "allgemein" ? "" : `/${tab}`}`,
+  table: (base: string, table: string) => `${GRIDS_BASE}/${base}/${table}`,
   /** A table's records not finalised yet, as a table whatever kind its first view has: a calendar would show only one week. */
-  drafts: (base: string, table: string) => `${GRIDS_V2_BASE}/${base}/${table}?state=draft&art=${ART.table}`,
-  record: (base: string, table: string, record: string) => `${GRIDS_V2_BASE}/${base}/${table}/${record}`,
+  drafts: (base: string, table: string) => `${GRIDS_BASE}/${base}/${table}?state=draft&art=${ART.table}`,
+  record: (base: string, table: string, record: string) => `${GRIDS_BASE}/${base}/${table}/${record}`,
   /** A table's configuration; the fields tab may name the field whose editor is open. */
   config: (base: string, table: string, tab: ConfigTab = "felder", field?: string) =>
-    `${GRIDS_V2_BASE}/${base}/${table}/konfiguration${tab === "felder" ? "" : `/${tab}`}${field ? `?field=${encodeURIComponent(field)}` : ""}`,
+    `${GRIDS_BASE}/${base}/${table}/konfiguration${tab === "felder" ? "" : `/${tab}`}${field ? `?field=${encodeURIComponent(field)}` : ""}`,
   /**
    * A base's Code, "Automationen" in the sidebar (mockup cloud-dev/code-ueberall v4). Under `-` like the SQL console:
    * a table's address is its name, so a table "automationen" keeps its own.
    */
-  automations: (base: string) => `${GRIDS_V2_BASE}/${base}/-/automationen`,
+  automations: (base: string) => `${GRIDS_BASE}/${base}/-/automationen`,
   /** A base's SQL console; `saved` opens one of the person's saved queries. */
-  sql: (base: string, saved?: string) => `${GRIDS_V2_BASE}/${base}/-/sql${saved ? `?q=${saved}` : ""}`,
+  sql: (base: string, saved?: string) => `${GRIDS_BASE}/${base}/-/sql${saved ? `?q=${saved}` : ""}`,
 };
 
 /** Grids' own colour (`appearance.accent` in `src/config.ts`): the marks of its tables in the sidebar. */

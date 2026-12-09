@@ -15,6 +15,7 @@ import {
   type DayModel,
   type DayMore,
   type DaySpan,
+  dayKeyNumber,
   dayKeyOf,
   dayMinuteAt,
   dayTopTerms,
@@ -42,6 +43,7 @@ import { afterPointerRelease, CALENDAR_SNAP_MINUTES, startCalendarPointerSession
 import {
   type CalendarOwner,
   type CalendarStop,
+  dropEntry,
   EventChip,
   eventHref,
   type NormalizedEvent,
@@ -305,7 +307,11 @@ export const createTimeView = (props: TimeViewProps) => {
   const [activeKey, setActiveKey] = createSignal<string | null>(null);
   const [ghost, setGhost] = createSignal<Ghost | null>(null);
   const [movingId, setMovingId] = createSignal("");
+  /** The days an all-day entry would cover where the pointer is while it moves. */
+  const [allDayDrop, setAllDayDrop] = createSignal<{ first: string; last: string } | null>(null);
   const [dragging, setDragging] = createSignal<"" | "move" | "start" | "end" | "draw" | "external">("");
+  /** A move that would copy (#922): Alt is held, so the entry keeps its place. */
+  const [copying, setCopying] = createSignal(false);
   const [nightOverrides, setNightOverrides] = createSignal<Record<string, boolean>>({});
   const [quick, setQuick] = createSignal<QuickCreate | null>(null);
 
@@ -418,8 +424,15 @@ export const createTimeView = (props: TimeViewProps) => {
   const endGesture = () => {
     setGhost(null);
     setGapHit(null);
+    setAllDayDrop(null);
     setMovingId("");
     setDragging("");
+    setCopying(false);
+  };
+  /** A move with Alt copies: the entry stays where it is while the drag shows where the copy would go. */
+  const followCopy = (event: CalendarEvent, copy: boolean) => {
+    setCopying(copy);
+    setMovingId(copy ? "" : event.id);
   };
 
   const startMove = (pointerEvent: PointerEvent, event: CalendarEvent, key: string, start: number, end: number, scroller?: HTMLElement) => {
@@ -435,6 +448,7 @@ export const createTimeView = (props: TimeViewProps) => {
     cancelGesture = startCalendarPointerSession({
       event: pointerEvent,
       scrollContainer: scroller,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const hit = bodyAt(clientX, clientY);
         if (!hit) return null;
@@ -450,25 +464,28 @@ export const createTimeView = (props: TimeViewProps) => {
         setDragging("move");
         setSelection(null);
       },
-      onPreview: (next) => {
-        const clash = marker ? null : overlapAt(next.key, next.start, next.end, event.id);
+      onPreview: (next, copy) => {
+        followCopy(event, copy);
+        // A copy lands beside the entry, which stays, so the entry counts as something it may overlap.
+        const clash = marker ? null : overlapAt(next.key, next.start, next.end, copy ? "" : event.id);
         const fit = marker ? null : fitAt(next.key, next.start + (next.end - next.start) / 2, next.end - next.start, next);
         setGapHit(fit ? { key: next.key, start: fit.gap.start, fits: fit.fits, text: fit.text } : null);
-        const time = marker
+        const when = marker
           ? messages().calendarDue({ time: clock(next.start) })
           : `${clock(next.start)}–${clock(next.end)} · ${duration(next.end - next.start)}`;
         setGhost({
           key: next.key,
           start: next.start,
           end: marker ? next.start + 20 : next.end,
-          title: event.title,
-          time: clash ? `${time} · ${messages().calendarOverlaps({ title: clash.title })}` : time,
+          // the copy mark leads the title, the one line a short ghost always shows
+          title: copy ? `${messages().calendarCopy} · ${event.title}` : event.title,
+          time: clash ? `${when} · ${messages().calendarOverlaps({ title: clash.title })}` : when,
           colorHex: eventAccent(event),
           warn: Boolean(clash),
           fit: fit ? { fits: fit.fits, text: fit.text } : undefined,
         });
       },
-      onCommit: (next) => {
+      onCommit: (next, copy) => {
         endGesture();
         swallowNextClick();
         if (next.key === key && next.start === start && next.end === end) return;
@@ -481,7 +498,58 @@ export const createTimeView = (props: TimeViewProps) => {
             ? new Date(startDate.getTime() + source.end.getTime() - source.start.getTime())
             : slot(next.key, next.start, next.end).end;
         if (source && source.start.getTime() === startDate.getTime() && source.end.getTime() === endDate.getTime()) return;
-        props.owner.onEventDrop?.(event, { start: startDate, end: endDate, allDay: false });
+        dropEntry(props.owner, event, { start: startDate, end: endDate, allDay: false }, copy);
+      },
+      onCancel: endGesture,
+    });
+  };
+
+  /**
+   * Moving an entry of the all-day row by whole days (#1436): it keeps its days and stays all-day, wherever on it the
+   * pointer took it. `keyAt` names the day under the pointer, as the view lays out its days.
+   */
+  const startAllDayMove = (
+    pointerEvent: PointerEvent,
+    event: CalendarEvent,
+    span: { firstKey: string; lastKey: string },
+    grabbed: string,
+    keyAt: (clientX: number, clientY: number) => string | null,
+    scroller?: HTMLElement,
+  ) => {
+    const source = sourceOf().get(event);
+    if (!props.owner.onEventDrop || !source) return;
+    const shiftTo = (key: string) => dayKeyNumber(key) - dayKeyNumber(grabbed);
+    cancelGesture?.();
+    cancelGesture = startCalendarPointerSession({
+      event: pointerEvent,
+      scrollContainer: scroller,
+      armAutoScroll: true,
+      copyable: Boolean(props.owner.onEventCopy),
+      resolve: keyAt,
+      onActivate: () => {
+        setMovingId(event.id);
+        setDragging("move");
+        setSelection(null);
+      },
+      onPreview: (key, copy) => {
+        followCopy(event, copy);
+        setAllDayDrop({ first: addDayKeys(span.firstKey, shiftTo(key)), last: addDayKeys(span.lastKey, shiftTo(key)) });
+      },
+      onCommit: (key, copy) => {
+        endGesture();
+        swallowNextClick();
+        const shift = shiftTo(key);
+        if (shift === 0) return;
+        dropEntry(
+          props.owner,
+          event,
+          {
+            start: calendar.addDays(source.start, shift, dateConfig()),
+            end: calendar.addDays(source.end, shift, dateConfig()),
+            allDay: true,
+          },
+          copy,
+        );
       },
       onCancel: endGesture,
     });
@@ -837,7 +905,9 @@ export const createTimeView = (props: TimeViewProps) => {
     ghost,
     gapHit,
     movingId,
+    allDayDrop,
     dragging,
+    copying,
     nightOpen,
     setNight,
     quick,
@@ -850,6 +920,7 @@ export const createTimeView = (props: TimeViewProps) => {
     bodyAt,
     limitOf,
     startMove,
+    startAllDayMove,
     startResize,
     startDraw,
     keyDraw,
@@ -1460,6 +1531,15 @@ export const TimeQuickCreate = (props: { view: TimeView }) => {
   );
 };
 
+/** The day of the day view under a point: the day whose section holds it; a run of empty days names none. */
+const dayOfDaysAt = (clientX: number, clientY: number): string | null => {
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
+    const keys = element.closest<HTMLElement>("[data-calendar-group]")?.dataset.calendarKeys?.split(",");
+    if (keys) return keys.length === 1 ? keys[0]! : null;
+  }
+  return null;
+};
+
 /** All-day entries of a day as chips: bars with torn ends where they go on, and points due that day. */
 export const AllDayChips = (props: { view: TimeView; dayKey: string; spans: readonly DaySpan<CalendarEvent>[] }) => {
   const view = props.view;
@@ -1491,6 +1571,22 @@ export const AllDayChips = (props: { view: TimeView; dayKey: string; spans: read
               onCheck={view.checkOf(event)}
               continuesBefore={span.firstKey < props.dayKey}
               continuesAfter={span.lastKey > props.dayKey}
+              moving={view.movingId() === event.id}
+              onMovePointerDown={
+                view.props.owner.onEventDrop
+                  ? (pointerEvent) =>
+                      view.startAllDayMove(
+                        pointerEvent,
+                        event,
+                        span,
+                        props.dayKey,
+                        dayOfDaysAt,
+                        pointerEvent.target instanceof Element
+                          ? (pointerEvent.target.closest<HTMLElement>(".k2b-calendar-days__scroll") ?? undefined)
+                          : undefined,
+                      )
+                  : undefined
+              }
             />
           </span>
         );

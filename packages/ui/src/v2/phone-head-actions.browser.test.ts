@@ -285,6 +285,35 @@ test("1440: an open detail keeps its close x beside the list", async () => {
   });
 }, 30_000);
 
+// A search with a filter at its end, under a host that folds the head's search (#6134): the filter's menu opens as a
+// sheet and takes the focus out of the field, so the field stays open while the menu is (`data-held`) and the sheet
+// keeps its height. A plain `Input` (Mail's head) and a `HeadSearch` behave the same.
+for (const kind of ["filter", "headfilter"] as const)
+  test(`390: the filter at a hosted head search (${kind}) opens its sheet, and the field stays open while it is`, async () => {
+    await withPage(kind, 390, async (page) => {
+      const field = page.locator('[data-slot="head"] [data-k2-part="Input"][data-search]');
+      await field.locator("input").focus();
+      await field.getByRole("button", { name: "Filter" }).click();
+      const choice = page.getByRole("menuitem", { name: "Ungelesen" });
+      await choice.waitFor({ state: "visible" });
+      const open = await page.evaluate(() => {
+        const box = document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search]')!;
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent?.includes("Ungelesen"))!;
+        const menu = item.closest('[role="menu"]')!.getBoundingClientRect();
+        return { held: box.hasAttribute("data-held"), width: Math.round(box.getBoundingClientRect().width), menu: Math.round(menu.height) };
+      });
+      expect(open.held).toBe(true);
+      expect(open.width).toBeGreaterThan(100);
+      expect(open.menu).toBeGreaterThan(40);
+      await choice.click();
+      expect(await page.evaluate(() => window.__k2HeadOpened)).toBe("unread");
+      // the menu closed: the field folds again once the focus leaves it
+      await page.waitForFunction(
+        () => !document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search]')!.hasAttribute("data-held"),
+      );
+    });
+  }, 30_000);
+
 test("1440: the list's head keeps its main action, and nothing floats", async () => {
   await withPage("list", 1440, async (page) => {
     expect(await page.locator('[data-slot="head"] [data-floats]').isVisible()).toBe(true);

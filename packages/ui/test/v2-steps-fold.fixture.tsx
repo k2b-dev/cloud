@@ -3,8 +3,11 @@ import { Band, Pane, type Step, Steps, Workspace } from "../src/v2";
 export type StepsFoldProps = {
   /** The width of the column the way stands in, in px; without it the pane's whole width. */
   column?: number;
-  /** `short`: words short enough to stand across in a narrow column. */
-  words?: "delivery" | "short";
+  /**
+   * `short`: words short enough to stand across in a narrow column; `compound`: one German compound wider than a
+   * phone's row (#6119).
+   */
+  words?: "delivery" | "short" | "compound";
   /** The second way: two parts in a row. */
   parts?: boolean;
 };
@@ -23,6 +26,11 @@ const parts: Step[] = [
   { label: "Abgerechnet", meta: "262 von 400 Artikeln", state: "partial", share: 0.655 },
   { label: "Ausgezahlt", meta: "217 von 400 Artikeln", state: "partial", share: 0.54 },
 ];
+const compound: Step[] = [
+  { label: "Grundstücksverkehrsgenehmigungszuständigkeitsübertragungsverordnung", meta: "3. März", state: "done" },
+  { label: "Rechnungsprüfung", state: "now" },
+  { label: "Zahlungsfreigabe", state: "next" },
+];
 const short: Step[] = [
   { label: "Neu", state: "done" },
   { label: "Läuft", state: "now" },
@@ -37,7 +45,10 @@ export const StepsFoldFixture = (props: StepsFoldProps) => (
     <Pane label="Einlieferungen">
       <div id="column" style={props.column === undefined ? undefined : { width: `${props.column}px` }}>
         <Band>
-          <Steps label="Weg der Einlieferung EL-2611-00038" items={props.words === "short" ? short : delivery} />
+          <Steps
+            label="Weg der Einlieferung EL-2611-00038"
+            items={props.words === "short" ? short : props.words === "compound" ? compound : delivery}
+          />
         </Band>
         {props.parts ? (
           <Band>

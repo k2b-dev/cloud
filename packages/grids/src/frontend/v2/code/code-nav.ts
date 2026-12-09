@@ -9,7 +9,7 @@ import { codeMessages } from "./messages";
 export const BASE_CODE_GRACE_MS = 50;
 
 /** A base as the owner of its Code, in Core's terms. */
-export const baseCodeRef = (baseId: string): CloudResourceRef => ({ type: "grids.v2_base", id: baseId });
+export const baseCodeRef = (baseId: string): CloudResourceRef => ({ type: "grids.base", id: baseId });
 
 /**
  * The sidebar's Code of a base from Core's two answers. Who manages the base always sees "Automationen" (an empty

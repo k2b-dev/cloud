@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Deprecations and migrations
@@ -17,8 +17,11 @@ Grids at `/app/grids` is the new Grids for everyone, and the
 a data migration: old bases, forms, documents, published apps and workflows
 are not carried over, so export them before upgrading. Old addresses show one
 "no longer available" page, the old API answers 404 with the code
-`grids_v1_removed`, and `cld grids` keeps only `v2 records`. Code made with
-the Grids preview must be linked to its base again. See
+`grids_v1_removed`, and `cld grids` keeps only `records`. The preview's
+names lose their `v2`: its API moves from `/api/grids/v2` to `/api/grids`,
+`grids.v2_base` becomes `grids.base`, and its capabilities, events and the
+`grids.v2_base_bytes` setting drop the prefix too. Code made with the Grids
+preview must be linked to its base again. See
 [the operator note](/en/docs/operations/grids-cutover).
 
 ## Code downloads come from the checker, not the route's name

@@ -272,6 +272,7 @@ Drop targets and other control states keep the platform fill.
 | Files over a page or region | `FileDropTarget` | `k2b-file-drop` |
 | Item over a folder | `FileTree` | `k2b-content-file-tree` |
 | Event over a day while it moves | `Calendar` | `k2b-calendar-month` |
+| All-day entry over a day of the day view while it moves | `Calendar` | `k2b-calendar-days` |
 
 `SortableList` uses the same platform blue without a fill on the rows: the
 line where a moved row lands is `--k2b-action-solid`, and the head of the

@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
+import { CHECKER_TEST_TIMEOUT, getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
 import { chatCapabilities } from "../../../chat/src/capabilities";
 import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
 import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
@@ -37,6 +37,7 @@ import { generateCodeSdk } from "./generator";
 import { sdkFixture } from "./sdk.test-fixture";
 import type { CodeSdkInvocation } from "./types";
 
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 const isolate = await getCheckerIsolate();
 let directory = "";
 let host: Extract<CodeCheckHost, { bun: string }>;
@@ -119,7 +120,7 @@ test.each([
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
     mode: "resource",
-    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+    owner: { kind: "resource", ref: { type: "grids.base", id: "11111111-1111-4111-8111-111111111111" } },
   });
   const source = invoiceSource(locale).replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
   const request = { ...base, entry: "code.ts", files: { "code.ts": source, "README.md": invoiceReadme(locale) }, sdk, locale };
@@ -136,8 +137,8 @@ test.each([
     { entrypoint: "route:POST:/invoices/:record", title: locale === "de" ? "Rechnung vorbereiten" : "Prepare invoice" },
     { entrypoint: "route:GET:/mahnliste", title: locale === "de" ? "Mahnliste" : "Overdue invoices" },
   ]);
-  expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
-  expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
+  expect(result.permissions.map((permission) => permission.operation)).toContain("grids.record.update");
+  expect(result.permissions.some((permission) => permission.operation === "grids.record.finalize")).toBe(false);
 });
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
@@ -148,7 +149,7 @@ test.each(["en", "de"])("the shipped inventory template checks with separate pag
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
     mode: "resource",
-    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+    owner: { kind: "resource", ref: { type: "grids.base", id: "11111111-1111-4111-8111-111111111111" } },
   });
   const source = inventorySource(locale)
     .replace("const borrowerGroupIds: string[] = [];", 'const borrowerGroupIds: string[] = ["borrowers"];')
@@ -167,7 +168,7 @@ test.each(["en", "de"])("the shipped inventory template checks with separate pag
     { entrypoint: "route:POST:/returns/:record", title: locale === "de" ? "Rückgabe erfassen" : "Record return" },
   ]);
   expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual(
-    ["grids.v2.record.create", "grids.v2.record.read", "grids.v2.record.update", "grids.v2.records.list"].sort(),
+    ["grids.record.create", "grids.record.read", "grids.record.update", "grids.records.list"].sort(),
   );
 });
 
@@ -180,7 +181,7 @@ test.each([
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([provider.manifest], {
     mode: "resource",
-    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+    owner: { kind: "resource", ref: { type: "grids.base", id: "11111111-1111-4111-8111-111111111111" } },
   });
   const source = receiptSource(locale).replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
   const result = await checkCode(
@@ -194,8 +195,8 @@ test.each([
     { entrypoint: "route:POST:/receipts/:record/export.csv", title: locale === "de" ? "DATEV-Datei erstellen" : "Create DATEV file" },
   ]);
   expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual([
-    "grids.v2.record.read",
-    "grids.v2.records.list",
+    "grids.record.read",
+    "grids.records.list",
   ]);
 });
 

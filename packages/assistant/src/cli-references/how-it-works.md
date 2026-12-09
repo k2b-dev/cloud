@@ -263,7 +263,7 @@ Common reference types:
 | --- | --- |
 | Notebook or note | `notebooks.notebook`, `notebooks.note` |
 | Space or Space item (task, event) | `spaces.space`, `spaces.item` |
-| Grids base | `grids.v2_base` |
+| Grids base | `grids.base` |
 | Mailbox or mail conversation | `mail.mailbox`, `mail.conversation` |
 | File or folder | `filesv2.entry` |
 | Address book or contact | `contacts.book`, `contacts.contact` |

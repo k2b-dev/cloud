@@ -649,6 +649,91 @@ describe("calendar beside the workspace detail", () => {
       await page.close();
     }
   });
+  // #1465: beside an md column Main is narrower than the menu and its offset; the menu is drawn in the top layer, so
+  // the time grid's scrollport no longer cuts its start edge.
+  for (const [width, options] of [
+    [768, {}],
+    [820, touch],
+  ] as const)
+    test(`${width}px beside an md column: Tuesday's overflow menu shows whole, inside the window`, async () => {
+      const { page } = await load(width, 1024, "week", options, "md");
+      try {
+        await page.evaluate(() => {
+          document.querySelector<HTMLElement>(".k2b-calendar-time-grid__scroll")!.scrollLeft = 0;
+        });
+        await settled(page);
+        await page.evaluate(() => document.querySelector<HTMLElement>(".k2b-calendar-time-grid__overflow")!.click());
+        const menu = page.locator(".k2b-calendar-time-grid__overflow-menu");
+        await menu.waitFor();
+        const shown = await menu.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          const y = box.top + box.height / 2;
+          // the middle of each edge and the center: the rounded corners are not the menu's
+          const points = [
+            [box.left + 2, y],
+            [box.right - 2, y],
+            [x, box.top + 2],
+            [x, box.bottom - 2],
+            [x, y],
+          ] as const;
+          const button = document.querySelector(".k2b-calendar-time-grid__overflow")!.getBoundingClientRect();
+          return {
+            inside: box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight,
+            hits: points.map(([px, py]) => element.contains(document.elementFromPoint(px, py))),
+            // it never covers the "+n" that opened it
+            buttonFree: !element.contains(document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2)),
+          };
+        });
+        expect(shown).toEqual({ inside: true, hits: [true, true, true, true, true], buttonFree: true });
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "detached" });
+      } finally {
+        await page.close();
+      }
+    });
+  test("768px beside an md column: the open overflow menu follows its button as the grid scrolls, and closes once it left", async () => {
+    const { page } = await load(768, 1024, "week", {}, "md");
+    try {
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>(".k2b-calendar-time-grid__scroll")!.scrollLeft = 0;
+      });
+      await settled(page);
+      await page.evaluate(() => document.querySelector<HTMLElement>(".k2b-calendar-time-grid__overflow")!.click());
+      const menu = page.locator(".k2b-calendar-time-grid__overflow-menu");
+      await menu.waitFor();
+      /** Where the menu stands from its button, and how far the grid scrolled. */
+      const offset = () =>
+        page.evaluate(() => {
+          const box = document.querySelector(".k2b-calendar-time-grid__overflow-menu")!.getBoundingClientRect();
+          const button = document.querySelector(".k2b-calendar-time-grid__overflow")!.getBoundingClientRect();
+          return { x: Math.round(box.left - button.left), y: Math.round(box.top - button.top), button: Math.round(button.top) };
+        });
+      const before = await offset();
+      const moved = await page.evaluate(() => {
+        const scroll = document.querySelector<HTMLElement>(".k2b-calendar-time-grid__scroll")!;
+        const hours = scroll.querySelectorAll(".k2b-calendar-time-grid__hour");
+        const hour = hours[1]!.getBoundingClientRect().top - hours[0]!.getBoundingClientRect().top;
+        const top = scroll.scrollTop;
+        scroll.scrollTop = top + hour;
+        return Math.round(scroll.scrollTop - top - hour);
+      });
+      expect(moved).toBe(0);
+      await settled(page);
+      // the button went up with the grid, and the menu with it
+      const after = await offset();
+      expect(before.button - after.button).toBeGreaterThan(40);
+      expect({ x: after.x, y: after.y }).toEqual({ x: before.x, y: before.y });
+      // sideways until Tuesday has left the grid's scrollport: the menu has nothing to stand beside
+      await page.evaluate(() => {
+        const scroll = document.querySelector<HTMLElement>(".k2b-calendar-time-grid__scroll")!;
+        scroll.scrollLeft = scroll.scrollWidth;
+      });
+      await menu.waitFor({ state: "detached" });
+    } finally {
+      await page.close();
+    }
+  });
   test("390×844 touch phone: the week reveals a Monday event beside the hour gutter, not under it", async () => {
     const { page } = await load(390, 844, "week", { hasTouch: true });
     try {

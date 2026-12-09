@@ -47,11 +47,11 @@ describe("global search finds Grids bases", () => {
   /** A base Anna may read, as the base pages create it: the directory row and one grant. */
   const baseOf = async (name: string, reader: User, deleted = false) => {
     const [row] = await sql<{ id: string }[]>`
-      INSERT INTO grids.v2_bases (name, created_by, deleted_at) VALUES (${name}, ${reader.id}::uuid, ${deleted ? new Date() : null})
+      INSERT INTO grids.bases (name, created_by, deleted_at) VALUES (${name}, ${reader.id}::uuid, ${deleted ? new Date() : null})
       RETURNING id::text AS id`;
     const grant = await createAccess({ principal: { type: "user", userId: reader.id }, permission: "read" }, sql);
     if (!grant.ok) throw new Error(grant.error.message);
-    await sql`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${row!.id}::uuid, ${grant.data.id}::uuid)`;
+    await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${row!.id}::uuid, ${grant.data.id}::uuid)`;
     return row!.id;
   };
   /** The query as Core's search calls it: input checked against the declared schema, data against the result schema. */
@@ -89,7 +89,7 @@ describe("global search finds Grids bases", () => {
       await meter.close();
     }
     expect(found.map((view) => view.title)).toEqual(["Werkstatt Rechnungen"]);
-    expect(found[0]).toMatchObject({ ref: { type: "grids.v2_base", id: werkstatt }, tag: "grid" });
+    expect(found[0]).toMatchObject({ ref: { type: "grids.base", id: werkstatt }, tag: "grid" });
     expect(found[0]?.location).toBeUndefined();
     expect(found[0]?.links).toEqual([{ rel: "open", href: `/app/grids/${werkstatt}` }]);
     assertResourceOpenLink({ links: found[0]?.links ?? [] });
@@ -103,11 +103,11 @@ describe("global search finds Grids bases", () => {
       refs: [
         { type: "grids.base", id: "AbC123" },
         { type: "grids.record", id: "Rec001" },
-        { type: "grids.v2_base", id: lager },
-        { type: "grids.v2_base", id: crypto.randomUUID() },
+        { type: "grids.base", id: lager },
+        { type: "grids.base", id: crypto.randomUUID() },
       ],
     });
-    expect(found.map((view) => view.ref)).toEqual([{ type: "grids.v2_base", id: lager }]);
+    expect(found.map((view) => view.ref)).toEqual([{ type: "grids.base", id: lager }]);
     expect(await search(anna, { query: "", refs: [{ type: "grids.base", id: "AbC123" }] })).toEqual([]);
   });
 });

@@ -19,7 +19,7 @@ several generations multiplies storage and copy costs; identical hashes deduplic
 within a base, not across generations. Import also reads, verifies and writes
 attachment blocks, so plan temporary disk space and processing time for them.
 
-The `v2.file.upload` capability uses the same upload limit and storage as HTTP
+The `file.upload` capability uses the same upload limit and storage as HTTP
 uploads. Its reservation and completed receipt live in Postgres for 24 hours;
 the hourly attachment job removes expired rows in pages of 1,000. It does not
 keep a database transaction or base lock while receiving or storing bytes.
@@ -52,7 +52,7 @@ budget is `grids.max_file_size_mb` MiB.
 If an old file exceeds a lowered upload limit, the engine reports its required
 bytes. The job retries that page once with the required bytes and keeps that
 larger budget for the rest of the base. This budget covers existing blocks;
-`grids.v2_base_bytes` only sets the quota of new bases and does not cap cleanup
+`grids.base_bytes` only sets the quota of new bases and does not cap cleanup
 of older bases that retain a larger quota.
 It continues through
 byte-limited staging batches and published-file pages with lease heartbeats.

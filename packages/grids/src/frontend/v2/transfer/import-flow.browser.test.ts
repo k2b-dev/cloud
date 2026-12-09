@@ -21,7 +21,7 @@ import {
 // A new base from a file (mockup cloud-dev/grids-v2-templates-board v5, parts 1 and 2; the dialog of grids-v2-neu
 // v20, part 7) in a real browser: the first start's card and the foot of "Neue Base" open the file picker, the file
 // goes up in parts, the dialog follows the checks and opens the base under the name typed meanwhile. The test stands
-// in for /api/grids/v2/transfers and checks what the page sends.
+// in for /api/grids/transfers and checks what the page sends.
 
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
@@ -72,9 +72,9 @@ const transfers = async (
   const calls: Call[] = [];
   let current = opts.start;
   const steps = [...(opts.steps ?? [])];
-  await tab.route(`${origin}/api/grids/v2/transfers**`, async (route) => {
+  await tab.route(`${origin}/api/grids/transfers**`, async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname.slice("/api/grids/v2/transfers".length);
+    const path = new URL(request.url()).pathname.slice("/api/grids/transfers".length);
     const call: Call = { method: request.method(), path };
     // WebKit shows a route no Blob body: there the part counts as the size it has to have, and the sizes stay unseen
     if (request.method() === "PUT") call.bytes = request.postDataBuffer()?.byteLength || undefined;
@@ -294,7 +294,7 @@ describe("Grids v2 › a new base from a file", () => {
         });
         await recordParts(tab);
         const patches: unknown[] = [];
-        await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+        await tab.route(`${origin}/api/grids/bases/**`, (route) => {
           patches.push(route.request().postDataJSON());
           return route.fulfill({ status: 200, json: { ...EMPTY_BASE, name: "Werkstatt Süd" } });
         });
@@ -359,13 +359,13 @@ describe("Grids v2 › a new base from a file", () => {
         });
         // each part carries its own bytes of the file, whole, in order
         const parts = [
-          { url: `/api/grids/v2/transfers/${ID}/chunks/0`, size: TRANSFER_CHUNK_BYTES, first: 1, last: 1 },
-          { url: `/api/grids/v2/transfers/${ID}/chunks/1`, size: TRANSFER_CHUNK_BYTES, first: 2, last: 2 },
-          { url: `/api/grids/v2/transfers/${ID}/chunks/2`, size: TRANSFER_CHUNK_BYTES / 2, first: 3, last: 3 },
+          { url: `/api/grids/transfers/${ID}/chunks/0`, size: TRANSFER_CHUNK_BYTES, first: 1, last: 1 },
+          { url: `/api/grids/transfers/${ID}/chunks/1`, size: TRANSFER_CHUNK_BYTES, first: 2, last: 2 },
+          { url: `/api/grids/transfers/${ID}/chunks/2`, size: TRANSFER_CHUNK_BYTES / 2, first: 3, last: 3 },
         ];
         expect(sent.sort((a, b) => a.url.localeCompare(b.url))).toEqual(parts);
         expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual(
-          parts.map((part) => part.url.slice("/api/grids/v2/transfers".length)),
+          parts.map((part) => part.url.slice("/api/grids/transfers".length)),
         );
         // where the engine shows the route its body, the server got those sizes too
         if (browserName === "chromium")
@@ -384,7 +384,7 @@ describe("Grids v2 › a new base from a file", () => {
     try {
       await transfers(tab, { steps: [READY] });
       let patched = 0;
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+      await tab.route(`${origin}/api/grids/bases/**`, (route) => {
         patched += 1;
         return route.fulfill({ status: 200, json: EMPTY_BASE });
       });

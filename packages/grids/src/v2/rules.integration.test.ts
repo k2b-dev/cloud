@@ -67,7 +67,7 @@ const entries: Table = {
 const positive: TableRules = {
   checks: [{ name: "positive", message: "Amount must be positive.", when: { op: "gt", args: [{ ref: "amount" }, { const: "0" }] } }],
 };
-const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+const router = new Hono().route("/api/grids/bases", v2BasesApi);
 // Select the final database before the identity authority loads its signing keys.
 const database = testInfra.database && testInfra.nats && testInfra.rsql ? await useMigratedDatabase("grids_v2_rules") : undefined;
 
@@ -438,8 +438,8 @@ describe("Grids v2 table rules", () => {
   rulesTest("HTTP permits read-only OAuth previews for managers and validates rule trees", async () => {
     const id = await base();
     const specification = await generateSpecs(router);
-    expect(specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/rules"]?.put?.responses?.["200"]).toBeDefined();
-    const recordErrors = specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/records"]?.post?.responses?.["400"];
+    expect(specification.paths?.["/api/grids/bases/{id}/tables/{table}/rules"]?.put?.responses?.["200"]).toBeDefined();
+    const recordErrors = specification.paths?.["/api/grids/bases/{id}/tables/{table}/records"]?.post?.responses?.["400"];
     expect(JSON.stringify(recordErrors)).toMatch(/"row":\{[^}]*"maximum":1000000/);
     // The test authority owns signing; Grids owns every request and its RSQL placement.
     clearProcessApplicationId();
@@ -464,7 +464,7 @@ describe("Grids v2 table rules", () => {
           try {
             must(await grantBaseAccess({ baseId: id, principal: { type: "user", userId }, permission: "admin", caller: manager }));
             const call = (method: string, suffix: string, body?: unknown, headers = readHeaders) =>
-              router.request(`/api/grids/v2/bases/${id}/tables/entries/rules${suffix}`, {
+              router.request(`/api/grids/bases/${id}/tables/entries/rules${suffix}`, {
                 method,
                 headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -482,7 +482,7 @@ describe("Grids v2 table rules", () => {
             const saved = await call("PUT", "", change, writeHeaders);
             expect(saved.status).toBe(200);
             expect(z.object({ schemaVersion: z.number() }).parse(await saved.json()).schemaVersion).toBe(3);
-            const rejected = await router.request(`/api/grids/v2/bases/${id}/tables/entries/records`, {
+            const rejected = await router.request(`/api/grids/bases/${id}/tables/entries/records`, {
               method: "POST",
               headers: { ...writeHeaders, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
               body: JSON.stringify({ values: { amount: -1 } }),
@@ -494,7 +494,7 @@ describe("Grids v2 table rules", () => {
               details: { rule: "positive", fields: ["amount"] },
             });
             const fieldsRequest = (fields: unknown[], version: number) =>
-              router.request(`/api/grids/v2/bases/${id}/tables/entries/fields`, {
+              router.request(`/api/grids/bases/${id}/tables/entries/fields`, {
                 method: "PUT",
                 headers: { ...writeHeaders, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
                 body: JSON.stringify({ version, fields }),
@@ -536,7 +536,7 @@ describe("Grids v2 table rules", () => {
             const uniqueBase = await base();
             must(await grantBaseAccess({ baseId: uniqueBase, principal: { type: "user", userId }, permission: "admin", caller: manager }));
             const uniqueCall = (method: string, suffix: string, body: unknown) =>
-              router.request(`/api/grids/v2/bases/${uniqueBase}/tables/entries/${suffix}`, {
+              router.request(`/api/grids/bases/${uniqueBase}/tables/entries/${suffix}`, {
                 method,
                 headers: {
                   ...(suffix === "rules/preview" ? readHeaders : writeHeaders),
@@ -578,7 +578,7 @@ describe("Grids v2 table rules", () => {
               resource = await bookingFields(bookingBase);
             must(await grantBaseAccess({ baseId: bookingBase, principal: { type: "user", userId }, permission: "admin", caller: manager }));
             const bookingCall = (method: string, suffix: string, body: unknown) =>
-              router.request(`/api/grids/v2/bases/${bookingBase}/tables/entries/${suffix}`, {
+              router.request(`/api/grids/bases/${bookingBase}/tables/entries/${suffix}`, {
                 method,
                 headers: {
                   ...(suffix === "rules/preview" ? readHeaders : writeHeaders),

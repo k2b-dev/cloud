@@ -5,10 +5,10 @@ import { type CodeReadModelRight, CodeReadModelRightSchema } from "./code-read-m
 const first = { id: "00000000-0000-4000-8000-000000000002", number: 2, at: "2026-10-01T09:00:00.000Z" };
 const active = { id: "00000000-0000-4000-8000-000000000004", number: 4, at: "2026-10-03T09:00:00.000Z" };
 const right: CodeReadModelRight = {
-  operation: "grids.v2.record.update",
+  operation: "grids.record.update",
   title: "Update record",
   targetLabel: "Workshop",
-  target: { type: "grids.v2_base", id: "workshop" },
+  target: { type: "grids.base", id: "workshop" },
   kind: "action",
   introduced: first,
   granted: { version: active, at: "2026-10-03T10:00:00.000Z", by: { name: "Alex Example" } },

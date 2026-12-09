@@ -10,7 +10,7 @@ updated: 2026-12-08
 
 # Grids v2 base templates
 
-`POST /api/grids/v2/bases` creates either a blank base or a base from a
+`POST /api/grids/bases` creates either a blank base or a base from a
 template. The caller needs a credential that may write and becomes the new
 base's manager. A resource-bound key cannot create another base.
 
@@ -216,7 +216,7 @@ This owner-data audience requires administrator approval. Return-desk visitors
 also need Read access to the base. Existing projects keep their stored source
 until a manager submits and approves an updated version.
 
-The public `grids.v2.records.list` capability accepts the record page's bounded
+The public `grids.records.list` capability accepts the record page's bounded
 `filters` before counting and applying `offset`/`limit`: membership (`in`,
 including `null`), text (`contains`) and inclusive ranges (`min`/`max`). It keeps
 the existing limit of 50 rows, at most 20 filters and 200 membership values per

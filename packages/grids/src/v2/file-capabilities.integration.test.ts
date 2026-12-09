@@ -19,7 +19,7 @@ import { actorIdOf } from "./people";
 import { createRecord } from "./records";
 
 const fileTest = testFor("database", "valkey", "rsql", "nats");
-const action = v2FileActions["v2.file.upload"];
+const action = v2FileActions["file.upload"];
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
   if (!result.ok) throw new Error(result.error.message);
   return result.data;
@@ -52,7 +52,7 @@ const contextOf = (user: User, id: string): CapabilityExecutionContext => ({
   idempotencyKey: testUuid(),
   origin: "app",
   signal: new AbortController().signal,
-  target: { type: "grids.v2_base", id },
+  target: { type: "grids.base", id },
 });
 const metadata = (size = 3) =>
   action.input.parse({
@@ -134,8 +134,8 @@ describe("Grids v2 file capability", () => {
 
   fileTest("FileRef metadata prepares a stream; publication, lost-reply retry and normal record claims agree", async () => {
     const manifest = compileCapabilityManifest("grids", gridsCapabilities);
-    const exposed = manifest.actions.find((entry) => entry.localId === "v2.file.upload");
-    expect(exposed).toMatchObject({ target: "v2_base", stream: { direction: "write" } });
+    const exposed = manifest.actions.find((entry) => entry.localId === "file.upload");
+    expect(exposed).toMatchObject({ target: "base", stream: { direction: "write" } });
     expect(exposed?.inputSchema.properties).toHaveProperty("file");
     const { id, context } = await base();
     const size = 2.5 * 1024 * 1024;
@@ -236,7 +236,7 @@ describe("Grids v2 file capability", () => {
     await storing;
     try {
       await sql.begin(async (tx) => {
-        expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
+        expect(await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
       });
       await action.stream.abort(prepared.stream, context);
     } finally {
@@ -287,13 +287,13 @@ describe("Grids v2 file capability", () => {
       const changedAfterStorage = spyOn(fileService, "storeUploadedFile").mockImplementation(async (...args) => {
         const saved = await store(...args);
         if (change === "permission") must(await revokeBaseAccess({ baseId: id, accessId: grant.id, caller: callerOf(anna) }));
-        else if (change === "generation") await sql`UPDATE grids.v2_bases SET generation=generation+1 WHERE id=${id}::uuid`;
+        else if (change === "generation") await sql`UPDATE grids.bases SET generation=generation+1 WHERE id=${id}::uuid`;
         else if (change === "limit") {
           await writeKey("grids.max_file_size_mb", 1 / 1024 / 1024);
           await invalidateSettingsCache(["grids.max_file_size_mb"]);
         } else
           await sql.begin(async (tx) => {
-            await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+            await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
             await applySchema(
               engine,
               { id: `account:${anna.id}` },
@@ -320,7 +320,7 @@ describe("Grids v2 file capability", () => {
           await invalidateSettingsCache(["grids.max_file_size_mb"]);
         }
       }
-      const [upload] = await sql<{ file: unknown }[]>`SELECT file FROM grids.v2_file_uploads WHERE id=${prepared.data.uploadId}::uuid`;
+      const [upload] = await sql<{ file: unknown }[]>`SELECT file FROM grids.file_uploads WHERE id=${prepared.data.uploadId}::uuid`;
       expect(upload?.file).toBeNull();
       expect(await engine.store.query("SELECT count(*) AS n FROM grids_files")).toEqual([{ n: 1 }]);
     }
@@ -391,10 +391,10 @@ describe("Grids v2 file capability", () => {
   fileTest("Code uploads need an explicit direct Write grant, and revocation also covers the receipt", async () => {
     const { id, context } = await base();
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
-      VALUES(${`code:grids.v2_base:${id}`},'code','code-8k2q9m4xwt','File capability') RETURNING id`;
+      VALUES(${`code:grids.base:${id}`},'code','code-8k2q9m4xwt','File capability') RETURNING id`;
     const serviceAccount = ServiceAccountSchema.parse({
       id: account!.id,
-      name: `code:grids.v2_base:${id}`,
+      name: `code:grids.base:${id}`,
       kind: "code",
       status: "active",
       delegatedUserId: null,
@@ -502,7 +502,7 @@ describe("Grids v2 file capability", () => {
         await pending.ready;
         try {
           if (change === "cancel") controller.abort();
-          else if (change === "generation") await sql`UPDATE grids.v2_bases SET generation=generation+1 WHERE id=${id}::uuid`;
+          else if (change === "generation") await sql`UPDATE grids.bases SET generation=generation+1 WHERE id=${id}::uuid`;
           else
             await applySchema(
               engine,
@@ -530,7 +530,7 @@ describe("Grids v2 file capability", () => {
     const { context } = await base();
     const old = must(await action.run(metadata(), context));
     const kept = must(await action.run(metadata(), { ...context, idempotencyKey: testUuid() }));
-    await sql`UPDATE grids.v2_file_uploads SET expires_at='2000-01-01' WHERE id=${old.data.uploadId}::uuid`;
+    await sql`UPDATE grids.file_uploads SET expires_at='2000-01-01' WHERE id=${old.data.uploadId}::uuid`;
     for (const run of [
       () => action.stream.status(old.stream, context),
       () => action.stream.abort(old.stream, context),
@@ -538,7 +538,7 @@ describe("Grids v2 file capability", () => {
     ])
       await expect(run()).rejects.toMatchObject({ code: "FILE_UPLOAD_EXPIRED" });
     expect(await sweepFileUploads(new Date("2001-01-01T00:00:00Z"))).toBe(1);
-    await sql`INSERT INTO grids.v2_file_uploads
+    await sql`INSERT INTO grids.file_uploads
       (base_id,operation_key,request_hash,actor_id,subject,generation,schema_version,table_name,field_name,name,media_type,size_bytes,expires_at)
       SELECT ${context.target!.id}::uuid, gen_random_uuid()::text, 'fixture', 'fixture', '{}'::jsonb, 0, 2,
         'belege', 'scan', 'expired', 'application/octet-stream', 0, '2000-01-01'::timestamptz FROM generate_series(1,1001)`;

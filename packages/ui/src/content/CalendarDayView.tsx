@@ -545,7 +545,12 @@ export const CalendarDayView = (props: TimeViewProps) => {
   };
 
   return (
-    <div class="k2b-calendar-days" data-view="day" data-dragging={view.dragging() || undefined}>
+    <div
+      class="k2b-calendar-days"
+      data-view="day"
+      data-dragging={view.dragging() || undefined}
+      data-copying={view.copying() ? "" : undefined}
+    >
       <div
         ref={scroller}
         class="k2b-calendar-days__scroll k2b-detail-trail"
@@ -750,6 +755,10 @@ const DaySection = (props: {
         role="group"
         aria-label={view.messages().calendarAllDayAndDue}
         aria-hidden={model().spans.length === 0 ? "true" : undefined}
+        data-drop={(() => {
+          const drop = view.allDayDrop();
+          return drop && drop.first <= props.dayKey && props.dayKey <= drop.last ? "" : undefined;
+        })()}
       >
         <AllDayChips view={view} dayKey={props.dayKey} spans={model().spans} />
       </div>

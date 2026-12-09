@@ -599,8 +599,8 @@ test("invalid and mixed short init addresses never contact Cloud", async () => {
 test.each(["text", "json", "jsonl"] as const)("same-name Grids init lists both ID commands without creating Code (%s)", async (output) => {
   const message = [
     "Die Code-Kurzadresse ist mehrdeutig. Wähle eine passende ID:",
-    '"Werkstatt" (grids.v2_base, 11111111-1111-4111-8111-111111111111): cld code init grids/11111111-1111-4111-8111-111111111111',
-    '"Werkstatt" (grids.v2_base, 22222222-2222-4222-8222-222222222222): cld code init grids/22222222-2222-4222-8222-222222222222',
+    '"Werkstatt" (grids.base, 11111111-1111-4111-8111-111111111111): cld code init grids/11111111-1111-4111-8111-111111111111',
+    '"Werkstatt" (grids.base, 22222222-2222-4222-8222-222222222222): cld code init grids/22222222-2222-4222-8222-222222222222',
   ].join("\n");
   const failure = { version: 1, error: { code: "BAD_INPUT", message, details: null } };
   const run = context(["init", "grids/werkstatt"], {}, output, () => Response.json(failure, { status: 400 }));

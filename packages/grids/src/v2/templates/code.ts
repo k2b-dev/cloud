@@ -32,7 +32,7 @@ export async function installTemplateCode(c: Context, baseId: string, title: str
       appId: "core",
       capabilityId: "code.owner.project.install",
       kind: "action",
-      input: { ...source, owner: { type: "grids.v2_base", id: baseId }, title },
+      input: { ...source, owner: { type: "grids.base", id: baseId }, title },
     },
     codeOwnerProjectInstall.data,
     {

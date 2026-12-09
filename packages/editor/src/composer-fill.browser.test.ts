@@ -61,6 +61,13 @@ test("a fill keeps its rows and foot in the window while the text scrolls, with 
           windowTop: Math.round(box("#window").top),
           windowBottom: Math.round(box("#window").bottom),
           scrolls: write.scrollHeight > write.clientHeight,
+          // Send as a split button: its chevron is a symbol alone, yet no small muted tool
+          send: [...document.querySelectorAll<HTMLElement>(".k2-split-btn > .k2-btn")]
+            .filter((button) => button.getClientRects().length > 0)
+            .map((button) => ({
+              height: Math.round(button.getBoundingClientRect().height),
+              ink: getComputedStyle(button.querySelector(".k2-icon")!).color,
+            })),
         };
       });
     const before = await measure();
@@ -72,6 +79,9 @@ test("a fill keeps its rows and foot in the window while the text scrolls, with 
     expect(before.footBottom).toBe(before.windowBottom);
     expect(before.windowRight - before.endRight).toBeLessThanOrEqual(16);
     expect(before.scrolls).toBe(true);
+    expect(before.send).toHaveLength(2);
+    expect(before.send[1]).toEqual(before.send[0]);
+    expect(before.send[0]!.height).toBeGreaterThan(28);
     await page.locator(".k2-composer-write").evaluate((write) => {
       write.scrollTop = write.scrollHeight;
     });

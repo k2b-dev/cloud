@@ -29,7 +29,7 @@ const must = <T>(result: Result<T>): T => {
   if (!result.ok) throw new Error(result.error.message);
   return result.data;
 };
-const router = new Hono().route("/api/grids/v2/trash", v2TrashApi);
+const router = new Hono().route("/api/grids/trash", v2TrashApi);
 
 describe("Grids v2 trash HTTP", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
@@ -86,7 +86,7 @@ describe("Grids v2 trash HTTP", () => {
     }
   }, 120_000);
   const request = (scope: string, path: string, method = "GET", body?: unknown) =>
-    router.request(`/api/grids/v2/trash${path}`, {
+    router.request(`/api/grids/trash${path}`, {
       method,
       headers: {
         authorization: `Bearer ${tokens.get(scope)}`,

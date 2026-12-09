@@ -122,16 +122,16 @@ function totals(record: Record<string, unknown>) {
     brutto: money.fromDecimal(calculated.data.grossAmount, { currency: "EUR" }).amount };
 }
 async function prepare(recordId: string) {
-  const { data: { record } } = await owner.v2.record.read({ table: "rechnungen", record: recordId });
+  const { data: { record } } = await owner.record.read({ table: "rechnungen", record: recordId });
   if (record.state === "final") return t.alreadyIssued;
   const wanted = totals(record);
   if (!wanted) return t.incomplete;
   if (record.ust === wanted.ust && record.brutto === wanted.brutto) return t.upToDate;
-  await owner.v2.record.update({ table: "rechnungen", record: recordId, revision: integer(record.revision), values: wanted,
+  await owner.record.update({ table: "rechnungen", record: recordId, revision: integer(record.revision), values: wanted,
     idempotencyKey: "invoice-vat:" + recordId + ":" + record.revision });
   return t.prepared;
 }
-app.on("grids.v2_record.saved", { title: ${JSON.stringify(resolved.t.automationTitle)} }, async event => {
+app.on("grids.record.saved", { title: ${JSON.stringify(resolved.t.automationTitle)} }, async event => {
   if (event.data.table === "rechnungen") await prepare(String(event.data.record));
 });
 
@@ -140,7 +140,7 @@ app.get("/", { title: ${JSON.stringify(resolved.t.listTitle)} }, async c => {
   const raw = c.req.query("offset") ?? "0";
   const offset = Number(raw);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return c.json({ error: t.invalidPage }, 400);
-  const { data } = await owner.v2.records.list({ table: "rechnungen", limit: 50, offset });
+  const { data } = await owner.records.list({ table: "rechnungen", limit: 50, offset });
   return html\`<title>\${t.listTitle}</title><style>.table a { color: var(--k2-text); text-decoration: none; font-weight: 500; } .table a:hover { text-decoration: underline; }</style><main class="page">
     <h1>\${t.listTitle}</h1><p>\${t.intro}</p>
     <section class="section"><h2>\${t.invoices}</h2>
@@ -153,7 +153,7 @@ app.get("/", { title: ${JSON.stringify(resolved.t.listTitle)} }, async c => {
     </section><nav><a class="btn" href="/mahnliste">\${t.dunning}</a></nav></main>\`;
 });
 app.get("/invoices/:record", { title: ${JSON.stringify(resolved.t.invoice)} }, async c => {
-  const { data: { record } } = await owner.v2.record.read({ table: "rechnungen", record: c.req.param("record") });
+  const { data: { record } } = await owner.record.read({ table: "rechnungen", record: c.req.param("record") });
   const wanted = totals(record);
   return html\`<title>\${t.invoice}</title><main class="page"><h1>\${String(record.nr ?? record.bestellnummer ?? t.draftInvoice)}</h1>
     <p>\${t.net}: \${amount(record.netto)} · \${t.vat}: \${amount(wanted?.ust)} · \${t.gross}: \${amount(wanted?.brutto)}</p>

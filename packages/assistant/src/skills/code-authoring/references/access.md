@@ -188,11 +188,11 @@ failed result refuses access. The example ID is fictional.
 <!-- check: personal -->
 ```ts
 import { app, grids } from "@sdk";
-const allowlist = grids.v2Base("00000000-0000-4000-8000-0000000000b1");
+const allowlist = grids.base("00000000-0000-4000-8000-0000000000b1");
 app.get("/", async c => {
   const user = c.user;
   if (!user) return c.json({ error: "forbidden" }, 403);
-  const { data } = await allowlist.v2.records.list({ table: "zugang", limit: 50 });
+  const { data } = await allowlist.records.list({ table: "zugang", limit: 50 });
   if (data.matching > data.rows.length) return c.json({ error: "forbidden" }, 403);
   const allowed = data.rows.some(row => {
     const { uid, username, group_id: groupId, group_name: groupName } = row;

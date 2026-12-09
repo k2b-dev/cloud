@@ -52,7 +52,7 @@ The SDK registers routes and schedules. Core owns hosting, scheduling,
 authorization and execution.
 
 SDK property segments use camelCase: `spaces.space(id).task.setCompleted`,
-`grids.v2Base(id).v2.records.list`, and `mail.mailbox(id).mailingList`.
+`grids.base(id).records.list`, and `mail.mailbox(id).mailingList`.
 Snake_case segments from Pulse and Venue follow the same rule. Capability
 and event IDs keep their original spelling. Files imports as `files`;
 its app and event IDs stay `filesv2` and `filesv2.*`. The Chat application
@@ -1204,7 +1204,7 @@ Give an event automation a short display title with a literal options object
 before its handler. Both forms support it:
 
 ```ts
-app.on("grids.v2_record.saved", { title: "Calculate VAT" }, async event => {
+app.on("grids.record.saved", { title: "Calculate VAT" }, async event => {
   // Prepare amounts when an invoice record was saved.
 });
 app.on(spaces.space("Spc001"), "spaces.item.due", { title: "Prepare reminders" }, async event => {
@@ -1584,11 +1584,11 @@ example base ID and names are fictional.
 
 ```ts
 import { app, grids } from "@sdk";
-const allowlist = grids.v2Base("00000000-0000-4000-8000-0000000000b1");
+const allowlist = grids.base("00000000-0000-4000-8000-0000000000b1");
 app.get("/", async c => {
   const user = c.user;
   if (!user) return c.json({ error: "forbidden" }, 403);
-  const { data: result } = await allowlist.v2.records.list({ table: "allowlist", limit: 50 });
+  const { data: result } = await allowlist.records.list({ table: "allowlist", limit: 50 });
   if (result.matching > result.rows.length)
     return c.json({ error: "forbidden" }, 403);
   const allowed = result.rows.some(row => {

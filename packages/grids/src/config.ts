@@ -51,7 +51,7 @@ export const app = defineApp({
     requiresRoles: ["user"],
   },
   settings: {
-    "grids.v2_base_bytes": {
+    "grids.base_bytes": {
       kind: "number",
       label: "Storage per Grids base (bytes)",
       default: 1_073_741_824,
