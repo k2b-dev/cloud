@@ -781,7 +781,7 @@ export type PaneProps = {
    * with no place above it that measures (`k2-host`: a Workspace's main column or a pane), such as one in a dialog or a
    * sidebar. `side` belongs on the inner column only: an outer `Pane detail` with `side` becomes the context column of
    * the list and moves under it. Outside a `Pane.Split` (both columns right in a `Workspace`) `side` does nothing: the
-   * context column stands under the main column at every width, and development says so in the console.
+   * context column stands under the main column at every width at its own width, and leaves the main column a sliver.
    *
    * In any other split (a list, its reader and an info column) it stands beside as every column does and counts
    * toward the room of the workspace. Known: the split's rule asks for its panes as its own children, so a pane that
@@ -855,9 +855,6 @@ export type PaneProps = {
   children?: JSX.Element;
 };
 
-// whether development has said that a `side` stands outside a `Pane.Split` (once per page)
-let warnedSideAlone = false;
-
 // A column that scrolls (`Pane`, below, with `Pane.Split`).
 const PaneColumn = (incoming: PaneProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -901,15 +898,7 @@ const PaneColumn = (incoming: PaneProps) => {
     size,
     resize: setSize,
   };
-  const split = useContext(SplitContext);
-  split?.(entry);
-  // `side` acts in a `Pane.Split` only. Written beside its main column without one (both right in a Workspace), the
-  // context column stands under the main column as a block of its own at every width, at its own width, and leaves the
-  // main column a sliver (#6177); development says so once.
-  if (DEV && props.side && !split && !warnedSideAlone) {
-    warnedSideAlone = true;
-    console.warn("Pane: `side` works inside a `Pane.Split` only.");
-  }
+  useContext(SplitContext)?.(entry);
   const contextual = useContext(ContextualContext);
   // a column at the top of a workspace tells it what it needs; panes inside this one are not its columns, but what a
   // split inside it needs counts. A context column beside a single main column needs nothing: where there is no room

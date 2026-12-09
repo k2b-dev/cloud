@@ -4,14 +4,13 @@ import { Bar, Button, Facts, List, Nav, navRail, Pane, Row, Section, Text, Virtu
 // A main column with its context column (`Pane side={{ from: 1340 }}`, 360 px by default) in a workspace with a
 // sidebar that collapses to a rail, a head and a top band, beside a host's rail (src/v2/split-room.browser.test.ts,
 // #6177). `window.__k2SplitRoom` chooses before this bundle runs:
-// - "loose": both columns stand in the workspace on their own, without a `Pane.Split`;
 // - "split": both stand in a `Pane.Split`;
 // - "virtual": as "split", the main column a windowed list.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2SplitRoom?: "loose" | "split" | "virtual";
+    __k2SplitRoom?: "split" | "virtual";
   }
 }
 
@@ -65,7 +64,7 @@ render(
       head={<Bar start={<Text type="lead">Belege</Text>} end={<Button variant="primary">Neuer Beleg</Button>} />}
       top={<Text muted>Drei Belege warten.</Text>}
     >
-      {window.__k2SplitRoom === "loose" ? columns() : <Pane.Split>{columns()}</Pane.Split>}
+      <Pane.Split>{columns()}</Pane.Split>
     </Workspace>
   ),
   root,

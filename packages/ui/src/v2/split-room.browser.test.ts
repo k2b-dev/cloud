@@ -9,8 +9,7 @@ import type {} from "../../test/v2-split-room.client";
 // #6177: a context column (`Pane side={{ from: 1340 }}`) beside its main column in a workspace beside a host's rail
 // (56 px collapsed, 208 px open). The split asks its own width: at 1920 px it holds both beside each other, at 1680 px
 // with the open rail it stacks them, and a windowed main list keeps a full view while the whole context column follows
-// it. Written without a `Pane.Split`, the context column stood under a sliver of the list at every width, silently:
-// development now says so.
+// it. (#6177 itself had no split: there `side` does nothing, see its JSDoc.)
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 
@@ -23,21 +22,10 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const sideAlone = "Pane: `side` works inside a `Pane.Split` only.";
-
-const withPage = async (
-  kind: "loose" | "split" | "virtual",
-  width: number,
-  rail: number,
-  run: (page: Page) => Promise<void>,
-  warnings: string[] = [],
-) => {
+const withPage = async (kind: "split" | "virtual", width: number, rail: number, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
-  page.on("console", (message) => {
-    if (message.type() === "warning") warnings.push(message.text());
-  });
   // the host's rail stands left of the page's root
   const testCss = `html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 0 0 ${rail}px; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }`;
   try {
@@ -63,9 +51,8 @@ const boxes = (page: Page) =>
       const { x, y, width, height } = element.getBoundingClientRect();
       return { x, y, width, height };
     };
-    // without a split (`loose`) the workspace's main column stands in its place
     return {
-      split: box(document.querySelector(".k2-split") ?? document.querySelector(".k2-ws-main")),
+      split: box(document.querySelector(".k2-split")),
       main: box(document.querySelector(".k2-pane[aria-label='Haupt']")),
       context: box(document.querySelector(".k2-pane[aria-label='Kontext']")),
     };
@@ -135,24 +122,4 @@ test("1440 px stacked: a windowed main list fills the view, and the whole contex
     expect(end.lastInView).toBe(true);
     expect(end.text).toContain("Änderung 12");
   });
-});
-
-test("a context column outside a Pane.Split says once in development that it needs one", async () => {
-  const loose: string[] = [];
-  await withPage(
-    "loose",
-    1920,
-    56,
-    async (page) => {
-      // what it guards: without the split the context column stands under a sliver of the list, also at 1920 px
-      const { main, context } = await boxes(page);
-      expect(context.y).toBeGreaterThanOrEqual(main.y + main.height);
-      expect(main.height).toBeLessThan(100);
-    },
-    loose,
-  );
-  expect(loose.filter((text) => text.startsWith(sideAlone))).toHaveLength(1);
-  const inSplit: string[] = [];
-  await withPage("split", 1920, 56, async () => {}, inSplit);
-  expect(inSplit.filter((text) => text.startsWith(sideAlone))).toHaveLength(0);
 });
