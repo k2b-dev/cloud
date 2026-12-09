@@ -11318,6 +11318,11 @@
 .k2-ui .k2-steps[data-fold] > .k2-step > .k2-step-label {
   margin-top: 0;
 }
+/* beside a long word, which breaks first, the quiet line keeps its words whole up to half the row (#6119) */
+.k2-ui .k2-steps[data-fold] > .k2-step > .k2-t-meta {
+  flex-shrink: 0;
+  max-width: 50%;
+}
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
    the behaviour layer; these are their shapes. ── */
@@ -14615,6 +14620,10 @@
   }
   .k2-ui .k2-step-label {
     margin-top: 0;
+  }
+  .k2-ui .k2-steps:not([data-vertical]) > .k2-step > .k2-t-meta {
+    flex-shrink: 0;
+    max-width: 50%;
   }
 }
 

@@ -242,14 +242,20 @@ for (const [width, column] of [
           lang: label.closest("[lang]")?.getAttribute("lang"),
           hyphens: style.hyphens || style.getPropertyValue("-webkit-hyphens"),
           lines: Math.round(label.getBoundingClientRect().height / Number.parseFloat(style.lineHeight)),
+          // the quiet line beside it ("3. März") keeps its words on one line
+          metaLines: (() => {
+            const meta = label.parentElement!.querySelector<HTMLElement>(":scope > .k2-t-meta")!;
+            return Math.round(meta.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(meta).lineHeight));
+          })(),
         };
       });
-      expect({ ...shape(way!), lang: label.lang, hyphens: label.hyphens }).toEqual({
+      expect({ ...shape(way!), lang: label.lang, hyphens: label.hyphens, metaLines: label.metaLines }).toEqual({
         down: true,
         across: false,
         cut: false,
         lang: "de",
         hyphens: "auto",
+        metaLines: 1,
       });
       expect(label.lines).toBeGreaterThan(1);
     });
