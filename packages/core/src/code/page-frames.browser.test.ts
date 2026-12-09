@@ -672,4 +672,35 @@ describe("where a Code page stands", () => {
       }),
     60_000,
   );
+
+  // #6168: the bridge shows an answer in a new frame element (`PageFrame.island.tsx`), so for a moment the wrapper holds
+  // no page frame. A read of the page while it waits for an answer counts that moment as "not yet".
+  test(
+    "a read of the page waits while the bridge replaces its frame",
+    () =>
+      withCoreStylesheet(async () => {
+        const opened = await open("/", 1440, 900, "visitor");
+        try {
+          const wrapper = opened.tab.frames().find((candidate) => candidate.parentFrame() === opened.tab.mainFrame())!;
+          // the bridge's swap, held open for 300 ms: the old frame leaves, a new one with the same page follows
+          await wrapper.evaluate(() => {
+            const inner = document.querySelector("iframe")!;
+            const parent = inner.parentElement!;
+            const next = inner.cloneNode() as HTMLIFrameElement;
+            inner.remove();
+            setTimeout(() => parent.append(next), 300);
+          });
+          let label: string | null = null;
+          for (const started = performance.now(); performance.now() - started < 5000 && !label; await Bun.sleep(100))
+            label = await opened
+              .frame()
+              .textContent("button[type=submit]", { timeout: 200 })
+              .catch(() => null);
+          expect(label?.trim()).toBeTruthy();
+        } finally {
+          await opened.tab.close();
+        }
+      }),
+    30_000,
+  );
 });
