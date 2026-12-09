@@ -1300,6 +1300,12 @@
 .k2-ui .k2-bar[data-status-row] {
   height: var(--k2-h-status);
 }
+/* with chips, the height is a least height: in a narrow row the chips that do not fit beside the lead take a line of
+   their own (see the lead below 600 px), and the row grows by it; one line stands as before */
+.k2-ui .k2-bar[data-status-row]:has(> .k2-bar-start > .k2-status-marks) {
+  height: auto;
+  min-height: var(--k2-h-status);
+}
 /* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
    the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only that bar
    joins the table: a preceding FilterBar keeps its own line and wrapping height. */
@@ -1371,6 +1377,10 @@
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-bar[data-status-row] {
   height: calc(var(--k2-h-status) - 8px);
   padding-bottom: 8px;
+}
+.k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-bar[data-status-row]:has(> .k2-bar-start > .k2-status-marks) {
+  height: auto;
+  min-height: calc(var(--k2-h-status) - 8px);
 }
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-fbar {
   padding-top: 0;
@@ -9707,11 +9717,39 @@
 /* A narrow row (below 600 px, where the controls fold: the phone, a list beside its detail): the lead comes first. It
    takes its whole width where the row holds it, and the figures take what it leaves, whole figure by whole figure. A
    share kept for the figures would stand empty where its first figure is wider than the share, and cut the lead for
-   nothing ("25.000 Automatio…" beside no figure at 390 px). Only a lead longer than the row is cut, at the row's end;
-   beside chips it starts from about a word and the chips keep their width, as in a wider row (see the chips above). */
+   nothing ("25.000 Automatio…" beside no figure at 390 px). Only a lead longer than the row is cut, at the row's end.
+   Beside chips the lead stays whole too: chips that do not fit beside it go to a line of their own under it, with the
+   figures after them, so a count in the lead is never cut for a chip ("1.204 wart…" beside "1180 warten über eine
+   Woche", #6164); chips that do not fit beside one another there take further lines, so none gives way. The row grows
+   by those lines (its height is a least height where it carries chips, see above); the start's 4 px above and below
+   keep one line where it stood. */
 @container k2-status (max-width: 599px) {
   .k2-ui .k2-bar-start > .k2-status-lead {
     flex-grow: 10000000;
+  }
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-start:has(> .k2-status-marks) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+  /* the lead takes its own width (its basis; it grows no further, so no room opens between it and its chips) and is cut
+     only where that is longer than the row */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks) > .k2-status-lead {
+    flex: 0 1 auto;
+  }
+  /* the place of the loading mark (16 px and the gap) stays on the lead's line, so a lead as long as the row leaves it
+     there and the next line starts on the lead's edge */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks):has(> .k2-status-busy) > .k2-status-lead {
+    max-width: calc(100% - 24px);
+  }
+  .k2-ui .k2-bar-start > .k2-status-marks {
+    height: auto;
+    row-gap: 4px;
+  }
+  /* figures that start a line stand on the lead's edge, not 8 px in: the gap of their empty first item is taken back
+     (after a chip on the same line, the start's gap parts them) */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks) > .k2-status-facts {
+    margin-inline-start: -8px;
   }
 }
 .k2-ui .k2-bar[data-status-row] > .k2-bar-end {
