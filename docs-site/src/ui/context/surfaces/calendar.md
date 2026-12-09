@@ -158,6 +158,13 @@ The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
 the title, and the views and `toolbarActions` end the row.
 
+The title zooms out. In the day and week views it opens the month at the shown
+day, or the year when `views` has no month. In the month view it opens the
+year, and in the year view it opens Go to. It is a link when the host pages by
+links (`getDateHref`), otherwise a button that switches the view the same way
+the view switcher does. Its text stays where it was; a custom view's title
+stays plain text.
+
 `toolbarContent` can also be a function receiving `{ weekLabel }`: the localized
 ISO week label of the first visible day in week view, or `null` in other views.
 It follows the same live visible-day state as the grid corner, including a
