@@ -2071,7 +2071,7 @@ for (const width of [1440, 390])
     }, 120_000);
 
 // A next page that fails shows its message and Retry at the list's end. In a pane of 320 px (Notebooks' version
-// history beside its document) the German words wrap to several lines beside Retry, and the end grows with them: the
+// history beside its document) the German words wrap, Retry stands under them, and the end grows with them: the
 // whole message and its button stay in view at the end of the scroll, nothing stands past the end's box, and the end
 // stays no taller than the three loading rows it replaces (#6131). Where the words fit one line, the end keeps the status
 // height. The scene is test/v2-virtual.fixture.tsx.
