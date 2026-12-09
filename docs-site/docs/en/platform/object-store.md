@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Object store
@@ -86,13 +86,23 @@ import { sql, storage } from "@k2b/cloud";
 
 async function* expected() {
   // S3 lists keys in UTF-8 byte order; the C collation sorts the same way.
-  // Read your own records page by page for large tables.
-  yield* await sql<{ key: string; size: number }[]>`
-    SELECT object_key AS key, size FROM shop.attachments ORDER BY object_key COLLATE "C"`;
+  let after = "";
+  for (;;) {
+    const rows = await sql<{ key: string; size: number }[]>`
+      SELECT object_key AS key, size::float8 AS size FROM shop.attachments
+      WHERE object_key COLLATE "C" > ${after} ORDER BY object_key COLLATE "C" LIMIT 1000`;
+    yield* rows;
+    if (rows.length < 1000) return;
+    after = rows.at(-1)!.key;
+  }
 }
 const report = await storage.verify(expected(), { prefix: "attachments/" });
 // { checked, problems, findings: [{ key, problem: "missing" | "size", ... }], unexpected }
 ```
+
+The query reads the records page by page after the last key. Bun returns a
+`bigint` column as a string, which `verify` refuses as a size, so the example
+casts it with `size::float8`; that is exact for every size below 8 PiB.
 
 `verify(expected, { prefix, maxFindings, signal })` reads the bucket listing
 page by page and compares it with `expected`, which must be unique keys in
