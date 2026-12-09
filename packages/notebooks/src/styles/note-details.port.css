@@ -595,13 +595,16 @@
 .nb-details .nb-links {
   padding-top: 14px;
 }
-.nb-details .nb-lrows {
-  list-style: none;
-  padding: 0;
+/* The rows stand in a VirtualList, each exactly its slot (32 px, 40 px on the phone); a notebook's header is a row of
+   its own and keeps the port's words at the slot's foot. */
+.nb-details .nb-links :is(.nb-rw, .nb-grp) {
+  box-sizing: border-box;
+  height: 100%;
 }
 .nb-details .nb-grp {
   display: flex;
-  padding: 12px 0 2px;
+  align-items: flex-end;
+  padding: 0 0 2px;
   font-size: 12px;
   font-weight: 500;
   color: var(--k2-n500);
