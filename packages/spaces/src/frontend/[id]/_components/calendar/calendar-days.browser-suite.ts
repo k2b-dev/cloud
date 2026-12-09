@@ -880,7 +880,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] plans a task from the row below into free time by dragging it there`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] plans a task from the row below into free time by dragging it there`, async () => {
     const page = await open(desktop);
     writes.splice(0);
     const chip = page.locator("[data-spaces-task-tray] a").filter({ hasText: "Regalbeschriftung erneuern" });
@@ -906,7 +906,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await page.context().close();
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] the row below the day ends in a fade over its own padding, so a cut task or hint never stops at the edge`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] the row below the day ends in a fade over its own padding, so a cut task or hint never stops at the edge`, async () => {
     const page = await open(desktop);
     try {
       const scroll = page.locator("[data-spaces-task-tray] .sp-tray-scroll");
@@ -933,7 +933,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] offers no drag for a task the server would refuse to plan, and says why on its row`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] offers no drag for a task the server would refuse to plan, and says why on its row`, async () => {
     const tray = sampleTray();
     tray.undated.items.push(
       trayTask("Open03", "Inventur vorbereiten", null, { estimatedDurationMinutes: 45 }),
@@ -974,7 +974,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
-  test(`[${calendarDaysGroups.dayCreation}] a plan the server refuses says why and what to do first, never nothing`, async () => {
+  test(`[${calendarDaysGroups.dayRowBelow}] a plan the server refuses says why and what to do first, never nothing`, async () => {
     // Someone claimed the task after the page was read: the row still offers the drag, the server refuses the slot.
     refused.add("/api/spaces/Space1/items/Open02");
     claimedNow.add("Open02");

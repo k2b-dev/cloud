@@ -2,6 +2,7 @@
 export const calendarDaysGroups = {
   dayLayout: "day layout",
   dayCreation: "day creation",
+  dayRowBelow: "day row below",
   quickCreate: "quick create",
   dayScrolling: "day scrolling",
   desktopWeek: "desktop week",
