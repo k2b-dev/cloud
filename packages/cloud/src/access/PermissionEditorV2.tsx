@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button, confirm, Empty, Failed, Inline, List, Loading, Menu, Notice, Popover, Row, Select, Text } from "@k2b/ui/v2";
+import { Button, confirm, Empty, Failed, Inline, List, Loading, Menu, Notice, Popover, Row, Select, Text, VirtualList } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, mergeProps, onCleanup, Show } from "solid-js";
 import type { AccessEntry } from "../contracts/shared";
 import { accessDialogMessages } from "./access-dialog-messages";
@@ -35,7 +35,8 @@ function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disab
       disabled={props.disabled}
       content={
         <>
-          <Show when={members().error()}>
+          {/* A later page that fails says so at the list's end, with its own retry. */}
+          <Show when={members().error() && members().pages().length === 0}>
             <Failed text={access().groupMembersFailed} onRetry={() => void members().refresh()} />
           </Show>
           <Show when={!members().error() && members().pages().length === 0}>
@@ -49,39 +50,36 @@ function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disab
             <Show when={first()?.directoryGroup}>
               <Text type="meta">{access().directoryGroupHint}</Text>
             </Show>
-            <List label={access().groupMembersOf({ name: props.groupName })}>
-              <For each={shown()}>
-                {(member) =>
-                  member.kind === "service_account" ? (
-                    <Row
-                      {...principalFace(
-                        { type: "service_account", serviceAccountId: member.serviceAccount.id },
-                        member.serviceAccount.name,
-                        {
-                          serviceAccountKind: member.serviceAccount.kind,
-                        },
-                      )}
-                      lines={[member.serviceAccount.name]}
-                      meta={serviceAccountKindDisplay(member.serviceAccount.kind, access()).label}
-                    />
-                  ) : (
-                    <Row
-                      {...principalFace(
-                        { type: "user", userId: member.user.id },
-                        member.user.displayName || member.user.mail || member.user.uid,
-                        member.user,
-                      )}
-                      lines={[member.user.displayName || member.user.mail || member.user.uid]}
-                    />
-                  )
-                }
-              </For>
-            </List>
-            <Show when={members().hasMore()}>
-              <Button variant="text" busy={members().loadingMore()} onClick={() => void members().loadMore()}>
-                {access().showMoreMembers({ count: Math.min(total() - shown().length, 20) })}
-              </Button>
-            </Show>
+            {/* A group can hold thousands: only the rows in view are drawn, the next page loads before the end. */}
+            <VirtualList
+              label={access().groupMembersOf({ name: props.groupName })}
+              items={shown()}
+              rowKey={(member) => (member.kind === "service_account" ? `sa:${member.serviceAccount.id}` : `u:${member.user.id}`)}
+              lines={1}
+              marked
+              paging={members()}
+            >
+              {(member) =>
+                member.kind === "service_account" ? (
+                  <Row
+                    {...principalFace({ type: "service_account", serviceAccountId: member.serviceAccount.id }, member.serviceAccount.name, {
+                      serviceAccountKind: member.serviceAccount.kind,
+                    })}
+                    lines={[member.serviceAccount.name]}
+                    meta={serviceAccountKindDisplay(member.serviceAccount.kind, access()).label}
+                  />
+                ) : (
+                  <Row
+                    {...principalFace(
+                      { type: "user", userId: member.user.id },
+                      member.user.displayName || member.user.mail || member.user.uid,
+                      member.user,
+                    )}
+                    lines={[member.user.displayName || member.user.mail || member.user.uid]}
+                  />
+                )
+              }
+            </VirtualList>
           </Show>
         </>
       }
