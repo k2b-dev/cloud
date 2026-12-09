@@ -196,17 +196,17 @@ test("dialog with more content than fits: it scrolls, and a line shows only at t
 });
 
 // A narrow window without touch (a small desktop window) keeps the dialog form, 16 px from the window's edges.
-// One line for the phone: where v2 lays out the phone (below 768 px), the dialog is a sheet, with or without touch (an
-// iPad mini upright, a phone across); from 768 px on it is the dialog in the middle.
-for (const width of [767, 768])
-  test(`a window of ${width} px without touch: ${width < 768 ? "the sheet of the phone" : "the dialog in the middle"}`, async () => {
+// One line for the phone: where v2 lays out the phone (below 1024 px), the dialog is a sheet, with or without touch (an
+// iPad upright, a phone across); from 1024 px on it is the dialog in the middle.
+for (const width of [1023, 1024])
+  test(`a window of ${width} px without touch: ${width < 1024 ? "the sheet of the phone" : "the dialog in the middle"}`, async () => {
     await withPage(
       async (page) => {
         await openDialog(page);
         const dialog = page.locator(".k2-dialog");
-        expect(await dialog.getAttribute("data-presentation")).toBe(width < 768 ? "sheet" : "dialog");
+        expect(await dialog.getAttribute("data-presentation")).toBe(width < 1024 ? "sheet" : "dialog");
         const found = await box(dialog);
-        expect([found.x, found.width]).toEqual(width < 768 ? [0, width] : [(width - 480) / 2, 480]);
+        expect([found.x, found.width]).toEqual(width < 1024 ? [0, width] : [(width - 480) / 2, 480]);
         expect(await problems(page, ".k2-dialog")).toEqual([]);
       },
       { width },
@@ -216,10 +216,10 @@ for (const width of [767, 768])
 /** `CLOUD_DIALOG_FOOT_SHOTS=<dir>` also saves a light picture of the dialog's foot at each width. */
 const footShots = process.env.CLOUD_DIALOG_FOOT_SHOTS;
 // The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking the
-// room the others leave, so the buttons fill the foot between its edges. From 768 px on they stand at the end in
+// room the others leave, so the buttons fill the foot between its edges. From 1024 px on they stand at the end in
 // their own width.
-for (const width of [390, 768])
-  test(`a dialog's foot in a window of ${width} px: ${width < 768 ? "48 px buttons, the main one takes the rest" : "its buttons at the end"}`, async () => {
+for (const width of [390, 1024])
+  test(`a dialog's foot in a window of ${width} px: ${width < 1024 ? "48 px buttons, the main one takes the rest" : "its buttons at the end"}`, async () => {
     await withPage(
       async (page) => {
         await openDialog(page);
@@ -227,7 +227,7 @@ for (const width of [390, 768])
         const bar = await box(foot);
         const other = await box(foot.getByRole("button", { name: "Weiter bearbeiten" }));
         const main = await box(foot.getByRole("button", { name: "Verwerfen" }));
-        if (width < 768) {
+        if (width < 1024) {
           expect([bar.height, other.height, main.height]).toEqual([64, 48, 48]);
           expect(main.width).toBeGreaterThan(other.width);
           expect(Math.abs(other.x - bar.x - (bar.x + bar.width - main.x - main.width))).toBeLessThanOrEqual(1);
@@ -244,14 +244,14 @@ for (const width of [390, 768])
 
 // A dialog that holds a list or a table, such as all chats of the assistant mockup, is 720 px wide; the phone's sheet
 // stays the whole width.
-for (const width of [1440, 768, 767])
-  test(`a wide dialog in a window of ${width} px: ${width < 768 ? "the same sheet of the phone" : "720 px in the middle"}`, async () => {
+for (const width of [1440, 1024, 1023])
+  test(`a wide dialog in a window of ${width} px: ${width < 1024 ? "the same sheet of the phone" : "720 px in the middle"}`, async () => {
     await withPage(
       async (page) => {
         await openDialog(page);
         const dialog = page.locator(".k2-dialog");
         const found = await box(dialog);
-        expect([found.x, found.width]).toEqual(width < 768 ? [0, width] : [(width - 720) / 2, 720]);
+        expect([found.x, found.width]).toEqual(width < 1024 ? [0, width] : [(width - 720) / 2, 720]);
         expect(await problems(page, ".k2-dialog")).toEqual([]);
       },
       { width, wide: true },
@@ -265,8 +265,8 @@ for (const [width, height, expected] of [
   [1440, 900, [1120, 720]],
   [1920, 1080, [1120, 720]],
   [1024, 700, [960, 636]],
-  [768, 900, [704, 720]],
-  [767, 900, [767, 852]],
+  [1024, 900, [960, 720]],
+  [1023, 900, [1023, 852]],
 ] as const)
   test(`a stage dialog in a window of ${width} × ${height} px is ${expected.join(" × ")} px`, async () => {
     await withPage(
@@ -275,7 +275,7 @@ for (const [width, height, expected] of [
         const dialog = page.locator(".k2-dialog");
         const found = await box(dialog);
         expect([found.width, found.height]).toEqual([...expected]);
-        if (width >= 768) {
+        if (width >= 1024) {
           expect(Math.abs(found.x + found.width / 2 - width / 2)).toBeLessThanOrEqual(1);
           expect(Math.abs(found.y + found.height / 2 - height / 2)).toBeLessThanOrEqual(1);
         } else expect(found.y + found.height).toBe(height);
@@ -296,11 +296,11 @@ for (const [width, height, expected] of [
         expect(await status.innerText()).toBe("3 Dateien · 1,5 von 25 MB");
         const buttons = await box(page.locator('.k2-dialog > [data-slot="foot"] .k2-bar-end'));
         // beside the buttons; on the phone's sheet on a line of its own above them
-        if (width >= 768) expect((await box(status)).x + (await box(status)).width).toBeLessThanOrEqual(buttons.x);
+        if (width >= 1024) expect((await box(status)).x + (await box(status)).width).toBeLessThanOrEqual(buttons.x);
         else expect((await box(status)).y + (await box(status)).height).toBeLessThanOrEqual(buttons.y);
         expect(await problems(page, ".k2-dialog")).toEqual([]);
         // `Seam after`: the preview's width is the column after the grip; the arrows move the grip the way they point
-        if (width >= 768) {
+        if (width >= 1024) {
           const preview = page.getByRole("complementary", { name: "Vorschau" });
           const grip = page.getByRole("separator", { name: "Breite der Vorschau" });
           expect((await box(preview)).width).toBe(340);
@@ -501,7 +501,7 @@ for (const width of [1440, 390]) {
       async (page) => {
         const trigger = page.locator('[data-k2-part="Select"]').first();
         // Phone fields are 44 px; the list must still match its field's width.
-        expect((await box(trigger)).height).toBe(width < 768 ? 44 : heights.control);
+        expect((await box(trigger)).height).toBe(width < 1024 ? 44 : heights.control);
         // the field's label names the selection (the behaviour layer owns the trigger's id, so it is aria-labelledby)
         expect(await page.getByRole("combobox", { name: "Art" }).count()).toBe(1);
         expect(await page.locator('.k2-field-label[for]:has-text("Art")').count()).toBe(0);

@@ -478,6 +478,8 @@ export type CapabilityAccountSourceDeclaration = {
 export type CapabilityAppStatusDeclaration = { summary: string; detail: string; forget: string };
 
 export type CapabilityDiscussionsDeclaration = { item: string; containers: string; activity?: string };
+/** Makes the app a message-draft provider: local IDs of its senders Query and its create Action; see `messageDraftsIssues`. */
+export type CapabilityMessageDraftsDeclaration = { senders: string; create: string };
 
 export type CapabilityDefinitions = {
   protocolVersion: typeof CAPABILITY_PROTOCOL_VERSION;
@@ -493,6 +495,7 @@ export type CapabilityDefinitions = {
   calendarSource?: CapabilityCalendarSourceDeclaration;
   accountSource?: CapabilityAccountSourceDeclaration;
   discussions?: CapabilityDiscussionsDeclaration;
+  messageDrafts?: CapabilityMessageDraftsDeclaration;
   appStatus?: CapabilityAppStatusDeclaration;
   events?: CapabilityDefinitionCatalog<AppEventDefinition>;
   subscribes?: CapabilityDefinitionCatalog<AppEventSubscriptionDefinition>;
@@ -683,6 +686,12 @@ export const CapabilityDiscussionsManifestSchema = z
     activity: CapabilityLocalIdSchema.optional(),
   })
   .strict();
+export const CapabilityMessageDraftsManifestSchema = z
+  .object({
+    senders: CapabilityLocalIdSchema,
+    create: CapabilityLocalIdSchema,
+  })
+  .strict();
 export const CapabilityResourceTypeModelSchema = z
   .object({
     type: CapabilityLocalIdSchema,
@@ -771,6 +780,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     resourcePages: sentPages,
     resourceTypes: sentModels,
     discussions: sentDiscussions,
+    messageDrafts: sentMessageDrafts,
     appStatus: sentAppStatus,
     code: sentCode,
     ...rest
@@ -814,6 +824,13 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     (!role.data.activity || queryIds.has(role.data.activity))
       ? role.data
       : undefined;
+  const draftsRole = CapabilityMessageDraftsManifestSchema.safeParse(sentMessageDrafts);
+  const messageDrafts =
+    draftsRole.success &&
+    queryIds.has(draftsRole.data.senders) &&
+    readableActions.some((action) => action.localId === draftsRole.data.create)
+      ? draftsRole.data
+      : undefined;
   const statusRole = CapabilityAppStatusManifestSchema.safeParse(sentAppStatus);
   const appStatus =
     statusRole.success &&
@@ -850,6 +867,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     ...rest,
     ...(sentModels !== undefined ? { resourceTypes } : {}),
     ...(discussions ? { discussions } : {}),
+    ...(messageDrafts ? { messageDrafts } : {}),
     ...(code ? { code } : {}),
     ...(appStatus ? { appStatus } : {}),
     ...(sentPages !== undefined ? { resourcePages } : {}),
@@ -898,6 +916,7 @@ export const CapabilityManifestSchema = z.preprocess(
     calendarSource: CapabilityCalendarSourceManifestSchema.optional(),
     accountSource: CapabilityAccountSourceManifestSchema.optional(),
     discussions: CapabilityDiscussionsManifestSchema.optional(),
+    messageDrafts: CapabilityMessageDraftsManifestSchema.optional(),
     code: CapabilityCodeManifestSchema.optional(),
     appStatus: CapabilityAppStatusManifestSchema.optional(),
     resourceTypes: z.array(CapabilityResourceTypeModelSchema).max(MAX_MANIFEST_ENTRIES).optional(),

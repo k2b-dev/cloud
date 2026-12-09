@@ -31,7 +31,7 @@ afterAll(async () => {
 });
 
 const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);

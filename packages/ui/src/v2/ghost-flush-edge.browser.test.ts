@@ -112,7 +112,7 @@ const onEdge = { words: 0, before: 8, after: 8, reached: true };
 
 for (const width of [1440, 390])
   test(`${width} px: a ghost button that starts a value has its words on the text edge and its surface 8 px past them`, async () => {
-    const phone = width < 768;
+    const phone = width < 1024;
     const context = await browser.newContext({ viewport: { width, height: 1000 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
     page.setDefaultTimeout(2000);

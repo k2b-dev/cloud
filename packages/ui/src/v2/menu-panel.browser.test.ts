@@ -97,7 +97,7 @@ for (const [width, touch] of [
     await withPage(
       async (page) => {
         await page.getByRole("button", { name: "Später" }).click();
-        if (width < 768) await sheetAtRest(page);
+        if (width < 1024) await sheetAtRest(page);
         await entry(page).click();
         await panel(page).waitFor();
         await settled(page);
@@ -110,7 +110,7 @@ for (const [width, touch] of [
         // no menu holds the dialog, and the menu stays open beside it
         expect(await page.locator('[role="menu"] [role="dialog"]').count()).toBe(0);
         expect(await page.locator('[role="menu"]').count()).toBe(1);
-        if (width < 768) expect(await panel(page).getAttribute("data-presentation")).toBe("sheet");
+        if (width < 1024) expect(await panel(page).getAttribute("data-presentation")).toBe("sheet");
         expect(await violations(page)).toEqual([]);
       },
       { width, touch },

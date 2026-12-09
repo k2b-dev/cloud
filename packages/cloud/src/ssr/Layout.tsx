@@ -290,7 +290,7 @@ export default function Layout(props: LayoutProps) {
       : undefined;
   // From md, `main` is the page scroller of regular pages. Its stable gutter
   // keeps short and long pages at the same width where scrollbars take space.
-  const mainLayoutClass = fullPage || fullWidth ? "flex flex-col" : "md:overflow-auto md:[scrollbar-gutter:stable]";
+  const mainLayoutClass = fullPage || fullWidth ? "flex flex-col" : "lg:overflow-auto lg:[scrollbar-gutter:stable]";
   const canvasStyle =
     [
       appAppearanceStyle(currentApp?.appearance),
@@ -448,7 +448,7 @@ export default function Layout(props: LayoutProps) {
   return (
     <LocaleProvider locale={lang}>
       <div
-        class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh md:h-dvh md:overflow-hidden"}`}
+        class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh lg:h-dvh lg:overflow-hidden"}`}
         style={canvasStyle}
         data-nav-shell={signature}
         data-nav-scope={swap ? swapScope : undefined}

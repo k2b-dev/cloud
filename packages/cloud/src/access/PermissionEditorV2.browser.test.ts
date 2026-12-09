@@ -214,7 +214,7 @@ describe("the permission editor on v2", () => {
         const panel = tab.getByRole("dialog", { name: "People" });
         await panel.waitFor();
         // on the phone the search is a sheet from the bottom
-        expect(await panel.getAttribute("data-presentation")).toBe(view.width < 768 ? "sheet" : "popover");
+        expect(await panel.getAttribute("data-presentation")).toBe(view.width < 1024 ? "sheet" : "popover");
         const search = panel.getByRole("searchbox");
         await search.fill("ne");
         // service accounts by default, with their face

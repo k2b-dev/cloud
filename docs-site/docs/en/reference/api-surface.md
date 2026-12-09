@@ -352,6 +352,12 @@ come from `@k2b/cloud/contracts`.
 `assertDiscussionContainersPage` come from `@k2b/cloud/capabilities/testing`. The generated Query's context is
 `CapabilityAppExecutionContext`.
 
+For [message drafts](/en/docs/platform/message-drafts), `@k2b/cloud/contracts`
+exports `messageDrafts`, `MESSAGE_DRAFT_FUNCTIONS`, `messageDraftsIssues`, the
+`MessageDraft*Schema` values and matching types, and the `MESSAGE_DRAFT_*` limits.
+`messageDraftProviders` and `MessageDraftProvider` come from
+`@k2b/cloud/capabilities/server`.
+
 For [calendar sources](/en/docs/platform/calendar-sources), `calendarSource`,
 `calendarSourceIssues`, the `Calendar*Schema` values and matching types describe
 readable calendars, events, deadlines, busy periods, and reserved versioned writes.

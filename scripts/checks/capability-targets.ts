@@ -16,6 +16,7 @@ const reviewedInputIds: Record<string, readonly string[]> = {
   "gateway-ops.app-status.forget": ["appId"], // Shared app-status role addresses another application.
   "spaces.calendar-invitation.response.commit": ["mailboxId", "messageId", "draftId"], // Foreign Mail correlation; linked event is resolved and authorized.
   "chat.discussion.post": ["ref.id"], // The discussion item Type belongs to its foreign provider.
+  "mail.message-draft.create": ["account.id", "identity.id"], // Shared message-drafts contract; review requires write access to the mailbox.
 };
 
 /** ID-like inputs require a target unless a reviewed domain field is explicitly exempt. */

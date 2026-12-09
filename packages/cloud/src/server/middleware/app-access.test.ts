@@ -384,7 +384,7 @@ test("an event-only socket starts the 50-second app guard interval", async () =>
   expect((await server.request("/")).status).toBe(200);
 });
 
-test("an event-only socket checks credentials again between handshake and subscription", async () => {
+test("an event-only socket checks credentials again between handshake and subscription, and an ended one leads to sign-in", async () => {
   let current: RequestAuthority | null = authority();
   authenticate(() => current);
   spies.push(
@@ -419,5 +419,47 @@ test("an event-only socket checks credentials again between handshake and subscr
   });
   await server.request("/");
   await closed.promise;
+  expect(reason).toBe("SESSION_EXPIRED");
+});
+
+test("a socket whose sign-in still works but lost the app closes with the app's notice right after the check", async () => {
+  let current = authority();
+  current.actor = { kind: "user", user: { ...person, roles: ["admin"] } };
+  authenticate(() => current);
+  const credentialCheck = spyOn(authMiddleware, "isRequestCredentialCurrent");
+  spies.push(credentialCheck);
+  spies.push(
+    spyOn(registry, "getApp").mockResolvedValue({
+      id: "socket-roles",
+      name: "Socket roles",
+      description: "Fixture",
+      icon: "ti ti-test-pipe",
+      baseUrl: "http://socket-roles:3000",
+      routes: ["/"],
+      access: appAccess.roles(["admin"]),
+    }),
+  );
+  spies.push(spyOn(accessEvents, "subscribeAppAccessChanged").mockImplementation(() => () => {}));
+  let reason = "";
+  const closed = Promise.withResolvers<void>();
+  const server = new Hono<AuthContext>().use(auth.requireRole("*")).get("/", async (c) => {
+    const events = await guardAppAccessSocket(c, "socket-roles", {});
+    current = authority();
+    events.onOpen?.(
+      new Event("open"),
+      new WSContext({
+        readyState: 1,
+        send: () => {},
+        close: (_code, message) => {
+          reason = message ?? "";
+          closed.resolve();
+        },
+      }),
+    );
+    return c.text("opened");
+  });
+  await server.request("/");
+  await closed.promise;
   expect(reason).toBe("app_access_denied");
+  expect(credentialCheck).not.toHaveBeenCalled();
 });

@@ -471,13 +471,13 @@ export const Workspace = (incoming: WorkspaceProps) => {
   // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
   const [shut, setShut] = createSignal(props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
   const accent = () => props.accent?.vars;
-  // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
+  // Below that room (from 1024 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
   // A sidebar its grip made wider gives way first when the window narrows, so the columns keep their minimum.
   const drawerRule = () => {
     const part = `.k2-ui [data-k2-ws="${id}"] > .k2-ws-`;
     return (
-      `@media (min-width: 768px) { ${part}side { max-width: calc(100% - ${room() - width().default}px); } ` +
+      `@media (min-width: 1024px) { ${part}side { max-width: calc(100% - ${room() - width().default}px); } ` +
       `@container k2-ws-${id} (width < ${room()}px) { ` +
       (collapsible()
         ? `${part}side { width: ${RAIL_PX}px; min-width: 0; max-width: none; } ${part}side + .k2-seam > .k2-grip { display: none; } } }`
@@ -575,7 +575,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
                 <Icon name="layout-sidebar" />
               </button>
               {/* the main action beside it while the sidebar is a drawer, as it stands in the sidebar's name row: from
-                  768 px no floating button, and the drawer would hide it (the phone floats it instead) */}
+                  1024 px no floating button, and the drawer would hide it (the phone floats it instead) */}
               {props.primary && (
                 <span class="k2-ws-primary">
                   <ActionButton action={{ icon: "plus", ...props.primary }} variant="ghost" iconOnly />
@@ -829,7 +829,7 @@ export type PaneProps = {
   print?: boolean;
   /**
    * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
-   * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 768 px) the bar
+   * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 1024 px) the bar
    * stands fixed at the bottom of the window across its whole width, above the safe area, whatever scrolls (the
    * column, the page of a split, a sheet), its buttons 48 px high and the main one taking the room the others leave. The
    * page keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar
@@ -843,7 +843,7 @@ export type PaneProps = {
    */
   foot?: JSX.Element;
   /**
-   * On the phone (under 768 px) this pane's `foot` stands fixed at the bottom of the window, as described there. Mark
+   * On the phone (under 1024 px) this pane's `foot` stands fixed at the bottom of the window, as described there. Mark
    * the one foot that holds the page's main action: at most one marked foot shows at a time (in development a second
    * one is warned about in the console). A marked foot counts only while its pane shows: not under a hidden element,
    * not in a column beside an open detail of its split (the phone shows the detail alone, or a sheet over the page)
@@ -853,10 +853,10 @@ export type PaneProps = {
    */
   footFixed?: boolean;
   /**
-   * The foot is for the phone only (under 768 px): a wide screen does not draw it, so its action stands once, in the
+   * The foot is for the phone only (under 1024 px): a wide screen does not draw it, so its action stands once, in the
    * head as a `Button wideOnly`, and on the phone once, in the foot (marked `footFixed`, it stands fixed there). Server
    * and phone draw the same; the stylesheet alone hides it, so nothing moves when the page comes alive or the window
-   * crosses 768 px. Read once, as the pane is made.
+   * crosses 1024 px. Read once, as the pane is made.
    */
   footPhoneOnly?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
@@ -987,7 +987,7 @@ const PaneColumn = (incoming: PaneProps) => {
   });
   // a task for a wide screen keeps its head above the column: on the phone the column gives way to its sentence
   const rolls = () => scrolling() && Boolean(head()) && !props.wideOnly;
-  // A split that is all the column holds (no head that scrolls away, no foot): from 768 px it takes the column's
+  // A split that is all the column holds (no head that scrolls away, no foot): from 1024 px it takes the column's
   // height and each of its panes scrolls on its own (v2.css `data-split-only`). The split's box is the same object on
   // the server and in the browser, so both draw the same.
   const splitOnly = () => {
@@ -1335,7 +1335,7 @@ const SplitBody = (props: {
     const both = (main?.width ? columnPx(main.width) : flexibleMin) + (context?.width ? columnPx(context.width) : flexibleMin);
     return typeof context?.side === "object" ? Math.max(context.side.from, both) : both;
   };
-  // Below that room (from 768 px on; the phone stacks every split) the split wraps: every column after the first and
+  // Below that room (from 1024 px on; the phone stacks every split) the split wraps: every column after the first and
   // the line before it take a row each, at the full width, and the split scrolls in one piece, to the end of its
   // content. Above it nothing wraps, whatever width a grip gave a column. An element cannot ask its own width: the
   // split itself asks its place (`k2-host`: the workspace's main column, or the pane the split stands in), which is as
@@ -1350,7 +1350,7 @@ const SplitBody = (props: {
   const own = `k2-split-${id}`;
   const flowRule = (px: number) =>
     `.k2-ui .k2-split[data-k2-split="${id}"] { container: ${own} / inline-size; } ` +
-    `@media (min-width: 768px) { @container k2-host (width < ${px}px) { ` +
+    `@media (min-width: 1024px) { @container k2-host (width < ${px}px) { ` +
     `${split} { flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; --k2-stacked: 1; } ` +
     `${split}::-webkit-scrollbar { display: none; } ` +
     `@container ${own} (width < ${px}px) { ` +
@@ -1426,7 +1426,7 @@ export const Pane = /* @__PURE__ */ Object.assign(PaneColumn, {
   /**
    * Panes side by side inside content: a list beside its reader, a main column beside its info column. One hairline
    * between them; where a pane has a `width`, its line carries a grip. A split that is all the column around it holds
-   * takes that column's height from 768 px, and each of its panes scrolls on its own, as at the top of the workspace.
+   * takes that column's height from 1024 px, and each of its panes scrolls on its own, as at the top of the workspace.
    */
   Split: PaneSplit,
 });

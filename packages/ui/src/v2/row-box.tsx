@@ -121,7 +121,7 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
     const others = widths.map((_, column) => column).slice(1);
     const kept = others.filter((column) => !props.columns[column]?.derived);
     const lead = movable() ? LEAD : 0;
-    // below 768 px a field has 16 px type for 14 px, so its columns need that much more
+    // below 1024 px a field has 16 px type for 14 px, so its columns need that much more
     const phone = (px: number) => Math.ceil((px * 16) / 14);
     // the room the tracks take, each scaled and rounded as its track is
     const room = (scale: (px: number) => number) =>
@@ -168,10 +168,10 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
       floors(others, others.length);
     return [
       `${own} { container: k2-rowbox-${id} / inline-size; } ${grid} { grid-template-columns: ${tracks(same)}; }`,
-      `@media not all and (min-width: 768px) { ${grid} { grid-template-columns: ${tracks(phone)}; } }`,
+      `@media not all and (min-width: 1024px) { ${grid} { grid-template-columns: ${tracks(phone)}; } }`,
       // below the columns' least widths the rows stack in two floors
       below(room(same), stacked),
-      `@media not all and (min-width: 768px) { ${below(room(phone), stacked)} }`,
+      `@media not all and (min-width: 1024px) { ${below(room(phone), stacked)} }`,
       // where the second floor has no room for every field: without the grip and the derived fields
       below(
         sum(others) + lead,

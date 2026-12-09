@@ -3,7 +3,7 @@ export const ANCHOR_GAP = 6;
 /** Distance a surface keeps from the edges of the visible viewport. */
 const MARGIN = 8;
 /** Where a surface at a control becomes a bottom sheet across the screen. */
-export const SHEET_QUERY = "(max-width: 47.999rem)";
+export const SHEET_QUERY = "(max-width: 63.999rem)";
 
 export type AnchorPlacementOptions = {
   /** The side tried first. Defaults to `below`. */

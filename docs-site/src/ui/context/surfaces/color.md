@@ -343,8 +343,8 @@ six-digit accent works. See
 Each app's icon in the app bar carries a third derived color, the color on
 the canvas. It lies directly on the open app's tinted gradient, so Cloud
 darkens the accent in light mode and lightens it in dark mode only until it
-keeps 3:1 (WCAG 1.4.11) against every stop of that gradient, the tablet bar's
-gradient, and the hover fill on them. An app that declares `iconColor` uses it
+keeps 3:1 (WCAG 1.4.11) against every stop of that gradient and the hover fill
+on them. An app that declares `iconColor` uses it
 for its icon instead of the accent; the icon color changes nothing else. An app
 without either uses the same palette tone as its tile in the app grid. The app
 bar editor's tiles keep the same 3:1 for their glyphs. Names, counts, and the

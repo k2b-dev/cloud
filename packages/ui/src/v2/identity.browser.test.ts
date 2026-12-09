@@ -98,7 +98,7 @@ for (const width of [1440, 390])
       expect(edges.length).toBe(6);
       expect(new Set(edges.map((row) => row.edge)).size).toBe(1);
       expect(new Set(edges.map((row) => row.gap))).toEqual(new Set([12]));
-      expect(new Set(edges.map((row) => row.lead))).toEqual(new Set([width < 768 ? 40 : 32]));
+      expect(new Set(edges.map((row) => row.lead))).toEqual(new Set([width < 1024 ? 40 : 32]));
     }, width);
   });
 

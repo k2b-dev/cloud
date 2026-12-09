@@ -81,8 +81,8 @@ const open = async (view: "month" | "week" | "day", width: number, theme: "light
     deviceScaleFactor: 2,
     timezoneId: "Europe/Berlin",
     reducedMotion: "reduce",
-    hasTouch: width < 768,
-    isMobile: width < 768 && browserName === "chromium",
+    hasTouch: width < 1024,
+    isMobile: width < 1024 && browserName === "chromium",
   });
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);

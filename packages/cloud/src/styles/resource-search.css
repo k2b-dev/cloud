@@ -398,7 +398,7 @@
   outline: var(--k2b-focus-width) solid var(--color-blue-500);
   outline-offset: calc(-1 * var(--k2b-focus-width));
 }
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .cloud-resource-search {
     grid-template-columns: minmax(0, 1fr) 19rem;
     gap: 0 0.625rem;
@@ -415,7 +415,7 @@
     display: none;
   }
 }
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .cloud-search-dialog {
     --search-expanded-height: 36rem;
   }
@@ -465,7 +465,7 @@
    below the status bar to the bottom edge, rounded at the top. Its results
    take the room the search field and footer leave. Global search keeps its
    floating card. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .cloud-search-dialog.cloud-search-dialog--picker {
     --search-top: max(0.5rem, env(safe-area-inset-top, 0px));
     --search-max-height: calc(100dvh - var(--search-top));
@@ -614,7 +614,7 @@
 .cloud-global-search .cloud-resource-search__preview {
   border-inline-start: 0;
 }
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .cloud-search-dialog:has(.cloud-global-search) {
     width: min(60rem, var(--ui-dialog-available-width));
   }

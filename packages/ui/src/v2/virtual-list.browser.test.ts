@@ -1837,12 +1837,13 @@ test("review 2: stacked contextual splits reselect their scrollport after resize
       await scroll(page, 1800, true);
       expect(await rows.count()).toBeLessThanOrEqual(31);
       expect(await rows.first().getAttribute("data-virtual-index")).not.toBe("0");
-      await page.setViewportSize({ width: 900, height: 800 });
+      await page.setViewportSize({ width: 1024, height: 800 });
       await settled(page);
       expect(await rows.count()).toBeLessThanOrEqual(31);
       expect(await page.evaluate(() => window.__virtual.calls)).toBe(1);
     },
-    900,
+    // the narrowest desktop: its context column (`side` from 1200 px) stands under the entries, the split scrolls
+    1024,
   );
 });
 

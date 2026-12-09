@@ -35,7 +35,7 @@ for (const width of [1440, 390])
           if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
           return route.fulfill({
             contentType: "text/html",
-            body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body { margin: 0; } main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; } @media (max-width: 767px) { main { grid-template-columns: minmax(0, 1fr); } } section { min-width: 0; } [data-state] > h2 { font: var(--k2-t-row); margin: 0 0 16px; } .grid-parent { display: grid; grid-template-columns: minmax(0, 1fr); }</style></head><body class="k2-ui">${markup}</body></html>`,
+            body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body { margin: 0; } main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; } @media (max-width: 1023px) { main { grid-template-columns: minmax(0, 1fr); } } section { min-width: 0; } [data-state] > h2 { font: var(--k2-t-row); margin: 0 0 16px; } .grid-parent { display: grid; grid-template-columns: minmax(0, 1fr); }</style></head><body class="k2-ui">${markup}</body></html>`,
           });
         });
         await page.goto("http://loading-shape.test/");

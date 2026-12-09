@@ -56,7 +56,7 @@ const openFilter = async (width: number) => {
   const page = await browser.newPage({
     viewport: { width, height: 844 },
     timezoneId: "Europe/Berlin",
-    ...(width < 768 ? { isMobile: true, hasTouch: true } : {}),
+    ...(width < 1024 ? { isMobile: true, hasTouch: true } : {}),
   });
   page.setDefaultTimeout(5_000);
   const asked: string[] = [];
@@ -81,9 +81,9 @@ const openFilter = async (width: number) => {
   // a narrow list folds the filter behind its search button
   const fold = page.locator(".contacts-results__compact-search > summary");
   await page.locator(`${FIELD}, .contacts-results__compact-search > summary`).locator("visible=true").first().waitFor();
-  if (await fold.isVisible()) await (width < 768 ? fold.tap() : fold.click());
+  if (await fold.isVisible()) await (width < 1024 ? fold.tap() : fold.click());
   const field = page.locator(FIELD).locator("visible=true").first();
-  await (width < 768 ? field.tap() : field.click());
+  await (width < 1024 ? field.tap() : field.click());
   await page.evaluate(() => Object.assign(window, { searchProbe: { input: document.activeElement } }));
   return { page, asked, errors };
 };
@@ -114,7 +114,7 @@ for (const width of [390, 1440]) {
     await typeKeys(page, typed, "Jana", 40);
     await page.waitForTimeout(900);
     const clear = page.getByRole("button", { name: "Suche zurücksetzen" }).locator("visible=true").first();
-    await (width < 768 ? clear.tap() : clear.click());
+    await (width < 1024 ? clear.tap() : clear.click());
     // the emptied list is on its way: the person types the next words at once
     const field = page.locator(FIELD).locator("visible=true").first();
     await field.focus();

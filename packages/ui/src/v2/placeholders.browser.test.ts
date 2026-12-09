@@ -175,7 +175,7 @@ for (const width of [1440, 390])
       expect(found.head[0]).toBe(found.head[1]!);
       expect(found.gap).toBeGreaterThanOrEqual(8);
       expect(found.bottom).toBe(found.side);
-      expect(found.bottom).toBe(width < 768 ? "16px" : "20px");
+      expect(found.bottom).toBe(width < 1024 ? "16px" : "20px");
       expect(found.counted).toBeGreaterThan(4);
       expect(found.larger).toEqual([]);
     });

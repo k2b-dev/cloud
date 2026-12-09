@@ -60,7 +60,7 @@ export const v2Screens = {
     render: () => <MailScreen open={false} />,
   },
   "mail-tablet": {
-    title: "Mail · Tablet",
+    title: "Mail · 1024 px",
     description:
       "The inbox in a window of 1024 px: the sidebar does not fit beside the list and the reader, so it is a drawer from the start of the window, opened here by its button at the start of the head. The workspace keeps room for the reader also while no message is open, so opening a message never moves the sidebar. In a wider window the sidebar is a column.",
     mockup: "mail.html (concept: Schublade am Tablet)",

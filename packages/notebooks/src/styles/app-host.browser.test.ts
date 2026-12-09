@@ -15,7 +15,7 @@ afterAll(async () => {
 });
 
 // Pins app chrome to Cloud's host, including a narrow app inside a wide window.
-// The 952/792px cases fail with viewport queries; wide cases guard the column form.
+// The 952/792px cases fail with viewport queries for the reading column; wide cases guard the column form.
 // WebKit: 20 serial passes / 80 pages measured p95 4,865 ms for all four comparisons,
 // with p95 1,260 ms setup per comparison. Give each comparison its own unchanged 5 s budget.
 for (const [windowWidth, host] of [
@@ -48,11 +48,18 @@ for (const [windowWidth, host] of [
       const besidePanel = await measure();
       await page.setViewportSize({ width: host, height: 900 });
       await page.setContent(content(false));
-      expect(besidePanel, `${windowWidth}px window / ${host}px host`).toEqual(await measure());
+      const alone = await measure();
+      // The reading column follows the host alone.
+      expect({ measure: besidePanel.measure, readingWidth: besidePanel.readingWidth }, `${windowWidth}px window / ${host}px host`).toEqual({
+        measure: alone.measure,
+        readingWidth: alone.readingWidth,
+      });
       expect(besidePanel.measure).toBe(host < 1024 ? "44rem" : "100%");
       expect(besidePanel.readingWidth).toBe(host < 1024 ? 704 : host);
-      // From a 48 rem window the toolbar's navigation button always shows: below a 64 rem host it opens the overlay.
+      // From a 64 rem window the toolbar's navigation button always shows: below a 64 rem host it opens the overlay.
+      // A window below 64 rem is a phone, where the shell's menu holds the navigation instead.
       expect(besidePanel.navigation).toEqual(["flex"]);
+      expect(alone.navigation).toEqual([host < 1024 ? "none" : "flex"]);
     } finally {
       await page.close();
     }

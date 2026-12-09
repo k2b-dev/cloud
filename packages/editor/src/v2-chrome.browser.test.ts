@@ -119,13 +119,13 @@ for (const width of [1440, 390])
       }
       for (const kind of ["ui", "shared"] as const) {
         // on the phone the split stacks its panes: the second one is below the window
-        if (width < 768 && kind === "shared") continue;
+        if (width < 1024 && kind === "shared") continue;
         const found = await chrome(page, kind);
         expect({ kind, height: found.bar.height }).toEqual({ kind, height: 40 });
         for (const button of found.buttons)
           expect({ kind, ...button, left: 0 }).toEqual({ kind, width: 28, height: 28, icon: 16, left: 0 });
         // the glyph of the first button (6 px into its 28 px) stands on the v2 text edge: 20 px, 16 px on the phone
-        expect({ kind, edge: (found.buttons[0]?.left ?? 0) + 6 }).toEqual({ kind, edge: width < 768 ? 16 : 20 });
+        expect({ kind, edge: (found.buttons[0]?.left ?? 0) + 6 }).toEqual({ kind, edge: width < 1024 ? 16 : 20 });
       }
     } finally {
       await page.close();
@@ -230,7 +230,7 @@ for (const width of [1440, 390])
         const style = getComputedStyle(stats);
         return { input: text(input), stats: text(stats), size: style.fontSize, line: style.lineHeight };
       });
-      const edge = width < 768 ? 16 : 20;
+      const edge = width < 1024 ? 16 : 20;
       expect(found).toEqual({ input: edge, stats: edge, size: "12px", line: "16px" });
     } finally {
       await page.close();

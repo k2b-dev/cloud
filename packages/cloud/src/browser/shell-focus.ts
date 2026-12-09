@@ -15,7 +15,7 @@ export const setShellFocus = (hidden: boolean): void => {
   else delete element.dataset.shellFocus;
   window.dispatchEvent(new CustomEvent(SHELL_FOCUS_CHANGE_EVENT, { detail: { hidden } }));
   if (
-    window.matchMedia("(min-width: 768px)").matches &&
+    window.matchMedia("(min-width: 1024px)").matches &&
     (!focused ||
       focused === document.body ||
       focused.matches("[data-cloud-shell-focus-toggle]") ||

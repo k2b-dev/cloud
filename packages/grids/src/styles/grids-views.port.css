@@ -72,7 +72,7 @@ a.gw-kind:hover {
 
 /* the phone: the view's head keeps its tabs and filters; how many and the kind wait for a wider screen (mockup p-tiles,
    phone) */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .gw-tool,
   .gw-kinds {
     display: none;

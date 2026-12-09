@@ -105,7 +105,7 @@
   .k2b-ui .k2b-run-log__actions[data-multiple="true"] .k2b-run-log__inline-actions { display: none; }
   .k2b-ui .k2b-run-log__actions[data-multiple="true"] .k2b-run-log__more-actions { display: block; }
 }
-@media (max-width: 47.999rem), (pointer: coarse) {
+@media (max-width: 63.999rem), (pointer: coarse) {
   .k2b-ui .k2b-run-log[data-size="full"] > .k2b-run-log__head { height: 4.125rem; }
   .k2b-ui .k2b-run-log__action.k2b-button { min-height: 2.75rem; height: 2.75rem; min-width: 2.75rem; }
   .k2b-ui .k2b-run-log__step,
@@ -979,7 +979,7 @@
 }
 
 /* A phone's day is a few characters wide; the month's name still fits beside the 1st. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-calendar-month[data-continuous] .k2b-calendar-month__day[data-month-first="true"] .k2b-calendar-month__day-number {
     padding-inline: 0.125rem;
     font-size: 0.6875rem;
@@ -1042,7 +1042,7 @@
 }
 
 /* A phone has the title right above its weeks and no room to spare. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-calendar-month-viewport .k2b-calendar-month__scroll-label {
     display: none;
   }
@@ -1324,7 +1324,7 @@
 
 /* A phone's cells are a few characters wide: the entries keep their titles at
    a tighter padding, and the count drops its word. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-calendar-month[data-lanes] :is(.k2b-calendar-month__weekdays, .k2b-calendar-month__week)[data-week-numbers="true"] {
     grid-template-columns: 1.5rem repeat(7, minmax(0, 1fr));
   }
@@ -1782,7 +1782,7 @@
   margin-inline-end: 0;
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-calendar-month__segment .k2b-calendar-event__icon {
     display: none;
   }
@@ -5558,7 +5558,7 @@
   @apply grid gap-3;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-content-doc-concepts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }}
@@ -5579,7 +5579,7 @@
   background: var(--k2b-surface-muted);
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-content-doc-row {
     grid-template-columns: 2rem 10rem minmax(0, 1fr);
   }
@@ -6391,7 +6391,7 @@
   margin-top: 0.75rem;
 }
 /* A phone shows the file across the whole screen; a swipe steps, so the edge buttons step back. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-lightbox__stage {
     padding-inline: 0;
   }
@@ -7425,7 +7425,7 @@
   }
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-calendar-month__events {
     display: flex;
   }
@@ -8744,8 +8744,8 @@
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08), var(--k2b-shadow-toolbar);
 }
 
-/* MapDialog: map and list side by side; below 48rem the map fills the screen and the list is a sheet. */
-@media (min-width: 48rem) {
+/* MapDialog: map and list side by side; below 64rem the map fills the screen and the list is a sheet. */
+@media (min-width: 64rem) {
   .k2b-ui .k2b-panel-dialog-frame.is-workspace.k2b-map-dialog-frame {
     width: min(80rem, calc(100vw - 5rem), var(--k2b-dialog-available-width));
     height: min(52.5rem, calc(100dvh - 3rem), var(--k2b-dialog-available-height));
@@ -8826,7 +8826,7 @@
 .k2b-ui .k2b-map-dialog__hint { margin: 0; font-size: 12.5px; color: var(--k2b-text-muted); }
 .k2b-ui .k2b-map-dialog__provenance { flex: none; padding: 0 20px 12px; font-size: 12px; color: var(--k2b-text-muted); }
 .k2b-ui .k2b-map-dialog__provenance a { color: inherit; text-decoration: underline; }
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-map-dialog { display: block; }
   /* The map fills the screen above the resting sheet, so its fitted pins are never under the list. */
   .k2b-ui .k2b-map-dialog__map { position: absolute; inset: 0 0 calc(var(--k2b-map-dialog-half) - 18px); }

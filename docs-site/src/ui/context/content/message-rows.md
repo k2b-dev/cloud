@@ -342,7 +342,7 @@ beside the bubble's inner side, right of other people's messages and left of
 the reader's own, while a mouse or pen rests on the row or focus is inside it,
 so it never moves anything. Right-click and a long press open the same
 entries: beside the pointer on a desktop and as a
-bottom sheet below 48 rem. The row puts itself into a
+bottom sheet below 64 rem. The row puts itself into a
 [`GestureMenu`](/en/ui/actions/gestures) for this; do not wrap it in another.
 
 Each entry has a `label` and an `icon`. Use the optional fields for:

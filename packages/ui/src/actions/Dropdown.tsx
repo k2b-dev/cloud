@@ -166,7 +166,7 @@ export type DropdownProps = {
   label?: string;
   align?: "start" | "end";
   /**
-   * `sheet` opens the same items as a bottom sheet on phones (below 48rem) instead of a menu beside the trigger.
+   * `sheet` opens the same items as a bottom sheet on phones (below 64rem) instead of a menu beside the trigger.
    * Defaults to `menu`. A controlled menu (`open`) always stays a menu.
    */
   phone?: "menu" | "sheet";

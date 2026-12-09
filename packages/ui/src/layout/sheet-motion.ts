@@ -53,7 +53,7 @@ const RUBBER_PX = 28;
 /** A finger that scrolled a list this recently keeps scrolling instead of dragging the sheet. */
 const SCROLL_LOCK_MS = 100;
 /** From this width an adaptive sheet is a centred dialog and does not move. */
-const DIALOG_QUERY = "(min-width: 48rem)";
+const DIALOG_QUERY = "(min-width: 64rem)";
 
 type SheetOwner = { panel: HTMLElement; suspend: () => void; resume: () => void };
 /** The sheets on one dialog element, the visible one last. */

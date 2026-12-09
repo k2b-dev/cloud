@@ -87,7 +87,7 @@ export type MapDialogProps = {
   onClose: () => void;
 };
 
-const PHONE = "(max-width: 47.999rem)";
+const PHONE = "(max-width: 63.999rem)";
 const SHEET_DETENTS = ["peek", "half", "full"] as const;
 
 /** Only web links and same-origin paths; any other scheme is dropped. */
