@@ -31,6 +31,22 @@ export async function scheduleObjectDeletions(tx: typeof sql, keys: readonly str
 }
 
 /**
+ * Keep a queued object due one full delay from now. An upload session queues its object when it starts; before the
+ * object takes shape at the end of a long upload, its due date moves, so the sweep cannot delete it before publication
+ * takes it off the queue. A sweep that already claimed the row finishes first, then the row is gone and a new one is
+ * queued. No object lock: the sweep locks rows before objects, and this would lock them the other way round.
+ */
+export async function postponeObjectDeletion(key: string): Promise<void> {
+  const days = await coreSettings.get<number>("storage.deleted_object_retention_days");
+  await sql`
+    WITH moved AS (
+      UPDATE filesv2.s3_object_deletions SET due_at = now() + make_interval(days => ${days}) WHERE object_key = ${key} RETURNING 1
+    )
+    INSERT INTO filesv2.s3_object_deletions (object_key, due_at)
+    SELECT ${key}, now() + make_interval(days => ${days}) WHERE NOT EXISTS (SELECT 1 FROM moved)`;
+}
+
+/**
  * Delete due objects that no revision names, in bounded batches. A failed delete stays queued with a growing delay and
  * its error, so the next maintenance run retries it.
  */
