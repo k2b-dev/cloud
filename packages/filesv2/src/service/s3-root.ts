@@ -1,5 +1,5 @@
 import { ObjectWriteError, sql, storage } from "@k2b/cloud";
-import { coreSettings, logger } from "@k2b/cloud/services";
+import { coreSettings } from "@k2b/cloud/services";
 import {
   type DirectoryOptions,
   type DirectURL,
@@ -18,7 +18,7 @@ import {
   type Version,
   type WriteOptions,
 } from "@k2b/filegate";
-import { type S3Objects, scheduleObjectDeletions } from "./s3-objects";
+import { lockObjects, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
 import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionLease, s3SessionSegments } from "./s3-sessions";
 
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
@@ -46,7 +46,6 @@ type RevisionRow = {
   metadata: Record<string, unknown> | null;
 };
 
-const log = logger("filesv2:s3");
 const fail = (status: number, code: string, message: string) => new FilegateError(status, code, message);
 const notFound = () => fail(404, "not_found", "Entry does not exist.");
 
@@ -105,8 +104,11 @@ const encodeCursor = (cursor: Cursor) => Buffer.from(JSON.stringify(cursor)).toS
 const decodeCursor = (value: string, sort: SortKey): Cursor => {
   try {
     const cursor = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Cursor;
-    const keyType = sort === "size" ? "number" : "string";
-    if (typeof cursor.path !== "string" || typeof cursor.key !== keyType) throw new Error("cursor");
+    const validKey =
+      sort === "size"
+        ? Number.isSafeInteger(cursor.key) && (cursor.key as number) >= 0
+        : typeof cursor.key === "string" && (sort !== "modified" || !Number.isNaN(Date.parse(cursor.key)));
+    if (typeof cursor.path !== "string" || !validKey) throw new Error("cursor");
     return cursor;
   } catch {
     throw fail(409, "cursor_invalid", "Listing cursor is invalid.");
@@ -115,7 +117,9 @@ const decodeCursor = (value: string, sort: SortKey): Cursor => {
 
 /**
  * The Filegate root operations Files uses, over Postgres rows and S3 objects. Same paths, nodes, pages and error
- * statuses as Filegate, so the Files service keeps one set of rules for both backends.
+ * statuses as Filegate, so the Files service keeps one set of rules for both backends. One root name may serve several
+ * Files storages under their own paths: like a Filegate root, `resolve(id)` answers any entry of the root, and the caller
+ * checks that the path lies in the storage it authorized.
  */
 export class S3RootClient {
   constructor(
@@ -250,7 +254,10 @@ export class S3RootClient {
     return { entry, revision: { ...revision, created_at: new Date(revision.created_at) } };
   }
 
-  /** The current bytes as a streamed response, with the revision as ETag. */
+  /**
+   * The current bytes as a streamed response, with the revision as ETag. The content type is what the uploader sent:
+   * like Filegate's raw content, this is for the backend, which serves it to browsers only with its own download headers.
+   */
   async contentRaw(path: string, signal?: AbortSignal): Promise<Response> {
     const { revision } = await this.#current(path);
     const body = this.objects.file(revision.object_key).stream({ maxBytes: Math.max(1, Number(revision.size)), signal });
@@ -344,8 +351,9 @@ export class S3RootClient {
   }
 
   /**
-   * Store one file. The bytes go to a new object first; then one transaction checks the precondition and makes that
-   * object the current revision. A failed check leaves an unreferenced object, which waits for deletion.
+   * Store one file. The new object is queued for deletion before its first byte is written, so a crash before or during
+   * publication cannot leave it behind for good; the sweep keeps it once a revision names it. Then the bytes go to S3,
+   * and one transaction checks the precondition and makes that object the current revision.
    */
   async put(path: string, body: Blob, options: WriteOptions = {}, signal?: AbortSignal): Promise<Node> {
     checkedPath(path, false);
@@ -362,26 +370,23 @@ export class S3RootClient {
       }),
     );
     const type = body.type || undefined;
+    await scheduleObjectDeletions(sql, [objectKey]);
     try {
       await this.objects.file(objectKey).write(hashed, { type, signal, maxBytes: Math.max(1, body.size) });
     } catch (error) {
-      // An unanswered write may still have landed; deleting a missing object is harmless.
-      await this.#forget([objectKey]);
       // The operator's object size setting is the ceiling, also below Files' own limit.
       if (error instanceof ObjectWriteError && error.code === "storage_write_too_large")
         throw fail(413, "limit_exceeded", "File is larger than this installation stores.");
       throw error;
     }
     const sha256 = `sha256:${hash.digest("hex")}`;
-    try {
-      return await this.publish(path, { revisionId, objectKey, size: body.size, sha256, type, metadata: options.metadata }, options);
-    } catch (error) {
-      await this.#forget([objectKey]);
-      throw error;
-    }
+    return this.publish(path, { revisionId, objectKey, size: body.size, sha256, type, metadata: options.metadata }, options);
   }
 
-  /** Make a written object the file's current revision, honoring Filegate's precondition and conflict options. */
+  /**
+   * Make a written object the file's current revision, honoring Filegate's precondition and conflict options. It holds
+   * the object's lock until it commits, so the deletion sweep cannot remove an object a new revision is about to name.
+   */
   async publish(
     path: string,
     object: {
@@ -397,35 +402,45 @@ export class S3RootClient {
   ): Promise<Node> {
     return sql.begin(async (tx) => {
       await this.#lockAncestors(tx, path);
-      let target = path;
-      const [existing] = await tx<EntryRow[]>`
-        SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
-        WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+      await lockObjects(tx, [object.objectKey]);
       const precondition = options.precondition;
-      if (precondition?.ifNoneMatch && existing) throw fail(412, "precondition_failed", "Entry already exists.");
-      if (precondition?.ifMatch !== undefined && existing?.revision_id !== precondition.ifMatch.replaceAll('"', ""))
-        throw fail(412, "precondition_failed", "Entry changed.");
-      if (existing?.directory) throw fail(409, "path_conflict", "A directory has this name.");
-      if (existing && !precondition?.ifMatch) {
-        if ((options.onConflict ?? "error") === "error") throw fail(409, "path_conflict", "Entry already exists.");
-        if (options.onConflict === "rename") target = await this.#freeName(tx, path);
+      // A writer that creates the same name concurrently commits first: the insert then finds the name taken, and the
+      // rules run once more against the entry it created, as they would for a writer that came later.
+      for (let attempt = 0; ; attempt++) {
+        let target = path;
+        const [existing] = await tx<EntryRow[]>`
+          SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
+          WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+        if (precondition?.ifNoneMatch && existing) throw fail(412, "precondition_failed", "Entry already exists.");
+        if (precondition?.ifMatch !== undefined && existing?.revision_id !== precondition.ifMatch.replaceAll('"', ""))
+          throw fail(412, "precondition_failed", "Entry changed.");
+        if (existing?.directory) throw fail(409, "path_conflict", "A directory has this name.");
+        if (existing && !precondition?.ifMatch) {
+          if ((options.onConflict ?? "error") === "error") throw fail(409, "path_conflict", "Entry already exists.");
+          if (options.onConflict === "rename") target = await this.#freeName(tx, path);
+        }
+        const modified = now();
+        const reuse = existing && target === path;
+        const [row] = reuse
+          ? await tx<EntryRow[]>`
+              UPDATE filesv2.s3_entries SET size = ${object.size}, revision_id = ${object.revisionId}, modified = ${modified}
+              WHERE id = ${existing.id} RETURNING id, path, directory, size, revision_id, modified`
+          : await tx<EntryRow[]>`
+              INSERT INTO filesv2.s3_entries (root, path, parent, directory, size, revision_id, modified)
+              VALUES (${this.name}, ${target}, ${parentOf(target)}, false, ${object.size}, ${object.revisionId}, ${modified})
+              ON CONFLICT (root, path) DO NOTHING
+              RETURNING id, path, directory, size, revision_id, modified`;
+        if (!row) {
+          if (attempt === 0) continue;
+          throw fail(409, "path_conflict", "Entry already exists.");
+        }
+        await tx`INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, metadata)
+          VALUES (${object.revisionId}, ${row.id}, ${object.objectKey}, ${object.size}, ${object.sha256}, ${object.type ?? null},
+            ${modified}, ${object.metadata ?? null})`;
+        const result = node(this.name, row);
+        await published?.(tx, result);
+        return result;
       }
-      const modified = now();
-      const reuse = existing && target === path;
-      const [row] = reuse
-        ? await tx<EntryRow[]>`
-            UPDATE filesv2.s3_entries SET size = ${object.size}, revision_id = ${object.revisionId}, modified = ${modified}
-            WHERE id = ${existing.id} RETURNING id, path, directory, size, revision_id, modified`
-        : await tx<EntryRow[]>`
-            INSERT INTO filesv2.s3_entries (root, path, parent, directory, size, revision_id, modified)
-            VALUES (${this.name}, ${target}, ${parentOf(target)}, false, ${object.size}, ${object.revisionId}, ${modified})
-            RETURNING id, path, directory, size, revision_id, modified`;
-      await tx`INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, metadata)
-        VALUES (${object.revisionId}, ${row!.id}, ${object.objectKey}, ${object.size}, ${object.sha256}, ${object.type ?? null},
-          ${modified}, ${object.metadata ?? null})`;
-      const result = node(this.name, row!);
-      await published?.(tx, result);
-      return result;
     });
   }
 
@@ -473,13 +488,6 @@ export class S3RootClient {
         tx,
         keys.map((row) => row.object_key),
       );
-    });
-  }
-
-  /** Called while another error is on its way to the caller; a failure here is logged, not thrown over it. */
-  async #forget(keys: string[]) {
-    await scheduleObjectDeletions(sql, keys).catch((error: unknown) => {
-      log.error("Files could not queue an unused object for deletion", { error: String(error), objects: keys.length });
     });
   }
 }

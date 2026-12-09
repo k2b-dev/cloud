@@ -237,7 +237,9 @@ app applies it, a restored database can name objects of that app that are
 gone. The app's documentation says when it follows the contract.
 
 Set the delay at least to the age of the oldest database backup you might
-restore. Space for deleted objects comes back only after the delay.
+restore. Space for deleted objects comes back only after the delay. Apps fix
+an object's deletion date when they delete it, so a changed delay applies to
+later deletions only.
 
 **Back up:** back up Postgres as usual. Back up each bucket on its own
 schedule; a bucket backup must be taken after the database backup it belongs
