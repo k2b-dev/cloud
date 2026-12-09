@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { NAV_BASES, NAV_DELETING_BASES } from "../../contracts";
+import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
 import { SOURCES_PAGE } from "../workspace/source-page";
 import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
 import {
@@ -616,6 +617,85 @@ describe("Pulse on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  // The admin lists grow without end: each draws only the rows in view and loads its next page as its end comes near,
+  // with no "Show more" button (#5064). The orphan scan goes on the same way, also from a part that found none.
+  const more = 40;
+  const nextPage = (call: Call) => {
+    if (call.path === "/api/pulse/admin/bases" && call.query?.get("offset"))
+      return {
+        status: 200,
+        json: {
+          ...fixtureAdminBases,
+          items: Array.from({ length: more }, (_, index) => ({
+            ...fixtureAdminBases.items[1]!,
+            id: `p${String(index + 1).padStart(7, "0")}`,
+            name: `Weitere Basis ${index + 1}`,
+          })),
+          total: fixtureAdminBases.items.length + more,
+          nextOffset: null,
+        },
+      };
+    if (call.path === "/api/pulse/admin/orphans")
+      return {
+        status: 200,
+        json: call.query?.get("after")
+          ? { items: Array.from({ length: more }, (_, index) => ({ database: `pulse_base_weiter_${index + 1}` })), nextCursor: null }
+          : { items: [], nextCursor: "scan-2" },
+      };
+    if (call.path === "/api/pulse/admin/targets" && call.query?.get("offset"))
+      return {
+        status: 200,
+        json: {
+          items: Array.from({ length: more }, (_, index) => ({
+            ...fixtureTargets.items[0]!,
+            id: `tp${index + 1}`,
+            entry: `weiter-${index + 1}:9100`,
+          })),
+          total: fixtureTargets.items.length + more,
+          nextOffset: null,
+        },
+      };
+    return undefined;
+  };
+  // the rows are drawn as they come into view: scroll on to the last drawn row or end of `rows` until `text` stands
+  const reach = async (tab: Page, text: string, rows = "[data-virtual-index], .k2-virtual-end, tr[data-more]") => {
+    const last = tab.getByText(text, { exact: true });
+    for (let step = 0; step < 30 && (await last.count()) === 0; step++) {
+      await tab.evaluate((selector) => [...document.querySelectorAll(selector)].at(-1)?.scrollIntoView({ block: "end" }), rows);
+      await tab.waitForTimeout(100);
+    }
+    await last.first().waitFor({ state: "attached" });
+  };
+  for (const view of [desktop, phone]) {
+    test(`at ${view.width} px the bases and the orphan databases load their next page at their end`, async () => {
+      const { context, tab, errors, calls } = await open(view, "/admin/pulse?view=bases", { variant: "paged", override: nextPage });
+      try {
+        // the bases table first: the orphan list stands below it
+        await reach(tab, `Weitere Basis ${more}`, "table [data-virtual-index], table tr[data-more], .k2-table-phone [data-virtual-index]");
+        await reach(tab, `pulse_base_weiter_${more}`);
+        expect(calls.filter((call) => call.path === "/api/pulse/admin/orphans" && call.query?.get("after") === "scan-2")).toHaveLength(1);
+        expect(await tab.getByRole("button", { name: "Mehr anzeigen" }).count()).toBe(0);
+        // only the rows in view and a few around them stand in the page, not all of the bases
+        expect(await tab.getByText(/^Weitere Basis \d+$/).count()).toBeLessThan(more);
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }, 60_000);
+
+    test(`at ${view.width} px the targets load their next page at their end`, async () => {
+      const { context, tab, errors } = await open(view, "/admin/pulse?view=targets", { variant: "paged", override: nextPage });
+      try {
+        await reach(tab, `weiter-${more}:9100`);
+        expect(await tab.getByRole("button", { name: "Mehr anzeigen" }).count()).toBe(0);
+        expect(await tab.getByText(/^weiter-\d+:9100$/).count()).toBeLessThan(more);
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }, 60_000);
+  }
 
   test("every page keeps the layout rules at 1920, 1440, 1024 and 390 px", async () => {
     const addresses = [
