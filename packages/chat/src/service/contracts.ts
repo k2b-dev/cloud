@@ -1,9 +1,5 @@
-import {
-  CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
-  CapabilitySemanticLinkSchema,
-  CloudResourceReaderViewSchema,
-  CloudResourceRefSchema,
-} from "@k2b/cloud/contracts/capabilities";
+import { CapabilitySemanticLinkSchema, CloudResourceReaderViewSchema } from "@k2b/cloud/contracts/capability-calls";
+import { CAPABILITY_QUALIFIED_ID_MAX_LENGTH, CloudResourceRefSchema } from "@k2b/cloud/contracts/resource-reference";
 import { z } from "zod";
 
 export const MEMBER_PAGE_SIZE = 100;
