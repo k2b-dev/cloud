@@ -175,6 +175,16 @@ test checks. `packages/cloud-cli/src/served-plugins.test.ts` and
 a plugin from a directory reads the directory in place, so every test can use
 the same build.
 
+A test file that runs the real Code checker sets a longer default instead.
+One check takes 1 to 3 s, so a test that checks twice and imports the bundle
+does not fit in 5 s on a loaded runner. Such a file imports its isolate from
+`scripts/fixtures/checker-isolate.ts` or the acceptance checker from
+`packages/core/src/code/acceptance.test-fixture.ts`, and calls
+`setDefaultTimeout(CHECKER_TEST_TIMEOUT)` at the top. The value comes from
+measured runs; a test that needs more sets its own timeout. `bun run check`
+(`checker-test-timeout`) fails a test file that runs the real checker without
+it. Integration files keep their 30 s integration timeout.
+
 ## Pin the clock
 
 Tests that render dates use a fixed instant. In behavior tests, use
