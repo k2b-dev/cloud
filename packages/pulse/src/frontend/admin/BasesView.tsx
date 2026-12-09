@@ -677,74 +677,78 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
             </List>
           </Section>
         </Show>
-        <Table
-          label={t().basesTitle}
-          rows={rows()}
-          rowKey={(row) => row.id}
-          virtual={{ restoreKey: "pulse-admin-bases" }}
-          paging={pages}
-          open={(row) => ({ onOpen: () => row.store.state !== "deleting" && !deletedIds().has(row.id) && setEditing(row) })}
-          empty={{ icon: "database", text: t().basesEmpty }}
-          phone={(row) => ({
-            mark: { icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") },
-            lines: [
-              row.name,
-              `${profileLabel(t(), row.store.profile)} · ${row.store.usage ? bytes(row.store.usage.bytes, locale()) : t().notMeasured}`,
-            ],
-            marks: stateCell(row),
-          })}
-          columns={[
-            {
-              title: t().colBase,
-              width: { min: 180, default: 240 },
-              mark: (row) => ({ icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") }),
-              cell: (row) => row.name,
-            },
-            { title: t().colState, width: { min: 150, default: 170 }, cell: stateCell },
-            // the amount as a whole figure, never cut; at this width a bar would squeeze it (columns drop, they do not shrink)
-            {
-              title: t().colStorage,
-              align: "end",
-              width: { min: 160, default: 180 },
-              cell: (row) =>
-                row.store.usage
-                  ? t().storageOf({
-                      used: bytes(row.store.usage.bytes, locale()),
-                      limit: bytes(row.store.limits.storageBytes, locale()),
-                    })
-                  : t().notMeasured,
-            },
-            {
-              title: t().colAdmins,
-              width: { min: 130, default: 160 },
-              drop: true,
-              // the admins as faces; the stack counts the ones it does not show
-              cell: (row) => <Avatar.Stack people={row.admins.map((name) => ({ name }))} max={3} label={admins(row)} />,
-            },
-            {
-              title: t().colValues,
-              align: "end",
-              width: { min: 100, default: 120 },
-              drop: true,
-              cell: (row) => number(row.store.limits.valuesPerMinute, locale()),
-            },
-            {
-              title: t().colRetention,
-              align: "end",
-              drop: true,
-              cell: (row) => t().retentionOf({ days: row.rawRetentionDays, max: policy()?.maxRawRetentionDays ?? row.rawRetentionDays }),
-            },
-            { title: t().colProfile, width: { min: 90, default: 100 }, drop: true, cell: (row) => profileLabel(t(), row.store.profile) },
-          ]}
-        />
-        {/* the note under the table stands in a bar of its own */}
-        <Bar
-          start={
-            <Text type="meta" muted>
-              {t().amountsOnly}
-            </Text>
-          }
-        />
+        {/* the bases are one section of the page: the pane scrolls them with the sections around them, and the table draws
+            only the rows in view (a windowed table directly in the pane would fill it and scroll on its own) */}
+        <Section icon="database" title={t().basesTitle}>
+          <Table
+            label={t().basesTitle}
+            rows={rows()}
+            rowKey={(row) => row.id}
+            virtual={{ restoreKey: "pulse-admin-bases" }}
+            paging={pages}
+            open={(row) => ({ onOpen: () => row.store.state !== "deleting" && !deletedIds().has(row.id) && setEditing(row) })}
+            empty={{ icon: "database", text: t().basesEmpty }}
+            phone={(row) => ({
+              mark: { icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") },
+              lines: [
+                row.name,
+                `${profileLabel(t(), row.store.profile)} · ${row.store.usage ? bytes(row.store.usage.bytes, locale()) : t().notMeasured}`,
+              ],
+              marks: stateCell(row),
+            })}
+            columns={[
+              {
+                title: t().colBase,
+                width: { min: 180, default: 240 },
+                mark: (row) => ({ icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") }),
+                cell: (row) => row.name,
+              },
+              { title: t().colState, width: { min: 150, default: 170 }, cell: stateCell },
+              // the amount as a whole figure, never cut; at this width a bar would squeeze it (columns drop, they do not shrink)
+              {
+                title: t().colStorage,
+                align: "end",
+                width: { min: 160, default: 180 },
+                cell: (row) =>
+                  row.store.usage
+                    ? t().storageOf({
+                        used: bytes(row.store.usage.bytes, locale()),
+                        limit: bytes(row.store.limits.storageBytes, locale()),
+                      })
+                    : t().notMeasured,
+              },
+              {
+                title: t().colAdmins,
+                width: { min: 130, default: 160 },
+                drop: true,
+                // the admins as faces; the stack counts the ones it does not show
+                cell: (row) => <Avatar.Stack people={row.admins.map((name) => ({ name }))} max={3} label={admins(row)} />,
+              },
+              {
+                title: t().colValues,
+                align: "end",
+                width: { min: 100, default: 120 },
+                drop: true,
+                cell: (row) => number(row.store.limits.valuesPerMinute, locale()),
+              },
+              {
+                title: t().colRetention,
+                align: "end",
+                drop: true,
+                cell: (row) => t().retentionOf({ days: row.rawRetentionDays, max: policy()?.maxRawRetentionDays ?? row.rawRetentionDays }),
+              },
+              { title: t().colProfile, width: { min: 90, default: 100 }, drop: true, cell: (row) => profileLabel(t(), row.store.profile) },
+            ]}
+          />
+          {/* the note under the table stands in a bar of its own */}
+          <Bar
+            start={
+              <Text type="meta" muted>
+                {t().amountsOnly}
+              </Text>
+            }
+          />
+        </Section>
       </Show>
       <Orphans t={t()} signal={controller.signal} />
       <Show when={editingDefaults()}>

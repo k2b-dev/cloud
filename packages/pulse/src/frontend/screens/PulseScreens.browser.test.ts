@@ -671,6 +671,14 @@ describe("Pulse on v2", () => {
     test(`at ${view.width} px the bases and the orphan databases load their next page at their end`, async () => {
       const { context, tab, errors, calls } = await open(view, "/admin/pulse?view=bases", { variant: "paged", override: nextPage });
       try {
+        // the bases table stands among the page's sections: the pane scrolls it, it never shrinks into a box of its own
+        if (view.width >= 768)
+          expect(
+            await tab
+              .locator(".k2-table-scroll")
+              .first()
+              .evaluate((element) => element.scrollHeight - element.clientHeight),
+          ).toBeLessThanOrEqual(1);
         // the bases table first: the orphan list stands below it
         await reach(tab, `Weitere Basis ${more}`, "table [data-virtual-index], table tr[data-more], .k2-table-phone [data-virtual-index]");
         await reach(tab, `pulse_base_weiter_${more}`);
