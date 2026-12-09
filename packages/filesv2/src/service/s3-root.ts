@@ -1,5 +1,5 @@
 import { ObjectWriteError, sql, storage } from "@k2b/cloud";
-import { coreSettings, type ObjectStoreFile } from "@k2b/cloud/services";
+import { coreSettings } from "@k2b/cloud/services";
 import {
   type DirectoryOptions,
   type DirectURL,
@@ -9,12 +9,17 @@ import {
   type Node,
   type Page,
   type RootInfo,
+  type Session,
+  type SessionCreated,
+  type SessionCreateOptions,
+  type SessionLease,
+  type SessionLeaseRequest,
+  type SessionSegmentPage,
   type Version,
   type WriteOptions,
 } from "@k2b/filegate";
-
-/** The objects of one bucket in the Files package area: `storage` or `storage.bucket(id)`. */
-export type S3Objects = { file(key: string): ObjectStoreFile };
+import { lockObjects, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
+import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionLease, s3SessionSegments } from "./s3-sessions";
 
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
 export const S3_MAX_FILE_BYTES = 10 * 1024 ** 3;
@@ -299,6 +304,36 @@ export class S3RootClient {
     }));
   }
 
+  /** A browser upload in parts; the lease URL points at Cloud's session route. */
+  async createSession(path: string, size: number, options: SessionCreateOptions = {}): Promise<SessionCreated> {
+    checkedPath(path, false);
+    // The operator's object size setting is the ceiling below Files' own limit; refuse before any part arrives.
+    const limit = Math.min(S3_MAX_FILE_BYTES, await coreSettings.get<number>("storage.max_object_bytes"));
+    return createS3Session(this.name, this.objects, path, size, limit, options);
+  }
+
+  session(id: string): Promise<Session> {
+    return s3Session(this.name, id);
+  }
+
+  sessionSegments(id: string, after?: number, limit?: number): Promise<SessionSegmentPage> {
+    return s3SessionSegments(this.name, id, after, limit);
+  }
+
+  sessionLease(id: string, options?: SessionLeaseRequest): Promise<SessionLease> {
+    return s3SessionLease(this.name, id, options);
+  }
+
+  commitSession(id: string): Promise<Node> {
+    return commitS3Session(this.name, id, this.objects, (path, object, options, published) =>
+      this.publish(path, object, options, published),
+    );
+  }
+
+  abortSession(id: string): Promise<void> {
+    return abortS3Session(this.name, id, this.objects);
+  }
+
   /** S3 has no ownership or modes; `_options` exists for the Filegate signature. */
   async mkdir(path: string, _options?: DirectoryOptions): Promise<Node> {
     checkedPath(path, false);
@@ -354,8 +389,16 @@ export class S3RootClient {
    */
   async publish(
     path: string,
-    object: { revisionId: string; objectKey: string; size: number; sha256: string; type?: string; metadata?: Record<string, unknown> },
+    object: {
+      revisionId: string;
+      objectKey: string;
+      size: number;
+      sha256: string | null;
+      type?: string;
+      metadata?: Record<string, unknown>;
+    },
     options: Pick<WriteOptions, "precondition" | "onConflict"> = {},
+    published?: (tx: typeof sql, node: Node) => Promise<void>,
   ): Promise<Node> {
     return sql.begin(async (tx) => {
       await this.#lockAncestors(tx, path);
@@ -399,7 +442,9 @@ export class S3RootClient {
           INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, metadata)
           VALUES (${object.revisionId}, ${row.id}, ${object.objectKey}, ${object.size}, ${object.sha256}, ${object.type ?? null},
             ${modified}, ${object.metadata ?? null})`;
-        return node(this.name, row);
+        const result = node(this.name, row);
+        await published?.(tx, result);
+        return result;
       }
     });
   }
@@ -450,105 +495,4 @@ export class S3RootClient {
       );
     });
   }
-}
-
-const DELETION_BATCH = 100;
-const DELETION_CONCURRENCY = 8;
-const DELETION_BATCHES_PER_RUN = 10;
-const RETRY_MINUTES = [1, 5, 30, 120, 720];
-
-/** Writers that add a reference to an existing object and the sweep that deletes it take the same lock per object. */
-export async function lockObjects(tx: typeof sql, keys: readonly string[]): Promise<void> {
-  if (keys.length === 0) return;
-  // One statement, in one key order for every caller, so two lockers never wait on each other in a cycle.
-  await tx`
-    SELECT pg_advisory_xact_lock(hashtextextended('filesv2:s3-object:' || key, 0))
-    FROM (SELECT DISTINCT key COLLATE "C" AS key FROM unnest(${sql.array([...keys], "text")}::text[]) AS given(key) ORDER BY 1) ordered`;
-}
-
-/**
- * Queue objects that may have lost their last revision. Deletion waits for `storage.deleted_object_retention_days`, so a
- * database restored from a backup of that age still finds its bytes; the sweep deletes an object only if no revision
- * names it then.
- */
-export async function scheduleObjectDeletions(tx: typeof sql, keys: readonly string[]): Promise<void> {
-  if (keys.length === 0) return;
-  const days = await coreSettings.get<number>("storage.deleted_object_retention_days");
-  await tx`INSERT INTO filesv2.s3_object_deletions (object_key, due_at)
-    SELECT key, now() + make_interval(days => ${days}) FROM unnest(${sql.array([...new Set(keys)], "text")}::text[]) AS key`;
-}
-
-/**
- * Delete due objects that no revision names, in bounded batches. A failed delete stays queued with a growing delay and
- * its error, so the next maintenance run retries it.
- */
-export async function sweepObjectDeletions(
-  input: { signal: AbortSignal; heartbeat?: () => Promise<unknown> },
-  objects: { file(key: string): Pick<ObjectStoreFile, "delete"> } = storage,
-) {
-  let deleted = 0;
-  let kept = 0;
-  let failed = 0;
-  for (let batch = 0; batch < DELETION_BATCHES_PER_RUN && !input.signal.aborted; batch++) {
-    await input.heartbeat?.();
-    const claimed = await sql.begin(async (tx) => {
-      const rows = await tx<{ id: string; object_key: string; attempts: number }[]>`
-        SELECT id, object_key, attempts FROM filesv2.s3_object_deletions WHERE due_at <= now()
-        ORDER BY due_at LIMIT ${DELETION_BATCH} FOR UPDATE SKIP LOCKED`;
-      if (rows.length === 0) return 0;
-      const keys = [...new Set(rows.map((row) => row.object_key))];
-      await lockObjects(tx, keys);
-      const used = new Set(
-        (
-          await tx<{ object_key: string }[]>`
-            SELECT DISTINCT object_key FROM filesv2.s3_revisions WHERE object_key = ANY(${sql.array(keys, "text")}::text[])`
-        ).map((row) => row.object_key),
-      );
-      const errors = new Map<string, string>();
-      const unused = keys.filter((key) => !used.has(key));
-      const tried = new Set<string>();
-      for (let start = 0; start < unused.length && !input.signal.aborted; start += DELETION_CONCURRENCY) {
-        const group = unused.slice(start, start + DELETION_CONCURRENCY);
-        for (const key of group) tried.add(key);
-        await Promise.all(
-          group.map((key) =>
-            objects
-              .file(key)
-              .delete()
-              .catch((error: unknown) => {
-                errors.set(key, error instanceof Error ? error.name : "delete_failed");
-              }),
-          ),
-        );
-      }
-      kept += used.size;
-      deleted += tried.size - errors.size;
-      failed += errors.size;
-      // After an abort, keys not tried yet stay queued as they were and are due again on the next run.
-      const done = rows.filter((row) => used.has(row.object_key) || (tried.has(row.object_key) && !errors.has(row.object_key)));
-      const retry = rows.filter((row) => errors.has(row.object_key));
-      await tx`DELETE FROM filesv2.s3_object_deletions WHERE id = ANY(${sql.array(
-        done.map((row) => row.id),
-        "uuid",
-      )}::uuid[])`;
-      if (retry.length > 0)
-        await tx`
-          UPDATE filesv2.s3_object_deletions d SET attempts = d.attempts + 1, last_error = r.error,
-            due_at = now() + make_interval(mins => r.minutes)
-          FROM unnest(${sql.array(
-            retry.map((row) => row.id),
-            "uuid",
-          )}::uuid[], ${sql.array(
-            retry.map((row) => errors.get(row.object_key)!),
-            "text",
-          )}::text[], ${sql.array(
-            retry.map((row) => String(RETRY_MINUTES[Math.min(row.attempts, RETRY_MINUTES.length - 1)])),
-            "text",
-          )}::int[]) AS r(id, error, minutes)
-          WHERE d.id = r.id`;
-      return rows.length;
-    });
-    if (claimed < DELETION_BATCH) break;
-  }
-  return { deleted, kept, failed };
 }
