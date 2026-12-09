@@ -2905,6 +2905,8 @@
 .k2-ui .k2-sec {
   border-bottom: var(--k2-hairline);
   padding-bottom: 8px;
+  /* how far the fill of the rows that end the section runs on below them: to its line (below) */
+  --k2-sec-fill: 8px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -2913,6 +2915,7 @@
    the same rule as a bar's (above): the floating bars after it do not count, a pane's foot does where it shows */
 .k2-ui .k2-pane > .k2-scroll > .k2-sec:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])) {
   border-bottom: 0;
+  --k2-sec-fill: 0px;
 }
 /* below 1024 px a foot for the phone only shows, so the section right before it keeps its line */
 @media not all and (min-width: 1024px) {
@@ -2923,6 +2926,7 @@
       :nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar))
     ) {
     border-bottom: var(--k2-hairline);
+    --k2-sec-fill: 8px;
   }
 }
 /* a section with `measure` keeps its head, its sentence and its rows to the reading measure, as Prose: in a wide pane
@@ -3180,6 +3184,43 @@
 .k2-ui .k2-sec:has(> .k2-notice:last-child, > .k2-sec-body > .k2-notice:last-child) {
   padding-bottom: 0;
 }
+/* The rows that end a section close it as a notice does: the fill of its last row (open, chosen, under the pointer)
+   runs on over the section's 8 px to its line, in a list, in a table and in a table's phone form. A row that something
+   else follows (the way to all, a bar) does not end the section. The fill is painted below the row, not laid out:
+   without a fill nothing changes, and nothing moves. (The shipped sheet holds these through an island, see
+   scripts/v2-island-css.ts.) */
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row:last-child,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list:last-child > .k2-row:last-child,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
+  position: relative;
+}
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-row:last-child::after,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list:last-child > .k2-row:last-child::after,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-phone:last-child > .k2-list > .k2-row:last-child::after,
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll:not([data-virtual]):nth-last-child(1 of :not(.k2-table-phone)) > .k2-table > tbody > tr:not([data-group]):last-child > td::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: var(--k2-sec-fill, 0px);
+  background: inherit;
+  pointer-events: none;
+}
+/* a table's fill is its cells': each cell of its last row paints it on (a sticky cell is placed already). The table's
+   scroller reaches over the 8 px, so the painted fill stays inside it and adds nothing to scroll. */
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll:not([data-virtual]):nth-last-child(1 of :not(.k2-table-phone)) {
+  padding-bottom: var(--k2-sec-fill, 0px);
+  margin-bottom: calc(-1 * var(--k2-sec-fill, 0px));
+}
+.k2-ui
+  :is(.k2-sec, .k2-sec-body)
+  > .k2-table-scroll:not([data-virtual]):nth-last-child(1 of :not(.k2-table-phone))
+  > .k2-table
+  > tbody
+  > tr:not([data-group]):last-child
+  > td:not([data-sticky]) {
+  position: relative;
+}
 .k2-ui .k2-sec-summary {
   padding: 0 var(--k2-edge) 12px;
   overflow-wrap: anywhere;
@@ -3189,11 +3230,13 @@
 .k2-ui .k2-dialog-body > .k2-sec {
   border-bottom: 0;
   padding-bottom: 0;
+  --k2-sec-fill: 0px;
 }
 /* in a side column (the info column of a record) a section is quieter: plain symbol, row title, 28 px head */
 .k2-ui .k2-pane[data-side] .k2-sec {
   border-bottom: 0;
   padding: 12px 0 4px;
+  --k2-sec-fill: 0px;
 }
 .k2-ui .k2-pane[data-side] .k2-sh {
   min-height: var(--k2-h-control-small);
@@ -5719,6 +5762,12 @@
 }
 .k2-ui .k2-chip > .k2-icon {
   font-size: 13px;
+}
+/* Centred, the 13 px symbol's box stands on a half pixel of the chip, and Chromium and WebKit both round its baseline
+   down: the ink sat 0.8 px low. One pixel up puts the box on a whole pixel and the ink within 0.4 px of the centre. A
+   symbol of another size (a control's, an amount's circle) keeps its own place. */
+.k2-ui .k2-chip:not([data-kind="control"], [data-kind="amount"]) > .k2-icon {
+  margin-top: -1px;
 }
 /* a chip that is pressed (`onClick`) is a button: it draws no frame of the browser's, whatever its kind; a kind with a
    frame of its own (`control`) draws that one */
