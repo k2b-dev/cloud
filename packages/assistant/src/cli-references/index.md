@@ -471,14 +471,14 @@ cld assistant personalization configure --use off --learning off
 
 ## Projects
 
-Projects combine shared instructions, knowledge, files, Cloud references, model defaults, and access grants that say who may use the Project. Chats created in a Project remain private. Knowledge and files are copies that every member can read; a reference is a live pointer that the Assistant reads with each member's own access and that grants nothing. Reference types are `<app>.<type>`, such as `notebooks.note`, `spaces.space`, `grids.base`, or `mail.mailbox`; see [How the Assistant works](how-it-works.md).
+Projects combine shared instructions, knowledge, files, Cloud references, model defaults, and access grants that say who may use the Project. Chats created in a Project remain private. Knowledge and files are copies that every member can read; a reference is a live pointer that the Assistant reads with each member's own access and that grants nothing. Reference types are `<app>.<type>`, such as `notebooks.note`, `spaces.space`, `grids.v2_base`, or `mail.mailbox`; see [How the Assistant works](how-it-works.md).
 
 ```bash
 cld assistant projects list
 cld assistant projects create "Release notes" --instructions-file ./release-notes.md
 cld assistant projects knowledge add "Release notes" "Editorial guidelines" --content-file ./guidelines.md
 cld assistant projects files put "Release notes" ./glossary.csv
-cld assistant projects references add "Release notes" grids.record <record-id> --label "Current catalog"
+cld assistant projects references add "Release notes" grids.v2_base <base-id> --label "Current catalog"
 cld assistant projects access grant "Release notes" --group "Editors" --permission write
 cld assistant chats create --project <project-id>
 ```

@@ -23,6 +23,7 @@ import {
 } from "../calendar/range";
 import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
 import type { CalendarProps, CalendarView } from "../calendar/types";
+import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
@@ -102,6 +103,14 @@ export default function SpacesCalendarRoute(props: Props) {
     },
   });
   const state = navigation.current;
+  // The Space opens its calendar in the view it was left in (#1177): the view of the days on screen, once they loaded,
+  // so a switch that failed leaves the remembered view as it was.
+  createEffect(
+    on(
+      () => navigation.loaded()?.snapshot.view,
+      (view) => view && writeSpaceSettings(props.spaceId, { calendarView: view }),
+    ),
+  );
   const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
 
   // A refresh of the same days merges into the loaded ones; another view, filter, or date replaces them.
