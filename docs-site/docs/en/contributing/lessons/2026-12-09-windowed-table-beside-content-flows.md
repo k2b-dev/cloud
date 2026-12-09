@@ -7,9 +7,9 @@
   virtual engine took that box as the scroller. Both assumed that a windowed table is the only content of its pane.
 - **Error class:** A layout rule for one placement (the list that fills the page) applies to every placement that
   matches its selector. The stylesheet and the script each decided on their own which element scrolls.
-- **Guard:** One selector, `windowedTableAlone` in `packages/ui/src/v2/behavior/table-alone.ts`, says when the table
-  fills the pane alone: it is the first and the last content of the column, beside only the pane's slots, its phone
-  form, a floating bar or hidden words. `v2.css` and the engine's scroller choice both use this selector.
-  `packages/ui/src/v2/table-flow.browser.test.ts` checks that the stylesheet contains it. It also checks both
-  placements at 1440 and 1024 px, as the server sent them and mounted: the table beside sections flows with the pane
-  and still draws only the rows in view, and the table alone scrolls itself.
+- **Guard:** The stylesheet alone decides: `v2.css` grows a windowed table into a scroller of its own only when it is
+  the first and the last content of the pane's column, beside only the pane's slots, its phone form, a floating bar or
+  hidden words. The engine takes the table as its scroller only when that rule grew it, so the two cannot disagree.
+  `packages/ui/src/v2/table-flow.browser.test.ts` checks both placements at 1440 and 1024 px, as the server sent them
+  and mounted: the table beside sections flows with the pane and still draws only the rows in view, and the table alone
+  scrolls itself.

@@ -5,7 +5,6 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-table-flow.demo";
-import { windowedTableAlone } from "./behavior/table-alone";
 
 // A windowed table beside other content in a pane flows with the pane, as the sections around it do; only a table that
 // fills its pane alone scrolls itself (#6124). Before, the one beside a section got only the height the section left
@@ -35,10 +34,6 @@ const scrolls = (page: Page, label: string) =>
       drawn: table.querySelectorAll("tbody tr[data-virtual-index]").length,
     };
   }, label);
-
-test("the stylesheet and the engine take one rule for a table that scrolls itself", () => {
-  expect(css).toContain(`.k2-ui ${windowedTableAlone} {`);
-});
 
 for (const width of [1440, 1024])
   for (const mount of [false, true])
