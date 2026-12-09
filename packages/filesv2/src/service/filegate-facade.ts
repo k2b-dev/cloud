@@ -128,8 +128,15 @@ export class FilesRoot {
   list(...args: Parameters<RootClient["list"]>) {
     return this.#read(args[0] ?? "", () => this.#client.list(...args));
   }
-  search(...args: Parameters<RootClient["search"]>) {
-    return this.#read(args[1]?.path ?? "", () => this.#client.search(...args));
+  /**
+   * `storage` is the path of the storage the search runs in. A Filegate root counts its search slots per root and does
+   * not take it; an S3 root, which holds every storage, counts them per storage.
+   */
+  search(
+    q: string,
+    { storage: _storage, ...options }: NonNullable<Parameters<RootClient["search"]>[1]> & { path: string; storage: string },
+  ) {
+    return this.#read(options.path, () => this.#client.search(q, options));
   }
   getACL(...args: Parameters<RootClient["getACL"]>) {
     return this.#read(args[0], () => this.#client.getACL(...args));

@@ -97,3 +97,18 @@ test("probe exceptions expose no activity identity", async () => {
     expect(currentActivityId()).toBeNull();
   });
 });
+test("a search names its storage, which a Filegate root does not receive", async () => {
+  const urls: URL[] = [];
+  const transport: typeof fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      urls.push(new URL(input instanceof Request ? input.url : input));
+      return Response.json({ items: [] });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const root = connectFilegate({ url: intent.serverUrl, token: "test" }, transport).root("cloud");
+  expect(await root.search("report", { path: "home/alice/Docs", storage: "home/alice" })).toEqual({ items: [] });
+  expect(urls).toHaveLength(1);
+  expect(urls[0]!.searchParams.get("path")).toBe("home/alice/Docs");
+  expect(urls[0]!.searchParams.has("storage")).toBe(false);
+});

@@ -118,6 +118,11 @@ suite("Files S3 root against Postgres and S3", () => {
     expect((await root.put("docs/report.txt", blob("fourth"), { onConflict: "rename" })).path).toBe("docs/report (2).txt");
     const overwritten = await root.put("docs/report.txt", blob("fifth"), { onConflict: "overwrite" });
     expect(overwritten.id).toBe(first.id);
+    // Within Filegate's one-minute cooldown an overwrite keeps no further version; after it, it does.
+    expect(await root.versions("docs/report.txt")).toHaveLength(1);
+    // S3 refuses a shifted clock, so the kept version is dated back past the cooldown instead.
+    await sql`UPDATE filesv2.s3_revisions SET retired_at = retired_at - interval '2 minutes' WHERE entry_id = ${first.id}`;
+    await root.put("docs/report.txt", blob("sixth"), { onConflict: "overwrite" });
     expect(await root.versions("docs/report.txt")).toHaveLength(2);
     // The operator setting (32 MiB here) is the ceiling below Files' own limit; nothing is published.
     expect(await failure(root.put("docs/huge.bin", new Blob([new Uint8Array(32 * 1024 ** 2 + 1)])))).toEqual({
@@ -217,7 +222,8 @@ suite("Files S3 root against Postgres and S3", () => {
         expect({ status: result.reason.status, code: result.reason.code }).toEqual({ status: 409, code: "path_conflict" });
     const overwrite = await settled("overwrite");
     expect(overwrite.every((result) => result.status === "fulfilled")).toBe(true);
-    expect(await root.versions("race/overwrite.txt")).toHaveLength(3);
+    // The first overwrite keeps a version; the next two fall inside the one-minute cooldown.
+    expect(await root.versions("race/overwrite.txt")).toHaveLength(1);
     const rename = await settled("rename");
     const paths = rename.map((result) => (result.status === "fulfilled" ? result.value.path : "failed"));
     expect(new Set(paths).size).toBe(4);
