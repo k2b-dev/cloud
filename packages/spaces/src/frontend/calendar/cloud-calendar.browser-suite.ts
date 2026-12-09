@@ -25,7 +25,7 @@ import {
 } from "./calendar-model";
 import { snapshotItem } from "./calendar-snapshot";
 import { answerFor, ITEMS, NOW, SOURCES, SIDEBAR as sidebar, TIME_ZONE, TODAY, WORST_ITEMS } from "./cloud-calendar.browser-data";
-import { planCloudFirstPicture } from "./first-picture";
+import { planCloudFirstPicture, unplannedItems } from "./first-picture";
 
 // The page renders on the server and then runs its real island bundle in a real browser, as Spaces serves it.
 const packageCache = resolve(import.meta.dir, "../../../node_modules/.cache");
@@ -100,7 +100,8 @@ const serverBody = (data: Case, href: string) => {
       : [];
     const items = sources ? answer.items.filter((item) => !pending.has(item.appId) && itemInView(item, range, route.view, dateConfig)) : [];
     const next = nextTodayItem(items, NOW.toISOString(), TODAY, dateConfig);
-    const picture = planCloudFirstPicture(items, route.view, route.date, range, dateConfig, next ? [next.item] : []);
+    const keep = [...unplannedItems(items, data.reads ?? reads), ...(next ? [next.item] : [])];
+    const picture = planCloudFirstPicture(items, route.view, route.date, range, dateConfig, keep);
     return renderToString(() =>
       createComponent(CloudCalendarFixture, {
         locale: data.locale,
@@ -355,28 +356,51 @@ describe("calendar of all Spaces and apps", () => {
 
   // #6092: the month's first HTML carries of a crowded day only what its cell can draw at any height and counts the rest
   // for "+N"; the browser reads those days again once it took over, "+N" lists the whole day, and nothing on screen moves.
-  test("a crowded month day counts its left-out entries in +N, lists the whole day, and the read-in days move nothing", async () => {
+  const MONTH = "/app/spaces/calendar?view=month&date=2026-10-27";
+  const MORE = ".k2b-calendar-month__more:visible";
+  const POPOVER = ".k2b-calendar-popover:popover-open";
+  const dayCell = (page: Page, key: string) => page.locator(`[data-calendar-day-key="${key}"]`);
+  /** A month day's drawn entries and the number its "+N" names. */
+  const overflow = async (page: Page, key: string) => {
+    const drawn = await dayCell(page, key).locator(".k2b-calendar-month__segment:visible").count();
+    const label = (await dayCell(page, key).locator(MORE).first().textContent()) ?? "";
+    return { drawn, more: Number(/\d+/.exec(label)?.[0] ?? 0) };
+  };
+  /** Every entry of today in the chosen calendars: what today's "+N" lists once the day is whole. */
+  const todayTotal = () => {
+    const chosen = new Set(defaultSelection(SOURCES));
+    const day = { from: "2026-10-26T23:00:00.000Z", to: "2026-10-27T23:00:00.000Z" };
+    return WORST_ITEMS.filter(
+      (item) => chosen.has(calendarKey(item.appId, item.calendarId)) && itemInRange(item, day, { timeZone: TIME_ZONE }),
+    ).length;
+  };
+  const listsWholeDay = (page: Page) =>
+    page.waitForFunction(
+      (count) => document.querySelectorAll(".k2b-calendar-popover:popover-open [data-calendar-event]").length === count,
+      todayTotal(),
+    );
+  /** A held events answer and a signal for the first events request. */
+  const heldReads = () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((done) => {
       release = done;
     });
-    const priorRequests = requests.length;
     let asked: (url: URL) => void = () => {};
     const firstRead = new Promise<URL>((done) => {
       asked = done;
     });
-    const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=month&date=2026-10-27", {
+    return { gate, release: () => release(), firstRead, onEvents: (url: URL) => asked(url) };
+  };
+
+  test("a crowded month day counts its left-out entries in +N, lists the whole day, and the read-in days move nothing", async () => {
+    const held = heldReads();
+    const priorRequests = requests.length;
+    const { page, errors, close } = await open(desktop, MONTH, {
       locale: "en",
       items: WORST_ITEMS,
-      gate,
-      onEvents: (url) => asked(url),
+      gate: held.gate,
+      onEvents: held.onEvents,
     });
-    const cell = (key: string) => page.locator(`[data-calendar-day-key="${key}"]`);
-    const overflow = async (key: string) => {
-      const drawn = await cell(key).locator(".k2b-calendar-month__segment:visible").count();
-      const label = (await cell(key).locator(".k2b-calendar-month__more:visible").first().textContent()) ?? "";
-      return { drawn, more: Number(/\d+/.exec(label)?.[0] ?? 0) };
-    };
     const rows = () =>
       page
         .locator(".k2b-calendar-month__week")
@@ -384,7 +408,7 @@ describe("calendar of all Spaces and apps", () => {
     try {
       await settled(page);
       // the server's +N already counts what it left out of the day
-      const first = await overflow(TODAY);
+      const first = await overflow(page, TODAY);
       expect(first.more).toBeGreaterThan(0);
       const shape = await rows();
       // the status row names the same next entry as the whole day does
@@ -392,32 +416,95 @@ describe("calendar of all Spaces and apps", () => {
       expect(status).toContain("10:45");
       await shoot(page, "16-month-first-picture");
       // the browser asks for the cut days at once, before anyone opens a day: today is among them
-      const read = await firstRead;
+      const read = await held.firstRead;
       expect(Date.parse(read.searchParams.get("from") ?? "")).toBeLessThanOrEqual(NOW.getTime());
       expect(Date.parse(read.searchParams.get("to") ?? "")).toBeGreaterThan(NOW.getTime());
       // "+N" waits for the day, then lists every entry of it from the chosen calendars
-      await cell(TODAY).locator(".k2b-calendar-month__more:visible").first().click();
-      await page.locator(".k2b-calendar-popover:popover-open").waitFor();
-      release();
-      const chosen = new Set(defaultSelection(SOURCES));
-      const day = { from: "2026-10-26T23:00:00.000Z", to: "2026-10-27T23:00:00.000Z" };
-      const total = WORST_ITEMS.filter(
-        (item) => chosen.has(calendarKey(item.appId, item.calendarId)) && itemInRange(item, day, { timeZone: TIME_ZONE }),
-      ).length;
-      await page.waitForFunction(
-        (count) => document.querySelectorAll(".k2b-calendar-popover:popover-open [data-calendar-event]").length === count,
-        total,
-      );
+      await dayCell(page, TODAY).locator(MORE).first().click();
+      await page.locator(POPOVER).waitFor();
+      held.release();
+      await listsWholeDay(page);
       await page.keyboard.press("Escape");
       await settled(page);
       // the read-in day draws and counts what the first picture did: no cell, no count and no row moved
-      expect(await overflow(TODAY)).toEqual(first);
+      expect(await overflow(page, TODAY)).toEqual(first);
       expect(await rows()).toEqual(shape);
       expect(await page.locator(STATUS).textContent()).toBe(status);
       await shoot(page, "17-month-whole");
       expect(errors).toEqual([]);
     } finally {
-      release();
+      held.release();
+      await close();
+      requests.splice(priorRequests);
+    }
+  }, 60_000);
+
+  test("a crowded day whose read-in fails keeps its +N, says so in its list, and a retry lists the whole day", async () => {
+    const held = heldReads();
+    const failing = new Set<string>();
+    const priorRequests = requests.length;
+    const { page, errors, close } = await open(desktop, MONTH, { locale: "en", items: WORST_ITEMS, gate: held.gate, failing });
+    try {
+      await settled(page);
+      const first = await overflow(page, TODAY);
+      // the server read every calendar; the browser's read of the cut days finds Spaces gone
+      failing.add("spaces");
+      held.release();
+      const notice = page.locator(NOTICE);
+      await notice.waitFor();
+      expect(await notice.textContent()).toContain("Spaces is not responding");
+      await settled(page);
+      expect(await overflow(page, TODAY)).toEqual(first);
+      await dayCell(page, TODAY).locator(MORE).first().click();
+      await page
+        .locator(POPOVER)
+        .getByText(/Could not load the day/)
+        .waitFor();
+      await page.keyboard.press("Escape");
+      // Spaces is back: Try again reads it and the cut days, and the day lists everything under the same count
+      failing.clear();
+      await notice.getByRole("button", { name: "Try again", exact: true }).click();
+      await notice.waitFor({ state: "detached" });
+      await settled(page);
+      expect(await overflow(page, TODAY)).toEqual(first);
+      await dayCell(page, TODAY).locator(MORE).first().click();
+      await listsWholeDay(page);
+      expect(errors).toEqual([]);
+    } finally {
+      held.release();
+      await close();
+      requests.splice(priorRequests);
+    }
+  }, 60_000);
+
+  test("a month the server read cut short keeps its warning after the browser read the cut days", async () => {
+    const held = heldReads();
+    const priorRequests = requests.length;
+    const apps = [...new Set(defaultSelection(SOURCES).map((key) => key.slice(0, key.indexOf(":"))))];
+    const reads: CalendarSourceRead[] = apps.map((appId) => ({ appId, state: appId === "meetings" ? "truncated" : "ok", error: null }));
+    const { page, errors, close } = await open(desktop, MONTH, {
+      locale: "en",
+      items: WORST_ITEMS,
+      reads,
+      gate: held.gate,
+      onEvents: held.onEvents,
+    });
+    try {
+      await settled(page);
+      const notice = page.locator(NOTICE);
+      expect(await notice.textContent()).toContain("Not everything fits at once");
+      await held.firstRead;
+      const answered = page.waitForResponse((response) => response.url().includes("/api/spaces/calendar/events"));
+      held.release();
+      await answered;
+      await settled(page);
+      // the narrow read of the cut days says nothing about the rest of the month
+      expect(await notice.textContent()).toContain("Not everything fits at once");
+      await dayCell(page, TODAY).locator(MORE).first().click();
+      await listsWholeDay(page);
+      expect(errors).toEqual([]);
+    } finally {
+      held.release();
       await close();
       requests.splice(priorRequests);
     }

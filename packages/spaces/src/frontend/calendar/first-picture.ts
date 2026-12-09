@@ -1,6 +1,14 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { planCalendarSnapshot } from "@k2b/ui";
-import { type CalendarRange, type CloudCalendarView, eventTimes, itemKey, type ShownCalendarItem, shiftDateKey } from "./calendar-model";
+import {
+  type CalendarRange,
+  type CalendarSourceRead,
+  type CloudCalendarView,
+  eventTimes,
+  itemKey,
+  type ShownCalendarItem,
+  shiftDateKey,
+} from "./calendar-model";
 
 export type CloudFirstPicture<T> = { items: T[]; omittedByDay?: Record<string, number> };
 
@@ -32,6 +40,15 @@ export const planCloudFirstPicture = <T extends ShownCalendarItem>(
   const carried = items.filter((item) => shown.has(itemKey(item)));
   const omittedByDay = remainingOmitted(plan.omittedByDay, drawn, carried, () => true, dateConfig);
   return { items: carried, ...(omittedByDay ? { omittedByDay } : {}) };
+};
+
+/**
+ * Entries of apps the server did not read in full stay whole: the browser does not take them out of "+N" when it reads
+ * their app again, so a cut there would be counted twice.
+ */
+export const unplannedItems = <T extends ShownCalendarItem>(items: readonly T[], reads: readonly CalendarSourceRead[]): T[] => {
+  const planned = new Set(reads.filter((read) => read.state === "ok" || read.state === "truncated").map((read) => read.appId));
+  return items.filter((item) => !planned.has(item.appId));
 };
 
 const dayKey = (value: string, dateConfig?: DateContext) =>

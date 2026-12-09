@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { itemKey, type SourcedCalendarItem, viewWindow } from "./calendar-model";
-import { itemDays, omittedRange, planCloudFirstPicture, remainingOmitted } from "./first-picture";
+import { itemDays, omittedRange, planCloudFirstPicture, remainingOmitted, unplannedItems } from "./first-picture";
 
 const dateConfig = { timeZone: "Europe/Berlin", weekStartsOn: 1 as const };
 const event = (id: string, start: string, end: string, calendarId = "Team01"): SourcedCalendarItem => ({
@@ -97,4 +97,16 @@ test("the cut days read again as one range, and each arriving entry leaves the c
   expect(remainingOmitted(omitted, picture.items, [...picture.items, late], (item) => item.calendarId === "Team01", dateConfig)).toEqual(
     omitted,
   );
+});
+
+test("entries of an app the server did not read in full stay whole", () => {
+  const spaces = event("Ours", "2026-10-21T06:00:00Z", "2026-10-21T07:00:00Z");
+  const late = { ...event("Theirs", "2026-10-21T06:00:00Z", "2026-10-21T07:00:00Z"), appId: "meetings" };
+  const cut = { ...event("Short", "2026-10-21T06:00:00Z", "2026-10-21T07:00:00Z"), appId: "academy" };
+  const reads = [
+    { appId: "spaces", state: "ok" as const, error: null },
+    { appId: "meetings", state: "pending" as const, error: null },
+    { appId: "academy", state: "truncated" as const, error: null },
+  ];
+  expect(unplannedItems([spaces, late, cut], reads)).toEqual([late]);
 });

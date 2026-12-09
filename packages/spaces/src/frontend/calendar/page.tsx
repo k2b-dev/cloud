@@ -25,7 +25,7 @@ import {
   viewWindow,
 } from "./calendar-model";
 import { snapshotItem } from "./calendar-snapshot";
-import { planCloudFirstPicture } from "./first-picture";
+import { planCloudFirstPicture, unplannedItems } from "./first-picture";
 import { calendarViewMessages } from "./messages";
 
 const log = logger("spaces:calendar");
@@ -86,9 +86,11 @@ export default ssr<AuthContext>(async (c) => {
   const today = dates.formatDateKey(dates.today(dateConfig), dateConfig);
   const now = new Date(started).toISOString();
   // A crowded month day carries what its cell draws and counts the rest for "+N"; the browser reads those days again
-  // (#6092). The entry the status row names stays, so the row says the same before and after.
+  // (#6092). The entry the status row names stays, so the row says the same before and after, and so do the entries of
+  // an app the server did not read in full.
   const next = nextTodayItem(items, now, today, dateConfig);
-  const picture = planCloudFirstPicture(items, route.view, route.date, range, dateConfig, next ? [next.item] : []);
+  const keep = [...unplannedItems(items, reads), ...(next ? [next.item] : [])];
+  const picture = planCloudFirstPicture(items, route.view, route.date, range, dateConfig, keep);
 
   return () => (
     <Layout
