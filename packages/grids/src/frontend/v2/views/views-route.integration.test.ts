@@ -18,7 +18,7 @@ const root = mkdtempSync(join(tmpdir(), "grids-views-route-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { v2PageRoutes } = await import("../index");
-const { GRIDS_V2_BASE } = await import("../paths");
+const { GRIDS_BASE } = await import("../paths");
 const { grantBaseAccess } = await import("../../../v2/access");
 const { createBase, deleteBase } = await import("../../../v2/bases");
 const { createRecord } = await import("../../../v2/records");
@@ -105,7 +105,7 @@ describe("Grids v2 views on the page route", () => {
         c.set("runtime", { apps: [] });
         await next();
       })
-      .route(GRIDS_V2_BASE, v2PageRoutes);
+      .route(GRIDS_BASE, v2PageRoutes);
 
   routeTest("the route renders the saved view's records and state; its links reload as left; others get 404", async () => {
     if (!anna || !cleo) throw new Error("the people are made before the test");
@@ -145,7 +145,7 @@ describe("Grids v2 views on the page route", () => {
     const app = server();
     const cookie = anna.cookie;
     const page = (address: string, as = cookie) =>
-      app.request(`https://cloud.example.test${GRIDS_V2_BASE}/${base.id}/teile${address}`, {
+      app.request(`https://cloud.example.test${GRIDS_BASE}/${base.id}/teile${address}`, {
         headers: { cookie: as, "accept-language": "de" },
       });
     /** The props the page serialized for its islands (`<!--ssr-props:…-->`, seroval's JSON), as one text. */
@@ -182,7 +182,7 @@ describe("Grids v2 views on the page route", () => {
     };
 
     // the view's last filter removed (the address holds the state), then the kind switch to tiles
-    const emptied = await visit(`${GRIDS_V2_BASE}/${base.id}/teile?view=${liste.id}&stand=eigen&sort=name.asc`);
+    const emptied = await visit(`${GRIDS_BASE}/${base.id}/teile?view=${liste.id}&stand=eigen&sort=name.asc`);
     expect(shownKind(emptied)).toBe("Tabelle");
     const toTiles = kindLink(emptied, "Kacheln");
     expect([query(toTiles).get("view"), query(toTiles).get("stand"), query(toTiles).get("art"), query(toTiles).has("lagerort")]).toEqual([
@@ -198,7 +198,7 @@ describe("Grids v2 views on the page route", () => {
     expect(props(tiles)).toContain(`"${liste.id}"`);
 
     // a tiles view shown as a table, with a filter nothing matches: its empty state's "Filter zurücksetzen"
-    const empty = await visit(`${GRIDS_V2_BASE}/${base.id}/teile?view=${katalog.id}&art=tabelle&stand=eigen&name=keins`);
+    const empty = await visit(`${GRIDS_BASE}/${base.id}/teile?view=${katalog.id}&art=tabelle&stand=eigen&name=keins`);
     expect(shownKind(empty)).toBe("Tabelle");
     const resetHref = /<a\b[^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>)[\s\S])*Filter zurücksetzen/.exec(empty)?.[1];
     if (!resetHref) throw new Error("no link Filter zurücksetzen in the empty state");

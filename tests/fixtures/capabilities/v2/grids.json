@@ -1,25 +1,323 @@
 {
   "protocolVersion": 2,
   "appId": "grids",
-  "manifestHash": "90766f7dd2926ca526338ae486a57d817701b1dc0925c778338e9fca2dbf9a13",
+  "manifestHash": "cb5307aaf4d83882951b4c3302ec223a6b523b0c53448adc40db6f7aacdc4848",
   "types": [
     {
       "codeAccount": {
         "name": "Code of a Grids base",
         "description": "Service account of a Grids base"
       },
-      "localId": "v2_base",
+      "localId": "base",
       "title": "Grids base",
       "description": "A Grids base with its tables.",
       "icon": "ti ti-table",
-      "reader": "v2.base.read"
+      "reader": "base.read"
     }
   ],
   "queries": [
     {
+      "localId": "base.managers",
+      "title": "Resolve resource notification managers",
+      "description": "Resolve current human managers of Grids base for background notices without impersonating them.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Stable app-owned resource identifier."
+          },
+          "afterId": {
+            "description": "Exclusive last user UUID from the preceding page; results are ordered by UUID.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "userId": {
+            "description": "Check only this recipient again immediately before delivery.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Maximum current human managers in this page.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "userIds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        },
+        "required": ["userIds"],
+        "additionalProperties": false
+      },
+      "schemaHash": "ef0b789b85ba445946aa611e03d7cb45dee3a61f453d766e76fdd838fae1271b",
+      "appOnly": true,
+      "openWorld": false
+    },
+    {
+      "localId": "base.read",
+      "title": "Read Grids base",
+      "description": "Read one grids.base ref: its name and the caller's permission.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Base ID; an ID that names no base, such as one of the old Grids, is not found."
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "view": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "context": {
+                "description": "One line in the caller's locale that says what and where the resource is and its most useful fact, for example 'Task in IT planning · due 30 Oct'.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "status": {
+                "description": "The resource's current state as a short label in the caller's locale, for example 'Open' or 'Done'.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "done": {
+                "type": "boolean"
+              },
+              "permission": {
+                "type": "string",
+                "enum": ["read", "write", "admin"]
+              },
+              "container": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 180,
+                        "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+                        "description": "Namespaced resource type declared by the owning app."
+                      },
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "description": "Stable app-owned resource identifier."
+                      }
+                    },
+                    "required": ["type", "id"],
+                    "additionalProperties": false
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": ["ref", "title"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["title", "permission"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "name", "view"],
+        "additionalProperties": false
+      },
+      "schemaHash": "6d164e86ac55f8f91d5585774673d2e962346aa65808b79c38bc05ba6e7a1500",
+      "openWorld": false
+    },
+    {
+      "localId": "base.readable",
+      "title": "Check resource readers",
+      "description": "Check current principal readability of Grids base without granting content access.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Stable app-owned resource identifier."
+          },
+          "container": {
+            "description": "Expected current container; required for a contained type.",
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 180,
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+                "description": "Namespaced resource type declared by the owning app."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "description": "Stable app-owned resource identifier."
+              }
+            },
+            "required": ["type", "id"],
+            "additionalProperties": false
+          },
+          "principals": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "user",
+                      "description": "One user account."
+                    },
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "description": "Exact user ID returned by the Accounts directory."
+                    }
+                  },
+                  "required": ["type", "userId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "service_account",
+                      "description": "One service account."
+                    },
+                    "serviceAccountId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "description": "Exact service account ID returned by the Accounts directory."
+                    }
+                  },
+                  "required": ["type", "serviceAccountId"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "Concrete accounts whose current resource readability is checked."
+          }
+        },
+        "required": ["id", "principals"],
+        "additionalProperties": false
+      },
+      "dataSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "readable": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "user",
+                      "description": "One user account."
+                    },
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "description": "Exact user ID returned by the Accounts directory."
+                    }
+                  },
+                  "required": ["type", "userId"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "service_account",
+                      "description": "One service account."
+                    },
+                    "serviceAccountId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "description": "Exact service account ID returned by the Accounts directory."
+                    }
+                  },
+                  "required": ["type", "serviceAccountId"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": ["readable"],
+        "additionalProperties": false
+      },
+      "schemaHash": "ae634d04bcdb4a6a9df219b4b1ff42df92b6e9506ac962f41af386863551a3f8",
+      "appOnly": true,
+      "openWorld": false
+    },
+    {
       "localId": "base.search",
       "title": "Search Grids bases",
-      "description": "Find a readable Grids base by name. Returned grids.v2_base refs work with v2.base.read and the record queries.",
+      "description": "Find a readable Grids base by name. Returned grids.base refs work with base.read and the record queries.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -452,308 +750,10 @@
       "openWorld": false
     },
     {
-      "localId": "v2_base.managers",
-      "title": "Resolve resource notification managers",
-      "description": "Resolve current human managers of Grids base for background notices without impersonating them.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512,
-            "description": "Stable app-owned resource identifier."
-          },
-          "afterId": {
-            "description": "Exclusive last user UUID from the preceding page; results are ordered by UUID.",
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "userId": {
-            "description": "Check only this recipient again immediately before delivery.",
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "limit": {
-            "default": 50,
-            "description": "Maximum current human managers in this page.",
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          }
-        },
-        "required": ["id"],
-        "additionalProperties": false
-      },
-      "dataSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "userIds": {
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          }
-        },
-        "required": ["userIds"],
-        "additionalProperties": false
-      },
-      "schemaHash": "ef0b789b85ba445946aa611e03d7cb45dee3a61f453d766e76fdd838fae1271b",
-      "appOnly": true,
-      "openWorld": false
-    },
-    {
-      "localId": "v2_base.readable",
-      "title": "Check resource readers",
-      "description": "Check current principal readability of Grids base without granting content access.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 512,
-            "description": "Stable app-owned resource identifier."
-          },
-          "container": {
-            "description": "Expected current container; required for a contained type.",
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "minLength": 3,
-                "maxLength": 180,
-                "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-                "description": "Namespaced resource type declared by the owning app."
-              },
-              "id": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 512,
-                "description": "Stable app-owned resource identifier."
-              }
-            },
-            "required": ["type", "id"],
-            "additionalProperties": false
-          },
-          "principals": {
-            "maxItems": 500,
-            "type": "array",
-            "items": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string",
-                      "const": "user",
-                      "description": "One user account."
-                    },
-                    "userId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "description": "Exact user ID returned by the Accounts directory."
-                    }
-                  },
-                  "required": ["type", "userId"],
-                  "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string",
-                      "const": "service_account",
-                      "description": "One service account."
-                    },
-                    "serviceAccountId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "description": "Exact service account ID returned by the Accounts directory."
-                    }
-                  },
-                  "required": ["type", "serviceAccountId"],
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "description": "Concrete accounts whose current resource readability is checked."
-          }
-        },
-        "required": ["id", "principals"],
-        "additionalProperties": false
-      },
-      "dataSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "readable": {
-            "maxItems": 500,
-            "type": "array",
-            "items": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string",
-                      "const": "user",
-                      "description": "One user account."
-                    },
-                    "userId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "description": "Exact user ID returned by the Accounts directory."
-                    }
-                  },
-                  "required": ["type", "userId"],
-                  "additionalProperties": false
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string",
-                      "const": "service_account",
-                      "description": "One service account."
-                    },
-                    "serviceAccountId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "description": "Exact service account ID returned by the Accounts directory."
-                    }
-                  },
-                  "required": ["type", "serviceAccountId"],
-                  "additionalProperties": false
-                }
-              ]
-            }
-          }
-        },
-        "required": ["readable"],
-        "additionalProperties": false
-      },
-      "schemaHash": "ae634d04bcdb4a6a9df219b4b1ff42df92b6e9506ac962f41af386863551a3f8",
-      "appOnly": true,
-      "openWorld": false
-    },
-    {
-      "localId": "v2.base.read",
-      "title": "Read Grids base",
-      "description": "Read one grids.v2_base ref: its name and the caller's permission.",
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Base ID."
-          }
-        },
-        "required": ["id"],
-        "additionalProperties": false
-      },
-      "dataSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "view": {
-            "type": "object",
-            "properties": {
-              "title": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "context": {
-                "description": "One line in the caller's locale that says what and where the resource is and its most useful fact, for example 'Task in IT planning · due 30 Oct'.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 200
-              },
-              "status": {
-                "description": "The resource's current state as a short label in the caller's locale, for example 'Open' or 'Done'.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 60
-              },
-              "done": {
-                "type": "boolean"
-              },
-              "permission": {
-                "type": "string",
-                "enum": ["read", "write", "admin"]
-              },
-              "container": {
-                "type": "object",
-                "properties": {
-                  "ref": {
-                    "type": "object",
-                    "properties": {
-                      "type": {
-                        "type": "string",
-                        "minLength": 3,
-                        "maxLength": 180,
-                        "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
-                        "description": "Namespaced resource type declared by the owning app."
-                      },
-                      "id": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 512,
-                        "description": "Stable app-owned resource identifier."
-                      }
-                    },
-                    "required": ["type", "id"],
-                    "additionalProperties": false
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  }
-                },
-                "required": ["ref", "title"],
-                "additionalProperties": false
-              }
-            },
-            "required": ["title", "permission"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["id", "name", "view"],
-        "additionalProperties": false
-      },
-      "schemaHash": "23016c7fd7a1c64e887178489048f79beb8a7520ff821f18adceee8d7020c05e",
-      "openWorld": false
-    },
-    {
-      "localId": "v2.record.next-number",
+      "localId": "record.next-number",
       "title": "Preview next Grids number",
-      "description": "Read the number the table's next finalising draws, without reserving it; pass it to v2.record.finalize as expectNumber. Needs Write.",
-      "target": "v2_base",
+      "description": "Read the number the table's next finalising draws, without reserving it; pass it to record.finalize as expectNumber. Needs Write.",
+      "target": "base",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -778,14 +778,14 @@
         "required": ["number"],
         "additionalProperties": false
       },
-      "schemaHash": "b090486759c718867b957843ccf307e6ff85f5172033b9ccb8301a9b83d033c5",
+      "schemaHash": "d8901526f562ddf52043dbbe7b4cdd0f45f4c3b2408ff4a2b4c484ca9c34ffab",
       "openWorld": false
     },
     {
-      "localId": "v2.record.read",
+      "localId": "record.read",
       "title": "Read Grids record",
       "description": "Read one record of a Grids table with every field, its revision for a change, and the names of the people it names.",
-      "target": "v2_base",
+      "target": "base",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -845,14 +845,14 @@
         "required": ["record", "people"],
         "additionalProperties": false
       },
-      "schemaHash": "f04f2cf91091b2d449e76a1993be5874344a4cd377569a9dbee24cb493a36dee",
+      "schemaHash": "d81c08a26ff489e2d1854f5adc7d1346e1961a032c124301ed9fb2f0f18f015c",
       "openWorld": false
     },
     {
-      "localId": "v2.records.list",
+      "localId": "records.list",
       "title": "List Grids records",
       "description": "Read one page of a Grids table's records with every field, newest first unless sorted; at most 50 per call. matching counts all records the search finds: read on with offset.",
-      "target": "v2_base",
+      "target": "base",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1067,16 +1067,16 @@
         "required": ["rows", "matching", "total", "people", "titles"],
         "additionalProperties": false
       },
-      "schemaHash": "43ecb7ac636cf558a26fa02dda8eccda2ad3b0570089d62230f94eb33454eddb",
+      "schemaHash": "9f1d8a0a4ad36c72ddf4c41fac9d1c9955fb6b31813ee6bcd4b393c9d6dbbb6a",
       "openWorld": false
     }
   ],
   "actions": [
     {
-      "localId": "v2.file.upload",
+      "localId": "file.upload",
       "title": "Upload a file to a Grids base",
-      "description": "Upload binary content and return a FileRef for a Grids attachment. Pass the reference to v2.record.create/update/finalize to save it in a record. Requires Write. Reuse the idempotency key and check stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
-      "target": "v2_base",
+      "description": "Upload binary content and return a FileRef for a Grids attachment. Pass the reference to record.create/update/finalize to save it in a record. Requires Write. Reuse the idempotency key and check stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
+      "target": "base",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1167,7 +1167,7 @@
         "direction": "write",
         "maxBytes": 9007199254740991
       },
-      "schemaHash": "be894503fe9ce7a02d2adafb6fc7a1e8315963f264cb459f64ed7d9dd2dd6c54",
+      "schemaHash": "13b811c605cc84148a9dfee63368ed0d65c6c0568979d09f8857592048eb064b",
       "destructive": false,
       "openWorld": false,
       "idempotency": "required",
@@ -1175,10 +1175,10 @@
       "review": true
     },
     {
-      "localId": "v2.record.create",
+      "localId": "record.create",
       "title": "Create Grids record",
       "description": "Create one record in a Grids table with values keyed by field name; the table's rules check them. Returns its ID and revision. Reuse the idempotency key only to retry the same create.",
-      "target": "v2_base",
+      "target": "base",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1219,7 +1219,7 @@
         "required": ["id", "revision"],
         "additionalProperties": false
       },
-      "schemaHash": "0426a72712a1d4814a5b046e4f3877e58888691e311664d0de93d259b92beaa4",
+      "schemaHash": "901dd911edb40ecfbe11ed861633c0f6b11af3c25b3ffa6ab7e19a52bbe3c349",
       "destructive": false,
       "openWorld": false,
       "idempotency": "required",
@@ -1227,10 +1227,10 @@
       "review": true
     },
     {
-      "localId": "v2.record.finalize",
+      "localId": "record.finalize",
       "title": "Finalise Grids record",
-      "description": "Finalise one draft at its revision: it draws the table's next number and locks the record for good; a correction is then a reversal. Pass expectNumber from v2.record.next-number. Always asks.",
-      "target": "v2_base",
+      "description": "Finalise one draft at its revision: it draws the table's next number and locks the record for good; a correction is then a reversal. Pass expectNumber from record.next-number. Always asks.",
+      "target": "base",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1249,7 +1249,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The record's revision the change is made from, from v2.record.read; a record changed since is refused."
+            "description": "The record's revision the change is made from, from record.read; a record changed since is refused."
           },
           "values": {
             "description": "Field values that change in the same step; the finalising checks them with the rest.",
@@ -1261,7 +1261,7 @@
             "additionalProperties": {}
           },
           "expectNumber": {
-            "description": "The number from v2.record.next-number; refused when the record would receive another.",
+            "description": "The number from record.next-number; refused when the record would receive another.",
             "type": "string",
             "minLength": 1,
             "maxLength": 64
@@ -1288,17 +1288,17 @@
         "required": ["id", "revision"],
         "additionalProperties": false
       },
-      "schemaHash": "56cf1257f4f854bbe9dcbbb76982f1955b48295c5f348860f4b02a40cb68f65c",
+      "schemaHash": "634a7e666b78bb2e7bd3c64edbdc98931135b351d2a3d55ab0d91839a4207f13",
       "destructive": true,
       "openWorld": false,
       "idempotency": "required",
       "review": true
     },
     {
-      "localId": "v2.record.update",
+      "localId": "record.update",
       "title": "Change Grids record",
-      "description": "Change the named fields of one record at the revision from v2.record.read; a record changed since is refused (RECORD_CHANGED): read it again. A finalised record cannot change.",
-      "target": "v2_base",
+      "description": "Change the named fields of one record at the revision from record.read; a record changed since is refused (RECORD_CHANGED): read it again. A finalised record cannot change.",
+      "target": "base",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1317,7 +1317,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
-            "description": "The record's revision the change is made from, from v2.record.read; a record changed since is refused."
+            "description": "The record's revision the change is made from, from record.read; a record changed since is refused."
           },
           "values": {
             "type": "object",
@@ -1350,7 +1350,7 @@
         "required": ["id", "revision"],
         "additionalProperties": false
       },
-      "schemaHash": "913b2b9a667ef86838df41a2c3d9b004f885e7cf15275fcf6c071c21ae80081d",
+      "schemaHash": "fa04a236a03ad0d00f1a5095504fee8281bfbf45473977d644b0cc454503fe14",
       "destructive": false,
       "openWorld": false,
       "idempotency": "required",
@@ -1361,14 +1361,14 @@
   "commands": [],
   "resourceTypes": [
     {
-      "type": "v2_base",
+      "type": "base",
       "view": true,
       "readable": true
     }
   ],
   "resourcePages": [
     {
-      "type": "v2_base",
+      "type": "base",
       "path": "/app/grids/:id"
     }
   ]

@@ -329,7 +329,7 @@ async function answer(
   claims: UploadClaims,
   writer = anna,
 ) {
-  const [table = "", , record, deed] = path.split("/").slice(7);
+  const [table = "", , record, deed] = path.split("/").slice(6);
   const values = (body as { values?: Row })?.values ?? {};
   try {
     if (method === "POST" && record === "query")
@@ -426,7 +426,7 @@ export async function serveWerkstatt(
   });
   // One route per part of the API, each with its own names: a route registered later answers first (Playwright), so the
   // records' route comes first and the rules and files take their own addresses after it.
-  await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
+  await tab.route("**/api/grids/bases/werkstatt/tables/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
@@ -437,19 +437,19 @@ export async function serveWerkstatt(
     const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, claims, writer);
     return route.fulfill({ status, json });
   });
-  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/rules**", async (route) => {
+  await tab.route("**/api/grids/bases/werkstatt/tables/*/rules**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
-    const [table = "", , deed] = url.pathname.split("/").slice(7);
+    const [table = "", , deed] = url.pathname.split("/").slice(6);
     calls.push({ method: request.method(), path: url.pathname, body });
     const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
     return route.fulfill({ status, json });
   });
-  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/files**", async (route) => {
+  await tab.route("**/api/grids/bases/werkstatt/tables/*/files**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const [table = "", , record, field] = url.pathname.split("/").slice(7);
+    const [table = "", , record, field] = url.pathname.split("/").slice(6);
     if (request.method() === "POST") {
       // the body is the file, its field and name stand in the address, as in the service
       const body = new Response(new Uint8Array(request.postDataBuffer() ?? [])).body;

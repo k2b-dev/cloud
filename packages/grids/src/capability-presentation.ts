@@ -5,10 +5,10 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
   translations: {
     de: {
       events: {
-        "v2_record.saved": { title: "Datensatz gespeichert", description: "Ein Datensatz wurde in einer Base angelegt oder geändert." },
+        "record.saved": { title: "Datensatz gespeichert", description: "Ein Datensatz wurde in einer Base angelegt oder geändert." },
       },
       types: {
-        v2_base: {
+        base: {
           title: "Grids-Base",
           codeAccount: { name: "Code einer Grids-Base", description: "Dienstkonto einer Grids-Base" },
           description: "Eine Grids-Base mit ihren Tabellen.",
@@ -30,7 +30,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             "owners[].id": "Stabile öffentliche ID des Code-Orts.",
           },
         },
-        "v2_base.readable": {
+        "base.readable": {
           title: "Leser für Grids-Base prüfen",
           description: "Prüfen, welche aktuellen Konten diese Ressource lesen dürfen; ohne Inhaltszugriff.",
           input: {
@@ -41,12 +41,12 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             principals: "Konkrete Konten, deren Leserecht geprüft wird; höchstens 500.",
           },
         },
-        "v2.base.read": {
+        "base.read": {
           title: "Grids-Base lesen",
-          description: "Einen grids.v2_base ref lesen: Name und eigene Berechtigung.",
+          description: "Einen grids.base ref lesen: Name und eigene Berechtigung.",
           input: { id: "ID der Base." },
         },
-        "v2.records.list": {
+        "records.list": {
           title: "Grids-Datensätze auflisten",
           description:
             "Eine Seite der Datensätze einer Grids-Tabelle mit allen Feldern lesen, die neuesten zuerst, sofern nicht sortiert; höchstens 50 je Aufruf. matching zählt alle Datensätze, die die Suche findet: mit offset weiterlesen.",
@@ -66,19 +66,19 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             offset: "Zu überspringende Datensätze: offset der vorigen Seite plus ihre Zeilen.",
           },
         },
-        "v2.record.read": {
+        "record.read": {
           title: "Grids-Datensatz lesen",
           description:
             "Einen Datensatz einer Grids-Tabelle mit allen Feldern lesen, mit seiner Revision für eine Änderung und den Namen der Personen, die er nennt.",
           input: { table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.", record: "ID des Datensatzes." },
         },
-        "v2.record.next-number": {
+        "record.next-number": {
           title: "Nächste Grids-Nummer ansehen",
           description:
-            "Die Nummer lesen, die das nächste Finalisieren der Tabelle vergibt, ohne sie zu reservieren; als expectNumber an v2.record.finalize übergeben. Braucht Schreibrecht.",
+            "Die Nummer lesen, die das nächste Finalisieren der Tabelle vergibt, ohne sie zu reservieren; als expectNumber an record.finalize übergeben. Braucht Schreibrecht.",
           input: { table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat." },
         },
-        "v2_base.managers": {
+        "base.managers": {
           title: "Verwaltende ermitteln",
           description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",
           input: {
@@ -91,7 +91,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         "base.search": {
           title: "Grids-Bases suchen",
           description:
-            "Eine lesbare Grids-Base anhand eines Teils ihres Namens finden, wenn ihre ID unbekannt ist. Die zurückgegebenen grids.v2_base-Refs mit v2.base.read lesen.",
+            "Eine lesbare Grids-Base anhand eines Teils ihres Namens finden, wenn ihre ID unbekannt ist. Die zurückgegebenen grids.base-Refs mit base.read lesen.",
           input: {
             scope: "Optionaler Ressourcenkontext, der die Suche einschränkt.",
             "scope.type": "Qualifizierter Ressourcentyp des Suchkontexts.",
@@ -112,7 +112,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       actions: {
-        "v2.record.create": {
+        "record.create": {
           title: "Grids-Datensatz anlegen",
           description:
             "Einen Datensatz in einer Grids-Tabelle mit Werten nach Feldnamen anlegen; die Regeln der Tabelle prüfen sie. Gibt ID und Revision zurück. Den Idempotenzschlüssel nur wiederverwenden, um dieselbe Anlage zu wiederholen.",
@@ -121,19 +121,19 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
           },
         },
-        "v2.record.update": {
+        "record.update": {
           title: "Grids-Datensatz ändern",
           description:
-            "Die genannten Felder eines Datensatzes bei der Revision aus v2.record.read ändern; ein seitdem geänderter Datensatz wird abgelehnt (RECORD_CHANGED): neu lesen. Ein finalisierter Datensatz ändert sich nicht mehr.",
+            "Die genannten Felder eines Datensatzes bei der Revision aus record.read ändern; ein seitdem geänderter Datensatz wird abgelehnt (RECORD_CHANGED): neu lesen. Ein finalisierter Datensatz ändert sich nicht mehr.",
           input: {
             table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
             record: "ID des Datensatzes.",
             revision:
-              "Revision des Datensatzes, von der die Änderung ausgeht, aus v2.record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
+              "Revision des Datensatzes, von der die Änderung ausgeht, aus record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
             values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
           },
         },
-        "v2.file.upload": {
+        "file.upload": {
           title: "Datei in eine Grids-Base hochladen",
           description:
             "Eine FileRef für das Dateifeld einer Tabelle hochladen. Gibt eine Dateireferenz zum Anlegen, Ändern oder Finalisieren eines Datensatzes zurück; ändert selbst keinen Datensatz. Braucht Schreibrecht. Bei unterbrochener Antwort denselben Idempotenzschlüssel verwenden und den Stream-Status prüfen. Die Dateigröße der Installation gilt.",
@@ -146,17 +146,17 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             "file.size": "Exakte Dateigröße in Bytes; die Dateigrößengrenze der Installation gilt.",
           },
         },
-        "v2.record.finalize": {
+        "record.finalize": {
           title: "Grids-Datensatz finalisieren",
           description:
-            "Einen Entwurf bei seiner Revision finalisieren: Er erhält die nächste Nummer der Tabelle und wird endgültig gesperrt; eine Korrektur ist danach ein Storno. expectNumber aus v2.record.next-number übergeben. Fragt immer nach.",
+            "Einen Entwurf bei seiner Revision finalisieren: Er erhält die nächste Nummer der Tabelle und wird endgültig gesperrt; eine Korrektur ist danach ein Storno. expectNumber aus record.next-number übergeben. Fragt immer nach.",
           input: {
             table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
             record: "ID des Datensatzes.",
             revision:
-              "Revision des Datensatzes, von der die Änderung ausgeht, aus v2.record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
+              "Revision des Datensatzes, von der die Änderung ausgeht, aus record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
             values: "Feldwerte, die sich im selben Schritt ändern; das Finalisieren prüft sie mit dem Rest.",
-            expectNumber: "Die Nummer aus v2.record.next-number; abgelehnt, wenn der Datensatz eine andere erhielte.",
+            expectNumber: "Die Nummer aus record.next-number; abgelehnt, wenn der Datensatz eine andere erhielte.",
           },
         },
       },

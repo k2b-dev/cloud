@@ -8,6 +8,8 @@ export const calendarDaysGroups = {
   phoneWeek: "phone week",
   detailNavigation: "detail navigation",
   taskPlanning: "task planning",
+  undo: "undo",
+  undoMore: "undo deadline and refusal",
   commands: "commands",
   accessibility: "accessibility",
   titleColors: "title colors",

@@ -17,7 +17,7 @@ A new app or a new version of an app changes the SDK, and third-party apps
 appear exactly like built-in ones.
 
 SDK property segments use camelCase: `spaces.space(id).task.setCompleted`,
-`grids.v2Base(id).v2.records.list`, and `mail.mailbox(id).mailingList`.
+`grids.base(id).records.list`, and `mail.mailbox(id).mailingList`.
 This also applies to snake_case segments from Pulse and Venue. Capability
 and event IDs keep their original spelling. Files imports as `files`;
 its app and event IDs stay `filesv2` and `filesv2.*`.
@@ -92,14 +92,14 @@ never the message. `error.status` keeps a target's 403 and 404 apart.
 Read records from a Grids table, here in a fictional base:
 
 ```ts
-const base = grids.v2Base("00000000-0000-4000-8000-0000000000b1");
-const { data: result } = await base.v2.records.list({ table: "stock", limit: 50 });
+const base = grids.base("00000000-0000-4000-8000-0000000000b1");
+const { data: result } = await base.records.list({ table: "stock", limit: 50 });
 ```
 
 Create a record in a Grids table, once, even when the run is retried:
 
 ```ts
-await base.v2.record.create({
+await base.record.create({
   table: "stock",
   values: { name: "Desk lamp", count: 4 },
   idempotencyKey: "stock:desk-lamp:2026-11-09",

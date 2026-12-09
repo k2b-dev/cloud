@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import v2TrashApi from "./v2-trash";
 
-const router = new Hono().route("/api/grids/v2/trash", v2TrashApi);
+const router = new Hono().route("/api/grids/trash", v2TrashApi);
 const id = "0192f5a0-0000-7000-8000-000000000001";
 const calls = [
   ["GET", "/bases"],
@@ -16,7 +16,7 @@ const calls = [
   ["DELETE", `/bases/${id}/tables/entries/records/1`],
 ] as const;
 test("trash routes require authentication", async () => {
-  for (const [method, path] of calls) expect((await router.request(`/api/grids/v2/trash${path}`, { method })).status).toBe(401);
+  for (const [method, path] of calls) expect((await router.request(`/api/grids/trash${path}`, { method })).status).toBe(401);
 });
 
 test("OpenAPI exposes every trash operation, pagination, fences and fail-closed purge", async () => {
@@ -29,6 +29,6 @@ test("OpenAPI exposes every trash operation, pagination, fences and fail-closed 
       for (const status of ["401", "403", "404", "409", "503"]) expect(operation.responses).toHaveProperty(status);
     }
   }
-  expect(spec.paths?.["/api/grids/v2/trash/bases/{id}/restore"]?.post?.requestBody).toBeDefined();
-  expect(spec.paths?.["/api/grids/v2/trash/bases/{id}/tables/{table}/records"]?.get?.parameters).toBeDefined();
+  expect(spec.paths?.["/api/grids/trash/bases/{id}/restore"]?.post?.requestBody).toBeDefined();
+  expect(spec.paths?.["/api/grids/trash/bases/{id}/tables/{table}/records"]?.get?.parameters).toBeDefined();
 });

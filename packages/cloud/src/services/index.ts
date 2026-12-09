@@ -319,6 +319,10 @@ export type {
   ObjectPresignOptions,
   ObjectListOptions,
   ObjectListResult,
+  ObjectVerifyEntry,
+  ObjectVerifyFinding,
+  ObjectVerifyOptions,
+  ObjectVerifyResult,
 } from "./object-store";
 
 export { links } from "./links";

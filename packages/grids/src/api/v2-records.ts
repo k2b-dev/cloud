@@ -159,14 +159,14 @@ const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
 const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 
 /**
- * Records of a Grids v2 table, mounted at `/api/grids/v2/bases/:id/tables/:table/records` behind the bases router's
+ * Records of a Grids v2 table, mounted at `/api/grids/bases/:id/tables/:table/records` behind the bases router's
  * switch. Reading needs Read, changing records Write; a change names the revision it was made from.
  */
 const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/next-number",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Preview the next finalisation number without reserving it (Write)",
       responses: { 200: jsonResponse(z.object({ number: z.string() }), "The next number"), ...errors },
     }),
@@ -179,7 +179,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/titles",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Records by their titles, as a reference picker offers them: titles cut to 500 characters, in one answer (Read)",
       responses: { 200: jsonResponse(TitlesAnswer, "Records by title, ordered by it; a table without a title, newest first"), ...errors },
     }),
@@ -196,7 +196,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/:record/history",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Read one page of a record's stored history, also after deletion (Read)",
       responses: {
         200: jsonResponse(
@@ -226,7 +226,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/:record/changes",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Read one page of a record's writes as summaries, newest first, also after deletion (Read)",
       responses: {
         200: jsonResponse(ChangesAnswer, "Summaries without stored values; next is the exclusive cursor (before) of the following page"),
@@ -251,7 +251,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .post(
     "/:record/reversal",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Create a reversal draft of a finalised record (Write)",
       responses: { 200: jsonResponse(WrittenAnswer, "The new reversal draft"), ...errors },
     }),
@@ -267,7 +267,7 @@ const v2RecordsApi = new Hono<AuthContext>()
     // A query reads: a read-only credential may send it like a GET.
     auth.readOnly,
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "A page of records: filtered, ordered, grouped, with each group's count and sums",
       responses: { 200: jsonResponse(PageAnswer, "The page"), ...errors },
     }),
@@ -281,7 +281,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .post(
     "/",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Create a record (Write)",
       responses: { 200: jsonResponse(WrittenAnswer, "The new record"), ...errors },
     }),
@@ -295,7 +295,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/:record",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Read one record",
       responses: { 200: jsonResponse(RecordAnswer, "The record"), ...errors },
     }),
@@ -308,7 +308,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .patch(
     "/:record",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Change fields and optionally finalise at the revision the caller saw (Write)",
       responses: { 200: jsonResponse(WrittenAnswer, "The record after the change"), ...errors },
     }),
@@ -322,7 +322,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .delete(
     "/:record",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Move a draft to trash at the revision the caller saw (Write)",
       responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),

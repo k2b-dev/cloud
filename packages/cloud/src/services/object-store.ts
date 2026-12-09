@@ -2,6 +2,7 @@ import type { S3ListObjectsResponse, S3Stats } from "bun";
 import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
 import { validateObjectKey as validateKey } from "../_internal/object-store-key";
+import { type ObjectVerifyEntry, type ObjectVerifyOptions, verifyObjects } from "../_internal/object-store-verify";
 import {
   assertObjectSize,
   assertWriteSize,
@@ -17,6 +18,12 @@ import { awaitNetworkOperation } from "./network-transport";
 import { get } from "./settings";
 import { listStorageBuckets } from "./storage-buckets/rows";
 
+export type {
+  ObjectVerifyEntry,
+  ObjectVerifyFinding,
+  ObjectVerifyOptions,
+  ObjectVerifyResult,
+} from "../_internal/object-store-verify";
 export { ObjectWriteError, type ObjectWriteErrorCode, type ObjectWriteOutcome } from "../_internal/object-store-write";
 export type ObjectVisibility = "private" | "public";
 export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response | ReadableStream<Uint8Array>;
@@ -28,7 +35,8 @@ export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Re
 export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };
 export type ObjectReadOptions = { signal?: AbortSignal; maxBytes?: number };
 export type ObjectCopyOptions = { signal?: AbortSignal; maxBytes?: number };
-export type ObjectPresignOptions = { method?: "GET" | "HEAD" | "DELETE"; expiresIn?: number };
+/** For GET, `fileName` makes the answer a download with that name and `type` sets its content type. */
+export type ObjectPresignOptions = { method?: "GET" | "HEAD" | "DELETE"; expiresIn?: number; fileName?: string; type?: string };
 export type ObjectListOptions = {
   prefix?: string;
   startAfter?: string;
@@ -54,6 +62,16 @@ export interface ObjectStoreFile {
 
 /** `text()` and `bytes()` hold the whole object in memory, so they read at most this much whatever the operator allows. */
 export const MAX_IN_MEMORY_OBJECT_BYTES = 256 * 1024 ** 2;
+
+/**
+ * `Content-Disposition: attachment` with an ASCII `filename` for old clients and the exact UTF-8 name in `filename*`.
+ * RFC 8187 allows only attr-chars unencoded, so `'()*`, which `encodeURIComponent` keeps, are encoded too.
+ */
+const attachment = (fileName: string): string => {
+  const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+};
 
 /** A call may lower the operator's budget, never raise it. */
 const callBudget = (requested: number | undefined, limit: number): number => {
@@ -207,7 +225,15 @@ const file = (
       if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 900) throw new RangeError("Presign expiry must be 1–900 seconds.");
       if (!["GET", "HEAD", "DELETE"].includes(method))
         throw new TypeError("Presign supports GET, HEAD, and DELETE; upload through write().");
-      return backend().then(({ client }) => client.file(path).presign({ method, expiresIn }));
+      if ((options.fileName !== undefined || options.type !== undefined) && method !== "GET")
+        throw new TypeError("Only a GET presign names a download.");
+      // A type without an attachment would let the store serve an uploaded type inline.
+      if (options.type !== undefined && options.fileName === undefined) throw new TypeError("A presign type needs a fileName.");
+      const download = {
+        ...(options.fileName === undefined ? {} : { contentDisposition: attachment(options.fileName) }),
+        ...(options.type === undefined ? {} : { type: options.type }),
+      };
+      return backend().then(({ client }) => client.file(path).presign({ method, expiresIn, ...download }));
     },
     get url() {
       if (visibility !== "public") throw new Error("Private objects have no public URL.");
@@ -251,13 +277,37 @@ const list = async (
   return { contents, isTruncated: result.isTruncated, nextContinuationToken: result.nextContinuationToken };
 };
 
+const untilAborted = <T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+  if (!signal) return work;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+};
+
+const verify =
+  (visibility: ObjectVisibility, id: StorageBucketId) =>
+  (expected: Iterable<ObjectVerifyEntry> | AsyncIterable<ObjectVerifyEntry>, options: ObjectVerifyOptions = {}) => {
+    validateKey(options.prefix ?? "", objectStoreArea(visibility), true);
+    // Bun's S3 listing takes no signal, so an abort stops waiting for the page in flight.
+    return verifyObjects(
+      expected,
+      (prefix, continuationToken) => untilAborted(list({ prefix, continuationToken }, visibility, id), options.signal),
+      options,
+    );
+  };
+
 const bucketStore = (id: StorageBucketId) =>
   Object.freeze({
     file: (key: string) => file(key, "private", id),
     list: (options?: ObjectListOptions) => list(options, "private", id),
+    verify: verify("private", id),
     public: Object.freeze({
       file: (key: string) => file(key, "public", id),
       list: (options?: ObjectListOptions) => list(options, "public", id),
+      verify: verify("public", id),
     }),
   });
 const defaultStore = bucketStore(DEFAULT_STORAGE_BUCKET_ID);
