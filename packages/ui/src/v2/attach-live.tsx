@@ -96,7 +96,7 @@ const Parts = (props: {
       aside.append(body);
       // the drawer closed because its button left: the focus it held goes to the column's current entry where the
       // window grew, or to the host's own button for the navigation where the host's bar took it (a hosted workspace
-      // under 48rem, `data-k2-host-navigation-button`)
+      // under 64rem, `data-k2-host-navigation-button`)
       if (!refocus) return;
       refocus = false;
       requestAnimationFrame(() => {
