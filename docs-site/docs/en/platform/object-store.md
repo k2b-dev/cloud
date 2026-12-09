@@ -62,10 +62,11 @@ sandbox and content-type protection headers. Anyone with a public URL can read
 the object. Use versioned image keys and account for cached copies when removing
 public data. The gateway uses `Cache-Control: public, max-age=300`.
 
-Keep object keys in your application's own durable records. Delete objects
-when deleting their owning records, including copies and public variants.
-Database transactions and S3 operations are separate: commit a cleanup task
-with the domain change when deletion must survive a process failure.
+Keep object keys in your application's own durable records. When you delete
+the owning records, queue the delete of their objects, including copies and
+public variants, as [Survive a restore](#survive-a-restore) describes.
+Database transactions and S3 operations are separate: commit that queued delete
+with the domain change, so it survives a process failure.
 
 ## Survive a restore
 
@@ -317,7 +318,12 @@ keep it out of logs and stored HTML. The configured S3 endpoint must be
 reachable by the URL recipient. Only private files support `presign()`. The default is GET for 300 seconds; the
 maximum is 900 seconds. HEAD and DELETE are also supported. Uploads go through
 `write()` so the byte budget remains enforced; PUT and POST signatures are
-rejected. Public images use `await file.url` instead of expiring signatures.
+rejected. A GET signature can name the download:
+`presign({ fileName: "Report.pdf", type: "application/pdf" })` makes the store
+answer with `Content-Disposition: attachment` and that name (an ASCII
+fallback plus the exact UTF-8 name as RFC 8187 encodes it) and with that
+content type, whatever the object was stored with. `type` needs `fileName`:
+the store never serves a chosen type inline. Public images use `await file.url` instead of expiring signatures.
 
 See [Object store operations](/en/docs/operations/object-store) for configuration
 and public delivery.

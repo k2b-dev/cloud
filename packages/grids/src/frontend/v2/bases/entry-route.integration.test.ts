@@ -18,7 +18,7 @@ const root = mkdtempSync(join(tmpdir(), "grids-entry-route-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { v2PageRoutes } = await import("../index");
-const { GRIDS_V2_BASE } = await import("../paths");
+const { GRIDS_BASE } = await import("../paths");
 const { createBase, deleteBase } = await import("../../../v2/bases");
 const { createTransfer } = await import("../../../v2/transfers");
 
@@ -107,14 +107,14 @@ describe("Grids v2 entry on the page route", () => {
           c.set("runtime", { apps: [] });
           await next();
         })
-        .route(GRIDS_V2_BASE, v2PageRoutes);
+        .route(GRIDS_BASE, v2PageRoutes);
       const page = (address: string) =>
         server.request(`https://cloud.example.test${address}`, { headers: { cookie: anna!.cookie, "accept-language": "de" } });
 
       const search = `?import=${transfer.id}&name=Werkstatt+S%C3%BCd&file=0123456789abcdef0123456789abcdef`;
-      const entry = await page(`${GRIDS_V2_BASE}${search}`);
+      const entry = await page(`${GRIDS_BASE}${search}`);
       expect(entry.status).toBe(302);
-      expect(entry.headers.get("location")).toBe(`${GRIDS_V2_BASE}/${base.id}${search}`);
+      expect(entry.headers.get("location")).toBe(`${GRIDS_BASE}/${base.id}${search}`);
 
       const home = await page(entry.headers.get("location")!);
       expect(home.status).toBe(200);
@@ -125,9 +125,9 @@ describe("Grids v2 entry on the page route", () => {
       expect(props).toContain("0123456789abcdef0123456789abcdef");
 
       // without a question the entry opens the base as it is
-      const plain = await page(GRIDS_V2_BASE);
+      const plain = await page(GRIDS_BASE);
       expect(plain.status).toBe(302);
-      expect(plain.headers.get("location")).toBe(`${GRIDS_V2_BASE}/${base.id}`);
+      expect(plain.headers.get("location")).toBe(`${GRIDS_BASE}/${base.id}`);
     },
     60_000,
   );

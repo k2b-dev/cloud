@@ -701,7 +701,12 @@ export const CalendarWeekView = (props: TimeViewProps) => {
   const [rangeSelection, setRangeSelection] = createSignal<{ first: string; last: string } | null>(null);
 
   return (
-    <div class="k2b-calendar-week" data-view="week" data-dragging={view.dragging() || undefined}>
+    <div
+      class="k2b-calendar-week"
+      data-view="week"
+      data-dragging={view.dragging() || undefined}
+      data-copying={view.copying() ? "" : undefined}
+    >
       <div
         ref={scroller}
         class="k2b-calendar-week__scroll k2b-detail-trail"

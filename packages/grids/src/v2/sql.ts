@@ -595,12 +595,12 @@ const summaryOf = (outcome: SqlOutcome): SqlRunSummary =>
 async function keepRun(baseId: string, owner: string, text: string, outcome: SqlOutcome) {
   await sql`
     WITH kept AS (
-      INSERT INTO grids.v2_sql_runs (base_id, owner, sql, summary)
+      INSERT INTO grids.sql_runs (base_id, owner, sql, summary)
       VALUES (${baseId}::uuid, ${owner}, ${text}, ${JSON.stringify(summaryOf(outcome))}::text::jsonb)
       RETURNING id
     )
-    DELETE FROM grids.v2_sql_runs WHERE id IN (
-      SELECT id FROM grids.v2_sql_runs WHERE base_id = ${baseId}::uuid AND owner = ${owner}
+    DELETE FROM grids.sql_runs WHERE id IN (
+      SELECT id FROM grids.sql_runs WHERE base_id = ${baseId}::uuid AND owner = ${owner}
       ORDER BY id DESC OFFSET ${RUNS_KEPT - 1}
     ) AND id NOT IN (SELECT id FROM kept)`;
 }
@@ -629,7 +629,7 @@ export async function listRuns(baseId: string, caller: BaseCaller, after = 0): P
   const owner = await member(baseId, caller);
   if (!owner.ok) return owner;
   const rows = await sql<{ id: string; sql: string; ran_at: Date; summary: SqlRunSummary; total: number }[]>`
-    SELECT id::text, sql, ran_at, summary, count(*) OVER ()::int AS total FROM grids.v2_sql_runs
+    SELECT id::text, sql, ran_at, summary, count(*) OVER ()::int AS total FROM grids.sql_runs
     WHERE base_id = ${baseId}::uuid AND owner = ${owner.data} ORDER BY id DESC LIMIT ${RUNS_KEPT} OFFSET ${after}`;
   const runs = rows.map((row) => ({ id: row.id, sql: row.sql, at: row.ran_at.toISOString(), summary: row.summary }));
   return ok(pageOf(runs, rows[0]?.total ?? after, after));
@@ -649,7 +649,7 @@ export async function listSaved(baseId: string, caller: BaseCaller, after = 0): 
   const owner = await member(baseId, caller);
   if (!owner.ok) return owner;
   const rows = await sql<(SavedRow & { total: number })[]>`
-    SELECT id::text, name, sql, rows, updated_at, count(*) OVER ()::int AS total FROM grids.v2_sql_saved
+    SELECT id::text, name, sql, rows, updated_at, count(*) OVER ()::int AS total FROM grids.sql_saved
     WHERE base_id = ${baseId}::uuid AND owner = ${owner.data} ORDER BY updated_at DESC, id LIMIT ${SAVED_MAX} OFFSET ${after}`;
   return ok(pageOf(rows.map(savedOf), rows[0]?.total ?? after, after));
 }
@@ -659,7 +659,7 @@ export async function getSaved(baseId: string, id: string, caller: BaseCaller): 
   const owner = await member(baseId, caller);
   if (!owner.ok) return owner;
   const [row] = await sql<SavedRow[]>`
-    SELECT id::text, name, sql, rows, updated_at FROM grids.v2_sql_saved
+    SELECT id::text, name, sql, rows, updated_at FROM grids.sql_saved
     WHERE id = ${id}::uuid AND base_id = ${baseId}::uuid AND owner = ${owner.data}`;
   return row ? ok(savedOf(row)) : fail(err.notFound("Saved query"));
 }
@@ -683,9 +683,9 @@ export async function saveSql(baseId: string, input: SavedInput, caller: BaseCal
     // the key reads the base's id as Postgres writes it, so every spelling of one id takes the same lock
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('grids:v2-sql-saved:' || ${baseId}::uuid::text || ':' || ${owner.data}, 0))`;
     return tx<SavedRow[]>`
-      INSERT INTO grids.v2_sql_saved (base_id, owner, name, sql, rows)
+      INSERT INTO grids.sql_saved (base_id, owner, name, sql, rows)
       SELECT ${baseId}::uuid, ${owner.data}, ${input.name.trim()}, ${input.sql}, ${input.rows ?? null}
-      WHERE (SELECT count(*) FROM grids.v2_sql_saved WHERE base_id = ${baseId}::uuid AND owner = ${owner.data}) < ${SAVED_MAX}
+      WHERE (SELECT count(*) FROM grids.sql_saved WHERE base_id = ${baseId}::uuid AND owner = ${owner.data}) < ${SAVED_MAX}
       RETURNING id::text, name, sql, rows, updated_at`;
   });
   return row
@@ -700,7 +700,7 @@ export async function changeSaved(baseId: string, id: string, input: Partial<Sav
   const issue = savedIssue(input);
   if (issue) return fail(err.badInput(issue));
   const [row] = await sql<SavedRow[]>`
-    UPDATE grids.v2_sql_saved SET
+    UPDATE grids.sql_saved SET
       name = coalesce(${input.name?.trim() ?? null}, name),
       sql = coalesce(${input.sql ?? null}, sql),
       rows = CASE WHEN ${input.rows !== undefined} THEN ${input.rows ?? null}::integer ELSE rows END,
@@ -715,6 +715,6 @@ export async function deleteSaved(baseId: string, id: string, caller: BaseCaller
   const owner = await member(baseId, caller);
   if (!owner.ok) return owner;
   const deleted = await sql`
-    DELETE FROM grids.v2_sql_saved WHERE id = ${id}::uuid AND base_id = ${baseId}::uuid AND owner = ${owner.data} RETURNING id`;
+    DELETE FROM grids.sql_saved WHERE id = ${id}::uuid AND base_id = ${baseId}::uuid AND owner = ${owner.data} RETURNING id`;
   return deleted.length ? ok(undefined) : fail(err.notFound("Saved query"));
 }

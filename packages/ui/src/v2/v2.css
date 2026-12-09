@@ -839,6 +839,13 @@
 .k2-ui .k2-split > .k2-seam:last-child {
   display: none;
 }
+/* no detail is open and its place goes to the column before it (`Workspace detailEmpty widen`): the column takes the free
+   width and keeps its own width (and its grip) for when a detail opens; on the phone the panes stand as always (below) */
+.k2-ui .k2-split[data-widen] > .k2-pane[data-width] {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+}
 .k2-ui .k2-pane > * {
   flex: none;
 }
@@ -1027,9 +1034,10 @@
 .k2-ui .k2-scroll[data-split-only] > .k2-split {
   flex: 1 1 0;
 }
-/* A main column with its context column (`Pane side`): the reach of a grip (its `::after`) stays inside its line, so
-   the split, which scrolls where the context gives way, never grows by it and ends at its content. */
-.k2-ui .k2-split[data-context] > .k2-seam {
+/* A split that wraps where it lacks the room (a main column with its context column, `Pane side`; columns inside a
+   column): the reach of a grip (its `::after`) stays inside its line, so the split, which then scrolls in one piece,
+   never grows by it and ends at its content. */
+.k2-ui .k2-split[data-flows] > .k2-seam {
   overflow-y: clip;
 }
 
@@ -3490,6 +3498,51 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* In a column that took the place of a detail not open (`Workspace detailEmpty widen`) a row of three lines stands on
+   one line of 44 px, like a table: its lead, the title, line 2, line 3, the marks and the time side by side, each part
+   on a column of the same width in every row, so the parts stand under each other. Only where the main column has the
+   room of a table (its container, as the `narrow` width asks it); on the phone and in a narrow column three lines. */
+@container k2-host (width >= 768px) {
+  /* the heights and faces of rows come from these values, also in the rules for lists of people */
+  .k2-ui .k2-split[data-widen] > .k2-pane {
+    --k2-h-row3: 44px;
+    --k2-flush-lead: 24px;
+    --k2-flush-lead-type: 9px;
+    --k2-flush-lead-icon: 14px;
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] {
+    grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px 64px;
+    grid-template-areas: "lead l1 l2 l3 marks time";
+    align-items: center;
+    column-gap: 14px;
+    padding-block: 0;
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-lead {
+    align-self: center;
+    height: auto;
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"][data-end] {
+    grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px 64px auto;
+    grid-template-areas: "lead l1 l2 l3 marks time end";
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l1 {
+    grid-area: l1;
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l2 {
+    grid-area: l2;
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l3 {
+    grid-area: l3;
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-marks {
+    grid-area: marks;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-time {
+    grid-area: time;
+  }
+}
 .k2-ui .k2-row-time,
 .k2-ui .k2-row-end,
 .k2-ui .k2-row-marks {
@@ -4376,7 +4429,11 @@
   padding: 0;
   border: 0;
 }
-.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+/* A windowed table that fills its pane alone scrolls itself, so its column head stays: beside it stand only the
+   pane's head, status and foot slots, its own phone form, a bar that floats over it or hidden words. Beside other
+   content, such as an admin page's sections, it flows with the pane as they do; its own box would get only the
+   height they leave (#6124). behavior/virtual.ts takes the table as its scroller only when this rule grows it. */
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -13762,6 +13819,7 @@
   /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui .k2-split > .k2-pane,
   .k2-ui .k2-split > .k2-pane[data-width],
+  .k2-ui .k2-split[data-widen] > .k2-pane[data-width],
   .k2-ui .k2-split > .k2-seam + .k2-pane[data-width] {
     flex: none;
     width: auto;
