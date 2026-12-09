@@ -102,8 +102,8 @@ const STATIC_BUDGET = 1280 * 1024;
 // capability contracts (#6163): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 22ea77e8e7, the page 1,701,154
 // and the panel 1,696,922 bytes; with the change 1,701,207 and 1,696,975 (+53 each). The budget takes that share.
 // Chat calls capabilities through their light contracts and loads the manifest schemas only with the first catalog
-// (#6163): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 22ea77e8e7, the page 1,701,154 and the panel 1,696,922
-// bytes; with the change 1,684,387 and 1,680,155 (-16,767 each). The budget gives that back.
+// (#6163): measured 09.12.2026 (Bun 1.4.4) on the test VM on main e00b54dd37, the page 1,701,207 and the panel 1,696,975
+// bytes; with the change 1,684,387 and 1,680,155 (-16,820 each). The budget gives that back.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -128,7 +128,7 @@ const V2_STATIC_BUDGET =
   142 +
   56 +
   53 -
-  16_767;
+  16_820;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

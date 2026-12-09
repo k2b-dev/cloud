@@ -13,4 +13,4 @@
 - **Guard:** The browser contracts live in `contracts/capability-calls.ts`, which `contracts/capabilities.ts`
   re-exports. `listCapabilityCatalog` loads `capabilities/catalog-schema.ts`, which exports only the catalog schema,
   alongside its request. `packages/chat/src/frontend/ChatWorkspace.bundle.test.ts` fails when
-  `contracts/capabilities.ts` enters the initial JavaScript of a Chat island, and its budget gives back the 16,767 bytes.
+  `contracts/capabilities.ts` enters the initial JavaScript of a Chat island, and its budget gives back the 16,820 bytes.
