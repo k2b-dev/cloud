@@ -644,13 +644,19 @@ timed entry in the day and week views starts with "Copy" ("Kopie"). The host
 creates the copy. Some Linux desktops use Alt with a drag to move windows; there
 the browser does not see that drag.
 
-With `onEventDrop`, the keyboard also moves a focused timed entry or deadline in
-the day and week views with `dayHours`. Alt with Up or Down moves it by 15
-minutes, and Alt with Left or Right moves it by one day at the same time. The
-entry keeps its length. Each key press calls `onEventDrop` once, as a drag does,
-so the host's confirmation and Undo apply unchanged. A screen reader hears the
-new day and time, the focus stays on the entry when the host shows it there,
-and the grid's help text names the keys. All-day entries move only by pointer.
+The keyboard also changes a focused entry in the day and week views with
+`dayHours`:
+
+- With `onEventDrop`, Alt with Up or Down moves a timed entry or deadline by 15
+  minutes. Alt with Left or Right moves any entry, also an all-day one, by one
+  day at the same time. The entry keeps its length.
+- With `onEventResize`, Alt+Shift with Up or Down moves the end of a timed entry
+  by 15 minutes, within the day's hours and down to 15 minutes.
+
+Each key press calls `onEventDrop` or `onEventResize` once, as a drag does, so
+the host's confirmation and Undo apply unchanged. A screen reader hears the
+result, the focus stays on the entry when the host shows it anew, and the
+entry's `aria-keyshortcuts` and the grid's help text name the keys.
 
 The toolbar is one row: previous and next, the period title,
 `toolbarContent`, and then Today, the view switcher, and `toolbarActions` at

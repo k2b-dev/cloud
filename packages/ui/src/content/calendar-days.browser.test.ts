@@ -59,6 +59,7 @@ window.slots = [];
 window.drops = [];
 window.moves = [];
 window.copies = [];
+window.resizes = [];
 window.checks = [];
 window.visible = [];
 window.hiddenVisible = [];
@@ -114,6 +115,14 @@ window.dispose = render(
               // a host that shows the move at once, as Spaces does
               if (options.showMoves) setItems((current) => current.map((item) => item.id === event.id ? { ...item, start: change.start.toISOString(), end: change.end.toISOString() } : item));
             },
+            ...(options.resizable
+              ? {
+                  onEventResize: (event, change) => {
+                    window.resizes.push([event.id, change.start.toISOString(), change.end.toISOString()]);
+                    setItems((current) => current.map((item) => item.id === event.id ? { ...item, start: change.start.toISOString(), end: change.end.toISOString() } : item));
+                  },
+                }
+              : {}),
             onEventCopy: (event, change) => { window.copies.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); },
           }
         : {}),
@@ -187,6 +196,8 @@ type Options = {
   movable?: boolean;
   /** The host shows a moved entry at its new time at once. */
   showMoves?: boolean;
+  /** The host changes lengths and shows them at once: the calendar gets `onEventResize`. */
+  resizable?: boolean;
 };
 type Fixture = {
   fixtureOptions: Options;
@@ -196,6 +207,7 @@ type Fixture = {
   drops: string[][];
   moves: [string, string, string, boolean][];
   copies: [string, string, string, boolean][];
+  resizes: [string, string, string][];
   checks: [string, boolean][];
   visible: string[];
   hiddenVisible: string[];
@@ -1193,9 +1205,16 @@ describe(`Calendar day and week views in ${browserName}`, () => {
         await heard("Supplier call moved to Friday, October 9, 10:45–11:30");
         await settled(page);
         expect(await focused()).toEqual(["2026-10-09", "call"]);
+        // the calendar takes Alt+Right for itself, so the browser does not go forward in its history
+        await page.evaluate(() =>
+          window.addEventListener("keydown", (event) => {
+            if (event.altKey && event.key === "ArrowRight") (window as unknown as { taken?: boolean }).taken = event.defaultPrevented;
+          }),
+        );
         await page.keyboard.press("Alt+ArrowRight");
         await heard("Supplier call moved to Saturday, October 10, 10:45–11:30");
         await settled(page);
+        expect(await page.evaluate(() => (window as unknown as { taken?: boolean }).taken)).toBe(true);
         expect(await focused()).toEqual(["2026-10-10", "call"]);
         // a deadline moves by a slot too and stays a deadline
         await page.locator('[data-calendar-body="2026-10-09"] [data-calendar-entry="invoices"] .k2b-calendar-event').focus();
@@ -1220,6 +1239,70 @@ describe(`Calendar day and week views in ${browserName}`, () => {
         expect(await still.evaluate(() => (window as unknown as Fixture).moves)).toEqual([]);
       } finally {
         await still.close();
+      }
+    }, 30_000);
+
+  // #923: Alt+Shift with Up or Down moves a timed entry's end through `onEventResize`, by a slot and down to one slot;
+  // an all-day entry moves by days with Alt and Left or Right, and Up and Down leave it.
+  for (const view of ["day", "week"] as const)
+    test(`the ${view} view changes a focused entry's length with Alt+Shift and moves an all-day entry by days`, async () => {
+      const page = await open(desktop, {
+        view,
+        movable: true,
+        showMoves: true,
+        resizable: true,
+        events: [{ id: "rent", title: "Pay rent", start: "2026-10-09", allDay: true, colorHex: "#f59e0b" }],
+      });
+      const heard = (text: string) =>
+        page.waitForFunction(
+          (line) => [...document.querySelectorAll("[aria-live]")].some((region) => region.textContent?.includes(line)),
+          text,
+        );
+      const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.moveEntry);
+      const fixture = () =>
+        page.evaluate(() => {
+          const host = window as unknown as Fixture;
+          return { moves: host.moves, resizes: host.resizes };
+        });
+      try {
+        const call = page.locator('[data-calendar-entry="call"] .k2b-calendar-event');
+        expect(await call.getAttribute("aria-keyshortcuts")).toBe(
+          "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowUp Alt+Shift+ArrowDown",
+        );
+        await call.focus();
+        await page.keyboard.press("Alt+Shift+ArrowDown");
+        await heard("Supplier call now 10:30–11:30 · 1 hr");
+        await settled(page);
+        expect(await focused()).toBe("call");
+        // three slots shorter it is one slot long, and a fourth press changes nothing
+        for (const end of ["11:15", "11:00", "10:45"]) {
+          await page.keyboard.press("Alt+Shift+ArrowUp");
+          await heard(`Supplier call now 10:30–${end}`);
+          await settled(page);
+        }
+        await page.keyboard.press("Alt+Shift+ArrowUp");
+        await settled(page);
+        expect((await fixture()).resizes).toEqual([
+          ["call", "2026-10-09T08:30:00.000Z", "2026-10-09T09:30:00.000Z"],
+          ["call", "2026-10-09T08:30:00.000Z", "2026-10-09T09:15:00.000Z"],
+          ["call", "2026-10-09T08:30:00.000Z", "2026-10-09T09:00:00.000Z"],
+          ["call", "2026-10-09T08:30:00.000Z", "2026-10-09T08:45:00.000Z"],
+        ]);
+        expect(await focused()).toBe("call");
+
+        const rent = page.locator('.k2b-calendar-event[data-move-entry="rent"]').first();
+        expect(await rent.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowLeft Alt+ArrowRight");
+        await rent.focus();
+        await page.keyboard.press("Alt+ArrowUp");
+        await page.keyboard.press("Alt+Shift+ArrowDown");
+        await page.keyboard.press("Alt+ArrowLeft");
+        await heard("Pay rent moved to Thursday, October 8");
+        await settled(page);
+        expect(await focused()).toBe("rent");
+        expect((await fixture()).moves).toEqual([["rent", "2026-10-07T22:00:00.000Z", "2026-10-08T22:00:00.000Z", true]]);
+        expect((await fixture()).resizes).toHaveLength(4);
+      } finally {
+        await page.close();
       }
     }, 30_000);
 
