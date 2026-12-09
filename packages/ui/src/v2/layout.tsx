@@ -842,8 +842,8 @@ export type PaneProps = {
   children?: JSX.Element;
 };
 
-/** A column that scrolls. It has no padding and no gutter, so every band in it reaches both edges. */
-export const Pane = (incoming: PaneProps) => {
+// A column that scrolls (`Pane`, below, with `Pane.Split`).
+const PaneColumn = (incoming: PaneProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   // the width the grip beside it gave it; its default until then
@@ -1137,12 +1137,8 @@ export const Pane = (incoming: PaneProps) => {
   );
 };
 
-/**
- * Panes side by side inside content: a list beside its reader, a main column beside its info column. One hairline
- * between them; where a pane has a `width`, its line carries a grip. A split that is all the column around it holds
- * takes that column's height from 768 px, and each of its panes scrolls on its own, as at the top of the workspace.
- */
-Pane.Split = (props: {
+// Panes side by side inside content (`Pane.Split`, below).
+const PaneSplit = (props: {
   /** Stable cookie key, server-read widths, and the largest retained width. Panes opt in with `persistIndex`. */
   persist?: WidthPersistence;
   /** The panes side by side; a pane that is not there is `undefined`. */
@@ -1383,6 +1379,20 @@ const SplitBody = (props: {
     </>
   );
 };
+
+/**
+ * A column that scrolls. It has no padding and no gutter, so every band in it reaches both edges. One object without
+ * side effects (`Object.assign`, not `Pane.Split = …`), so an island without a `Pane` (a `Workspace` with a `Nav` and a
+ * `Menu`) loads neither the column nor its split (v2-only.bundle.test.ts).
+ */
+export const Pane = /* @__PURE__ */ Object.assign(PaneColumn, {
+  /**
+   * Panes side by side inside content: a list beside its reader, a main column beside its info column. One hairline
+   * between them; where a pane has a `width`, its line carries a grip. A split that is all the column around it holds
+   * takes that column's height from 768 px, and each of its panes scrolls on its own, as at the top of the workspace.
+   */
+  Split: PaneSplit,
+});
 
 // ── Bar ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
