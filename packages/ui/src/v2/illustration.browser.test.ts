@@ -268,7 +268,7 @@ for (const width of [1440, 390])
       `<div class="k2-ui" style="position: fixed; inset: 0; display: flex; flex-direction: column">${floating}</div>`,
       async (page) => {
         const main = page.getByRole("link", { name: "Hochladen", exact: true });
-        await main.waitFor({ state: width < 768 ? "hidden" : "visible" });
+        await main.waitFor({ state: width < 1024 ? "hidden" : "visible" });
         // a way out of its own stays at every width
         await page.getByRole("link", { name: "Ordner anlegen", exact: true }).waitFor({ state: "visible" });
       },

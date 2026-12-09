@@ -132,7 +132,7 @@ for (const width of [1440, 390])
   test(`${width} px: a short status stands beside the buttons (on the sheet above them), a long one on a line of its own above them`, async () => {
     await withPage(width, 800, async (page) => {
       const short = await read(page);
-      const sheet = width < 768;
+      const sheet = width < 1024;
       expect(short).toMatchObject({ text: "Restbetrag 0,00 €", start: 0, beside: !sheet, above: sheet, buttonsEnd: 0, lines: 1 });
       if (sheet) expect(short.foot).toBeGreaterThan(short.head);
       else expect(short.foot).toBe(short.head);
@@ -140,14 +140,14 @@ for (const width of [1440, 390])
       expect(wrapped).toMatchObject({ text: long, start: 0, beside: false, above: true, buttonsEnd: 0, whole: true, footShown: true });
       // as wide as the foot's text: it ends where the buttons end, or wraps before
       expect(wrapped.statusEnd).toBeGreaterThanOrEqual(0);
-      expect(wrapped.statusEnd).toBeLessThanOrEqual(width < 768 ? 40 : 0);
+      expect(wrapped.statusEnd).toBeLessThanOrEqual(width < 1024 ? 40 : 0);
       expect(wrapped.foot).toBeGreaterThan(wrapped.head);
       // the dialog keeps its top and is not centred again: the content and the amount stay where they were
       expect(wrapped.dialog).toEqual(short.dialog);
       expect(wrapped.content).toBe(short.content);
       expect(wrapped.field).toBe(short.field);
       const grown = wrapped.foot - short.foot;
-      if (width >= 768) {
+      if (width >= 1024) {
         // the dialog grows down by the status's lines, the content keeps its height and does not scroll
         expect(wrapped.height).toBe(short.height + grown);
         expect(wrapped.more).toBeNull();

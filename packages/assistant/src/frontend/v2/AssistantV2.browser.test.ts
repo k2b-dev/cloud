@@ -2391,7 +2391,7 @@ describe("Assistant on v2", () => {
         expect(await bar.getByRole("button", { name: "Mit der aktiven Version vergleichen" }).getAttribute("aria-pressed")).toBe("false");
         // Before the file the folder `cld code pull` writes this Code into, and on a computer the files as a ZIP.
         const zip = bar.getByRole("button", { name: "Als ZIP" });
-        if (view.width >= 768) {
+        if (view.width >= 1024) {
           expect(await bar.locator(".cp-path").textContent()).toBe("me/c_3mfa / code.ts");
           await zip.waitFor({ state: "visible" });
         } else await zip.waitFor({ state: "hidden" });
@@ -2449,7 +2449,7 @@ describe("Assistant on v2", () => {
           "none",
         ]);
         await shoot(page, `${view.name}-code-files`);
-        if (view.width >= 768) {
+        if (view.width >= 1024) {
           // The chosen version's files as one archive, read from Core in the page's bounded chunks.
           const [download] = await Promise.all([page.waitForEvent("download"), zip.click()]);
           expect(download.suggestedFilename()).toBe("c_3mfa-v3.zip");

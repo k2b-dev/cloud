@@ -136,11 +136,11 @@
   align-items: center;
   flex: none;
 }
-/* "Neu": on the phone, where the Workspace's floating "Neu" shows (under 48rem), that one takes its place */
+/* "Neu": on the phone, where the Workspace's floating "Neu" shows (under 64rem), that one takes its place */
 .bh-new {
   display: contents;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .bh-new {
     display: none;
   }

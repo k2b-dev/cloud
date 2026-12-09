@@ -264,7 +264,7 @@ describe("@k2b/ui dialogs keep their header and actions in view while the body s
             border: style.borderTopStyle,
           };
         });
-        if (options.viewport.width < 768) expect(frame).toEqual({ edgeToEdge: true, radius: "0px", border: "none" });
+        if (options.viewport.width < 1024) expect(frame).toEqual({ edgeToEdge: true, radius: "0px", border: "none" });
         else expect(frame).toEqual({ edgeToEdge: false, radius: "14px", border: "solid" });
       } finally {
         await page.close();

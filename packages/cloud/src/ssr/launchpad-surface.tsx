@@ -3,9 +3,9 @@ import { type AppLaunchpadContext, AppLaunchpadPanel } from "./AppLaunchpadPanel
 import { openCloudMobileMenu } from "./MobileNavigation";
 
 export function openLaunchpadSurface(context: AppLaunchpadContext) {
-  // The sheet belongs to the title row, which shows below `md` (48rem), as the rail does from there; with a larger
-  // default font size that switch moves above 768 px.
-  if (!window.matchMedia("(min-width: 48rem)").matches) {
+  // The sheet belongs to the title row, which shows below `lg` (64rem), as the rail does from there; with a larger
+  // default font size that switch moves above 1024 px.
+  if (!window.matchMedia("(min-width: 64rem)").matches) {
     void openCloudMobileMenu(context);
     return;
   }

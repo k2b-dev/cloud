@@ -323,6 +323,8 @@ const reviewBuilder =
     buildMailReview(message, locale, slots, options);
 export const mailActionReviews = {
   "draft.create": reviewBuilder<"draft">("draft.create"),
+  // The messageDrafts role creates through draft.create and shows the same review.
+  "message-draft.create": reviewBuilder<"draft">("draft.create"),
   "draft.patch": reviewBuilder<"draft">("draft.patch"),
   "draft.update": reviewBuilder<"draft">("draft.update"),
   "draft.intent": reviewBuilder<"draft">("draft.intent"),

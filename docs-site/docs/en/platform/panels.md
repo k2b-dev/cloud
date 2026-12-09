@@ -245,8 +245,7 @@ panel.
 | Viewport width | Panel form | Effect on the app |
 | --- | --- | --- |
 | From 1024 px | Right column | Narrows the app area and its workspace host |
-| 768–1023 px | Non-modal right drawer | Overlays the app without changing its width |
-| Below 768 px | Bottom sheet | Overlays the app; the grabber toggles full height |
+| Below 1024 px | Bottom sheet | Overlays the app; the grabber toggles full height |
 
 With the panel column open, the app area beside it is the app's
 `k2b-app-area` host from the server frame. Application chrome tied to the
@@ -265,7 +264,7 @@ Dragging below a raw 16 rem width shows **Release to close the panel**, while
 the visible width stays at least 20 rem. Release closes it and keeps the width committed before
 that drag. Moving back above the threshold cancels the close intent.
 
-From 768 px, `cloud_panel` remembers only open state, provider ID, and optional
+From 1024 px, `cloud_panel` remembers only open state, provider ID, and optional
 width in rem for one year (`Path=/`, `SameSite=Lax`, `Secure` on HTTPS).
 It stores no URL, search, or page context. The server reads it to draw the open
 slot and app width in the first frame; starting the runtime must not shift the
@@ -276,7 +275,7 @@ Focus pages (`Layout focusMode`, such as pop-out editors) start with the panel
 closed and never write the cookie, so a pop-out window does not change the
 panel of the main window. Ctrl+J or Cmd+J opens the panel there.
 
-The phone sheet has a separate, transient flag. Below 768 px the controller
+The phone sheet has a separate, transient flag. Below 1024 px the controller
 never writes the panel cookie. A new document always starts with it closed.
 Back and Forward between app pages, a restored page, and an in-page navigation
 of the app that adds a history entry close the sheet; the last needs a browser

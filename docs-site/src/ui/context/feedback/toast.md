@@ -307,10 +307,10 @@ The toast rail uses the browser top layer when available so feedback remains vis
 
 The rail sits in the bottom-right corner; its toasts are 23.5rem wide, 1rem
 from the edges, the stack in front at the bottom. Below a viewport width of
-48rem or a viewport height of 30rem, as on a phone in portrait or landscape,
+64rem or a viewport height of 30rem, as on a phone in portrait or landscape,
 it moves to the top edge with the front toast on top, because there the bottom
 edge holds dialog footers, bottom sheets, and primary actions that a toast must
-not cover. Below 48rem it also spans the width with a 0.75rem edge, room for
+not cover. Below 64rem it also spans the width with a 0.75rem edge, room for
 the close button over the corner. The rail clips nothing: its height is what
 the stack covers, and the shadows and close buttons reach past it.
 

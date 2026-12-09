@@ -516,7 +516,7 @@ describe("MinimalLayout reception", () => {
         expect(Math.abs(found.columnMiddle - found.mainMiddle)).toBeLessThanOrEqual(1);
         expect(Math.abs(found.identityMiddle - found.plateMiddle)).toBeLessThanOrEqual(1);
         expect(found.text).toBe("center");
-        expect(found.gap).toBe(width < 768 ? 28 : 40);
+        expect(found.gap).toBe(width < 1024 ? 28 : 40);
         if (shots) {
           await tab.screenshot({ path: join(shots, `reception-share-middle-light-${width}.png`) });
           await tab.evaluate(() => (document.documentElement.className = "dark"));
@@ -531,7 +531,7 @@ describe("MinimalLayout reception", () => {
   for (const width of [390, 1440])
     for (const dark of [false, true])
       test(`${width}, ${dark ? "dark" : "light"}: fonts and real preference islands keep the server's plate and column geometry`, async () => {
-        const tab = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
+        const tab = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 } });
         const origin = "https://reception.example.test";
         const errors = pageErrors(tab);
         try {
@@ -646,7 +646,7 @@ describe("MinimalLayout reception", () => {
           return {
             labelHeights: [...row.querySelectorAll(".k2-field-label")].map((label) => label.getBoundingClientRect().height),
             padding: getComputedStyle(row).padding,
-            gap: window.innerWidth < 768 ? fields[1]!.top - fields[0]!.bottom : fields[1]!.left - fields[0]!.right,
+            gap: window.innerWidth < 1024 ? fields[1]!.top - fields[0]!.bottom : fields[1]!.left - fields[0]!.right,
             left: fields[0]!.left - row.getBoundingClientRect().left,
             right: row.getBoundingClientRect().right - fields[1]!.right,
             labelGap:
@@ -658,13 +658,13 @@ describe("MinimalLayout reception", () => {
         expect(geometry).toEqual({
           labelHeights: [16, 16],
           padding: "0px",
-          gap: width < 768 ? 20 : 16,
+          gap: width < 1024 ? 20 : 16,
           left: 0,
           right: 0,
           labelGap: 4,
-          button: width < 768 ? 44 : 36,
+          button: width < 1024 ? 44 : 36,
         });
-        if (width >= 768) {
+        if (width >= 1024) {
           await tab
             .locator("main .k2-field-name")
             .first()

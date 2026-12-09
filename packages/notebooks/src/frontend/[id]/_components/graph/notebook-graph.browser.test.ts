@@ -185,7 +185,7 @@ for (const viewport of [
       const pane = page.locator('[data-k2-part="Pane"]').first();
       const before = (await pane.boundingBox())!;
       expect(Math.abs(box.x + box.width / 2 - (before.x + before.width / 2))).toBeLessThanOrEqual(2);
-      if (viewport.width < 768) return;
+      if (viewport.width < 1024) return;
       // a wider sidebar (what its grip sets) moves the pane without resizing the window, and the notice follows it
       await page.evaluate(() => {
         const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
@@ -692,7 +692,7 @@ test(`${browserName}: the server render and mounted defaults share controls and 
         expect(initial.clientFrame.boxes).toEqual(initial.serverFrame.boxes);
         // k2b-ui gap: #4389 (Z2) – the device default's tab (and Umgebung's depth) show once the browser knows the width
         const mounted = await frame(page);
-        expect(mounted.checked?.trim()).toBe(query ? undefined : viewport.width < 768 ? "Neighborhood" : "Network");
+        expect(mounted.checked?.trim()).toBe(query ? undefined : viewport.width < 1024 ? "Neighborhood" : "Network");
       } finally {
         await close(page);
       }
@@ -728,11 +728,11 @@ for (const viewport of [
       const incoming = ["start", "einp"];
       for (const key of outgoing) {
         const at = await nodeCenter(page, HANDBOOK_IDS[key]!);
-        expect(viewport.width < 768 ? at.y - centre.y : at.x - centre.x).toBeGreaterThan(0);
+        expect(viewport.width < 1024 ? at.y - centre.y : at.x - centre.x).toBeGreaterThan(0);
       }
       for (const key of incoming) {
         const at = await nodeCenter(page, HANDBOOK_IDS[key]!);
-        expect(viewport.width < 768 ? at.y - centre.y : at.x - centre.x).toBeLessThan(0);
+        expect(viewport.width < 1024 ? at.y - centre.y : at.x - centre.x).toBeLessThan(0);
       }
       expect(await page.locator('[data-node][tabindex="0"]').count()).toBe(1);
       expect(await page.locator("[data-node][data-current]").count()).toBe(1);
@@ -866,7 +866,7 @@ for (const viewport of [
   test(`${browserName}: device default and an explicit Network tab at ${viewport.width}`, async () => {
     const page = await open(graphPath("hand01"), viewport);
     try {
-      const expected = viewport.width < 768 ? "neighborhood" : "network";
+      const expected = viewport.width < 1024 ? "neighborhood" : "network";
       expect(await page.locator(".notebook-graph__svg").getAttribute("data-display")).toBe(expected);
       // the displays are the head's tabs
       const tabs = filters(page).locator('[data-k2-part="Tabs"][aria-label="Display"]');
@@ -1712,9 +1712,10 @@ test(`${browserName}: a list sorted by Changed shows when each note changed on a
 
 for (const display of ["network", "neighborhood", "timeline"]) {
   test(`${browserName}: a narrow desktop keeps every ${display} control inside the head row`, async () => {
-    const page = await open(graphPath("hand01", `&display=${display}`), { width: 1024, height: 800 });
+    // the desktop starts at 1024 px: the window narrows to it from a little wider
+    const page = await open(graphPath("hand01", `&display=${display}`), { width: 1152, height: 800 });
     try {
-      for (const width of [1024, 900]) {
+      for (const width of [1152, 1024]) {
         await page.setViewportSize({ width, height: 800 });
         await settled(page);
         const overflow = await page.evaluate(() =>

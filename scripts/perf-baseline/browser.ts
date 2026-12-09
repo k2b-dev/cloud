@@ -593,7 +593,7 @@ export function installPwaProbe() {
 
 type PwaOptions = { runs: number; deviceName: string; remote: boolean; results: PwaProfileResult[] };
 type PwaCapture = { documents: PwaDocument[]; statuses: Map<string, number>; errors: string[] };
-// The tab bar on a phone, the sidebar from 48rem: the shell renders both, and only the shown one is tapped.
+// The tab bar on a phone, the sidebar from 64rem: the shell renders both, and only the shown one is tapped.
 export const browserFailure = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).replace(/\nCall log:[\s\S]*$/, "").trim();
 

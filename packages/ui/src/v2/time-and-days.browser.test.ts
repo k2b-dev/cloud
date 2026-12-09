@@ -74,7 +74,7 @@ for (const width of [1440, 390])
             await page.locator('[data-k2-part="TimeInput"]').nth(2).boundingBox(),
             await page.getByRole("textbox", { name: "Titel", exact: true }).locator("..").boundingBox(),
           ];
-          expect(timeBox?.height).toBe(width < 768 ? 44 : 36);
+          expect(timeBox?.height).toBe(width < 1024 ? 44 : 36);
           expect(timeBox?.height).toBe(inputBox?.height);
           // on the phone a row of fields stacks, so the two stand on one line only on the desktop
           if (width > 390) expect(timeBox?.y).toBe(inputBox?.y);
@@ -200,8 +200,8 @@ test("a moment is a day and a time side by side under one label, also on the pho
         // side by side: one line, the day wider than the time, both as high as a field
         const [dayBox, clockBox] = [await day.locator("..").boundingBox(), await clock.locator("..").boundingBox()];
         expect(dayBox?.y).toBe(clockBox?.y);
-        expect(dayBox?.height).toBe(width < 768 ? 44 : 36);
-        expect(clockBox?.height).toBe(width < 768 ? 44 : 36);
+        expect(dayBox?.height).toBe(width < 1024 ? 44 : 36);
+        expect(clockBox?.height).toBe(width < 1024 ? 44 : 36);
         expect((dayBox?.width ?? 0) > (clockBox?.width ?? 0)).toBe(true);
         expect(await page.locator('input[type="hidden"][name="from"]').inputValue()).toBe("2026-12-01T09:30");
 

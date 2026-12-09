@@ -21,7 +21,7 @@ export type PwaLayoutProps = {
   c: LayoutContext & { header(name: string, value: string): void };
   /** Header heading and document title. */
   title: string;
-  /** The heading beside the sidebar from 48rem, which already names the installation; `title` by default. */
+  /** The heading beside the sidebar from 64rem, which already names the installation; `title` by default. */
   sidebarTitle?: string;
   /**
    * Up-navigation inside the part, for example from a detail back to its list. `withSidebar: false` hides it beside
@@ -36,7 +36,7 @@ export type PwaLayoutProps = {
    */
   bare?: boolean;
   /**
-   * The page opens as a screen of its own below 48rem, such as one chat with its composer at the bottom edge: the tab
+   * The page opens as a screen of its own below 64rem, such as one chat with its composer at the bottom edge: the tab
    * bar steps aside. A part that changes this in place calls `MobileShell.setScreen` from `@k2b/ui`.
    */
   screen?: boolean;
@@ -45,7 +45,7 @@ export type PwaLayoutProps = {
 
 /**
  * The frame of every page in the installable mobile app (preview): the app's document head, a phone shell with a
- * tab bar of Start and the first parts, from 48rem a sidebar with Start, every part and Settings instead, and the
+ * tab bar of Start and the first parts, from 64rem a sidebar with Start, every part and Settings instead, and the
  * browser runtime (service worker, offline notice, session keepalive). Pages render it below `/pwa/` with
  * `ssr.pwaAccess`.
  */

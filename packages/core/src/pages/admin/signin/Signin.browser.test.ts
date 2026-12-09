@@ -205,7 +205,7 @@ test("a held Linux filter keeps status, table and pager geometry until it fails"
   for (const width of [1440, 390]) {
     await goto("/admin/signin/linux?state=pages", width);
     const status = page.locator('[data-k2-part="StatusRow"]');
-    const table = page.locator(width < 768 ? ".k2-table-phone" : '[data-k2-part="Table"]');
+    const table = page.locator(width < 1024 ? ".k2-table-phone" : '[data-k2-part="Table"]');
     const next = page.locator('[data-k2-part="Button"]').filter({ hasText: /^Next page$/ });
     const bar = page.locator('[data-k2-part="Bar"]').filter({ has: next });
     const regions = [status, table, bar];

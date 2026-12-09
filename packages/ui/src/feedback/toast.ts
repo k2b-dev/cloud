@@ -104,7 +104,7 @@ const isShortLabel = (text: string): boolean =>
 /** Toasts in the stack at every width; older ones leave by the eviction rule below. */
 const MAX_VISIBLE_TOASTS = 3;
 /** The same media query that moves the rail to the top edge in the stylesheet. */
-const NARROW_RAIL_QUERY = "(max-width: 47.999rem), (max-height: 29.999rem)";
+const NARROW_RAIL_QUERY = "(max-width: 63.999rem), (max-height: 29.999rem)";
 /** A leaving toast fades in this time, then leaves the document. */
 const ANIMATION_MS = 200;
 /** Folded, each older toast shows this much of its edge behind the newer one and is this much smaller. */

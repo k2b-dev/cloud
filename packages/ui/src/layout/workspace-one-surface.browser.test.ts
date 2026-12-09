@@ -25,7 +25,7 @@ afterAll(async () => {
   await browser?.close();
 });
 const load = async (width: number, options: FixtureOptions = {}, hasTouch = false, dark = false) => {
-  const page = await browser.newPage({ viewport: { width, height: width === 834 ? 1000 : 900 }, hasTouch, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch, reducedMotion: "reduce" });
   try {
     // No extra named host: html supplies the viewport's app area.
     await page.setContent(`<!doctype html><html><head><style>${css}</style></head>
@@ -220,8 +220,8 @@ test("1194: Main's 760px minimum parks lg Detail; Details opens at the card edge
   }
 });
 
-test("834 with a mouse: md Detail waits and Details opens a drawer", async () => {
-  const page = await load(834);
+test("1024 with a mouse: md Detail waits and Details opens a drawer", async () => {
+  const page = await load(1024);
   try {
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(false);
     await waiting(page);
@@ -411,8 +411,8 @@ for (const interaction of ["pointer", "keyboard", "load"]) {
   });
 }
 
-test("834 with touch: swiping an open waiting drawer parks it without closing the app detail", async () => {
-  const page = await load(834, {}, true);
+test("1024 with touch: swiping an open waiting drawer parks it without closing the app detail", async () => {
+  const page = await load(1024, {}, true);
   try {
     await waiting(page);
     await toggle(page).click();

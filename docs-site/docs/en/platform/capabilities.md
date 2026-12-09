@@ -546,6 +546,12 @@ traffic summaries, paged failed requests, and offline listing removal. Use the
 shared schemas and authority rules in
 [App status providers](/en/docs/platform/app-status).
 
+### Message draft providers
+
+The `messageDrafts: { senders, create }` role lets other applications draft a
+message for people without naming the provider. Use the shared schemas and
+discovery in [Draft messages for people](/en/docs/platform/message-drafts).
+
 ### Shared resource types and discussions
 
 A Type may declare a local `container` Type and an optional

@@ -18,7 +18,7 @@ afterAll(async () => {
 });
 
 const open = async (query: string, width = 390, height = 844): Promise<Page> => {
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 768, locale: "de-DE" });
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: width < 1024, locale: "de-DE" });
   const page = await context.newPage();
   await page.addInitScript(pinAssistantPwaClock, Date.parse("2026-11-04T09:41:00.000Z"));
   await page.goto(`${harness.url}?${query}`);
