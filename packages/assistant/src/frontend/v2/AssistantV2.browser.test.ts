@@ -2438,6 +2438,7 @@ describe("Assistant on v2", () => {
         expect(await pane.getByRole("link", { name: /Version 96\b/ }).count()).toBe(1);
         await shoot(page, `${view.name}-code-versions-older-failed`);
         await retry.click();
+        await settled(page);
         // scrolling on loads Core's pages of 20 until version 1, each page once after the failed one
         for (let step = 0; step < 30 && (await pane.getByRole("link", { name: /Version 1\b/ }).count()) === 0; step++) {
           await toEnd();
