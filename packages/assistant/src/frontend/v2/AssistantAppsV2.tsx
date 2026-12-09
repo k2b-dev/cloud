@@ -426,8 +426,14 @@ function CodeRowsLoading() {
               </span>
               <div class="cp-lt">
                 <Loading.Text width={140} said={index === 0} />
-                <div class="cp-l2">
+                <div class="cp-l2 cp-desk">
                   <Loading.Text width={90} />
+                </div>
+                {/* the phone's line says the state, its dot's place kept */}
+                <div class="cp-l2 cp-ph">
+                  <span class="cp-state">
+                    <Loading.Text width={90} />
+                  </span>
                 </div>
               </div>
             </div>

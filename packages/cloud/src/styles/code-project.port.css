@@ -1939,6 +1939,9 @@ a.cp-rrow:hover {
   height: 24px;
   margin-top: -2px;
 }
+.cp-clist .cp-loading .cp-state::before {
+  visibility: hidden;
+}
 .cp-lt {
   min-width: 0;
 }
