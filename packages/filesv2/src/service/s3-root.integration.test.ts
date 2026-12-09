@@ -342,6 +342,47 @@ suite("Files S3 root against Postgres and S3", () => {
     expect((await root.list("")).items).toEqual([]);
   });
 
+  test("a folder removed while a folder deep below it is created takes that folder along", async () => {
+    await root.mkdir("deep");
+    await root.mkdir("deep/a");
+    await root.mkdir("deep/a/b");
+    const until = async (probe: () => Promise<boolean>) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        if (await probe()) return;
+        await Bun.sleep(25);
+      }
+      throw new Error("The expected lock wait did not happen.");
+    };
+    const waitingOn = async (pid: number) =>
+      (await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`).map((row) => row.pid);
+    let create: Promise<unknown> | undefined;
+    let remove: Promise<unknown> | undefined;
+    // A second connection inserts the same name and keeps it open: the mkdir has locked its folders and waits at its insert.
+    await sql
+      .begin(async (tx) => {
+        const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        await tx`INSERT INTO filesv2.s3_entries (root, path, parent, directory) VALUES (${root.name}, 'deep/a/b/c', 'deep/a/b', true)`;
+        create = root.mkdir("deep/a/b/c");
+        let writer = 0;
+        await until(async () => {
+          writer = (await waitingOn(holder!.pid))[0] ?? 0;
+          return writer !== 0;
+        });
+        remove = root.remove("deep", true);
+        await until(async () => (await waitingOn(writer)).length > 0);
+        throw new Error("release");
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error && error.message === "release")) throw error;
+      });
+    await Promise.all([create, remove]);
+    const orphans = await sql<{ path: string }[]>`
+      SELECT e.path FROM filesv2.s3_entries e WHERE e.root = ${root.name} AND e.parent <> ''
+        AND NOT EXISTS (SELECT 1 FROM filesv2.s3_entries p WHERE p.root = e.root AND p.path = e.parent)`;
+    expect(orphans).toEqual([]);
+    expect((await root.list("")).items).toEqual([]);
+  });
+
   test("a failed delete stays queued with its error and a later retry", async () => {
     await sql`INSERT INTO filesv2.s3_object_deletions (object_key, due_at) VALUES ('objects/unreachable', now() - interval '1 second')`;
     const result = await sweepObjectDeletions(
