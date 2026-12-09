@@ -1916,7 +1916,7 @@ a.cp-rrow:hover {
 }
 /* rows after the list's own body (Code on its way, a note) keep the line under its last row */
 .cp-clist tbody:has(+ tbody > tr) > tr:last-child td {
-  border-bottom-width: 1px;
+  border-bottom: 1px solid var(--k2-line-subtle);
 }
 /* the section line above a group: the list marks the row before it */
 .cp-clist tr[data-end] td {
