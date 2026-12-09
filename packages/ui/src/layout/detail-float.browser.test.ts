@@ -738,8 +738,8 @@ describe("floating workspace detail", () => {
         await openRow(page);
         const shape = await geometry(page);
         expectInset(shape);
-        // From 1024 px the navigation sidebar stands beside Main as well, so Main ends one gap before the column.
-        expect(shape.main.right).toBeCloseTo(shape.detail.left - 8, 1);
+        // From 1024 px the navigation sidebar stands beside Main as well, so Main ends where the column begins.
+        expect(shape.main.right).toBeCloseTo(shape.detail.left, 1);
         expect(await page.locator("[data-app-workspace-detail-toggle]").isVisible()).toBe(false);
         expect(await page.locator(".k2b-app-workspace__detail").getAttribute("data-workspace-detail-drawer")).toBeNull();
       } finally {
