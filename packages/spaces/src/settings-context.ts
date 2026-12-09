@@ -4,12 +4,16 @@ import { AccessEntrySchema, SpaceDetailSchema, SpaceWormholeDestinationSchema, S
 
 export const SpaceViewSchema = z.enum(["list", "table", "kanban", "calendar"]);
 export type ViewType = z.infer<typeof SpaceViewSchema>;
+export const SpaceCalendarViewSchema = z.enum(["day", "week", "month", "year"]);
 
 /** Kanban columns one person folded away, by board column key; a bounded per-browser preference. */
 export const MAX_FOLDED_KANBAN_COLUMNS = 50;
 
 export const SpaceUserSettingsSchema = z.object({
+  /** The view the Space opens in: the one it was left in, or the one the settings chose since (#1177). */
   view: SpaceViewSchema,
+  /** The calendar's day, week, month or year the Space was left in; without it the calendar opens at the month. */
+  calendarView: SpaceCalendarViewSchema.optional(),
   hideSettings: z.boolean(),
   foldedColumns: z.array(z.string().max(64)).max(MAX_FOLDED_KANBAN_COLUMNS).optional(),
 });

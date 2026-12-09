@@ -62,8 +62,9 @@ const screen = (): JSX.Element => {
         view={view}
         store={{ configured: true, url: "http://clickhouse:8123", user: "pulse", passwordSet: true }}
         policy={fixturePolicy}
-        bases={fixtureAdminBases}
-        targets={fixtureTargets}
+        // `paged`: the first page only, with more to come at the list's end
+        bases={variant === "paged" ? { ...fixtureAdminBases, nextOffset: fixtureAdminBases.items.length } : fixtureAdminBases}
+        targets={variant === "paged" ? { ...fixtureTargets, nextOffset: fixtureTargets.items.length } : fixtureTargets}
       />
     );
   }
