@@ -43,11 +43,10 @@ const budgets = [
   // Measured 2026-12-09 on the test VM after a toast's Undo answers Ctrl+Z (#921; one keydown listener per toast
   // region that clicks the first `[data-undo]` button, and the `undo` mark on the toast's action): 3,440,840 B (main
   // d68e79f3b1 before it: 3,440,163 B, +677 B); 824 B headroom; the coordinator's decision on #6130.
-  // Measured 2026-12-09 on the test VM after a Project's chats and the Code list draw only the rows in view (#5064):
-  // 3,452,404 B (main 47f72bf538 before it: 3,440,163 B; with #6130's +677 B, +11,564 B: `VirtualList` with its paging
-  // end, the list's first in the island; Code's `VirtualTableBody` was in it already). Both render on the server, so a
-  // lazy part would lose their first picture (#4419). 12,812 B (0.37 %) headroom.
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3384 },
+  // Measured 2026-12-09 on the test VM after the capability contracts split into calls and manifests (#6163; Chat loads
+  // the manifest schemas only with the first catalog, the Assistant still loads both at once): 3,441,750 B (main
+  // e00b54dd37 before it: 3,441,354 B, +396 B); one more KiB, 938 B headroom.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3362 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

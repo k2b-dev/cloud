@@ -704,6 +704,29 @@
   border-radius: 0 var(--k2-r-overlay) var(--k2-r-overlay) 0;
   box-shadow: var(--k2-float-large);
 }
+/* A context column that gives way (`Button opensSide`): its button shows only while its split stacks it (the split's
+   own rule from 768 px, in layout.tsx; the phone stacks every split), and the column and its line give way then. The
+   button opens the column as a drawer from the end of the window (attach-live.tsx), as wide as the column. */
+.k2-ui .k2-btn[data-opens-side] {
+  display: none;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-split {
+    --k2-stacked: 1;
+  }
+  .k2-ui .k2-split .k2-btn[data-opens-side] {
+    display: inline-flex;
+  }
+  .k2-ui .k2-split:has(.k2-btn[data-opens-side]) > .k2-seam,
+  .k2-ui .k2-split:has(.k2-btn[data-opens-side]) > .k2-pane[data-side] {
+    display: none;
+  }
+}
+.k2-ui .k2-drawer[data-k2-side]:not([data-presentation="sheet"]) {
+  inset: 0 0 0 auto;
+  width: var(--k2-drawer-w, 400px);
+  border-radius: var(--k2-r-overlay) 0 0 var(--k2-r-overlay);
+}
 
 /* The seam is the one line between two columns and the home of its grip (K13). A grip is a small round pill,
    11 x 20 (odd, so its centre is the centre of the 1 px line), with 2 x 3 dots; it is something you press, so it is
@@ -1300,6 +1323,13 @@
 .k2-ui .k2-bar[data-status-row] {
   height: var(--k2-h-status);
 }
+/* with chips, the height is a least height: in a narrow row the chips that do not fit beside the lead take a line of
+   their own (see the lead below 600 px), and the row grows by it; one line stands as before. The chips weigh nothing
+   (`:where`): a place that gives the row a height of its own, such as the band beside tabs, still outweighs this. */
+.k2-ui .k2-bar[data-status-row]:where(:has(> .k2-bar-start > .k2-status-marks)) {
+  height: auto;
+  min-height: var(--k2-h-status);
+}
 /* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
    the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only that bar
    joins the table: a preceding FilterBar keeps its own line and wrapping height. */
@@ -1372,6 +1402,10 @@
   height: calc(var(--k2-h-status) - 8px);
   padding-bottom: 8px;
 }
+.k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-bar[data-status-row]:where(:has(> .k2-bar-start > .k2-status-marks)) {
+  height: auto;
+  min-height: calc(var(--k2-h-status) - 8px);
+}
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-fbar {
   padding-top: 0;
 }
@@ -1392,6 +1426,10 @@
   margin-inline-end: 0;
   height: auto;
   padding-block: 6px;
+}
+/* in the head's one row a status row has no row of its own to grow by: its chips give way, also below 600 px */
+.k2-ui [data-slot="head"]:is([data-block="row"], [data-block="line"]) > .k2-bar > [data-slot="status"] > .k2-bar[data-status-row] {
+  container-name: k2-status;
 }
 /* In one row the toolbar shares the room with the head's end: the fold measures it whole, as it does the start, so the
    end's buttons fold before the toolbar gives way (`bar-fold.ts`). */
@@ -1417,6 +1455,9 @@
     padding-block: 6px;
     height: auto;
   }
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar[data-status-row] {
+    container-name: k2-status;
+  }
   .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring]:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     width: max-content;
   }
@@ -1424,6 +1465,8 @@
   .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))):has(> .k2-bar-start > .k2-tabs-nav, > .k2-bar-start > .k2-inline > .k2-tabs-nav) > [data-slot="status"] > .k2-bar {
     align-self: end;
     height: 40px;
+    /* not the least height of a status row with chips: the band is the row's height */
+    min-height: 0;
     padding-block: 0;
   }
   /* its words on the tabs' baseline, as the end's (the strut, above): a lead of 18 px (also as a link) and a selection's
@@ -4373,15 +4416,25 @@
 .k2-ui .k2-virtual-end {
   flex: none;
 }
+/* In a table a person's face stands in its cell at its own 20 px, the name 8 px after it: a loading row at the table's
+   end (`loadingShape`) takes that place, not the 32 px lead of a list's row. */
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row[data-avatar] {
+  column-gap: 8px;
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row[data-avatar] > .k2-row-lead {
+  width: auto;
+}
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: first baseline;
   align-content: center;
   gap: 8px;
-  height: var(--k2-h-status);
+  /* one line beside Retry keeps the status height; words that wrap in a narrow pane grow it, and the end with it (its
+     `min-height`), so the whole message stays in view at the end of the scroll (#6131) */
+  min-height: var(--k2-h-status);
   max-width: none;
-  padding: 0 var(--k2-edge);
+  padding: 8px var(--k2-edge);
   border-bottom: var(--k2-hairline-subtle);
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign {
@@ -4411,6 +4464,18 @@
     content: "";
     position: absolute;
     inset: calc((var(--k2-h-control-small) - 44px) / 2);
+  }
+}
+/* In a pane under 360 px (a version history beside its document) Retry would leave the words less than two lines'
+   width: it stands under them, so the failure stays no taller than the three loading rows it replaces (#6131). The
+   same list as above, so these rules weigh as much and come after. */
+@container k2-pane (width < 360px) {
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
+    grid-column: 2;
+    justify-self: start;
   }
 }
 .k2-ui .k2-virtual-end .k2-row {
@@ -4781,7 +4846,10 @@
 .k2-ui .k2-table[data-grid] tr:last-child td {
   border-bottom: var(--k2-table-end, var(--k2-hairline));
 }
-.k2-ui .k2-table[data-grid] :is(th, td)[data-sticky] {
+/* two selectors, not `:is(th, td)`: a build for older browsers adds `:-webkit-any(th, td)`, which weighs a class in
+   Chromium and so outranks `th[data-sticky]` below: the head's sticky cell then fell under the rows' sticky cells */
+.k2-ui .k2-table[data-grid] th[data-sticky],
+.k2-ui .k2-table[data-grid] td[data-sticky] {
   position: sticky;
   left: var(--k2-sticky-left, 0px);
   z-index: 1;
@@ -9493,9 +9561,10 @@
 }
 /* The bar measures its own column, not the window. Where the words do not fit, the actions keep only their symbols
    (below 600 px), then the way out keeps only its × (below 400 px); the words stay the buttons' names. The × of the
-   way out shows only then. */
+   way out shows only then. A row of its own is also `k2-status-own`: in the head's one row (see the head above) it is
+   only `k2-status`, so its chips never take a line there (see the chips below 600 px). */
 .k2-ui .k2-bar[data-status-row] {
-  container: k2-status / inline-size;
+  container: k2-status k2-status-own / inline-size;
 }
 .k2-ui .k2-bar[data-selecting] .k2-status-clear > .k2-btn[data-variant="text"] > .k2-icon {
   display: none;
@@ -9708,11 +9777,42 @@
 /* A narrow row (below 600 px, where the controls fold: the phone, a list beside its detail): the lead comes first. It
    takes its whole width where the row holds it, and the figures take what it leaves, whole figure by whole figure. A
    share kept for the figures would stand empty where its first figure is wider than the share, and cut the lead for
-   nothing ("25.000 Automatio…" beside no figure at 390 px). Only a lead longer than the row is cut, at the row's end;
-   beside chips it starts from about a word and the chips keep their width, as in a wider row (see the chips above). */
+   nothing ("25.000 Automatio…" beside no figure at 390 px). Only a lead longer than the row is cut, at the row's end.
+   Beside chips the lead stays whole too: chips that do not fit beside it go to a line of their own under it, with the
+   figures after them, so a count in the lead is never cut for a chip ("1.204 wart…" beside "1180 warten über eine
+   Woche", #6164); chips that do not fit beside one another there take further lines, so none gives way. The row grows
+   by those lines (its height is a least height where it carries chips, see above); the start's 4 px above and below
+   keep one line where it stood. Only a row of its own grows (`k2-status-own`): in the head's one row, whose height is
+   the head's, the chips give way as in a wider row. */
 @container k2-status (max-width: 599px) {
   .k2-ui .k2-bar-start > .k2-status-lead {
     flex-grow: 10000000;
+  }
+}
+@container k2-status-own (max-width: 599px) {
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-start:has(> .k2-status-marks) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+  /* the lead takes its own width (its basis; it grows no further, so no room opens between it and its chips) and is cut
+     only where that is longer than the row */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks) > .k2-status-lead {
+    flex: 0 1 auto;
+  }
+  /* the place of the loading mark (16 px and the gap) stays on the lead's line, so a lead as long as the row leaves it
+     there and the next line starts on the lead's edge */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks):has(> .k2-status-busy) > .k2-status-lead {
+    max-width: calc(100% - 24px);
+  }
+  .k2-ui .k2-bar-start > .k2-status-marks {
+    height: auto;
+    row-gap: 4px;
+  }
+  /* figures that start a line stand on the lead's edge, not 8 px in: the gap of their empty first item is taken back
+     (after a chip on the same line, the start's gap parts them) */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks) > .k2-status-facts {
+    margin-inline-start: -8px;
   }
 }
 .k2-ui .k2-bar[data-status-row] > .k2-bar-end {
@@ -11748,6 +11848,556 @@
   z-index: 69;
   background: rgb(9 9 11 / 0.32);
 }
+/* Lightbox (#6121): the file has the whole screen behind a veil of the page's ground; the controls float above it in
+   plain floating bars (`k2-floatbar-plain`), 8 px from the edges. `--k2-lightbox-top` and `--k2-lightbox-bottom` are the
+   room the head and the bars at the bottom take (8 + 44 + 8 px; the film strip adds 44 + 8), so a document starts and
+   ends clear of them and scrolls under them. */
+.k2-ui .k2-lightbox {
+  --k2-lightbox-top: 60px;
+  --k2-lightbox-bottom: 60px;
+  --k2-lightbox-pull: 0;
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100dvw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--k2-text);
+  background: transparent;
+  outline: none;
+}
+.k2-ui .k2-lightbox:has(> .k2-lightbox-strip) {
+  --k2-lightbox-bottom: 112px;
+}
+.k2-ui .k2-lightbox[open] {
+  display: flex;
+  flex-direction: column;
+}
+.k2-ui .k2-lightbox::backdrop {
+  background: color-mix(in srgb, var(--k2-canvas) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+/* a large surface: it fades in with its veil; it leaves at once, so its owner can open the next file right away */
+.k2-ui .k2-lightbox[open],
+.k2-ui .k2-lightbox[open]::backdrop {
+  opacity: 1;
+  transition: opacity 150ms ease-out;
+}
+@starting-style {
+  .k2-ui .k2-lightbox[open],
+  .k2-ui .k2-lightbox[open]::backdrop {
+    opacity: 0;
+  }
+}
+/* a pull down follows the finger without a transition */
+.k2-ui .k2-lightbox[style*="--k2-lightbox-pull"] {
+  opacity: calc(1 - var(--k2-lightbox-pull) * 0.5);
+  transition: none;
+}
+.k2-ui .k2-lightbox-main {
+  position: absolute;
+  inset: 0;
+}
+/* Text, video and notices stand between the bars, 84 px from the sides for the edge buttons, and scroll under them; a
+   picture and a PDF take the whole stage. */
+.k2-ui .k2-lightbox-stage {
+  container-type: size;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  box-sizing: border-box;
+  overflow: auto;
+  place-items: center;
+  padding: var(--k2-lightbox-top) 84px var(--k2-lightbox-bottom);
+  outline: none;
+}
+.k2-ui .k2-lightbox:is([data-kind="image"], [data-kind="pdf"], [data-kind="office"]) .k2-lightbox-stage {
+  padding: 0;
+}
+/* a zoomed picture pans by its drag, never by scroll bars */
+.k2-ui .k2-lightbox[data-kind="image"] .k2-lightbox-stage {
+  overflow: hidden;
+}
+/* Every file sits in the same box, so a placeholder, a failure and the file share one place and nothing moves. */
+.k2-ui .k2-lightbox-content {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+}
+.k2-ui .k2-lightbox:is([data-kind="pdf"], [data-kind="office"]) .k2-lightbox-content {
+  overflow: hidden;
+}
+.k2-ui .k2-lightbox-content > * {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-lightbox-content[data-state="loading"] > :not(.k2-lightbox-placeholder) {
+  visibility: hidden;
+}
+/* The placeholder holds the place of what comes: a picture or video in 4:3, an audio file's strip, a document's first
+   A4 page below the head. */
+.k2-ui .k2-lightbox-placeholder {
+  display: grid;
+  align-self: start;
+  box-sizing: border-box;
+  width: min(calc(100% - 24px), 793px);
+  aspect-ratio: 1 / 1.4142;
+  place-items: end center;
+  padding-bottom: 16px;
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+.k2-ui .k2-lightbox-placeholder:is([data-kind="pdf"], [data-kind="office"]) {
+  margin-top: var(--k2-lightbox-top);
+}
+.k2-ui .k2-lightbox-placeholder:is([data-kind="image"], [data-kind="video"]) {
+  align-self: center;
+  width: min(100%, 960px, calc(100cqh * 4 / 3));
+  aspect-ratio: 4 / 3;
+  border-radius: var(--k2-r-control);
+}
+.k2-ui .k2-lightbox-placeholder[data-kind="audio"] {
+  align-self: center;
+  width: min(100%, 448px);
+  aspect-ratio: 4 / 1;
+}
+.k2-ui .k2-lightbox-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100cqh;
+  object-fit: contain;
+  transition: transform 120ms ease;
+  user-select: none;
+}
+.k2-ui .k2-lightbox-stage[data-zoomed] .k2-lightbox-image {
+  cursor: grab;
+  touch-action: none;
+}
+.k2-ui .k2-lightbox-image[data-dragging] {
+  cursor: grabbing;
+  transition: none;
+}
+/* the video keeps its 16:9 frame between the bars, so its own controls stay free */
+.k2-ui .k2-lightbox-video {
+  display: block;
+  width: min(100%, calc(100cqh * 16 / 9));
+  max-height: 100cqh;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n950);
+}
+.k2-ui .k2-lightbox-audio {
+  display: grid;
+  width: min(100%, 448px);
+  justify-items: center;
+  gap: 20px;
+}
+.k2-ui .k2-lightbox-audio > audio {
+  width: 100%;
+}
+/* a file's sign in a tile, for audio and for a file without a preview */
+.k2-ui .k2-lightbox-tile {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line);
+  color: var(--k2-muted);
+  font-size: 32px;
+}
+/* A PDF's pages scroll across the whole screen, on the veil: they start below the head and end above the bars. Fitted,
+   the pages scroll only down; zoomed in, sideways too, and each narrower page stands centred (lightbox-pdf.tsx). */
+.k2-ui .k2-lightbox-pdf {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  outline: none;
+  touch-action: pan-x pan-y;
+}
+.k2-ui .k2-lightbox-pdf[data-fit] {
+  overflow-x: hidden;
+}
+.k2-ui .k2-lightbox-pdf:not([data-drawn]) {
+  opacity: 0;
+}
+.k2-ui .k2-lightbox-pdf-stack {
+  display: flex;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--k2-lightbox-top) 12px var(--k2-lightbox-bottom);
+}
+/* a page is paper in both themes, with the card's edge */
+.k2-ui .k2-lightbox-pdf-page {
+  position: relative;
+  flex: none;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--k2-white);
+  box-shadow: 0 0 0 1px var(--k2-card-edge);
+}
+.k2-ui .k2-lightbox-pdf-page > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+/* The text layer: the rules of `.textLayer` in pdfjs-dist/web/pdf_viewer.css (the version in package.json), as for
+   `PdfViewer` of @k2b/ui. Its spans lie invisibly over the page image, placed in percent of the page and sized by
+   `--total-scale-factor` (CSS pixels per point); a selection shows only its colour. Compare after a pdf.js update. */
+.k2-ui .k2-lightbox-pdf-text {
+  color-scheme: only light;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  text-align: initial;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --k2-lightbox-pdf-scale: calc(var(--total-scale-factor) * var(--min-font-size, 1));
+  --k2-lightbox-pdf-unscale: calc(1 / var(--min-font-size, 1));
+}
+/* a rotated page (/Rotate): the layer keeps the unrotated size and turns about its top left corner into place */
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.k2-ui .k2-lightbox-pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* pdf.js wraps tagged text in `markedContent` spans, named here by their attribute: v2 names only its own classes */
+.k2-ui .k2-lightbox-pdf-text > :not([class~="markedContent"]),
+.k2-ui .k2-lightbox-pdf-text [class~="markedContent"] span:not([class~="markedContent"]) {
+  z-index: 1;
+  font-size: calc(var(--k2-lightbox-pdf-scale) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(var(--k2-lightbox-pdf-unscale));
+}
+.k2-ui .k2-lightbox-pdf-text [class~="markedContent"] {
+  display: contents;
+}
+.k2-ui .k2-lightbox-pdf-text ::selection {
+  background: rgb(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+.k2-ui .k2-lightbox-pdf-text br::selection {
+  background: transparent;
+}
+/* `.endOfContent` in pdf.js; with the child combinator it stays below the spans, so a drag selects text */
+.k2-ui .k2-lightbox-pdf-text > .k2-lightbox-pdf-text-end {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  transform: none;
+  display: block;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.k2-ui .k2-lightbox-pdf-text[data-selecting] > .k2-lightbox-pdf-text-end {
+  top: 0;
+}
+.k2-ui .k2-lightbox-text {
+  --k2-lightbox-text-scale: 1;
+  align-self: start;
+  box-sizing: border-box;
+  width: min(100%, 736px);
+  padding: 32px 40px;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line);
+}
+/* the renderers set their own sizes, so zoom scales what they draw: text, line height, tables and code alike */
+.k2-ui .k2-lightbox-text > * {
+  zoom: var(--k2-lightbox-text-scale);
+}
+/* content the page already holds, such as a chart or a table, on its own surface in the middle of the stage */
+.k2-ui .k2-lightbox-view {
+  box-sizing: border-box;
+  width: min(1152px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+}
+.k2-ui .k2-lightbox-notice {
+  display: grid;
+  max-width: 448px;
+  justify-items: center;
+  gap: 6px;
+  color: var(--k2-muted);
+  font: var(--k2-t-body);
+  text-align: center;
+}
+.k2-ui .k2-lightbox-notice > b {
+  color: var(--k2-text);
+  font-weight: 600;
+}
+.k2-ui .k2-lightbox-notice > .k2-icon {
+  color: var(--k2-muted);
+  font-size: 40px;
+}
+.k2-ui .k2-lightbox-notice > .k2-lightbox-tile {
+  margin-bottom: 10px;
+}
+.k2-ui .k2-lightbox-notice-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* The head: the name on the left, the commands on the right; only the bars themselves take a press. */
+.k2-ui .k2-lightbox-head {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox-head > * {
+  pointer-events: auto;
+}
+/* The name stands on the page's surface in a bar as high and as round as the one beside it; it gives way first and ends with "…". */
+.k2-ui .k2-lightbox-name {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 44px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 16px;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  font: var(--k2-t-row);
+  white-space: nowrap;
+}
+.k2-ui .k2-lightbox-name > b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-lightbox-name > span {
+  flex: none;
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+/* The floating bars of the Lightbox: controls of 32 px, 6 px inside 44 px, so the corner is concentric (8 + 6). */
+.k2-ui :is(.k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip) {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  height: 44px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border-radius: var(--k2-r-card);
+}
+.k2-ui .k2-lightbox-separator {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--k2-line);
+}
+.k2-ui .k2-lightbox-separator:first-child {
+  display: none;
+}
+/* the item's own commands: with their words on a wide screen, behind "…" on the phone */
+.k2-ui .k2-lightbox-wide {
+  display: contents;
+}
+.k2-ui .k2-lightbox-narrow {
+  display: none;
+}
+.k2-ui .k2-lightbox-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  margin: auto 8px 8px;
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox-bar > * {
+  pointer-events: auto;
+}
+.k2-ui .k2-lightbox-tools {
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-lightbox-percent {
+  min-width: 52px;
+  text-align: center;
+}
+.k2-ui .k2-lightbox-page {
+  min-width: 92px;
+  padding: 0 4px;
+  text-align: center;
+}
+/* The film strip: one 32 px tile per file, the shown one framed in the focus colour; it scrolls sideways. */
+.k2-ui .k2-lightbox-strip {
+  position: relative;
+  z-index: 3;
+  align-self: center;
+  max-width: calc(100% - 48px);
+  margin: 0 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.k2-ui .k2-lightbox-thumb {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  place-items: center;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font-size: 18px;
+  opacity: 0.72;
+  cursor: pointer;
+}
+.k2-ui .k2-lightbox-thumb > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.k2-ui .k2-lightbox-thumb:hover {
+  opacity: 1;
+}
+.k2-ui .k2-lightbox-thumb[aria-current="true"] {
+  opacity: 1;
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-lightbox-thumb:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+/* previous and next: round buttons of 48 px at the sides, in the middle of the screen */
+.k2-ui .k2-lightbox-edge {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  color: var(--k2-text);
+  font-size: 24px;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.k2-ui .k2-lightbox-edge:hover {
+  background: var(--k2-n50);
+}
+.k2-ui .k2-lightbox-edge:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.k2-ui .k2-lightbox-edge[data-direction="previous"] {
+  left: 12px;
+}
+.k2-ui .k2-lightbox-edge[data-direction="next"] {
+  right: 12px;
+}
+/* The frame that could not load: a small dialog with the failure, "Try again" and Close. */
+.k2-ui .k2-lightbox-failed[open] {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 24px;
+  border: var(--k2-hairline);
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: var(--k2-float);
+  color: var(--k2-text);
+}
+.k2-ui .k2-lightbox-failed::backdrop {
+  background: rgb(9 9 11 / 0.32);
+}
+/* The phone: the file has the whole screen, a swipe steps, so the edge buttons go; the facts after the name and the
+   words of the item's commands give way, which stand in the "…" menu instead. */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-lightbox-stage {
+    padding-inline: 0;
+  }
+  .k2-ui .k2-lightbox-edge,
+  .k2-ui .k2-lightbox-name > span {
+    display: none;
+  }
+  .k2-ui .k2-lightbox-wide {
+    display: none;
+  }
+  .k2-ui .k2-lightbox-narrow {
+    display: contents;
+  }
+  .k2-ui .k2-lightbox-text {
+    padding: 20px;
+    border-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui :is(.k2-lightbox, .k2-lightbox-image) {
+    transition: none;
+  }
+  .k2-ui .k2-lightbox[open]::backdrop {
+    transition: none;
+  }
+}
 /* Menu, popover, tip: floating surfaces of 8 px radius with the one shadow and the one hairline. They sit in the top
    layer and the behaviour layer places them, so the stylesheet resets what the browser gives a popover. A closed tip
    stays in the page with `hidden` (the rule for `[hidden]` above wins). */
@@ -12200,12 +12850,14 @@
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-/* Popover: a panel of 280 px; inside, the text edge of a group (16 px), and the primitives own their spacing */
+/* Popover: a panel of 280 px; inside, the text edge of a group (16 px), and the primitives own their spacing. It is at
+   most as high as the room on the side it opens on (`--available-height` of its placement), so its end stays in view and
+   a long content scrolls inside it. */
 .k2-ui .k2-pop {
   --k2-edge: 16px;
   width: 280px;
   max-width: calc(100vw - 16px);
-  max-height: calc(100dvh - 16px);
+  max-height: min(calc(100dvh - 16px), var(--available-height, 100dvh));
   overflow-y: auto;
   padding: 12px 0;
   display: flex;
@@ -12605,8 +13257,9 @@
   font-weight: 600;
 }
 /* The count stays whole; "nicht gespeichert" stands beside it where it fits, else it goes to a second line the bar
-   does not show (German beside both buttons on the phone). A failure's reason keeps its "…" instead. */
-.k2-ui .k2-unsaved:not([data-failed]) > .k2-unsaved-text {
+   does not show (German beside both buttons on the phone). */
+.k2-ui .k2-unsaved > .k2-unsaved-text {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   column-gap: 0.3em;
@@ -12618,6 +13271,17 @@
 .k2-ui .k2-unsaved-text {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+}
+/* A failure's reason is longer than the count and would widen the centred bar and move both buttons, Verwerfen under
+   the pointer that pressed Speichern (#6199). It takes the count's room instead, out of the flow, and keeps its "…"
+   there; the bar keeps the width the count gave it, its words stand whole in the alert and the hint. */
+.k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text > :is(b, .k2-unsaved-more) {
+  visibility: hidden;
+}
+.k2-ui .k2-unsaved-why {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -13965,19 +14629,19 @@
   .k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
     height: var(--k2-h-tabs);
   }
-  /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way */
-  /* one primitive: Pane.Split puts a seam after every pane */
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band):last-child,
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-list:last-child > .k2-row:last-child,
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
+  /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way in
+     every pane but the last. Asked as the pane's own place, not as `:has(+ .k2-seam:not(:last-child))`: WebKit asks a
+     `:has()` that counts places again whenever any element of the page gets children (#5652) */
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band):last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-list:last-child > .k2-row:last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
     border-bottom: 0;
   }
   /* the foot that stands fixed at the window's bottom here (`Pane footFixed`, below) is out of the column:
      the form's last part is the column's last, and its line gives way to the seam as well */
-  /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui
     .k2-split
-    > .k2-pane:has(+ .k2-seam:not(:last-child)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
+    > .k2-pane:not(:nth-last-child(1 of .k2-pane)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
     > .k2-scroll
     > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
     border-bottom: 0;
@@ -13985,8 +14649,7 @@
   /* a large table ends with a line of its own: it gives way through the one scroller, not through each of its cells */
   /* (a table with a phone form ends with that form, which stays hidden while the large table still shows; the last
      but phone forms: what follows in the pane is the app's, and an empty island there counts as nothing) */
-  /* one primitive: Pane.Split puts a seam after every pane */
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
     --k2-table-end: 0;
   }
   /* Safe by default: every control of a head stays on the phone. Only the main action that the floating button
@@ -14588,18 +15251,19 @@
    of a VirtualList of two or three lines lead with a face of 32 px, a person's and a thing's alike, so every name
    starts on one edge and the row keeps its 52 or 72 px on the phone and in a narrow panel (Chat mockup v7). A list of
    things alone keeps its marks above, and a list with a row of one line keeps the person among things at the marks'
-   size: in one list a mark and a person are always the same size. */
+   size: in one list a mark and a person are always the same size. The loading rows at the end of a table's phone
+   form keep the 20 px face of its rows (`.k2-table-phone .k2-row[data-avatar]`), so they have their shape. */
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="2"] {
   min-height: var(--k2-h-row2);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="3"] {
   min-height: var(--k2-h-row3);
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
   width: var(--k2-flush-lead, 32px);
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
   width: var(--k2-flush-lead, 32px);
   height: var(--k2-flush-lead, 32px);

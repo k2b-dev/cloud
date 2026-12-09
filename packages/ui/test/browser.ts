@@ -367,10 +367,11 @@ type NavigationRecord = {
 const explainedPages = new WeakSet<Page>();
 /**
  * Per page, since it opened: its documents and scripts whose request failed or was answered with 400 and above, the
- * last 20 of each. A page whose client never boots loses this evidence once its navigation has succeeded; waitInPage()
- * names it (#4402). Fonts, images and data reads stay out: fixtures answer many of them with 404 on purpose.
+ * last 20 of each, and those still loading. A page whose client never boots loses this evidence once its navigation
+ * has succeeded; waitInPage() names it (#4402, #1016). Fonts, images and data reads stay out: fixtures answer many of
+ * them with 404 on purpose.
  */
-const bootEvidence = new WeakMap<Page, { failed: string[]; refused: string[] }>();
+const bootEvidence = new WeakMap<Page, { failed: string[]; refused: string[]; loading: Map<Request, string> }>();
 /** Per page, the URL it showed when each of its running goto, reload, goBack, and goForward calls started. */
 const testNavigations = new WeakMap<Page, Set<{ from: string }>>();
 
@@ -424,14 +425,21 @@ const serverView = (line: string, since: number): string | undefined => {
 const explainNavigations = (page: Page): Page => {
   if (explainedPages.has(page)) return page;
   explainedPages.add(page);
-  const evidence = { failed: [] as string[], refused: [] as string[] };
+  const evidence = { failed: [] as string[], refused: [] as string[], loading: new Map<Request, string>() };
   bootEvidence.set(page, evidence);
   const keep = (list: string[], line: string) => {
     list.push(line);
     if (list.length > 20) list.shift();
   };
   const code = (request: Request) => request.resourceType() === "script" || request.resourceType() === "document";
+  page.on("request", (request) => {
+    if (code(request)) evidence.loading.set(request, `${request.method()} ${request.url()}`);
+  });
+  page.on("requestfinished", (request) => {
+    evidence.loading.delete(request);
+  });
   page.on("requestfailed", (request) => {
+    evidence.loading.delete(request);
     if (code(request)) keep(evidence.failed, `${request.method()} ${request.url()}: ${request.failure()?.errorText ?? "no error text"}`);
   });
   page.on("response", (response) => {
@@ -835,18 +843,27 @@ export { settled };
  * Waits until `condition` holds in the page. A miss fails with `what`, Playwright's own reason (a timeout, a closed
  * page, a destroyed context; also kept as `cause`) and what the page reported by then, so a red run names its cause
  * (#4121: a hydration wait failed after 362 ms with only empty page errors in its message). A page opened through
- * launchBrowser() also names its scripts and documents that failed to load or were answered with 400 and above since
- * it opened: a client module that never loaded is the usual reason a page never boots (#4402, #4393).
+ * launchBrowser() also names its scripts and documents that failed to load, were answered with 400 and above, or are
+ * still loading since it opened: a client module that never loaded is the usual reason a page never boots (#4402,
+ * #4393, #1016). `timeout` bounds the wait below the test's own timeout, so the evidence still reaches the report.
  */
-export const waitInPage = async (page: Page, what: string, condition: () => unknown, reported: () => readonly string[] = () => []) => {
+export const waitInPage = async (
+  page: Page,
+  what: string,
+  condition: () => unknown,
+  reported: () => readonly string[] = () => [],
+  { timeout }: { timeout?: number } = {},
+) => {
   try {
-    await page.waitForFunction(condition);
+    await page.waitForFunction(condition, undefined, { timeout });
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     const evidence = bootEvidence.get(page);
+    const loading = [...(evidence?.loading.values() ?? [])];
     const lines = [
       ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
       ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
+      ...(loading.length ? [`scripts and documents still loading: ${loading.join(" | ")}`] : []),
     ];
     const said = reported();
     if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);

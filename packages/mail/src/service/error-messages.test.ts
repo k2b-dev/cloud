@@ -3,6 +3,7 @@ import { err } from "@k2b/stdlib";
 import { DRAFT_LEASE_ERROR_CODES } from "../contracts";
 import { composeRenderFailure } from "./compose-render-errors";
 import { localizeMailError, MAX_ERROR_DETAIL_LENGTH, safeErrorDetail } from "./error-messages";
+import { providerConnectionFailure } from "./provider-connection-errors";
 import { providerBusy } from "./provider-operation-lock";
 import { senderIdentityUnverified } from "./sender-identity-errors";
 
@@ -64,19 +65,47 @@ describe("Mail service messages", () => {
     );
   });
 
-  test("uses a useful German fallback and leaves other locales unchanged", () => {
+  test("uses a German fallback and leaves other locales unchanged", () => {
     const error = err.badInput("A new provider constraint");
-    expect(localizeMailError(error, "de-DE")).toEqual({ ...error, message: "Die Eingabe ist ungültig: A new provider constraint" });
+    expect(localizeMailError(error, "de-DE")).toEqual({
+      ...error,
+      message: "Die Angaben sind ungültig. Prüfe sie und versuche es erneut.",
+    });
     expect(localizeMailError(error, "fr")).toBe(error);
   });
 
-  test("keeps the provider's explanation after the German invalid-input text", () => {
-    const error = err.badInput("Provider authentication failed: AUTHENTICATIONFAILED Invalid credentials (Failure)");
-    expect(localizeMailError(error, "de")).toEqual({
-      ...error,
-      message: "Die Eingabe ist ungültig: Provider authentication failed: AUTHENTICATIONFAILED Invalid credentials (Failure)",
+  // Mail's own sentences are English; a German error never carries one after its German words (#3677).
+  test("a German invalid-input error never carries the service's English sentence", () => {
+    for (const sentence of [
+      "The source message has no reply recipient",
+      "Folder name is required",
+      "Invalid login: AUTH PLAIN AHVzZXIAc2VjcmV0",
+      `TLS failed ${"x ".repeat(1_000)}`,
+      " \n ",
+    ]) {
+      const message = localizeMailError(err.badInput(sentence), "de").message;
+      expect(message).toBe("Die Angaben sind ungültig. Prüfe sie und versuche es erneut.");
+    }
+  });
+
+  test("a connection failure says why in Mail's words, then the mail server's own answer", () => {
+    const error = providerConnectionFailure(
+      "Provider authentication failed: AUTHENTICATIONFAILED Invalid credentials (Failure)",
+      "authentication",
+      "AUTHENTICATIONFAILED Invalid credentials (Failure)",
+    );
+    expect(localizeMailError(error, "de")).toMatchObject({
+      code: "BAD_INPUT",
+      status: 400,
+      message:
+        "Der Mailserver hat die Anmeldung abgelehnt. Prüfe Benutzername und Passwort. Antwort des Mailservers: AUTHENTICATIONFAILED Invalid credentials (Failure)",
     });
-    expect(localizeMailError(err.badInput(" \n "), "de").message).toBe("Die Eingabe ist ungültig");
+    expect(localizeMailError(error, "en").message).toBe(
+      "The mail server refused the login. Check the user name and password. The mail server answered: AUTHENTICATIONFAILED Invalid credentials (Failure)",
+    );
+    expect(localizeMailError(providerConnectionFailure("Provider verification failed", "verification"), "de").message).toBe(
+      "Mail konnte die Verbindung zum Mailserver nicht bestätigen.",
+    );
   });
 
   test("never shows credentials in an error detail", () => {
@@ -88,13 +117,10 @@ describe("Mail service messages", () => {
     expect(detail).toBe(
       "535 rejected [redacted] for AUTH PLAIN [redacted] password=[redacted] Bearer [redacted] token=[redacted] [redacted]",
     );
-    const localized = localizeMailError(err.badInput("Invalid login: AUTH PLAIN AHVzZXIAc2VjcmV0"), "de").message;
-    expect(localized).toBe("Die Eingabe ist ungültig: Invalid login: AUTH PLAIN [redacted]");
   });
 
   test("bounds long error details", () => {
-    const localized = localizeMailError(err.badInput(`TLS failed ${"x ".repeat(1_000)}`), "de").message;
-    const detail = localized.slice("Die Eingabe ist ungültig: ".length);
+    const detail = safeErrorDetail(`TLS failed ${"x ".repeat(1_000)}`) ?? "";
     expect(detail.length).toBeLessThanOrEqual(MAX_ERROR_DETAIL_LENGTH);
     expect(detail.length).toBeGreaterThan(MAX_ERROR_DETAIL_LENGTH - 5);
     expect(detail.endsWith("…")).toBe(true);

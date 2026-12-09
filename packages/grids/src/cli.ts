@@ -1,8 +1,9 @@
 import { type CliArgSpec, type CliFlagSpec, type CloudCliContext, cloudCliLanguage, type command, defineCliCommands } from "@k2b/cloud/cli";
+import { accessCommands } from "./cli/access";
 import { GRIDS_CLI_HELP_DE } from "./cli/help-de";
 import { v2RecordCommands } from "./cli/v2-records";
 
-export const gridsCommands = [...v2RecordCommands];
+export const gridsCommands = [...v2RecordCommands, ...accessCommands];
 
 type CommandDefinition = ReturnType<typeof command>;
 
@@ -26,10 +27,11 @@ export const localizeGridsCommand = (definition: CommandDefinition, locale: stri
   };
 };
 
-export const GRIDS_CLI_SUMMARY = "Work with the records of Grids bases through the Grids HTTP API.";
+export const GRIDS_CLI_SUMMARY = "Work with the records of Grids bases and who may open them through the Grids HTTP API.";
 
 export const GRIDS_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
   records: "Read, create, change, and finalise records of Grids tables",
+  access: "List, grant, change, and revoke who may open a Grids base",
 };
 
 const gridsCli = (locale?: string) => {

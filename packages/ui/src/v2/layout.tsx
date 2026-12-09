@@ -780,11 +780,20 @@ export type PaneProps = {
    * security policy allows no inline style keeps the context column beside, as in any other split, and so does a split
    * with no place above it that measures (`k2-host`: a Workspace's main column or a pane), such as one in a dialog or a
    * sidebar. `side` belongs on the inner column only: an outer `Pane detail` with `side` becomes the context column of
-   * the list and moves under it.
+   * the list and moves under it. Outside a `Pane.Split` (both columns right in a `Workspace`) `side` does nothing: the
+   * context column stands under the main column at every width at its own width, and leaves the main column a sliver.
    *
    * In any other split (a list, its reader and an info column) it stands beside as every column does and counts
    * toward the room of the workspace. Known: the split's rule asks for its panes as its own children, so a pane that
    * an island wraps on its own gives way only where the island's wrapper is transparent to `>`.
+   *
+   * A context column that does not belong under a long list, such as figures beside a list of receipts, gives way to a
+   * `Button opensSide` in the main column (its head or its status row) instead: while the split stacks it, the column
+   * and its line are not there, the button is, and it opens the column as a drawer from the end of the window (on the
+   * phone as a sheet), as wide as the column; Escape, a press beside it or the split's room coming back close it, and
+   * the column is the same column again, with what Solid renders in it. Beside, the button is not there. Whatever stands
+   * in the split can tell how its context column stands: wrapped, the split sets `--k2-stacked: 1` (on the phone every
+   * split), for a style query or `getComputedStyle`; beside, it is not set.
    */
   side?: boolean | { from: number };
   /**
@@ -1334,19 +1343,24 @@ const SplitBody = (props: {
   // nearest `k2-host` of a column's scroller is that column, which is narrower than the room, so that alone would
   // always hold (#4340: the main column could not scroll). A split with no place to ask (in a dialog) never wraps. The
   // grips' reach (their `::after`) stays inside its line, so the scroller ends at the content. Made per split, as the
-  // room is the split's own.
+  // room is the split's own. Wrapped, the split says so to what stands in it (`--k2-stacked: 1`, as on the phone). A
+  // context column with a `Button opensSide` in the split gives way then, with its line, and the button shows: the
+  // workspace opens the column as a drawer (attach.tsx).
   const split = `.k2-ui .k2-split[data-k2-split="${id}"][data-flows]`;
   const own = `k2-split-${id}`;
   const flowRule = (px: number) =>
     `.k2-ui .k2-split[data-k2-split="${id}"] { container: ${own} / inline-size; } ` +
     `@media (min-width: 768px) { @container k2-host (width < ${px}px) { ` +
-    `${split} { flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; } ` +
+    `${split} { flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; --k2-stacked: 1; } ` +
     `${split}::-webkit-scrollbar { display: none; } ` +
     `@container ${own} (width < ${px}px) { ` +
     `${split} > .k2-pane, ${split} > .k2-seam + .k2-pane[data-width] { flex: 0 0 100%; width: auto; min-width: 0; min-height: auto; overflow: visible; } ` +
     // a column that follows its content measures no height of its own for a sticky drawing (`container-type`, v2.css)
     `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
+    (props.contextual
+      ? `${split} .k2-btn[data-opens-side]{display:inline-flex}${split}:has(.k2-btn[data-opens-side])>:is(.k2-seam,.k2-pane[data-side]){display:none}`
+      : "") +
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +
     `${split} > .k2-pane:first-child > .k2-scroll > .k2-list:last-child > .k2-row:last-child, ` +

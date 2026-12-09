@@ -4,15 +4,18 @@ import { Bar, Check, createDraft, Field, Input, Pane, Section, Select, Text, Uns
 
 // A settings form as Gustav's settings have it, long enough that its column scrolls: the values in a draft, and the
 // floating bar of its unsaved changes last in the pane. `__saveFails` makes the next saves fail, `__saveStepsBack` makes
-// them step back (a preview closed); `__saves` keeps what
-// was sent.
+// them step back (a preview closed), `__saveMs` makes them take longer; `__saves` keeps what was sent.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __saveFails?: boolean;
+    /** How long a save takes, 50 ms unless set. */
+    __saveMs?: number;
     __saveStepsBack?: boolean;
     __saves?: unknown[];
+    /** The boxes of the bar's buttons, one entry per frame, as a test records them. */
+    __unsavedFrames?: { left: number; top: number; right: number; bottom: number }[][];
   }
 }
 
@@ -65,7 +68,7 @@ render(() => {
           <UnsavedBar
             draft={draft}
             onSave={async (value) => {
-              await new Promise((done) => setTimeout(done, 50));
+              await new Promise((done) => setTimeout(done, window.__saveMs ?? 50));
               if (window.__saveFails) throw new Error("Verbindung unterbrochen.");
               if (window.__saveStepsBack) return false;
               window.__saves?.push(value);

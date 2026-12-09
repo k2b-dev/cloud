@@ -148,6 +148,19 @@ export const eventAccent = (event: Pick<CalendarEvent, "color" | "colorHex">): s
 /** A colour as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`; anything else would leave a band without fill and edge. */
 const HEX_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 
+/**
+ * Gives a moved entry the focus without scrolling its view: a plain focus on the sticky all-day row scrolls the hours to
+ * the row's place at their top. Only an entry outside what the view shows is scrolled into it.
+ */
+export const focusInView = (element: HTMLElement) => {
+  element.focus({ preventScroll: true });
+  const view = element.closest(".k2b-calendar-week__scroll, .k2b-calendar-days__scroll")?.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  if (view && (box.top < view.top || box.bottom > view.bottom || box.left < view.left || box.right > view.right)) {
+    element.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+};
+
 /** Swallows the click a browser sends right after a gesture ends, never the next one. */
 export const swallowNextClick = () => {
   const stop = (event: Event) => {
@@ -555,6 +568,108 @@ export const createTimeView = (props: TimeViewProps) => {
     });
   };
 
+  /**
+   * The keys that change a focused entry (#923): Alt with Up or Down moves a timed entry or deadline by one 15-minute
+   * slot, Alt with Left or Right moves any entry by a day, and Alt+Shift with Up or Down moves a timed entry's end by a
+   * slot. Each goes through `onEventDrop` or `onEventResize` as a drag does, a screen reader hears the result, and the
+   * focus follows the entry when the host shows it anew.
+   */
+  const moveKeysOf = (event: CalendarEvent): string | undefined => {
+    const source = sourceOf().get(event);
+    if (!source) return undefined;
+    const keys = [
+      ...(props.owner.onEventDrop ? [...(source.allDay ? [] : ["Alt+ArrowUp", "Alt+ArrowDown"]), "Alt+ArrowLeft", "Alt+ArrowRight"] : []),
+      ...(props.owner.onEventResize && !source.allDay && !source.marker ? ["Alt+Shift+ArrowUp", "Alt+Shift+ArrowDown"] : []),
+    ];
+    return keys.length ? keys.join(" ") : undefined;
+  };
+  let refocusId = "";
+  let refocusRoot: Element | null = null;
+  const moveByKey = (keyboard: KeyboardEvent, event: CalendarEvent): boolean => {
+    const source = sourceOf().get(event);
+    if (!source || !keyboard.altKey || keyboard.ctrlKey || keyboard.metaKey) return false;
+    const days = keyboard.key === "ArrowLeft" ? -1 : keyboard.key === "ArrowRight" ? 1 : 0;
+    const minutes = keyboard.key === "ArrowUp" ? -CALENDAR_SNAP_MINUTES : keyboard.key === "ArrowDown" ? CALENDAR_SNAP_MINUTES : 0;
+    const resize = keyboard.shiftKey;
+    const length = resize && minutes !== 0 && !source.allDay && !source.marker && Boolean(props.owner.onEventResize);
+    const move = !resize && Boolean(props.owner.onEventDrop) && (days !== 0 || (minutes !== 0 && !source.allDay));
+    if (!length && !move) return false;
+    keyboard.preventDefault();
+    const at = (date: Date) => {
+      const key = dayKeyOf(date, props.hours, dateConfig());
+      return { key, minute: minuteInDay(key, date, props.hours, dateConfig()) };
+    };
+    const here = at(source.start);
+    let next: CalendarEventTimeChange;
+    let message: string;
+    if (source.allDay) {
+      next = {
+        start: calendar.addDays(source.start, days, dateConfig()),
+        end: calendar.addDays(source.end, days, dateConfig()),
+        allDay: true,
+      };
+      const first = keyOf(next.start);
+      const last = keyOf(new Date(next.end.getTime() - 1));
+      message = messages().calendarMovedTo({
+        title: event.title,
+        when: first === last ? dayName(first) : `${dayName(first)} – ${dayName(last)}`,
+      });
+    } else if (length) {
+      // The end moves by a slot within the day's hours, and the entry keeps at least one slot.
+      const end = new Date(source.end.getTime() + minutes * 60_000);
+      const shortest = source.start.getTime() + CALENDAR_SNAP_MINUTES * 60_000;
+      const latest = instant(here.key, limitOf(here.key)).getTime();
+      if (end.getTime() < shortest || (minutes > 0 && end.getTime() > latest)) return true;
+      next = { start: source.start, end, allDay: false };
+      const span = `${clock(here.minute)}–${clock(at(end).minute)} · ${duration((end.getTime() - source.start.getTime()) / 60_000)}`;
+      message = messages().calendarResizedTo({ title: event.title, when: span });
+    } else {
+      // A day later keeps its time of day, also across a clock change.
+      const start = days ? instant(addDayKeys(here.key, days), here.minute) : new Date(source.start.getTime() + minutes * 60_000);
+      const end = new Date(start.getTime() + source.end.getTime() - source.start.getTime());
+      next = { start, end, allDay: false };
+      const from = at(start);
+      const when = source.marker ? messages().calendarDue({ time: clock(from.minute) }) : `${clock(from.minute)}–${clock(at(end).minute)}`;
+      message = messages().calendarMovedTo({ title: event.title, when: `${dayName(from.key)}, ${when}` });
+    }
+    announce(message);
+    refocusId = event.id;
+    refocusRoot = keyboard.target instanceof Element ? keyboard.target.closest(".k2b-calendar-week, .k2b-calendar-days") : null;
+    if (length) props.owner.onEventResize?.(event, next);
+    else dropEntry(props.owner, event, next, false);
+    return true;
+  };
+  // The host shows the moved entry anew, at once and again once it has saved it, so the focus that went with the old
+  // one comes back to it, until the reader goes on elsewhere or uses a pointer.
+  onMount(() => {
+    const forget = () => {
+      refocusId = "";
+    };
+    window.addEventListener("pointerdown", forget, true);
+    onCleanup(() => window.removeEventListener("pointerdown", forget, true));
+  });
+  createEffect(
+    on(
+      entries,
+      () => {
+        if (!refocusId) return;
+        queueMicrotask(() => {
+          const id = refocusId;
+          const active = document.activeElement;
+          if (!id) return;
+          const chip = `[data-move-entry="${CSS.escape(id)}"]`;
+          if (active && active !== document.body && active.isConnected) {
+            if (!active.closest(chip)) refocusId = "";
+            return;
+          }
+          const moved = refocusRoot?.querySelector<HTMLElement>(chip);
+          if (moved) focusInView(moved);
+        });
+      },
+      { defer: true },
+    ),
+  );
+
   const startResize = (
     pointerEvent: PointerEvent,
     event: CalendarEvent,
@@ -921,6 +1036,8 @@ export const createTimeView = (props: TimeViewProps) => {
     limitOf,
     startMove,
     startAllDayMove,
+    moveByKey,
+    moveKeysOf,
     startResize,
     startDraw,
     keyDraw,
@@ -1111,6 +1228,8 @@ export const TimeBand = (props: {
             ? (pointerEvent) => view.startMove(pointerEvent, event(), props.dayKey, props.band.start, props.band.end, props.scroller?.())
             : undefined
         }
+        moveKeys={view.moveKeysOf(event())}
+        onMoveKey={(keyboard) => view.moveByKey(keyboard, event())}
       />
       <Show when={view.props.owner.onEventResize}>
         <span
@@ -1245,6 +1364,8 @@ export const TimeMarker = (props: {
               ? (pointerEvent) => view.startMove(pointerEvent, props.event, props.dayKey, props.minute, props.minute, props.scroller?.())
               : undefined
           }
+          moveKeys={view.moveKeysOf(props.event)}
+          onMoveKey={(keyboard) => view.moveByKey(keyboard, props.event)}
         />
       </span>
     </div>
@@ -1341,12 +1462,21 @@ export const TimeGap = (props: {
 };
 
 /** The preview of a drag, a draw, or an entry dragged in, and the selected slot. */
-export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean }) => {
+export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean; hourPx: number; phoneHourPx: number }) => {
   const view = props.view;
   const ghost = () => {
     const current = view.ghost();
     return current && current.key === props.dayKey ? current : null;
   };
+  // The ghost's form by the height it is drawn, by the band's rule (`TimeBand`): the time stands under the title only where
+  // the band's padding, a title line and the time fit (45 px in the day view, 44 px in the week), otherwise beside it, so
+  // an entry keeps its form while it is dragged (its CSS fits the ghost's two lines in 40 px). A phone has lower hours,
+  // and its CSS chooses its own form (#6157: by minutes, a 45-minute entry cut its time line).
+  const form = (start: number, end: number, hourPx: number) =>
+    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(start, view.wake(), props.expanded)) / 60) * hourPx <
+    10 + (props.hourPx >= 56 ? 16 : 15) + 19
+      ? "s"
+      : "m";
   const selected = () => {
     const current = view.selection();
     return current && current.key === props.dayKey && current.start !== undefined && current.end !== undefined ? current : null;
@@ -1398,7 +1528,8 @@ export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: 
           <div
             class="k2b-calendar-ghost"
             data-live="true"
-            data-size={current().end - current().start < 40 ? "s" : "m"}
+            data-size={form(current().start, current().end, props.hourPx)}
+            data-size-phone={form(current().start, current().end, props.phoneHourPx)}
             data-warn={current().warn ? "true" : undefined}
             style={{ ...box(current().start, current().end), "--k2b-calendar-accent": cssColor(current().colorHex) ?? "var(--k2b-action)" }}
             aria-hidden="true"
@@ -1572,6 +1703,8 @@ export const AllDayChips = (props: { view: TimeView; dayKey: string; spans: read
               continuesBefore={span.firstKey < props.dayKey}
               continuesAfter={span.lastKey > props.dayKey}
               moving={view.movingId() === event.id}
+              moveKeys={view.moveKeysOf(event)}
+              onMoveKey={(keyboard) => view.moveByKey(keyboard, event)}
               onMovePointerDown={
                 view.props.owner.onEventDrop
                   ? (pointerEvent) =>

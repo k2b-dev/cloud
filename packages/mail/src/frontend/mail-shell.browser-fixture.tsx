@@ -591,6 +591,8 @@ export function mailboxData(url: URL, stored?: Partial<MailWorkspacePreference>,
     search,
     selectedConversationId,
     selectedMessageId: url.searchParams.get("message"),
+    // the shell's fixture names its people through `assignableUsers`
+    listPeople: {},
     listItems:
       scheduledMode || draftsMode || url.searchParams.get("view") === "events" || url.searchParams.get("inbox") === "empty"
         ? []
@@ -649,6 +651,9 @@ export function mailboxData(url: URL, stored?: Partial<MailWorkspacePreference>,
       if (hidden === "unknown") return { count: null, more: false };
       return hidden === "more" ? { count: 1000, more: true } : { count: Number(hidden) || 0, more: false };
     })(),
+    // as the server's open-work rule: All mail, folders and saved views leave out done and snoozed conversations, the
+    // work views keep their own rule, and a search or a filing folder shows everything
+    listOpenOnly: !activeView && !searching && !scheduledMode && !["Sent1", "Archive1", "Trash1", "Junk1"].includes(folderId ?? ""),
     listTitle: searching
       ? "Search results"
       : scheduledMode
@@ -789,10 +794,12 @@ export function mailboxList(url: URL, largeMailbox = false): MailboxListView {
     query,
     search,
     listItems,
+    listPeople: {},
     listCursor,
     nextListCursor,
     listError,
     hiddenDone,
+    listOpenOnly,
     assignedGroups,
     listTitle,
   } = mailboxData(url, undefined, largeMailbox);
@@ -817,10 +824,12 @@ export function mailboxList(url: URL, largeMailbox = false): MailboxListView {
     query,
     search,
     listItems,
+    listPeople: {},
     listCursor,
     nextListCursor,
     listError,
     hiddenDone,
+    listOpenOnly,
     assignedGroups,
     listTitle,
   };

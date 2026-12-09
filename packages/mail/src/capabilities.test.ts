@@ -74,6 +74,7 @@ import {
 import * as reviewReaders from "./service/capability-review-readers";
 import { previewMailCodeMessage, resolveMailCodeEvent, selectMailCodeMessages } from "./service/code-messages";
 import { composeRenderFailure } from "./service/compose-render-errors";
+import { localizedRejection } from "./service/error-messages";
 import { senderIdentityUnverified } from "./service/sender-identity-errors";
 
 test("conditional Mail outcomes keep counted automation wording instead of claiming creation or a full conversation move", () => {
@@ -2767,7 +2768,7 @@ describe("mail capabilities", () => {
     german: string;
     english?: string;
   }> = [
-    { error: err.badInput("Distinct English validation detail"), german: "Prüfe die Angaben für diese Mail-Aktion" },
+    { error: err.badInput("Distinct English validation detail"), german: "Die Angaben sind ungültig. Prüfe sie und versuche es erneut." },
     { error: err.badInput("At least one recipient is required before sending"), german: "Gib mindestens eine Empfängeradresse an." },
     { error: err.notFound("Sender identity not found"), german: "Mail-Ressource wurde nicht gefunden" },
     { error: err.forbidden("Mailbox write access required"), german: "Du hast nicht die erforderliche Berechtigung" },
@@ -2920,8 +2921,11 @@ describe("mail capabilities", () => {
     expect(reviewed).toMatchObject({ ok: false, error: { code: "BAD_INPUT", status: 400 } });
     if (reviewed.ok) throw new Error("Expected assignment review rejection");
     expect(reviewed.error.message).toContain("Zuständige müssen aktive Benutzer");
+    // the action itself marks its German rejection as localized (`localizedRejection`), so the localizer keeps it
+    expect(reviewed.error).toMatchObject({ localized: true });
     spyOn(conversationAssignments, "assignConversation").mockResolvedValue(
-      fail(err.badInput("Zuständige müssen aktive Benutzer mit Schreibzugriff auf das Postfach oder mit zugewiesenem Zugriff sein.")),
+      // a rejection already in the request's language says so (`localizedRejection`) and keeps its words
+      fail(localizedRejection("Zuständige müssen aktive Benutzer mit Schreibzugriff auf das Postfach oder mit zugewiesenem Zugriff sein.")),
     );
     const result = await mailCapabilities.actions["conversation.assign"].run(
       { conversationId, assigneeUserIds: [userId], mode: "replace" },

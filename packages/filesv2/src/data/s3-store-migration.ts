@@ -24,11 +24,14 @@ export async function migrateS3Store() {
     entry_id uuid NOT NULL REFERENCES filesv2.s3_entries(id) ON DELETE CASCADE,
     object_key text NOT NULL,
     size bigint NOT NULL CHECK (size >= 0),
-    sha256 text NOT NULL,
+    -- Known for single-request writes; a browser upload in parts has a hash per segment only.
+    sha256 text,
     media_type text,
     created_at timestamptz NOT NULL DEFAULT now(),
     pinned boolean NOT NULL DEFAULT false,
-    metadata jsonb
+    metadata jsonb,
+    -- Set when a newer revision replaced this one: it is then a version of the file, as Filegate keeps them.
+    retired_at timestamptz
   )`.simple();
   await createIndexes(sql, "filesv2.s3_revisions", [
     { name: "filesv2_s3_revisions_entry", definition: "(entry_id, created_at DESC, id DESC)" },
@@ -44,4 +47,34 @@ export async function migrateS3Store() {
     last_error text
   )`.simple();
   await createIndexes(sql, "filesv2.s3_object_deletions", [{ name: "filesv2_s3_deletions_due", definition: "(due_at)" }]);
+  // A browser upload in parts: one S3 multipart upload per session, one row per received segment.
+  await sql`CREATE TABLE IF NOT EXISTS filesv2.s3_upload_sessions (
+    id uuid PRIMARY KEY,
+    root text NOT NULL,
+    path text COLLATE "C" NOT NULL,
+    size bigint NOT NULL CHECK (size >= 0),
+    chunk_size int NOT NULL CHECK (chunk_size > 0),
+    idempotency_key text,
+    options jsonb NOT NULL,
+    object_key text NOT NULL,
+    upload_id text,
+    state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','committed','aborted','expired')),
+    result jsonb,
+    expires_at timestamptz NOT NULL,
+    terminal_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (root, idempotency_key)
+  )`.simple();
+  await createIndexes(sql, "filesv2.s3_upload_sessions", [
+    { name: "filesv2_s3_sessions_open", definition: "(expires_at) WHERE state = 'open'" },
+    { name: "filesv2_s3_sessions_terminal", definition: "(terminal_at) WHERE terminal_at IS NOT NULL" },
+  ]);
+  await sql`CREATE TABLE IF NOT EXISTS filesv2.s3_upload_segments (
+    session_id uuid NOT NULL REFERENCES filesv2.s3_upload_sessions(id) ON DELETE CASCADE,
+    index int NOT NULL CHECK (index >= 0 AND index < 10000),
+    size int NOT NULL CHECK (size >= 0),
+    hash text NOT NULL,
+    etag text NOT NULL,
+    PRIMARY KEY (session_id, index)
+  )`.simple();
 }
