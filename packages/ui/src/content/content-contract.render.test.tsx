@@ -257,6 +257,21 @@ describe("@k2b/ui Cloud content contract", () => {
     );
     expect(deadlineHtml).toMatch(/aria-description="Send the press kit, 16:00"/);
     expect(deadlineHtml).not.toMatch(/Send the press kit[^"]*17:00/);
+    // An entry that ends at midnight, and a deadline late in a day, stay on their own day: no bar into the next (#1007).
+    const midnightHtml = renderToString(() =>
+      createComponent(Calendar, {
+        date: "2026-10-09T12:00:00+02:00",
+        events: [
+          { id: "late", title: "Late show", start: "2026-09-30T23:30:00+02:00", end: "2026-10-01T00:00:00+02:00" },
+          { id: "due", title: "Hand in", start: "2026-09-30T23:59:00+02:00", end: "2026-09-30T23:59:00+02:00", display: "marker" },
+        ],
+        view: "month",
+        timeZone: "Europe/Berlin",
+      }),
+    );
+    expect(midnightHtml).toContain("Late show");
+    expect(midnightHtml).toContain("Hand in");
+    expect(midnightHtml).not.toMatch(/--k2b-calendar-span:\s*[2-9]/);
     const describedEventHtml = renderToString(() =>
       createComponent(Calendar, {
         date: "2026-07-15T12:00:00Z",

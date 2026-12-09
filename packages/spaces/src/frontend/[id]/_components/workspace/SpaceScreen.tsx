@@ -375,7 +375,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         state.canWrite && !detail.open() ? createAction() : undefined
       }
     >
-      <RememberSpace spaceId={state.space.id} />
+      <RememberSpace spaceId={state.space.id} view={view} />
       <SpaceLiveEvents
         spaceId={state.space.id}
         initialCursor={state.eventCursor}
@@ -428,6 +428,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               filter: state.calendarFilter,
               range: state.calendarRange,
               items: state.calendarItems,
+              firstPicture: state.calendarFirstPicture,
               tray: state.calendarTray,
               overdue: state.calendarOverdue,
             }}

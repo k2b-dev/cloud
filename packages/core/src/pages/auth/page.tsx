@@ -175,9 +175,7 @@ export default ssr(async (c) => {
       ) : (
         <VisitTask title={frame.title}>
           <VisitGap>
-            <Notice tone="warn" inset>
-              {t.noLoginAvailable}
-            </Notice>
+            <Notice tone="warn">{t.noLoginAvailable}</Notice>
           </VisitGap>
           <VisitHelp links={frame.help} />
         </VisitTask>

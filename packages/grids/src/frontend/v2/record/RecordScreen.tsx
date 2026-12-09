@@ -1335,7 +1335,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               <Text type="body">{t().finaliseMissing({ fields: fieldList(finalising()!.missing) })}</Text>
             </Match>
             <Match when={finalising()?.failed}>
-              <Notice tone="bad" inset actions={[{ label: t().retry, onClick: () => void readNumber() }]}>
+              <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void readNumber() }]}>
                 {t().nextNumberFailed}
               </Notice>
             </Match>
@@ -1343,9 +1343,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               {(open) => (
                 <>
                   <Show when={open().changed}>
-                    <Notice tone="warn" inset>
-                      {t().numberChanged}
-                    </Notice>
+                    <Notice tone="warn">{t().numberChanged}</Notice>
                   </Show>
                   {/* the number stands on a line of its own, "…" while it loads: the sentences never wrap differently, and the
                       dialog keeps its size */}

@@ -83,7 +83,6 @@ export default function Automations(props: AutomationsProps) {
             footer={
               <Show when={props.templateCode}>
                 <Notice
-                  inset
                   tone={failed() ? "bad" : "warn"}
                   title={t().templatePending}
                   primary={{ label: t().installTemplate, busy: installing(), onClick: () => void install() }}
