@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { copyObjectInStore, ObjectWriteError, writeObjectBytes, writeObjectStream } from "./object-store-write";
+import { copyObjectInStore, ObjectWriteError, partReader, writeObjectBytes, writeObjectStream } from "./object-store-write";
 import { abortUpload, DEFAULT_PART_BYTES, MAX_PART_BYTES, MAX_STREAMED_OBJECT_BYTES, partSizeFor } from "./s3-multipart";
 
 const MiB = 1024 ** 2;
@@ -151,6 +151,23 @@ describe("streamed object writes", () => {
     expect(await writeObjectStream(store.connection, "private/app/a.bin", source.stream, { maxBytes: 64 * MiB })).toBe(100_000);
     expect(store.log).toEqual(["put"]);
     expect(store.objects.get("/cloud-test/private/app/a.bin")).toEqual(expected(100_000));
+  });
+
+  test("a small write holds only its own bytes, not a whole part buffer", async () => {
+    const never = new AbortController().signal;
+    const small = partReader(countingSource(100_000).stream, DEFAULT_PART_BYTES, 64 * MiB);
+    const part = await small.read(never);
+    expect(part).toMatchObject({ ended: true });
+    expect(part.bytes.byteLength).toBe(100_000);
+    expect(part.bytes.buffer.byteLength).toBe(100_000);
+    expect(part.bytes).toEqual(expected(100_000));
+    // The first part of a larger write is exact as well; later parts fill one part buffer.
+    const large = partReader(countingSource(DEFAULT_PART_BYTES + 10).stream, DEFAULT_PART_BYTES, 64 * MiB);
+    const first = await large.read(never);
+    expect([first.ended, first.bytes.buffer.byteLength]).toEqual([false, DEFAULT_PART_BYTES]);
+    const last = await large.read(never);
+    expect([last.ended, last.bytes.byteLength]).toEqual([true, 10]);
+    expect(Array.from(last.bytes)).toEqual(Array.from(expected(DEFAULT_PART_BYTES + 10).subarray(DEFAULT_PART_BYTES)));
   });
 
   test("a larger source becomes a multipart upload that reads at most one part ahead", async () => {
