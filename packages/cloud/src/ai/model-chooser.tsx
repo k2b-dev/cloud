@@ -190,7 +190,7 @@ export function AiModelChooser(props: {
   const retryId = `${sliderId}-retry`;
   const cardId = `${sliderId}-card`;
   /** On a phone the card is a bottom sheet: 44 px buttons and the large slider. */
-  const cardSize = () => (typeof matchMedia === "function" && matchMedia("(max-width: 47.999rem)").matches ? "lg" : "md");
+  const cardSize = () => (typeof matchMedia === "function" && matchMedia("(max-width: 63.999rem)").matches ? "lg" : "md");
   /** Without a host that reloads the models, a new page load reads them again; the page owns them. */
   const retry = () => (props.onRetry ? props.onRetry() : location.reload());
   const searchId = `${sliderId}-search`;

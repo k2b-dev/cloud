@@ -212,7 +212,7 @@
   --k2b-space-2: 8px;
   --k2b-space-3: 12px;
   --k2b-space-4: 16px;
-  /* The text edge of a column; 16 px below 768 px. */
+  /* The text edge of a column; 16 px below 1024 px. */
   --k2b-gutter: 20px;
   --k2b-h-control: 36px;
   --k2b-radius-overlay: 8px;
@@ -328,7 +328,7 @@
 }
 
 /* On a phone the text edge is 16 px. */
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .k2b-ui {
     --k2b-gutter: 16px;
   }
@@ -1704,7 +1704,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   }
 }
 
-/* A package-only `@media (max-width: 48rem)` block used to pin split children to
+/* A package-only `@media (max-width: 64rem)` block used to pin split children to
    16rem/12rem. Cloud has no such rule, and with the root back on
    `overflow: hidden` those floors would silently clip a narrow split instead of
    letting the percentage sizes do their job. */
@@ -2784,7 +2784,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 1;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .k2b-ui .k2b-segmented-control__option {
     min-height: 2.5rem;
   }
@@ -5477,7 +5477,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* A workspace is a work area, not a floating card: on narrow screens it takes
    the whole screen, like a `full` dialog, and keeps its chrome clear of
    notches and the home indicator. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   /* `100%` of the fixed containing block, not `100dvw`: a reserved scrollbar
      gutter is not part of it, and the centring translate would push a
      viewport-wide frame half a gutter off screen. */
@@ -5532,7 +5532,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* Phones keep more width for the fields. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-panel-dialog {
     --k2b-panel-dialog-inset: 1rem;
   }
@@ -5565,7 +5565,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   align-items: center;
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-panel-dialog__header {
     padding: 1rem 0.75rem 0.75rem var(--k2b-panel-dialog-inset, 1.5rem);
   }
@@ -5635,7 +5635,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   padding: 0.75rem var(--k2b-panel-dialog-inset, 1.5rem) 1.25rem;
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-panel-dialog__footer {
     padding-bottom: 1rem;
   }
@@ -5730,7 +5730,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* A phone has room for the name only; the facts stay for wider screens. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-panel-dialog[data-media] .k2b-panel-dialog__heading p {
     display: none;
   }
@@ -6040,14 +6040,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
  * styles/feedback-parity.css. The toast rail itself is positioned by inline
  * styles set in feedback/toast.ts so it survives a missing stylesheet. */
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   /* AppOverview only goes two-column at `lg` (64rem) — see layout-parity.css. */
   .k2b-ui .k2b-app-workspace__sidebar-body {
     flex-direction: column;
   }
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-app-workspace__sidebar-body {
     align-items: center;
   }
@@ -6268,7 +6268,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   border-radius: 999px;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-image-input[data-variant="default"] .k2b-image-input__preview {
     width: 12.5rem;
     height: 12.5rem;
@@ -7237,7 +7237,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   height: 0.75rem;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-app-workspace__content > .k2b-app-workspace__resize,
   .k2b-ui .k2b-app-workspace__content > :is(solid-island, solid-client) > .k2b-app-workspace__resize {
     flex: 0 0 0.25rem;
@@ -9139,7 +9139,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   line-height: 1.3;
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-choice-tiles__group[data-layout="row"] {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
@@ -9292,7 +9292,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   outline-offset: min(var(--k2b-focus-offset), 1px);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .k2b-ui .k2b-choice-groups > button,
   .k2b-ui .k2b-choice-view-toggle {
     min-height: 2.25rem;
@@ -10700,7 +10700,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* On phones the toggle opens the calendar sheet; its touch target reaches past the drawn button. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-date-field__toggle::after {
     content: "";
     position: absolute;
@@ -11509,7 +11509,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   gap: 0.25rem;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-pin-input {
     gap: 0.5rem;
   }
@@ -15167,7 +15167,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* A phone row is a touch target and gives its text a little more room. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-chat-activity__row {
     min-height: 2.75rem;
     grid-template-columns: 1rem minmax(0, 1fr) minmax(0, auto) 3rem 1.125rem;
@@ -17010,7 +17010,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    less the top safe area when the viewport bounds it. Rows grow to 48 px with
    the name above its subtitle. Phone means touch only and narrow, or touch
    only and low (landscape). Emoji suggestions keep their floating list. */
-@media (any-pointer: coarse) and (not (any-pointer: fine)) and (max-width: 47.99rem), (any-pointer: coarse) and (not (any-pointer: fine)) and (max-height: 31.25rem) {
+@media (any-pointer: coarse) and (not (any-pointer: fine)) and (max-width: 63.99rem), (any-pointer: coarse) and (not (any-pointer: fine)) and (max-height: 31.25rem) {
   .k2b-ui .k2b-chat-composer-accessory[data-commands] {
     right: calc(-1 * var(--k2b-chat-command-reach-right, 0px));
     bottom: -0.5rem;
@@ -18618,7 +18618,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* On a phone a card spans the screen with a small margin, above its control. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-dictation-card {
     width: calc(100vw - 1.25rem);
   }
@@ -19134,7 +19134,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 /* On a phone, rows of a group do not drag; their menu moves them. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-sortable-list[data-sortable-grouped] .k2b-sortable-list__handle {
     visibility: hidden;
   }
@@ -20784,7 +20784,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 1;
 }
 
-@media (max-width: 48rem) {
+@media (max-width: 64rem) {
   .k2b-ui .k2b-description-list,
   .k2b-ui .k2b-description-list[data-columns="2"],
   .k2b-ui .k2b-description-list[data-columns="3"] {
@@ -21273,11 +21273,11 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   }
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-app-workspace__sidebar-section[data-collapsible="true"] { flex-direction: column; width: 100%; }
   .k2b-ui .k2b-app-workspace__sidebar-section[data-collapsible="true"] > .k2b-app-workspace__sidebar-section-header { display: flex; }
 }
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-app-workspace__sidebar-section:has(.k2b-app-workspace__sidebar-item-description) { flex-direction: column; width: 100%; }
   .k2b-ui .k2b-app-workspace__sidebar-body:has(.k2b-app-workspace__sidebar-item-description) { align-items: stretch; }
   .k2b-ui .k2b-app-workspace__sidebar-item:has(.k2b-app-workspace__sidebar-item-description) > .k2b-app-workspace__sidebar-item-action[data-visibility="hover"] {
@@ -21538,7 +21538,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   backdrop-filter: none;
   opacity: var(--k2b-sheet-dim, 1);
 }
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive::backdrop {
     backdrop-filter: none;
     opacity: var(--k2b-sheet-dim, 1);
@@ -21585,11 +21585,11 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   to { transform: translate(-50%, 0); opacity: 1; }
 }
 /* An adaptive sheet (`bottomSheetAdaptiveOptions`) stays a sheet on phones and
- * becomes a centered dialog from 48rem up, the width where AppWorkspace stops
+ * becomes a centered dialog from 64rem up, the width where AppWorkspace stops
  * being a phone layout. The media query decides, so server markup, the first
  * frame, and a rotation agree without measuring. The dialog has no handle and
  * no bottom safe area, and keeps a width that fits a decision or a short form. */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive {
     top: 50%;
     bottom: auto;
@@ -21725,7 +21725,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-navigation__heading { padding: .75rem .75rem .25rem; color: var(--k2b-text-muted); font-size: .8125rem; font-weight: 500; line-height: 1.25rem; }
 .k2b-ui .k2b-navigation__section > .k2b-navigation__list { padding-inline-start: 0; }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-app-workspace[data-mobile-surface="flush"] {
     border: 0; border-radius: 0; box-shadow: none; background: transparent;
   }
@@ -22035,7 +22035,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    hides the value someone would accept. There the status has its own line
    under the label in every state, as tall as its Accept button, so the field
    looks the same whatever the suggestion says. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-ai-suggestion-field > .k2b-field__label-row {
     flex-wrap: wrap;
     row-gap: 0.125rem;
@@ -22309,7 +22309,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   flex-shrink: 0;
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-ai-suggestion-group__retry-label {
     display: none;
   }

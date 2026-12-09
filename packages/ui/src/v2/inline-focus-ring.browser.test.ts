@@ -78,7 +78,7 @@ const focusedRing = () => {
 
 for (const width of [1440, 390])
   test(`${width} px: the focus ring of every control in a line of things stands whole, also in a line inside a line`, async () => {
-    const phone = width < 768;
+    const phone = width < 1024;
     const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
     page.setDefaultTimeout(2000);

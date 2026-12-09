@@ -36,8 +36,8 @@
   }
 }
 
-/* From 48rem the sidebar leads to Settings, so Start's own button goes. */
-@media (min-width: 48rem) {
+/* From 64rem the sidebar leads to Settings, so Start's own button goes. */
+@media (min-width: 64rem) {
   .pwa-phone-only {
     display: none;
   }

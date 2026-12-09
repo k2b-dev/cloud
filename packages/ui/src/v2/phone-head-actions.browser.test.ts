@@ -29,7 +29,7 @@ const withPage = async (
   kind: NonNullable<Window["__k2HeadKind"]>,
   width: number,
   run: (page: Page) => Promise<void>,
-  /** The browser's default font size in px (Chromium only), which moves where 48rem stands. */
+  /** The browser's default font size in px (Chromium only), which moves where 64rem stands. */
   font?: number,
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
@@ -56,12 +56,12 @@ const withPage = async (
 const headHeight = (page: Page) =>
   page.evaluate(() => document.querySelector('[data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
 
-// The head's search leaves for the host's bar exactly where that bar shows: under 48rem, whatever the browser's font
-// size. With 12 px 48rem is 576 px, with 20 px it is 960 px; on each side of that edge one search shows, never none and
+// The head's search leaves for the host's bar exactly where that bar shows: under 64rem, whatever the browser's font
+// size. With 12 px 64rem is 768 px, with 20 px it is 1280 px; on each side of that edge one search shows, never none and
 // never two. Where it left, the bar's focus still reaches it and it opens. Only Chromium sets the font size.
 for (const { font, edge, widths } of [
-  { font: 12, edge: 576, widths: [560, 600, 700] },
-  { font: 20, edge: 960, widths: [800, 950, 970, 1000] },
+  { font: 12, edge: 768, widths: [752, 800, 1000] },
+  { font: 20, edge: 1280, widths: [1100, 1270, 1290, 1340] },
 ])
   for (const width of widths)
     test.skipIf(browserName === "webkit")(
@@ -284,6 +284,35 @@ test("1440: an open detail keeps its close x beside the list", async () => {
     expect(await page.getByRole("link", { name: "Schließen" }).isVisible()).toBe(true);
   });
 }, 30_000);
+
+// A search with a filter at its end, under a host that folds the head's search (#6134): the filter's menu opens as a
+// sheet and takes the focus out of the field, so the field stays open while the menu is (`data-held`) and the sheet
+// keeps its height. A plain `Input` (Mail's head) and a `HeadSearch` behave the same.
+for (const kind of ["filter", "headfilter"] as const)
+  test(`390: the filter at a hosted head search (${kind}) opens its sheet, and the field stays open while it is`, async () => {
+    await withPage(kind, 390, async (page) => {
+      const field = page.locator('[data-slot="head"] [data-k2-part="Input"][data-search]');
+      await field.locator("input").focus();
+      await field.getByRole("button", { name: "Filter" }).click();
+      const choice = page.getByRole("menuitem", { name: "Ungelesen" });
+      await choice.waitFor({ state: "visible" });
+      const open = await page.evaluate(() => {
+        const box = document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search]')!;
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent?.includes("Ungelesen"))!;
+        const menu = item.closest('[role="menu"]')!.getBoundingClientRect();
+        return { held: box.hasAttribute("data-held"), width: Math.round(box.getBoundingClientRect().width), menu: Math.round(menu.height) };
+      });
+      expect(open.held).toBe(true);
+      expect(open.width).toBeGreaterThan(100);
+      expect(open.menu).toBeGreaterThan(40);
+      await choice.click();
+      expect(await page.evaluate(() => window.__k2HeadOpened)).toBe("unread");
+      // the menu closed: the field folds again once the focus leaves it
+      await page.waitForFunction(
+        () => !document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search]')!.hasAttribute("data-held"),
+      );
+    });
+  }, 30_000);
 
 test("1440: the list's head keeps its main action, and nothing floats", async () => {
   await withPage("list", 1440, async (page) => {

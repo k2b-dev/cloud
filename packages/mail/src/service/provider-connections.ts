@@ -10,6 +10,7 @@ import { storedJmapDetection, withJmapDetection } from "./connectors/connection-
 import { EndpointPolicyError } from "./connectors/endpoint-policy";
 import { logDatabaseFailure } from "./database-errors";
 import { enqueueMailInvalidation, mailLive } from "./live";
+import { endpointPolicyReason, type ProviderConnectionReason, providerConnectionFailure } from "./provider-connection-errors";
 import { isTemporaryLoginFailure, providerErrorDetail } from "./provider-errors";
 import { providerBusy, recordProviderReachable, withMailboxProviderOperationBarrier } from "./provider-operation-lock";
 
@@ -95,35 +96,66 @@ const mapConnection = (row: DbProviderConnection): ProviderConnection => ({
   updatedAt: toIso(row.updated_at),
 });
 
+/** The reason of a failed transport from its diagnostic's category; a refused server name names its own reason. */
+const transportReason = (category: unknown, failure: unknown): ProviderConnectionReason => {
+  if (failure instanceof EndpointPolicyError) return endpointPolicyReason(failure);
+  if (category === "authentication" || category === "tls" || category === "endpoint") return category;
+  if (category === "unavailable") return isTemporaryLoginFailure(failure) ? "loginUnavailable" : "connect";
+  return "verification";
+};
+
 const normalizeProviderError = (error: unknown, secrets: readonly string[] = []): ServiceError => {
   if (isServiceError(error)) return error;
-  if (error instanceof EndpointPolicyError) return err.badInput(error.message);
+  if (error instanceof EndpointPolicyError) return providerConnectionFailure(error.message, endpointPolicyReason(error));
   const value = error as {
     code?: unknown;
     responseCode?: unknown;
     authenticationFailed?: unknown;
     tlsFailed?: unknown;
-    diagnostics?: { imap?: { message?: unknown }; smtp?: { message?: unknown } };
+    diagnostics?: {
+      imap?: { status?: unknown; category?: unknown; message?: unknown };
+      smtp?: { status?: unknown; category?: unknown; message?: unknown };
+    };
+    failures?: unknown;
+    imapFailure?: unknown;
   } | null;
   if (value?.code === "PROVIDER_TRANSPORT_VERIFICATION_FAILED" && value.diagnostics) {
     const imap = typeof value.diagnostics.imap?.message === "string" ? value.diagnostics.imap.message : "Verification failed";
     const smtp = typeof value.diagnostics.smtp?.message === "string" ? value.diagnostics.smtp.message : "Verification failed";
-    return err.badInput(`IMAP: ${imap}; SMTP: ${smtp}`);
+    // The answer is each failed transport's own answer from its mail server, redacted and bounded per transport; the
+    // diagnostic's English summary stays in `message`. The first failed transport's category names the reason.
+    const failures = Array.isArray(value.failures) ? value.failures : [];
+    const imapFailure = value.imapFailure ?? null;
+    const failed = [
+      { name: "IMAP", diagnostic: value.diagnostics.imap, failure: imapFailure },
+      { name: "SMTP", diagnostic: value.diagnostics.smtp, failure: failures.find((failure) => failure !== imapFailure) ?? null },
+    ].filter((transport) => transport.diagnostic?.status === "failed");
+    const answers = failed.flatMap(({ name, failure }) => {
+      const detail = failure instanceof EndpointPolicyError ? null : providerErrorDetail(failure, secrets);
+      return detail ? [`${name}: ${detail}`] : [];
+    });
+    const first = failed[0];
+    return providerConnectionFailure(
+      `IMAP: ${imap}; SMTP: ${smtp}`,
+      first ? transportReason(first.diagnostic?.category, first.failure) : "verification",
+      answers.length > 0 ? answers.join("; ") : null,
+    );
   }
   const detail = providerErrorDetail(error, secrets);
-  const withDetail = (message: string): ServiceError => err.badInput(detail ? `${message}: ${detail}` : message);
+  const withDetail = (message: string, reason: Parameters<typeof providerConnectionFailure>[1]): ServiceError =>
+    providerConnectionFailure(detail ? `${message}: ${detail}` : message, reason, detail);
   const code = typeof value?.code === "string" ? value.code.toUpperCase() : "";
-  if (isTemporaryLoginFailure(error)) return withDetail("The provider could not complete the login for now");
+  if (isTemporaryLoginFailure(error)) return withDetail("The provider could not complete the login for now", "loginUnavailable");
   if (value?.authenticationFailed === true || code === "EAUTH" || code.includes("AUTH")) {
-    return withDetail("Provider authentication failed");
+    return withDetail("Provider authentication failed", "authentication");
   }
   if (value?.tlsFailed === true || code.includes("CERT") || code.includes("TLS")) {
-    return withDetail("Provider TLS verification failed");
+    return withDetail("Provider TLS verification failed", "tls");
   }
   if (["ETIMEDOUT", "ETIMEOUT", "ECONNREFUSED", "ECONNECTION", "ESOCKET", "EHOSTUNREACH", "ENETUNREACH", "EDNS"].includes(code)) {
-    return withDetail("Could not connect to the provider endpoint");
+    return withDetail("Could not connect to the provider endpoint", "connect");
   }
-  return err.badInput("Provider verification failed");
+  return providerConnectionFailure("Provider verification failed", "verification");
 };
 
 const requireCredentialAdminScope = (context: MailRequestContext): Result<void> => {

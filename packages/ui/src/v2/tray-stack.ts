@@ -75,7 +75,7 @@ export const liftAboveColumnBars = (region: HTMLElement): (() => void) => {
   const workspace = region.closest<HTMLElement>(".k2-ws");
   const view = region.ownerDocument.defaultView;
   if (!workspace || !view || typeof ResizeObserver === "undefined" || typeof MutationObserver === "undefined") return () => {};
-  const wide = view.matchMedia("(min-width: 768px)");
+  const wide = view.matchMedia("(min-width: 1024px)");
   let frame = 0;
   // the bars that are watched, their size and their look (a class or a style of their own that shows, hides or moves
   // them without a change of size): those of the last measure while toasts showed

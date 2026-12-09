@@ -1443,6 +1443,18 @@ collection. A fresh or reset installation creates no Postgres extension.
 Measurements live in each base's ClickHouse database; Postgres keeps control
 data and write reservations. Later starts preserve the new data.
 
+### Draft messages through the messageDrafts role
+
+The additive `messageDrafts` declaration lets applications offer message
+drafts through their capability manifests. Mail offers it with the new
+`message-draft.senders` Query and `message-draft.create` Action. Upgrade Core
+before Mail: an older Core does not know the declaration and drops it without a
+log. Mail's other capabilities stay available, but no application finds a
+message-draft provider until Core is upgraded. Applications without the
+declaration keep their manifest hashes. Existing Mail capabilities, their
+permissions, and their schemas do not change. No new service, configuration,
+or permission is needed. See [Message drafts](/en/docs/platform/message-drafts).
+
 ### Discover calendar sources
 
 The additive `calendarSource` declaration lets applications offer calendars
@@ -2777,6 +2789,17 @@ application live delivery healthy: revocations, locks and expiry deadlines
 reach open connections through these existing retained topics. See
 [Shared text documents](/en/docs/data/shared-text-documents#check-access-at-connect-or-join-revoke-through-events)
 for the event sources and application adapter contract.
+
+Core writes a heartbeat to its live topic when it starts and every 20 seconds
+through its outbox: one statement per Core replica. While a heartbeat waits in
+the outbox, also when delivery stops, a replica adds no other, so at most one
+per Core replica waits. A process that hears nothing on that topic for 45 to 50
+seconds (each process picks its own limit, so replicas do not check at the same
+moment) checks every open connection again against the database and starts its
+follower again; sockets of ended sessions close, the others stay open. Upgrade
+Core before the applications. An application whose Core does not write the
+heartbeat yet checks its open connections every 45 to 50 seconds until Core
+runs the same release. No setting or migration is required.
 
 Core's outbox holds one future expiry event per account/session and one idle
 event per shared-workstation session; renewal replaces the deadline. Future

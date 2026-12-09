@@ -344,7 +344,7 @@ test("a foot for the phone only counts where it shows: hidden on a wide screen, 
         bar.replaceWith(section);
         return { shown, bar: barLine, section: line(section) };
       });
-      const phone = width < 768;
+      const phone = width < 1024;
       expect({ width, ...found }).toEqual({
         width,
         shown: phone,

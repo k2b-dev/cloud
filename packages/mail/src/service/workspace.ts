@@ -1,3 +1,4 @@
+import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import type { CodeAttention } from "@k2b/cloud/ssr/code-page";
 import { fail, i18n, ok, type Result, type ServiceError } from "@k2b/stdlib";
@@ -235,11 +236,18 @@ export type MailboxPageData = {
   selectedConversationId: string | null;
   selectedMessageId: string | null;
   listItems: MailListItem[];
+  /**
+   * The people the rows are assigned to, once for the page, so a row names them with no conversation open (#6133); the
+   * browser joins the pages' people as it joins their rows.
+   */
+  listPeople: MailListPeople;
   listCursor: string | null;
   nextListCursor: string | null;
   listError: MailListError | null;
   /** The done conversations the list leaves out, named at its end; null while more pages follow or when it leaves none out. */
   hiddenDone: MailHiddenDone | null;
+  /** The list leaves out done and snoozed conversations (`mailListingOpenOnly`), so a row marked so leaves it at once. */
+  listOpenOnly: boolean;
   /** Assigned to me's two groups, counted for the whole view; null in every other list and when they could not be counted. */
   assignedGroups: MailAssignedGroups | null;
   listTitle: string;
@@ -368,8 +376,15 @@ const conversationToListItem = (conversation: ConversationSummary): MailListItem
 /** Why the list could not load. Codes stay untranslated; the list shows a localized, actionable message. */
 export type MailListError = "invalid_search" | "search_failed" | "load_failed";
 
+/** A person a list's rows are assigned to, with only what a row shows of them. */
+export type MailListPerson = { displayName: string; avatarHash?: string };
+/** The people a list page's rows are assigned to, once per page, by ID (`MailListItem.assigneeUserIds`). */
+export type MailListPeople = Record<string, MailListPerson>;
+
 type MailListPage = {
   items: MailListItem[];
+  /** Left out where the page holds no rows of its own (an invalid search, Drafts, the Outbox, Events). */
+  people?: MailListPeople;
   nextCursor: string | null;
   error: MailListError | null;
   /** The list leaves out done and snoozed conversations (`mailListingOpenOnly`). */
@@ -419,6 +434,31 @@ const namesOnlyItsSender = (item: MailListItem, participants: MailConversationPa
   participants.count === 1 && !participants.people[0]?.kind && participants.people[0]?.name === item.participantLabels[0];
 
 /** The page's local tags, participants and image attachments, read for the chosen rows only. */
+/**
+ * The people and service accounts a page's rows are assigned to, named as a conversation's collaboration names its
+ * assignees (`loadCollaboration` in collaboration.ts), so a row names them with no conversation open (#6133). Once per
+ * page, with only what a row shows. It takes only rows the list already read with the person's access, never bare IDs,
+ * and reads all of them in one statement; a page without assignees reads nothing. An ID that names no one any more is
+ * left out.
+ */
+const loadRowAssignees = async (rows: readonly MailListItem[]): Promise<MailListPeople> => {
+  const ids = [...new Set(rows.flatMap((row) => row.assigneeUserIds))];
+  if (ids.length === 0) return {};
+  const people = await sql<{ id: string; display_name: string; avatar_hash: string | null }[]>`
+    SELECT p.id, COALESCE(NULLIF(u.display_name, ''), u.uid, account.name) AS display_name, u.avatar_hash
+    FROM jsonb_array_elements_text(${ids}::jsonb) AS p(id)
+    LEFT JOIN auth.users u ON u.id = p.id::uuid
+    LEFT JOIN auth.service_accounts account ON account.id = p.id::uuid
+    WHERE u.id IS NOT NULL OR account.id IS NOT NULL
+  `;
+  return Object.fromEntries(
+    people.map((person) => [
+      person.id,
+      { displayName: person.display_name, ...(person.avatar_hash ? { avatarHash: person.avatar_hash } : {}) },
+    ]),
+  );
+};
+
 const attachRowDetails = async (
   context: MailRequestContext,
   mailboxId: string,
@@ -427,7 +467,7 @@ const attachRowDetails = async (
   rule: Pick<MailListPage, "openOnly" | "expression">,
 ): Promise<MailListPage> => {
   const conversationIds = items.flatMap((item) => (item.conversationId ? [item.conversationId] : []));
-  const [tags, participants, images, draftSummaries] = await Promise.all([
+  const [tags, participants, images, draftSummaries, assignees] = await Promise.all([
     localTags.listConversationLocalTags({ context, mailboxId, conversationIds }),
     conversationParticipants.listConversationParticipants({
       context,
@@ -436,12 +476,14 @@ const attachRowDetails = async (
     }),
     loadRowImages(context, mailboxId, items),
     listConversationDraftSummaries({ context, mailboxId, conversationIds }),
+    loadRowAssignees(items),
   ]);
   if (!tags.ok || !participants.ok || !draftSummaries.ok) return { items: [], nextCursor: null, error: "load_failed", ...rule };
   return {
     error: null,
     nextCursor,
     ...rule,
+    people: assignees,
     items: items.map((item) => {
       const written = item.selectionKind === "conversation" && item.conversationId ? participants.data.get(item.conversationId) : undefined;
       const shown = images.get(item.id);
@@ -883,10 +925,12 @@ export type MailboxListView = Pick<
   | "query"
   | "search"
   | "listItems"
+  | "listPeople"
   | "listCursor"
   | "nextListCursor"
   | "listError"
   | "hiddenDone"
+  | "listOpenOnly"
   | "assignedGroups"
   | "listTitle"
 > & { scheduledCount?: number };
@@ -1044,10 +1088,12 @@ const buildMailboxListView = async (
     query,
     search: params.publicSearch,
     listItems: list.items,
+    listPeople: ("people" in list && list.people) || {},
     listCursor,
     nextListCursor: list.nextCursor,
     listError: list.error,
     hiddenDone,
+    listOpenOnly: "openOnly" in list && list.openOnly,
     assignedGroups,
     listTitle: scheduledMode
       ? t.scheduled

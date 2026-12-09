@@ -1,10 +1,16 @@
+import { err } from "@k2b/stdlib";
 import { DRAFT_LEASE_ERROR_CODES } from "../contracts";
 import { draftAdoptionMessages } from "../draft-adoption-messages";
 import { mailErrorMessages } from "../mail-error-messages";
 import { localizedComposeRenderMessage } from "./compose-render-errors";
+import { localizedMailLimitMessage } from "./limit-errors";
 import { localizedMailboxLogoMessage } from "./mailbox-logo-errors";
+import { localizedProviderConnectionMessage } from "./provider-connection-errors";
 
 type HumanFacingError = { code: string; message: string; status: number };
+
+/** A rejection whose message is already in the request's language, such as a capability's own words; the localizer keeps it. */
+export const localizedRejection = (message: string) => Object.assign(err.badInput(message), { localized: true as const });
 
 /** Longest error detail shown to people after a generic message. */
 export const MAX_ERROR_DETAIL_LENGTH = 300;
@@ -28,7 +34,7 @@ export const safeErrorDetail = (text: string, secrets: readonly string[] = []): 
   return detail.length > MAX_ERROR_DETAIL_LENGTH ? `${detail.slice(0, MAX_ERROR_DETAIL_LENGTH - 1).trimEnd()}…` : detail;
 };
 
-const genericGermanMessage = (error: HumanFacingError, includeInputDetails: boolean): string => {
+const genericGermanMessage = (error: HumanFacingError): string => {
   if (error.code === "DRAFT_QUARANTINE_RECOVERY_CHANGED")
     return "Der Entwurf hat sich während der Wiederherstellung geändert. Prüfe ihn vor einer Wiederholung mit recovery inspect.";
   if (error.code === "DRAFT_QUARANTINE_RECOVERY_UNAVAILABLE")
@@ -64,11 +70,8 @@ const genericGermanMessage = (error: HumanFacingError, includeInputDetails: bool
     return "Der Nachrichteninhalt konnte nicht geladen werden. Lade ihn in Mail erneut, bevor du die Verarbeitung wiederholst.";
   if (error.code === "BAD_INPUT" && error.message === "At least one recipient is required before sending")
     return "Gib mindestens eine Empfängeradresse an.";
-  if (error.code === "BAD_INPUT") {
-    if (!includeInputDetails) return mailErrorMessages.resolve(["de"]).t.invalidCapabilityInput;
-    const detail = safeErrorDetail(error.message);
-    return detail ? `Die Eingabe ist ungültig: ${detail}` : "Die Eingabe ist ungültig";
-  }
+  // The service's sentence is English and stays in the API's English message; a German text never carries it (#3677).
+  if (error.code === "BAD_INPUT") return mailErrorMessages.resolve(["de"]).t.invalidInput;
   if (error.code === "NOT_FOUND") return "Die angeforderte Mail-Ressource wurde nicht gefunden";
   if (error.code === "PROVIDER_BUSY") return "Die Synchronisierung läuft gerade. Versuche es in einem Moment erneut.";
   if (error.code === "CONFLICT") return "Der aktuelle Stand hat sich geändert. Lade die Daten neu und versuche es erneut.";
@@ -83,11 +86,8 @@ const genericGermanMessage = (error: HumanFacingError, includeInputDetails: bool
 };
 
 /** Localizes a final API or capability error while preserving its stable code and status. */
-export const localizeMailError = <T extends HumanFacingError>(
-  error: T,
-  locale?: string | null,
-  { includeInputDetails = true }: { includeInputDetails?: boolean } = {},
-): T => {
+export const localizeMailError = <T extends HumanFacingError>(error: T, locale?: string | null): T => {
+  if ("localized" in error && error.localized === true) return error;
   if (error.code === "ATTACHMENTS_BLOCKED") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsBlocked };
   if (error.code === "DRAFT_MOVE_NOT_ALLOWED")
     return {
@@ -114,9 +114,13 @@ export const localizeMailError = <T extends HumanFacingError>(
   if (logoMessage) return { ...error, message: logoMessage };
   const renderMessage = localizedComposeRenderMessage(error, locale ?? "en");
   if (renderMessage) return { ...error, message: renderMessage };
+  const connectionMessage = localizedProviderConnectionMessage(error, locale ?? "en");
+  if (connectionMessage) return { ...error, message: connectionMessage };
+  const limitMessage = localizedMailLimitMessage(error, locale ?? "en");
+  if (limitMessage) return { ...error, message: limitMessage };
   const normalizedLocale = locale?.toLowerCase();
   if (normalizedLocale !== "de" && !normalizedLocale?.startsWith("de-")) return error;
   if (error.code === "NOT_FOUND" && error.message === "Mailbox not found")
     return { ...error, message: "Das Postfach wurde nicht gefunden" };
-  return { ...error, message: genericGermanMessage(error, includeInputDetails) };
+  return { ...error, message: genericGermanMessage(error) };
 };

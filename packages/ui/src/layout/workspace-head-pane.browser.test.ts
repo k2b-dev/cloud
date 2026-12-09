@@ -178,16 +178,16 @@ for (const width of [390, 768, 834]) {
         await page.goto(`${origin}?reader=1&nested=1${island ? "&island=1" : ""}`);
         await settled(page);
         const before = await geometry(page);
-        expect(before.head === 0).toBe(width < 768);
-        expect(before.toggle).toBe(width >= 768);
-        if (width < 768) expect(before.top).toBe(0);
+        expect(before.head === 0).toBe(width < 1024);
+        expect(before.toggle).toBe(width >= 1024);
+        if (width < 1024) expect(before.top).toBe(0);
         expect(before.nested).toBeGreaterThan(0);
         await page.addScriptTag({ url: `${origin}/client.js` });
         await page.locator('body[data-ready="true"]').waitFor();
         await settled(page);
         expect(await geometry(page)).toEqual(before);
         expect(errors).toEqual([]);
-        if (width < 768) {
+        if (width < 1024) {
           await page.getByRole("button", { name: "Record details", exact: true }).focus();
           await page.keyboard.press("Enter");
           await page.getByRole("heading", { name: "Record information" }).waitFor();

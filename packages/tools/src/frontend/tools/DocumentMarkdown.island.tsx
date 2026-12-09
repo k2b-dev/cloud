@@ -164,7 +164,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   // k2b-ui gap: v2 has no file drop target; the page takes a dropped document itself and the status row says so.
   const [dragging, setDragging] = createSignal(false);
   onMount(() => {
-    const desktop = matchMedia("(min-width: 768px)");
+    const desktop = matchMedia("(min-width: 1024px)");
     const updatePhone = () => setPhone(!desktop.matches);
     updatePhone();
     desktop.addEventListener("change", updatePhone);

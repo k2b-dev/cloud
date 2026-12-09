@@ -351,7 +351,7 @@ const QuietBar = createContext<Accessor<boolean>>();
 /**
  * The filters of a list as readable statements under its head: "Status ist Eingeliefert oder Fotografiert", "und",
  * "Preis ab 500 €". Each statement opens its editor; "+ Filter" adds one, "Zurücksetzen" returns to the view, "Ansicht
- * ▾" saves. From 768 px the statements flow and wrap between whole statements; on the phone the bar is one line that
+ * ▾" saves. From 1024 px the statements flow and wrap between whole statements; on the phone the bar is one line that
  * scrolls sideways and every tap opens the filter sheet. The bar filters nothing itself: it writes the address and
  * tells the app, which loads the list on the server.
  */

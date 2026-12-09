@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, type BrowserContext, errors } from "playwright";
+import { type Browser, type BrowserContext, errors, type Route } from "playwright";
 import {
   browserName,
   hoverInPlace,
@@ -510,6 +510,35 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       expect(error.message.startsWith("the client defines window.ready: ")).toBe(true);
       expect(error.message).toContain("\nscripts and documents that failed to load: GET http://boot.test/client.js: ");
       expect(error.message).toContain("\nscripts and documents answered with 400 and above: 404 GET http://boot.test/chunk.js");
+    } finally {
+      await context.close();
+    }
+  });
+
+  // Guard for #1016: a Kanban island whose module never arrived timed out with a bare "Timeout 15000ms exceeded".
+  test("waitInPage() names the scripts still loading and keeps to its own timeout", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const held: Route[] = [];
+      await page.route("http://boot.test/**", async (route) => {
+        if (new URL(route.request().url()).pathname === "/island.js") return void held.push(route);
+        // As a page loads its islands: a dynamic import. The wait starts at DOMContentLoaded, while the island is held.
+        return route.fulfill({ contentType: "text/html", body: "<!doctype html><script type=\"module\">import('/island.js')</script>" });
+      });
+      await page.goto("http://boot.test/", { waitUntil: "domcontentloaded" });
+      const started = performance.now();
+      const error = await waitInPage(page, "the island rendered", () => Reflect.get(window, "ready") === true, undefined, {
+        timeout: 500,
+      }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      if (!(error instanceof Error)) throw new Error(`waitInPage() did not fail: ${String(error)}`);
+      expect(performance.now() - started).toBeLessThan(5_000);
+      expect(error.message.startsWith("the island rendered: ")).toBe(true);
+      expect(error.message).toContain("\nscripts and documents still loading: GET http://boot.test/island.js");
+      for (const route of held) await route.abort().catch(() => {});
     } finally {
       await context.close();
     }

@@ -82,7 +82,7 @@ for (const width of [1440, 390]) {
       expect(new Set(seen.lefts).size).toBe(1);
       // Phone values use 16 px against focus zoom; labels keep 13 px. Each role keeps one type step.
       const inside = [...Object.values(seen.values), ...Object.values(seen.placeholders)];
-      expect(new Set(inside.map((each) => each.size))).toEqual(new Set([width < 768 ? "16px" : "13px"]));
+      expect(new Set(inside.map((each) => each.size))).toEqual(new Set([width < 1024 ? "16px" : "13px"]));
       expect(new Set(seen.labels.map((each) => each.size))).toEqual(new Set(["13px"]));
       // One line for all but the placeholder
       // (the browser gives a placeholder's own box the line `normal`; it stands on its input's line)

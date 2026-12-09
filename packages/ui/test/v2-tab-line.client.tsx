@@ -40,7 +40,7 @@ import { defineListQuery, field } from "../src/v2/list-query";
 //   chip, figures, keys, a box that selects all, a filter with words), which joins the head's row from 1080 px; the
 //   second with its lead as a link;
 // - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px);
-// - `split`: `live` beside the room a workspace keeps for its detail: a wide window, a pane narrower than 768 px;
+// - `split`: `live` beside the room a workspace keeps for its detail: a wide window, a pane narrower than 1024 px;
 //   `splitBare` the same head without an end (its tabs and the toolbar only); `splitQuick` with a quick filter (a `Chip`).
 export type Case =
   | "head"

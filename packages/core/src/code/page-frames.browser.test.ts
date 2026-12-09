@@ -76,7 +76,7 @@ const board = `<title>Heute im Kulturhaus</title>
 .w{color:#94a3b8;margin-top:6px}.ev{display:grid;grid-template-columns:110px 1fr auto;gap:20px;align-items:baseline;padding:18px 0;border-bottom:1px solid #1e293b}
 .ev:last-child{border-bottom:0}.t{font:600 24px/28px var(--k2-font);color:#fff}.n{font:600 22px/28px var(--k2-font);color:#f1f5f9}.r{color:#94a3b8;margin-top:2px}
 .l{margin-top:28px}.badge{font:500 13px/20px var(--k2-font);padding:2px 10px;border-radius:999px;background:#14532d;color:#bbf7d0}.badge.full{background:#3f1d1d;color:#fecaca}
-@media (max-width:767px){.b{padding:24px 16px}h1{font-size:26px;line-height:32px}.ev{grid-template-columns:64px 1fr;gap:12px}.ev .badge{grid-column:2;justify-self:start}.t{font-size:18px}.n{font-size:17px;line-height:22px}}</style>
+@media (max-width:1023px){.b{padding:24px 16px}h1{font-size:26px;line-height:32px}.ev{grid-template-columns:64px 1fr;gap:12px}.ev .badge{grid-column:2;justify-self:start}.t{font-size:18px}.n{font-size:17px;line-height:22px}}</style>
 <div class="b"><h1>Heute im Kulturhaus</h1><p class="w">Montag, 30. November · aktualisiert 18:02</p><div class="l">${[
   ["18:30", "Chorprobe Kammerchor", "Saal 2", "Offen", ""],
   ["19:00", "Lesung: Neue Stimmen aus dem Viertel", "Bibliothek", "Noch 12 Plätze", ""],
@@ -310,7 +310,7 @@ afterAll(async () => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 
-type Opened = { tab: Page; frame: () => Frame };
+type Opened = { tab: Page; frame: () => Promise<Frame> };
 /** Opens a Code page in German beside a current Core, waits until the frame took its page's height. */
 const open = async (path: string, width: number, height: number, as: "visitor" | "member", theme: "light" | "dark" = "light") => {
   signedIn = as === "member";
@@ -328,15 +328,21 @@ const open = async (path: string, width: number, height: number, as: "visitor" |
     .catch((error: unknown) => {
       throw new Error(`the frame took no height: ${errors.join(" | ")}`, { cause: error });
     });
-  // The page's frame sits inside the Cloud's wrapper; the bridge may have replaced it, so the live one counts.
-  const frame = () =>
-    tab
-      .frames()
-      .filter((candidate) => !candidate.isDetached() && candidate.parentFrame() && candidate.parentFrame() !== tab.mainFrame())
-      .at(-1)!;
+  // The page's frame sits inside the Cloud's wrapper; the bridge may have replaced it, so the live one counts. The bridge
+  // shows an answer in a new frame element, so for a moment there is none: a read waits for the next one (#6168).
+  const frame = async () => {
+    for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(50)) {
+      const live = tab
+        .frames()
+        .filter((candidate) => !candidate.isDetached() && candidate.parentFrame() && candidate.parentFrame() !== tab.mainFrame())
+        .at(-1);
+      if (live) return live;
+    }
+    throw new Error("the wrapper held no page frame for 5 s");
+  };
   // the page's own typeface, which the frame loads from the Cloud's fonts.css
-  await frame().waitForFunction(() => [...document.fonts].some((face) => face.family.includes("Plex")));
-  await frame().evaluate(async () => {
+  await (await frame()).waitForFunction(() => [...document.fonts].some((face) => face.family.includes("Plex")));
+  await (await frame()).evaluate(async () => {
     await Promise.all(["400 14px", "600 18px", "600 13px"].map((font) => document.fonts.load(`${font} "Onest"`)));
     await document.fonts.ready;
   });
@@ -380,7 +386,7 @@ describe("where a Code page stands", () => {
             expect(card.left).toBe(col.left);
             expect(card.right).toBe(col.right);
             // The card took its page's height, not its waiting height, and draws its edge on the frame's surface.
-            const frameHeight = await frame().evaluate(() => document.documentElement.scrollHeight);
+            const frameHeight = await (await frame()).evaluate(() => document.documentElement.scrollHeight);
             expect(Math.abs(page.bottom - page.top - frameHeight)).toBeLessThanOrEqual(1);
             expect(page.bottom - page.top).toBeGreaterThan(384);
             const edge = await tab.evaluate(() => {
@@ -401,11 +407,11 @@ describe("where a Code page stands", () => {
             expect(await tab.textContent("[data-code-provenance-warning]")).toContain("Hier keine Passwörter eingeben");
             expect(await tab.textContent("[data-code-provenance] .code-page-provenance__owner")).toContain("Seite von Kulturhaus Orga");
             expect(owner.left).toBeLessThan(warning.left + 1);
-            if (width >= 768) expect(Math.round(warning.right)).toBeGreaterThanOrEqual(Math.round(card.right - 13));
+            if (width >= 1024) expect(Math.round(warning.right)).toBeGreaterThanOrEqual(Math.round(card.right - 13));
             else expect(warning.top).toBeGreaterThanOrEqual(owner.bottom - 1);
             expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
             // The plate right under the frame's top edge, as on the frame's other tall pages (40 px on the phone).
-            expect(Math.round(plate.top)).toBe(width < 768 ? 40 : 64);
+            expect(Math.round(plate.top)).toBe(width < 1024 ? 40 : 64);
             // The frame's footer with the legal links, the language and the theme follows the page; at 1440 the
             // survey and the footer fit the first window, as in the mockup.
             const footer = (await box(tab, "footer.minimal-layout-footer"))!;
@@ -416,27 +422,27 @@ describe("where a Code page stands", () => {
               "Nutzungsbedingungen",
             ]);
             expect(await tab.locator("footer.minimal-layout-footer [data-footer-preferences]").count()).toBe(1);
-            if (width >= 768) expect(footer.bottom).toBeLessThanOrEqual(height);
+            if (width >= 1024) expect(footer.bottom).toBeLessThanOrEqual(height);
             // The template's own look: 24 px inside the card (16 on the phone), the browser's choices in the accent
             // colour, a text field for a few lines.
-            const look = await frame().evaluate(() => ({
+            const look = await (await frame()).evaluate(() => ({
               title: document.querySelector("h1")!.getBoundingClientRect().left,
               accent: getComputedStyle(document.querySelector("input[type=checkbox]")!).accentColor,
               field: document.querySelector("textarea")!.getBoundingClientRect().height,
             }));
-            expect(Math.round(look.title)).toBe(width < 768 ? 16 : 24);
+            expect(Math.round(look.title)).toBe(width < 1024 ? 16 : 24);
             expect(look.accent).toBe("rgb(37, 99, 235)");
             expect(look.field).toBeGreaterThanOrEqual(84);
             // Sending the form shows the answer in the same frame; the plate keeps its place, the address its page.
-            await frame().click("button[type=submit]");
+            await (await frame()).click("button[type=submit]");
             for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(100))
               if (
                 (await frame()
-                  .textContent("#done", { timeout: 200 })
+                  .then((live) => live.textContent("#done", { timeout: 200 }))
                   .catch(() => null)) === "Danke!"
               )
                 break;
-            expect(await frame().textContent("#done")).toBe("Danke!");
+            expect(await (await frame()).textContent("#done")).toBe("Danke!");
             await settled(tab);
             await shoot(tab, `32-umfrage-danke-light-${width}`);
             expect((await box(tab, ".minimal-reception-plate"))!.top).toBe(plate.top);
@@ -576,7 +582,7 @@ describe("where a Code page stands", () => {
   /** Follows an own link or form inside the page and waits until the page at `path` stands with its frame's height. */
   const follow = async (opened: Opened, selector: string, path: string) => {
     await mark(opened.tab);
-    await opened.frame().click(selector);
+    await (await opened.frame()).click(selector);
     await opened.tab.waitForURL(`${origin}/code/c_kultur${path}`);
     await opened.tab.waitForFunction(() => {
       const page = document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]");
@@ -647,16 +653,16 @@ describe("where a Code page stands", () => {
         const inPlace = await open("/lager", 1440, 900, "member");
         try {
           await mark(inPlace.tab);
-          await inPlace.frame().click("#gaestebuch");
+          await (await inPlace.frame()).click("#gaestebuch");
           for (const started = performance.now(); performance.now() - started < 5000; await Bun.sleep(100))
             if (
               (await inPlace
                 .frame()
-                .textContent("#done", { timeout: 200 })
+                .then((live) => live.textContent("#done", { timeout: 200 }))
                 .catch(() => null)) === "Eingetragen"
             )
               break;
-          expect(await inPlace.frame().textContent("#done")).toBe("Eingetragen");
+          expect(await (await inPlace.frame()).textContent("#done")).toBe("Eingetragen");
           expect(new URL(inPlace.tab.url()).pathname).toBe("/code/c_kultur/lager");
           expect(await standing(inPlace.tab)).toEqual({
             frame: "reception",
@@ -671,5 +677,36 @@ describe("where a Code page stands", () => {
         }
       }),
     60_000,
+  );
+
+  // #6168: the bridge shows an answer in a new frame element (`PageFrame.island.tsx`), so for a moment the wrapper holds
+  // no page frame. A read of the page while it waits for an answer counts that moment as "not yet".
+  test(
+    "a read of the page waits while the bridge replaces its frame",
+    () =>
+      withCoreStylesheet(async () => {
+        const opened = await open("/", 1440, 900, "visitor");
+        try {
+          const wrapper = opened.tab.frames().find((candidate) => candidate.parentFrame() === opened.tab.mainFrame())!;
+          // the bridge's swap, held open for 300 ms: the old frame leaves, a new one with the same page follows
+          await wrapper.evaluate(() => {
+            const inner = document.querySelector("iframe")!;
+            const parent = inner.parentElement!;
+            const next = inner.cloneNode() as HTMLIFrameElement;
+            inner.remove();
+            setTimeout(() => parent.append(next), 300);
+          });
+          let label: string | null = null;
+          for (const started = performance.now(); performance.now() - started < 5000 && !label; await Bun.sleep(100))
+            label = await opened
+              .frame()
+              .then((live) => live.textContent("button[type=submit]", { timeout: 200 }))
+              .catch(() => null);
+          expect(label?.trim()).toBeTruthy();
+        } finally {
+          await opened.tab.close();
+        }
+      }),
+    30_000,
   );
 });

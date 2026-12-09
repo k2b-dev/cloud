@@ -32,6 +32,9 @@ import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 // #4193's. The ratio also grows with the sheet (on the test VM 3.18 at 00bca3049d on 30.11. and 4.50 at 71ca354a8b,
 // while the shipped sheet's time more than doubled) and rises when a change makes both sheets faster: #5646 cut the
 // plain sheet's time by 22 % and the shipped one's by 12 %, and moved the ratio from 4.02 to 4.50.
+// At 9d58bf9ba3 (09.12.2026) it read 5.50–5.66 in 10 runs on the test VM (passes 5.32–5.74) and 6.04 in a CI job: five
+// rules of the phone split asked `:has(+ .k2-seam:not(:last-child))`, which WebKit asks again whenever any element gets
+// children, inside an `@media` that does not apply too. Asking the pane's own place instead read 3.58–3.68 (#5652).
 // What WebKit pays most for is a `:has()` it cannot key: an argument whose subject is no class (an attribute alone,
 // `:not(…)`, `*`) or one that steps over empty islands (`:empty`), which it asks again for every node any page
 // inserts. Give such a subject its class (`.k2-slot:where([data-slot="status"])` keeps the specificity of the attribute)

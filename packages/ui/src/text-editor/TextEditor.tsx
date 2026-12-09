@@ -130,7 +130,7 @@ export function TableSizePicker(props: TableSizePickerProps) {
   const open = async () => {
     if (disposed || props.disabled || expanded()) return;
     reset();
-    if (!window.matchMedia("(max-width: 47.999rem)").matches) {
+    if (!window.matchMedia("(max-width: 63.999rem)").matches) {
       popup.showPopover();
       const anchor = trigger.getBoundingClientRect(),
         box = popup.getBoundingClientRect();
@@ -444,7 +444,7 @@ export function TextEditor(props: TextEditorProps) {
     const bounds = root.getBoundingClientRect();
     setMenuPosition({
       left: `${wrap.getBoundingClientRect().left - bounds.left}px`,
-      top: `${wrap.getBoundingClientRect().bottom - bounds.top - (window.matchMedia("(max-width: 47.999rem)").matches ? 44 : 0)}px`,
+      top: `${wrap.getBoundingClientRect().bottom - bounds.top - (window.matchMedia("(max-width: 63.999rem)").matches ? 44 : 0)}px`,
     });
   };
   const schedulePosition = () => {
@@ -870,7 +870,7 @@ export function TextEditor(props: TextEditorProps) {
   };
   onMount(() => {
     setPlatform(keyboardPlatform());
-    const menuMedia = window.matchMedia("(max-width: 47.999rem)");
+    const menuMedia = window.matchMedia("(max-width: 63.999rem)");
     const menuViewport = () => setPhoneMenu(menuMedia.matches);
     menuViewport();
     menuMedia.addEventListener("change", menuViewport);

@@ -7,7 +7,15 @@ import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { ItemFilterSchema, type SpaceColumn, type SpaceItem, type SpaceItemReaction, type SpaceWormhole } from "@/contracts";
-import { browserName, hoverInPlace, keptThrough, launchBrowser, pageErrors, storedCookie } from "../../../../../../ui/test/browser";
+import {
+  browserName,
+  hoverInPlace,
+  keptThrough,
+  launchBrowser,
+  pageErrors,
+  storedCookie,
+  waitInPage,
+} from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
 import { kanbanBrowserPart as selectedPart } from "../../../../../test/kanban-browser";
 import type { KanbanBucketInitial } from "./types";
@@ -431,14 +439,20 @@ const open = async (
   if (options.javaScript ?? true) await rendered(page);
   return page;
 };
-/** The island has replaced the server markup: a column's fold control answers a click (Solid's delegated handler). */
+/**
+ * The island has replaced the server markup: a column's fold control answers a click (Solid's delegated handler). A
+ * miss names the island modules that failed, were refused or are still loading, and the page's errors (#1016).
+ */
 const rendered = (page: Page) =>
-  page.waitForFunction(
+  waitInPage(
+    page,
+    "the Kanban island rendered",
     () =>
       Boolean(
         (document.querySelector("[data-spaces-kanban-fold] button, button[data-spaces-kanban-fold]") as { $$click?: unknown } | null)
           ?.$$click,
       ),
+    () => pageErrors(page),
     { timeout: 15_000 },
   );
 
@@ -1701,7 +1715,7 @@ describePart("head", "Spaces Kanban board in a browser", () => {
           }
           // From 768 px Reset follows the statements; below, the bar's sheet button holds them and Reset.
           const reset =
-            width < 768
+            width < 1024
               ? bar
                   .locator("button:visible")
                   .filter({ hasText: /^\s*Filter\s*\d+\s*$/ })

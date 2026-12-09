@@ -139,6 +139,55 @@ test("a required script in the final fractional millisecond retains its transfer
   }
 }, 20_000);
 
+// The window's ends come from the clock the browser stamps its starts with, the wall clock. Node's precise clock
+// (timeOrigin + now) drifts from it by a millisecond and more in a long run; behind it, a script that started just
+// before the end fell out of the window and counted 0 bytes (#6185).
+test("a held script keeps its bytes when Node's precise clock runs behind the browser's", async () => {
+  const { context, page, cdp } = await setup();
+  const recorder = recordPageChangeNetwork(page, "/target", cdp);
+  const browserStarts = new Map<string, number>();
+  const onStart = (event: { request: { url: string }; wallTime: number }) =>
+    browserStarts.set(new URL(event.request.url).pathname, event.wallTime * 1000);
+  cdp?.on("Network.requestWillBeSent", onStart);
+  try {
+    await page.goto(new URL("/target", server.url).href);
+    const accepted = new Promise<void>((resolve) => {
+      scriptAccepted = resolve;
+    });
+    const requested = page.waitForRequest("**/slow.js");
+    await page.evaluate(() => {
+      const script = document.createElement("script");
+      script.src = "/slow.js";
+      document.head.append(script);
+    });
+    await requested;
+    await accepted;
+    await cdp?.send("Runtime.evaluate", { expression: "0" });
+    // Node's precise clock reads half a millisecond before the script's browser start, as after a drift.
+    // real clock: the drift is set against the live browser's start stamp; only the offset is fixed.
+    const started = browserStarts.get("/slow.js") ?? Date.now() - 2;
+    const preciseClock = spyOn(performance, "now").mockReturnValue(started - 0.5 - performance.timeOrigin);
+    let result: ReturnType<typeof recorder.finish>;
+    try {
+      result = recorder.finish(1000);
+    } finally {
+      preciseClock.mockRestore();
+    }
+    releaseScript?.();
+    releaseScript = undefined;
+    const sizes = await result;
+    expect(sizes.htmlBytes).toBeGreaterThan(0);
+    expect(sizes.jsBytes).toBeGreaterThan(0);
+  } finally {
+    cdp?.off("Network.requestWillBeSent", onStart);
+    releaseScript?.();
+    releaseScript = undefined;
+    scriptAccepted = undefined;
+    recorder.stop();
+    await context.close();
+  }
+}, 20_000);
+
 test("cached JavaScript has zero Chromium encoded transfer on a real document change", async () => {
   const { context, page, cdp } = await setup();
   const recorder = recordPageChangeNetwork(page, "/target", cdp);

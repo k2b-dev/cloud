@@ -181,7 +181,7 @@ const cards = {
 } as const;
 
 const measureCard = async (width: number, card: keyof typeof cards, surface: string, theme: "light" | "dark") => {
-  const tab = await browser.newPage({ viewport: { width, height: 664 }, isMobile: width < 768, hasTouch: width < 768 });
+  const tab = await browser.newPage({ viewport: { width, height: 664 }, isMobile: width < 1024, hasTouch: width < 1024 });
   try {
     const context = {
       get: (key: string) => (key === "page" ? {} : key === "runtime" ? { apps: [legalApp] } : undefined),
@@ -229,7 +229,7 @@ describe("standalone card in a browser", () => {
   test("is flat on a phone: the content sits on the page with the page padding", async () => {
     for (const theme of ["light", "dark"] as const) {
       for (const card of ["paper", "plain", "utility"] as const) {
-        for (const width of [390, 767]) {
+        for (const width of [390, 1023]) {
           const context = `${theme} ${card} ${width}`;
           const measured = await measureCard(width, card, "standalone-card", theme);
           expect(measured.surface, context).toEqual(flat);
@@ -245,10 +245,10 @@ describe("standalone card in a browser", () => {
     }
   }, 60_000);
 
-  test("keeps the card from the tablet width up, exactly like a card without the class", async () => {
+  test("keeps the card from the desktop width up, exactly like a card without the class", async () => {
     for (const theme of ["light", "dark"] as const) {
       for (const card of ["paper", "plain", "utility"] as const) {
-        for (const width of [768, 1440]) {
+        for (const width of [1024, 1440]) {
           const context = `${theme} ${card} ${width}`;
           const measured = await measureCard(width, card, "standalone-card", theme);
           expect(measured.surface.border, context).toBe("1px");

@@ -48,7 +48,7 @@ let slashSearches = 0;
  *   script ran), on typing and when the focus leaves (a caller that set `input.value` itself);
  * - pressed while empty, a short overlay over its neighbours (`data-overlay`), so nothing beside it moves or folds
  *   while the person types; its place lifts its cut for that while only (`data-k2-open-search`);
- * - an open menu at its end (a filter) keeps it open (`data-held`): the focus is in that menu then, not in the field;
+ * - an open menu at its end (a filter) keeps it open (`data-held`): the menu marks the field it stands in (`Menu`, #6134);
  * - "/" opens it, and Escape leaves it on every width and keeps its words.
  * Attributes its owner sets, so no `:has()` restyles the page. The words are known on the server, the rest in the
  * browser only: the server's page has no focus.
@@ -70,18 +70,11 @@ const useHeadSearch: HeadSearchKit = (props, end) => {
     readFilled();
     const parent = box?.parentElement;
     if (!box || !parent?.matches(headEnd)) return;
-    const field = box;
     setPlace(parent);
     if (slashSearches++ === 0) document.addEventListener("keydown", openHeadSearch);
     onCleanup(() => {
       if (--slashSearches === 0) document.removeEventListener("keydown", openHeadSearch);
     });
-    const menu = field.querySelector(":scope > .k2-input-end");
-    if (!menu) return;
-    const held = () => field.toggleAttribute("data-held", menu.querySelector('[aria-expanded="true"]') !== null);
-    const watch = new MutationObserver(held);
-    watch.observe(menu, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
-    onCleanup(() => watch.disconnect());
   });
   createEffect(() => {
     const at = place();
@@ -128,7 +121,7 @@ const useHeadSearch: HeadSearchKit = (props, end) => {
 /**
  * The search of a head: an `Input type="search"` in the `end` of a pane's or a workspace's head `Bar`, named by its
  * `label`, which is also its hint and its placeholder; `icon` is `search` unless set. It stands as its symbol (36 px,
- * like an icon button) while it is empty, on every width. From 768 px a press or "/" opens the field as a short
+ * like an icon button) while it is empty, on every width. From 1024 px a press or "/" opens the field as a short
  * overlay over its neighbours, growing to the left from its place, until the focus leaves; its words then keep the
  * field open at its width in the row (also on the server's page), and the bar folds around it. Empty, it folds back
  * to its symbol. One with an `end` (such as a filter) keeps its field there, and an open menu at its end keeps it

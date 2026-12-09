@@ -51,7 +51,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, HeldValue, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
+import { Empty, type EmptyProps, HeldValue, type LoadingProps, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -1336,6 +1336,11 @@ type TableBase<T> = {
   virtual?: VirtualOptions & { lines?: 1 | 2 };
   /** The app's createInfinite continuation state; rows stay app-owned. */
   paging?: VirtualPaging;
+  /**
+   * The shape of the loading rows at the end of a windowed table while `paging` loads, as its rows have it: a lead
+   * (`"avatar"` for rows that start with a person), a time, an action. Plain text lines by default.
+   */
+  loadingShape?: Pick<LoadingProps, "lead" | "time" | "action" | "end" | "marks">;
   /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
   ref?: RowsHandle | ((handle: RowsHandle) => void);
   /** A name for the table, for assistive technology. */
@@ -2451,9 +2456,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
           return false;
         }
-        // its window item, which keeps it below a sticky group head (its scroll margin)
+        // its window item, which keeps it below a sticky group head (its scroll margin); the focus then does not scroll:
+        // WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made
+        // before it back to the row (#6053)
         (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
-        return focusRowNow(rowKey, phone);
+        return focusRowNow(rowKey, phone, false);
       });
       return true;
     },
@@ -3439,7 +3446,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 aria-busy={continuation()?.loadingMore() ? "true" : undefined}
               >
                 <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
-                  <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={virtual()?.lines ?? 1} />}>
+                  <Show when={paging.failed()} fallback={<LoadingRows {...props.loadingShape} rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
                 </td>
@@ -3672,7 +3679,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       data-virtual-index={phoneItems().length}
                       style={{ "min-height": `${phoneWindow.size(phoneItems().length)}px` }}
                     >
-                      <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
+                      <Show when={paging.failed()} fallback={<LoadingRows {...props.loadingShape} rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />
                       </Show>
                     </div>

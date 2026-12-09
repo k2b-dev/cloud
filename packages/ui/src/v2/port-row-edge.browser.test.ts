@@ -74,7 +74,7 @@ for (const width of [1440, 1024, 390])
         expect(level.lead).toBeGreaterThan(0);
         // a row in a v2 List keeps the list's text edge, and so does one in a Section on the pane
         expect(list.lead).toBeGreaterThan(0);
-        expect(section).toBe(width < 768 ? 16 : 20);
+        expect(section).toBe(width < 1024 ? 16 : 20);
         expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
       });
     });
@@ -148,8 +148,8 @@ for (const width of [1440, 1024, 390])
         row: 0,
         sectionFacts: 0,
         own: 0,
-        group: Array(4).fill(width < 768 ? 12 : 16),
-        list: width < 768 ? 16 : 20,
+        group: Array(4).fill(width < 1024 ? 12 : 16),
+        list: width < 1024 ? 16 : 20,
       });
       // a dialog opened from that Section keeps the edge of a dialog
       await page.getByRole("button", { name: "New key", exact: true }).click();
@@ -161,7 +161,7 @@ for (const width of [1440, 1024, 390])
           Math.round(part.getBoundingClientRect().left - box.left - element.clientLeft),
         );
       });
-      const edge = width < 768 ? 16 : 20;
+      const edge = width < 1024 ? 16 : 20;
       expect(edges).toEqual([edge, edge]);
     });
   });

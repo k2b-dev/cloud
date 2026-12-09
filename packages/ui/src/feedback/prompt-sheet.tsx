@@ -16,7 +16,7 @@ type PromptFrame = {
 
 /**
  * On a phone a prompt rises from the bottom edge as a sheet, within thumb reach, with the sheet's own motion: it
- * slides in, follows the handle, and slides out. A full-screen or bare prompt keeps its own frame, and from 48rem
+ * slides in, follows the handle, and slides out. A full-screen or bare prompt keeps its own frame, and from 64rem
  * every prompt stays the dialog in the middle. The choice is made when the prompt opens.
  */
 const opensAsSheet = (options?: PromptFrame): boolean =>

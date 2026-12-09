@@ -569,7 +569,7 @@ Each route decides where its pages stand; there is no setting for the whole
 Code.
 
 - **A members' route** (without `public`) appears inside the Cloud layout, like
-  every Cloud page, in the app card every app has from 768 px, without a
+  every Cloud page, in the app card every app has from 1024 px, without a
   sidebar. Signed-in members see it in their workspace, with the icon bar and
   their apps. Someone who opens it in a browser without a session goes to
   sign-in and comes back to it.

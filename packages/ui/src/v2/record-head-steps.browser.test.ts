@@ -100,7 +100,7 @@ for (const width of [1440, 390])
   for (const facts of [true, false])
     test(`${width} px, ${facts ? "with" : "without"} facts: the way stands under ${facts ? "the facts" : "the name's line"} at the name's edge, in one rhythm, then the note`, async () => {
       await withPage(width, { facts }, async (page) => {
-        const phone = width < 768;
+        const phone = width < 1024;
         const now = await parts(page);
         expect(now.order).toEqual(["k2-ohead-top", ...(facts ? ["k2-ohead-facts"] : []), "k2-ohead-under", "k2-ohead-note"]);
         expect(now.rows).toEqual(["k2-ohead-steps"]);
@@ -169,6 +169,6 @@ for (const width of [1440, 390])
       const back = await scroll(page, 100);
       expect(back).toMatchObject({ condensed: false, under: true, head: full.head });
       await settled(page);
-      expect((await parts(page)).down).toBe(width < 768);
+      expect((await parts(page)).down).toBe(width < 1024);
     });
   }, 30_000);

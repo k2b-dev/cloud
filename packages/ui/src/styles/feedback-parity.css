@@ -87,7 +87,7 @@
  * that time; the dialog core keeps its content until the transition ends and
  * makes it inert meanwhile. Closing during the entrance turns around from where
  * it is. Large surfaces only fade. Phone sheets move themselves
- * (`sheet-motion.ts`), so these rules leave them alone; from 48rem up an
+ * (`sheet-motion.ts`), so these rules leave them alone; from 64rem up an
  * adaptive sheet is a dialog and rises and fades the same way (index.css). `translate`, not `transform`: the
  * frame centers itself with `transform`. A dialog that a reload brings back
  * (`data-no-enter`) is there from the first frame. Reduced motion zeroes the
@@ -218,7 +218,7 @@
 }
 
 .k2b-ui .k2b-dialog--wide {
-  width: min(var(--k2b-dialog-available-width), 64rem);
+  width: min(var(--k2b-dialog-available-width), 48rem);
   max-height: min(90vh, var(--k2b-dialog-available-height));
 }
 
@@ -244,7 +244,7 @@
 
 /* Narrow screens have no room for a floating frame: go edge to edge and keep
  * the chrome clear of notches and the home indicator. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-dialog--full {
     width: 100dvw;
     height: 100dvh;
@@ -1187,7 +1187,7 @@
    sets `--k2b-toast-offset-top` to its height so toasts do not cover it.
    `--k2b-toast-rail-direction` names the edge for the stack: `column-reverse`
    puts the newest toast at the top edge. */
-@media (max-width: 47.999rem), (max-height: 29.999rem) {
+@media (max-width: 63.999rem), (max-height: 29.999rem) {
   .k2b-ui [data-k2b-toast-container] {
     --k2b-toast-rail-padding: 0.75rem 1rem;
     --k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));
@@ -1198,7 +1198,7 @@
 
 /* On a phone the toasts use the full width with a 0.75rem edge, room for the
    close button over the corner. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui [data-k2b-toast-container] {
     --k2b-toast-rail-left: env(safe-area-inset-left, 0px);
     --k2b-toast-rail-width: auto;

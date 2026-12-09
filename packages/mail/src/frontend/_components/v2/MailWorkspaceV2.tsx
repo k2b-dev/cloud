@@ -19,6 +19,7 @@ import {
   StatusRow,
   type Tab,
   Tabs,
+  usePhone,
   Workspace,
 } from "@k2b/ui/v2";
 import { type Accessor, createComputed, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
@@ -38,8 +39,8 @@ import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
-import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
-import { ListHero } from "./MailboxPort";
+import { buildMailListHref, buildMailSearchClearHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
+import { ListHero, SearchHead } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
@@ -206,6 +207,7 @@ export default function MailWorkspaceV2(props: {
   // The head's "…": the open mailbox's rare deeds, v1's mailbox menu (settings, health, details, …), led by pinning and
   // hiding it, as v1's open sidebar row offers them.
   const overviewText = createMemo(() => mailOverviewMessages.resolve([locale()]).t);
+  const phone = usePhone();
   const mailboxMenu = () => {
     const id = c().data.mailbox.id;
     const name = c().data.mailbox.name;
@@ -225,7 +227,26 @@ export default function MailWorkspaceV2(props: {
             ],
       },
     ];
-    return mailV2MenuEntries([...own, ...c().mailboxMenu.sections()]);
+    // Events is the mailbox's log, no work view: it opens from here, in place (cloud-dev/mail-v3-study v3, V9)
+    const events = c().eventsEntry();
+    const log: MenuEntry[] = events
+      ? [
+          {
+            label: events.label,
+            icon: "history",
+            href: events.href,
+            onNavigate: openView,
+            ...(events.badge ? { meta: events.badge } : {}),
+          },
+          "separator",
+        ]
+      : [];
+    // On the phone the head's search folds into the shell's bar, and with it the filter at its end: the "…" carries
+    // the filter there, so Kept and the sort by activity stay in reach (V9).
+    const filtering: MenuEntry[] = phone()
+      ? [{ label: filter.label(), icon: "adjustments-horizontal", items: mailV2MenuEntries(filter.items()) }, "separator"]
+      : [];
+    return [...filtering, ...log, ...mailV2MenuEntries([...own, ...c().mailboxMenu.sections()])];
   };
   // The filter menu at the search field, v1's (F9): what narrows the list, all in the URL.
   const filter = createMailSearchFilterMenu({
@@ -313,7 +334,8 @@ export default function MailWorkspaceV2(props: {
         canWrite: c().canWrite(),
         scheduledCount: data.scheduledCount,
         current: {
-          root: !data.folderId && !data.scheduledMode && !data.query && !data.activeView,
+          // a search runs through the whole mailbox, which stays marked while it shows its hits (V6)
+          root: !data.folderId && !data.scheduledMode && !data.activeView,
           folderId: data.folderId,
           scheduled: data.scheduledMode,
         },
@@ -435,7 +457,8 @@ export default function MailWorkspaceV2(props: {
   // inbox, or another folder.
   const emptyList = (): MailListEmpty => {
     const data = c().data;
-    if (data.query || data.search.expression) return { kind: "search", query: data.query };
+    // a list of conversations says its hits and clears the search in its head row (V6); the empty place adds no second way
+    if (data.query || data.search.expression) return { kind: "search", query: data.query, reset: !conversations() };
     if (data.activeView || data.savedViewId) return { kind: "view" };
     const role = data.folderId
       ? (c()
@@ -461,6 +484,18 @@ export default function MailWorkspaceV2(props: {
     const empty = emptyList();
     return empty.kind === "inbox" || empty.kind === "all";
   };
+  /** A search or a filter of the list: its head row says its hits instead of the figure (V6). */
+  const searching = () => Boolean(c().data.query || c().data.search.expression);
+  /** The words searched for, which the rows mark where they stand (V6): free words, not a field's "from:" and the like. */
+  const searchTerms = createMemo(() =>
+    [
+      ...new Set(
+        c()
+          .data.query.split(/\s+/)
+          .map((word) => word.replace(/^["„“”']+|["„“”']+$/g, "")),
+      ),
+    ].filter((word) => word.length >= 2 && !word.includes(":")),
+  );
   const selectionCount = () => c().selectedConversationIds().size;
   const selecting = () => c().canWrite() && c().selectionMode() && selectionCount() > 0;
   // Read in the component's scope: a row reads it in its key handler, outside any owner, where a conditional prop would
@@ -559,7 +594,19 @@ export default function MailWorkspaceV2(props: {
             // The mockup's figure above a list of conversations: who needs the person today, who waits, and quietly at
             // its end how many were done today. It is the list's one head row (cloud-dev/mail-v3-study v3, V2).
             head={
-              conversations() && !emptyStart() ? (
+              conversations() && searching() ? (
+                <Canvas label={text().resetSearch}>
+                  <SearchHead
+                    hits={text().searchHits({ count: formatCount(items().length), more: Boolean(c().data.nextListCursor) })}
+                    scope={text().searchScope({ query: c().data.query, place: c().data.mailbox.name })}
+                    reset={{
+                      label: text().resetSearch,
+                      href: buildMailSearchClearHref(requestUrl()),
+                      onOpen: () => void c().openWorkspaceHref(buildMailSearchClearHref(requestUrl())),
+                    }}
+                  />
+                </Canvas>
+              ) : conversations() && !emptyStart() ? (
                 <Canvas label={text().needYouToday}>
                   <ListHero
                     figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
@@ -658,6 +705,7 @@ export default function MailWorkspaceV2(props: {
                   // every row can be chosen (its box under the pointer, Space on the row); while a selection is under way
                   // the boxes stand on every row
                   selection={listSelection()}
+                  hits={searchTerms()}
                   onRetry={() => void c().refreshList()}
                   onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
                 />

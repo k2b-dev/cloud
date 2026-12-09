@@ -92,7 +92,7 @@ const withPage = async ({ motion = "no-preference", width = 390, ...props }: Ope
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Hydrated === true);
     // the phone's page gives its head away, a wide one lets it shrink, a sheet keeps it
-    const mark = props.sheet ? undefined : width < 768 ? "data-head-away" : "data-head-shrinks";
+    const mark = props.sheet ? undefined : width < 1024 ? "data-head-away" : "data-head-shrinks";
     if (mark) await page.waitForFunction((mark) => document.querySelector(`.k2-pane[${mark}]`) !== null, mark);
     await frames(page);
     await run(page, server);

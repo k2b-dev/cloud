@@ -299,7 +299,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
     const stage = stageRef;
     if (!stage) return;
     const pane = stage.closest('[data-k2-part="Pane"]');
-    const wide = typeof matchMedia === "function" && matchMedia("(min-width: 768px)").matches;
+    const wide = typeof matchMedia === "function" && matchMedia("(min-width: 1024px)").matches;
     setPhone(!wide);
     // on the phone the stage fills the rest of the first view; the tools follow below it
     const room =

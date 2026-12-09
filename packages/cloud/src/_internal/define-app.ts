@@ -14,6 +14,7 @@ import { bindAppEvents } from "../events/app-events";
 import { startLiveOutbox } from "../events/live";
 import { sql } from "../runtime/clients";
 import { appCatalogExists, usesLegacyCatalogRenewal } from "../services/app-catalog-store";
+import { applyCapabilityRevisions } from "../services/mandates/capability-revisions";
 import { nextGeneration, sessionGeneration } from "../services/session/generation";
 import { assertPageSwapPaths, matchPageSwapScope, registerPageSwap } from "../ssr/page-swap";
 import { preloadPanelConsent } from "../ssr/panel-consent";
@@ -1365,6 +1366,9 @@ export const defineApp = <
 
       await loadSettingsCache(AbortSignal.timeout(settingsStartupBudget));
 
+      // After Core's setup created its tables, before the registry can route a call: a new meaning of a reused ID
+      // never runs under an earlier approval.
+      if (compiledCapabilities) await applyCapabilityRevisions(meta.id, compiledCapabilities.manifest);
       // The instance can obtain its credential before workers run; routes remain undiscoverable.
       await membership.register();
       workloadCredential = createAppWorkloadCredential({

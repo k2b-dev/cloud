@@ -289,6 +289,8 @@ type Scene = {
   theme?: "light" | "dark";
   /** The Code list's fixture state, such as a Code that writes to its own chat. */
   apps?: import("../code-overview.fixture").AppsState;
+  /** The Code list's further page of own Code does not load. */
+  codeMoreFails?: boolean;
 };
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
@@ -826,6 +828,19 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
     // All chats: one page of the person's history, searched and filtered as the server does it.
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
+      // The worst Project's 500 chats, 20 to a page after the server's first one: each page its own chats.
+      const projectId = url.searchParams.get("projectId");
+      if (projectId && scene.state === "worst") {
+        const page = Number(url.searchParams.get("page") ?? "1");
+        const items = Array.from({ length: 20 }, (_, index) => ({
+          ...conversations[index % conversations.length]!,
+          id: `Pc${page}x${index}`,
+          shortId: `Pc${page}x${index}`,
+          title: `Projektchat ${(page - 1) * 20 + index + 1}`,
+          projectId,
+        }));
+        return route.fulfill({ json: { items, total: 500, page, perPage: 20, hasNext: page < 25 } });
+      }
       const q = url.searchParams.get("q")?.toLocaleLowerCase();
       const archivedView = url.searchParams.get("archived") === "true";
       const history =
@@ -974,6 +989,11 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (url.pathname in quiet) return route.fulfill({ json: quiet[url.pathname] });
     // Gustav › Code opened in the browser: Code of places the person manages, and runs of the own Code it lists.
     if (url.pathname === "/api/assistant/code-list/managed") return route.fulfill({ json: myAppsFixture("normal").managed });
+    // The worst list's further page of own Code: Core's last page, with nothing more; `codeMoreFails` fails it.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.list")
+      return scene.codeMoreFails
+        ? route.fulfill({ status: 503, json: { message: "Unavailable" } })
+        : route.fulfill({ json: { data: { items: [], nextCursor: null } } });
     if (url.pathname === "/api/assistant/code-list/stats" && method === "POST")
       return route.fulfill({ json: myAppsFixture("normal").stats });
     // A chat file's content, for a row of the side panel unfolded under Now: the mail draft Gustav wrote.
@@ -1721,6 +1741,59 @@ describe("Assistant on v2", () => {
             await context.close();
           }
         }, 60_000);
+  // Every cell of the Code list keeps its words in its own column: "Letzter Lauf unbekannt" ran into the runs' bars
+  // beside it at 1440 (also on main before #6158); a long cell wraps in its column, as the state's reason does.
+  for (const view of [wide, narrow])
+    test(`${view.name}: no cell of the Code list reaches into the next column, the worst list included`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, state: "worst" });
+      try {
+        await page.locator(".cp-clist td", { hasText: "Letzter Lauf unbekannt" }).first().waitFor();
+        await settled(page);
+        // what a cell shows: its words and marks, each cut where a part inside the cell clips it ("…"), never the
+        // words a clipped part hides
+        const spills = await page.locator(".cp-clist").evaluate((table) => {
+          const shown = (node: Node, cell: HTMLElement, rect: DOMRect) => {
+            let right = rect.right;
+            let left = rect.left;
+            for (let at = node.parentElement; at && at !== cell.parentElement; at = at.parentElement) {
+              if (getComputedStyle(at).overflowX === "visible") continue;
+              const clip = at.getBoundingClientRect();
+              right = Math.min(right, clip.right);
+              left = Math.max(left, clip.left);
+            }
+            return { left, right };
+          };
+          return [...table.querySelectorAll<HTMLTableCellElement>("tbody td")]
+            .filter((cell) => cell.getClientRects().length > 0)
+            .flatMap((cell) => {
+              const box = cell.getBoundingClientRect();
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+              const out: string[] = [];
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const leaf = node.nodeType === Node.TEXT_NODE ? node.textContent?.trim() : (node as Element).children.length === 0;
+                if (!leaf) continue;
+                let rect: DOMRect;
+                if (node.nodeType === Node.TEXT_NODE) {
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  rect = range.getBoundingClientRect();
+                } else rect = (node as Element).getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) continue;
+                const { left, right } = shown(node, cell, rect);
+                if (right > box.right + 0.5 || left < box.left - 0.5)
+                  out.push(
+                    `${(node.textContent ?? (node as Element).className).trim().slice(0, 40)}: ${Math.round(left)}–${Math.round(right)} in ${Math.round(box.left)}–${Math.round(box.right)}`,
+                  );
+              }
+              return out;
+            });
+        });
+        expect(spills).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   // An automation that needs a chat offers its way out in its row: reachable by keyboard, named by its action and its
   // automation, and inside the row at every width. (Held by the v1 page's surface test until that page went.)
   for (const view of [wide, phone])
@@ -1892,6 +1965,64 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     });
+
+  for (const view of [phone, wide])
+    test(`${view.name}: Code loads its further pages at the list's end in a Code's row shape, and a failed page says so there with its retry`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/code", {
+        open: false,
+        now: APPS_NOW,
+        apps: "schlimm",
+        codeMoreFails: true,
+      });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
+        const table = pane.locator("table.cp-clist");
+        // The worst list has a further page of own Code: the list asks for it by itself, and the failure stands at its end.
+        const failed = table.locator('[data-k2-part="Failed"]');
+        await failed.waitFor();
+        expect(await table.getAttribute("aria-rowcount")).toBe("-1");
+        expect(await pane.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
+        // The Code of places follows once all own Code stands, so no page ever comes above the rows a person reads.
+        expect(await table.locator("tr.cp-grp").count()).toBe(1);
+        // While a further page of own Code is to come, its group counts with "+", as the head does.
+        expect(await table.locator("tr.cp-grp").textContent()).toMatch(/^Dein Code \d+\+$/);
+
+        // The retry: while the page loads, three rows in a Code's shape stand where the Code will come.
+        let release = () => {};
+        const gate = new Promise<void>((done) => {
+          release = done;
+        });
+        await page.route("**/api/capabilities/v1/queries/core/code.list", async (route) => {
+          await gate;
+          if (!page.isClosed()) await route.fulfill({ json: { data: { items: [], nextCursor: null } } });
+        });
+        await failed.getByRole("button").click();
+        const loading = table.locator("tr.cp-loading");
+        await loading.first().waitFor();
+        const heights = await table.evaluate((element) => ({
+          // a Code of two lines; on the phone a long name wraps and its row grows, the loading rows keep two lines
+          code: Math.min(
+            ...[...element.querySelectorAll("tr[data-virtual-index]:not(.cp-grp)")].map((row) => row.getBoundingClientRect().height),
+          ),
+          loading: [...element.querySelectorAll("tr.cp-loading")].map((row) => row.getBoundingClientRect().height),
+        }));
+        // the last of them is the table's last row, without the line under it, as a last Code row would be: Chromium
+        // takes that half line off the row, WebKit keeps the row's height
+        expect(heights.loading.slice(0, 2)).toEqual([heights.code, heights.code]);
+        expect(heights.code - heights.loading[2]!).toBeGreaterThanOrEqual(0);
+        expect(heights.code - heights.loading[2]!).toBeLessThanOrEqual(0.5);
+        release();
+        // The last page came: the places' Code follows the own Code, and nothing more is asked for.
+        await table.locator("tr.cp-grp").nth(1).waitFor();
+        expect(await table.locator("tr.cp-grp").first().textContent()).toMatch(/^Dein Code \d+$/);
+        expect(await table.locator("tr.cp-loading").count()).toBe(0);
+        expect(await failed.count()).toBe(0);
+        expect(await table.getAttribute("aria-rowcount")).toBeNull();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: Code lists the person's Code projects with state, last run and pages, each opening its project`, async () => {
@@ -2480,7 +2611,7 @@ describe("Assistant on v2", () => {
         expect(await bar.getByRole("button", { name: "Mit der aktiven Version vergleichen" }).getAttribute("aria-pressed")).toBe("false");
         // Before the file the folder `cld code pull` writes this Code into, and on a computer the files as a ZIP.
         const zip = bar.getByRole("button", { name: "Als ZIP" });
-        if (view.width >= 768) {
+        if (view.width >= 1024) {
           expect(await bar.locator(".cp-path").textContent()).toBe("me/c_3mfa / code.ts");
           await zip.waitFor({ state: "visible" });
         } else await zip.waitFor({ state: "hidden" });
@@ -2538,7 +2669,7 @@ describe("Assistant on v2", () => {
           "none",
         ]);
         await shoot(page, `${view.name}-code-files`);
-        if (view.width >= 768) {
+        if (view.width >= 1024) {
           // The chosen version's files as one archive, read from Core in the page's bounded chunks.
           const [download] = await Promise.all([page.waitForEvent("download"), zip.click()]);
           expect(download.suggestedFilename()).toBe("c_3mfa-v3.zip");
@@ -2873,6 +3004,112 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: a Project's chats load at the list's end in the port's row, and a failed page says so there with its retry`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj09", { state: "worst", open: false });
+      try {
+        const list = page.locator(".gp-chats");
+        await list.locator("[data-virtual-index]").first().waitFor();
+        // The port's row: 46 px and its line; where the Project is at most 600 px wide, the description stacks (50 px).
+        const stacked = await page.locator(".gp").evaluate((gp) => gp.getBoundingClientRect().width <= 600);
+        const row = stacked ? 51 : 47;
+        // Bring the list's end into view until the second server page's last chat stands in it.
+        const readTo = async (title: string) => {
+          for (let step = 0; step < 40 && (await list.getByRole("link", { name: title, exact: true }).count()) === 0; step++) {
+            await list.evaluate((element) => {
+              const items = element.querySelectorAll("[data-virtual-index]");
+              (element.querySelector(".k2-virtual-end") ?? items[items.length - 1])?.scrollIntoView({ block: "end" });
+            });
+            await page.waitForTimeout(100);
+          }
+        };
+        await readTo("Projektchat 40");
+        expect(await list.getByRole("link", { name: "Projektchat 40", exact: true }).count()).toBe(1);
+        const shape = await list.evaluate((element) => {
+          const items = [...element.querySelectorAll<HTMLElement>(".k2-virtual-item")];
+          return {
+            items: items.length,
+            loaded: Number(items[0]?.getAttribute("aria-setsize") ?? 0),
+            slots: [...new Set(items.map((item) => item.getBoundingClientRect().height))],
+            rows: [...new Set(items.map((item) => item.querySelector(".gp-r")!.getBoundingClientRect().height))],
+          };
+        });
+        // More pages follow, so the list's size is unknown; it draws only the rows near the view, not all it loaded.
+        expect(shape.loaded).toBe(-1);
+        expect(shape.items).toBeLessThan(60);
+        expect(shape.slots).toEqual([row]);
+        expect(shape.rows).toEqual([row]);
+        // No button grows the list.
+        expect(await page.getByRole("button", { name: /Weitere Chats laden/ }).count()).toBe(0);
+
+        // The fourth page fails: the list's end says so with its retry; the retry brings the page.
+        let fail = true;
+        await page.route("**/api/ai/conversations/page?*", (route) => {
+          const url = new URL(route.request().url());
+          if (fail && url.searchParams.get("page") === "4") return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+          return route.fallback();
+        });
+        await readTo("Projektchat 60");
+        const failed = list.locator('.k2-virtual-end [data-k2-part="Failed"]');
+        for (let step = 0; step < 40 && (await failed.count()) === 0; step++) {
+          await list.evaluate((element) => element.querySelector(".k2-virtual-end")?.scrollIntoView({ block: "end" }));
+          await page.waitForTimeout(100);
+        }
+        await failed.waitFor();
+        fail = false;
+        await failed.getByRole("button").click();
+        await readTo("Projektchat 80");
+        expect(await list.getByRole("link", { name: "Projektchat 80", exact: true }).count()).toBe(1);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+  test(`${phone.name}: a Project's stacked chat rows stand where they were first drawn; only the list's estimate corrects`, async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant?project=Prj09", { state: "worst", open: false });
+    try {
+      // The rows as they are first put into the page, before any observer or measurement of the browser ran: the picture
+      // the server draws, since the server draws the same markup with the same styles.
+      await context.addInitScript(() => {
+        const seen = new MutationObserver(() => {
+          const rows = [...document.querySelectorAll<HTMLElement>(".gp-chats .k2-virtual-item[data-virtual-index]")];
+          if (rows.length === 0) return;
+          seen.disconnect();
+          Object.assign(window, {
+            firstRows: rows.map((row) => {
+              const rect = row.getBoundingClientRect();
+              return { index: row.dataset.virtualIndex, top: rect.top, height: rect.height };
+            }),
+          });
+        });
+        seen.observe(document, { childList: true, subtree: true });
+      });
+      await page.reload();
+      const list = page.locator(".gp-chats");
+      await list.locator("[data-virtual-index]").first().waitFor();
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.waitForTimeout(300);
+      const { first, now, viewport } = await page.evaluate(() => ({
+        first: (window as unknown as { firstRows: { index: string; top: number; height: number }[] }).firstRows,
+        now: [...document.querySelectorAll<HTMLElement>(".gp-chats .k2-virtual-item[data-virtual-index]")].map((row) => {
+          const rect = row.getBoundingClientRect();
+          return { index: row.dataset.virtualIndex, top: rect.top, height: rect.height };
+        }),
+        viewport: window.innerHeight,
+      }));
+      // the Project is narrower than 600 px here, so its rows stack: 50 px and their line from the first picture on
+      const shown = first.filter((row) => row.top < viewport);
+      expect(shown.length).toBeGreaterThan(0);
+      expect([...new Set(shown.map((row) => row.height))]).toEqual([51]);
+      for (const row of shown) expect(now.find((after) => after.index === row.index)).toEqual(row);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {

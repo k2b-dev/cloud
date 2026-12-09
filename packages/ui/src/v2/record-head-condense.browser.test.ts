@@ -119,7 +119,7 @@ for (const width of [1440, 390])
   test(`${width} px: past 200 px the head stands in one line, the content glides from where it stood, and below 120 px it is full again`, async () => {
     const { page, errors } = await open(width);
     try {
-      const phone = width < 768;
+      const phone = width < 1024;
       const full = await page.evaluate(() => window.__condense.state());
       expect(full.condensed).toBe(false);
       const states: boolean[] = [];
@@ -171,7 +171,7 @@ for (const width of [1440, 390])
           more: seen(".k2-btn[aria-label='Weitere Aktionen']"),
           // what stands in the line is centred on it
           centred: [
-            ...(innerWidth < 768 ? [] : [".k2-mk"]),
+            ...(innerWidth < 1024 ? [] : [".k2-mk"]),
             ".k2-record-title",
             ".k2-ohead-brief",
             ".k2-btn[aria-label='Weitere Aktionen']",

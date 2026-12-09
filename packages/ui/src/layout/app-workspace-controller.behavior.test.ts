@@ -952,7 +952,7 @@ describe("phone page workspace isolation", () => {
     };
     Object.defineProperty(window, "matchMedia", {
       value: (query: string) =>
-        query === "(max-width: 47.999rem)" ? phone : { matches: false, addEventListener() {}, removeEventListener() {} },
+        query === "(max-width: 63.999rem)" ? phone : { matches: false, addEventListener() {}, removeEventListener() {} },
     });
     return (matches: boolean) => {
       phone.matches = matches;
@@ -1534,7 +1534,7 @@ describe("floating detail controller", () => {
 
   test("levels ignore hidden handles and keep the shown-last pane flexible", () => {
     Object.defineProperty(window, "matchMedia", {
-      value: (query: string) => ({ matches: query === "(min-width: 48rem)", addEventListener() {}, removeEventListener() {} }),
+      value: (query: string) => ({ matches: query === "(min-width: 64rem)", addEventListener() {}, removeEventListener() {} }),
     });
     const { root } = workspace({ width: 1024 });
     const main = document.createElement("div");
@@ -1656,7 +1656,7 @@ describe("floating detail controller", () => {
 
   test("level visibility changes reconcile separator values without a detail transition", async () => {
     Object.defineProperty(window, "matchMedia", {
-      value: (query: string) => ({ matches: query === "(min-width: 48rem)", addEventListener() {}, removeEventListener() {} }),
+      value: (query: string) => ({ matches: query === "(min-width: 64rem)", addEventListener() {}, removeEventListener() {} }),
     });
     const { root } = workspace({ width: 1024 });
     const main = document.createElement("main");
@@ -2293,7 +2293,7 @@ describe("floating detail layout changes", () => {
     test(`${mode} touch drags leave controls and owned gestures alone`, () => {
       Object.defineProperty(window, "matchMedia", {
         value: (query: string) => ({
-          matches: mode === "sheet" ? query === "(max-width: 47.999rem)" : query === "(min-width: 48rem)",
+          matches: mode === "sheet" ? query === "(max-width: 63.999rem)" : query === "(min-width: 64rem)",
           addEventListener() {},
           removeEventListener() {},
         }),
@@ -2337,7 +2337,7 @@ describe("floating detail layout changes", () => {
   test("phone sheet drag height is bounded by the viewport instead of Content", () => {
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
     Object.defineProperty(window, "matchMedia", {
-      value: (query: string) => ({ matches: query === "(max-width: 47.999rem)", addEventListener() {}, removeEventListener() {} }),
+      value: (query: string) => ({ matches: query === "(max-width: 63.999rem)", addEventListener() {}, removeEventListener() {} }),
     });
     const { root, content, aside } = detailWorkspace();
     setRect(content, { height: 200, width: 390 });
@@ -2362,7 +2362,7 @@ describe("floating detail layout changes", () => {
     test(`phone reveal scrolls ${scrollOwner} only for the overlap of an item ending at ${bottom}px`, async () => {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
       Object.defineProperty(window, "matchMedia", {
-        value: (query: string) => ({ matches: query === "(max-width: 47.999rem)", addEventListener() {}, removeEventListener() {} }),
+        value: (query: string) => ({ matches: query === "(max-width: 63.999rem)", addEventListener() {}, removeEventListener() {} }),
       });
       const { root, main, aside, item } = detailWorkspace({ open: false });
       Object.defineProperty(aside, "offsetHeight", { value: 440 });
@@ -2391,7 +2391,7 @@ describe("floating detail layout changes", () => {
 
   test("anchors a selected row through reflow only when its scroll position was untouched", async () => {
     Object.defineProperty(window, "matchMedia", {
-      value: (query: string) => ({ matches: query === "(min-width: 48rem)", addEventListener() {}, removeEventListener() {} }),
+      value: (query: string) => ({ matches: query === "(min-width: 64rem)", addEventListener() {}, removeEventListener() {} }),
     });
     const { root, main, item, aside } = detailWorkspace({ open: false });
     main.style.overflowY = "auto";
@@ -2424,7 +2424,7 @@ describe("floating detail layout changes", () => {
 
   test("anchors a closing panel only after its motion releases the detail column", async () => {
     Object.defineProperty(window, "matchMedia", {
-      value: (query: string) => ({ matches: query === "(min-width: 48rem)", addEventListener() {}, removeEventListener() {} }),
+      value: (query: string) => ({ matches: query === "(min-width: 64rem)", addEventListener() {}, removeEventListener() {} }),
     });
     const { root, main, item, aside } = detailWorkspace();
     root.dataset.workspaceMotion = "true";
@@ -2458,7 +2458,7 @@ describe("floating detail layout changes", () => {
 
   test("phone grabber drags settle at detents, suppress their click, and clean up on cancellation", () => {
     Object.defineProperty(window, "matchMedia", {
-      value: (query: string) => ({ matches: query === "(max-width: 47.999rem)", addEventListener() {}, removeEventListener() {} }),
+      value: (query: string) => ({ matches: query === "(max-width: 63.999rem)", addEventListener() {}, removeEventListener() {} }),
     });
     const { root, aside, closed } = detailWorkspace();
     const grabber = document.createElement("button");
@@ -2559,7 +2559,7 @@ describe("waiting detail drawers", () => {
     test(`reopenable ${form} detail keeps app visibility, drawer state and focus separate`, async () => {
       if (form === "phone")
         Object.defineProperty(window, "matchMedia", {
-          value: (query: string) => ({ matches: query === "(max-width: 47.999rem)", addEventListener() {}, removeEventListener() {} }),
+          value: (query: string) => ({ matches: query === "(max-width: 63.999rem)", addEventListener() {}, removeEventListener() {} }),
         });
       const { root, aside, toggle, title } = waitingWorkspace();
       if (form !== "waiting") aside.style.removeProperty("--k2b-workspace-detail-waiting");

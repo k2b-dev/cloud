@@ -19,6 +19,11 @@ import {
   codeOwnerLookup,
   codeOwnerRead,
   defineCapabilities,
+  MessageDraftCreateDataSchema,
+  type MessageDraftCreateInput,
+  MessageDraftCreateInputSchema,
+  MessageDraftSendersDataSchema,
+  MessageDraftSendersInputSchema,
   UniversalSearchDataSchema,
   type UniversalSearchInput,
   UniversalSearchInputSchema,
@@ -108,7 +113,8 @@ import { listAttachmentFiles } from "./service/attachment-files";
 import * as reviewReaders from "./service/capability-review-readers";
 import { previewMailCodeMessage, resolveMailCodeEvent, selectMailCodeMessages } from "./service/code-messages";
 import { keepError } from "./service/conversation-keep-rules";
-import { localizeMailError } from "./service/error-messages";
+import { localizedRejection, localizeMailError } from "./service/error-messages";
+import { mailLimitFailure } from "./service/limit-errors";
 import { isTerminalHydrationFailure } from "./service/message-hydration";
 import { waitForMessageHydration } from "./service/message-readiness";
 import type { ConversationSummary, MessageSummary } from "./service/messages";
@@ -181,12 +187,8 @@ const requestContext = (context: CapabilityExecutionContext): MailRequestContext
   requestId: context.requestId,
 });
 
-const localizeCapabilityError = <T extends { code: string; status: number; message: string }>(
-  error: T,
-  locale: string | undefined,
-  includeInputDetails = true,
-): T => {
-  const localized = localizeMailError(error, locale, { includeInputDetails });
+const localizeCapabilityError = <T extends { code: string; status: number; message: string }>(error: T, locale: string | undefined): T => {
+  const localized = localizeMailError(error, locale);
   if (error.code !== "DRAFT_REPLY_BOX_OCCUPIED" || !("revision" in error) || typeof error.revision !== "number") return localized;
   // Name only the step Mail chose as able to succeed; a scheduled or sending draft has none.
   const t = draftAdoptionMessages.resolve([locale ?? "en"]).t;
@@ -208,18 +210,17 @@ const localizeCapabilityErrors = <T extends CapabilityDefinitions>(definitions: 
       return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
   }
-  for (const [name, definition] of Object.entries(definitions.actions ?? {})) {
-    const includeInputDetails = name !== "draft.create" && name !== "draft.send";
+  for (const definition of Object.values(definitions.actions ?? {})) {
     const run = definition.run;
     definition.run = async (input, context) => {
       const result = await run(input, context);
-      return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale, includeInputDetails) };
+      return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
     };
     if (definition.review) {
       const review = definition.review;
       definition.review = async (input, context) => {
         const result = await review(input, context);
-        return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale, includeInputDetails) };
+        return result.ok ? result : { ok: false, error: localizeCapabilityError(result.error, context.locale) };
       };
     }
   }
@@ -519,7 +520,7 @@ const paginateSortedList = <Source, Data>(params: {
   while (count > 1 && Buffer.byteLength(JSON.stringify(envelope(count))) > CAPABILITY_MAX_RESULT_BYTES - 1024) count--;
   const result = envelope(count);
   if (Buffer.byteLength(JSON.stringify(result)) > CAPABILITY_MAX_RESULT_BYTES - 1024)
-    return fail(err.badInput("Result exceeds the response limit; narrow the query"));
+    return fail(mailLimitFailure("resultSize", CAPABILITY_MAX_RESULT_BYTES - 1024));
   return ok(result);
 };
 
@@ -2241,7 +2242,7 @@ const queryDefinitions = {
       if (!parent) return fail(err.notFound("Attachment"));
       const opened = await messages.openAttachment({ context: requestContext(context), ...parent, attachmentId: attachmentId.data });
       if (!opened.ok) return opened;
-      if (opened.data.total > MAX_DRAFT_ATTACHMENT_BYTES) return fail(err.badInput("Attachment exceeds the 100 MiB file limit"));
+      if (opened.data.total > MAX_DRAFT_ATTACHMENT_BYTES) return fail(mailLimitFailure("attachmentSize", MAX_DRAFT_ATTACHMENT_BYTES));
       const file = CapabilityFileMetadataSchema.parse({
         ...(opened.data.filename ? { name: truncateText(opened.data.filename, 255).text } : {}),
         mediaType: /^[\x20-\x7e]{1,255}$/.test(opened.data.contentType) ? opened.data.contentType : "application/octet-stream",
@@ -3553,7 +3554,7 @@ const actionDefinitions = {
       if (!sourceMessage.ok) return sourceMessage;
       if (!signature.ok) return signature;
       const totalBytes = input.attachments.reduce((sum, attachment) => sum + Buffer.byteLength(attachment.base64, "base64"), 0);
-      if (totalBytes > 105 * 1024) return fail(err.badInput("Inline attachments exceed the 105 KiB capability limit"));
+      if (totalBytes > 105 * 1024) return fail(mailLimitFailure("inlineAttachmentsSize", 105 * 1024));
       const draftContent = {
         senderIdentityId: senderIdentity.data,
         signatureTemplateId: signature.data,
@@ -3927,7 +3928,7 @@ const actionDefinitions = {
       );
     },
     run: async (input: z.output<typeof c.DraftAttachmentImportInputSchema>, context: CapabilityExecutionContext) => {
-      if (input.file.size > MAX_DRAFT_ATTACHMENT_BYTES) return fail(err.badInput("Draft attachments cannot exceed 100 MiB"));
+      if (input.file.size > MAX_DRAFT_ATTACHMENT_BYTES) return fail(mailLimitFailure("draftAttachmentSize", MAX_DRAFT_ATTACHMENT_BYTES));
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
       const scope = await resolveDraftScope(target.data, input.draftId, context);
@@ -4033,7 +4034,7 @@ const actionDefinitions = {
       const mailboxId = target.data;
       const t = mailCapabilityMessages(context.locale);
       const bytes = Buffer.from(input.attachment.base64, "base64");
-      if (bytes.byteLength > 105 * 1024) return fail(err.badInput("Inline attachment exceeds the 105 KiB capability limit"));
+      if (bytes.byteLength > 105 * 1024) return fail(mailLimitFailure("inlineAttachmentSize", 105 * 1024));
       const scope = await resolveDraftScope(mailboxId, input.draftId, context);
       if (!scope.ok) return scope;
       const result = await draftUploads.uploadDraftAttachmentStream({
@@ -4754,7 +4755,7 @@ const actionDefinitions = {
                 limit: input.assigneeUserIds.length,
               });
       if (input.mode !== "remove" && new Set(input.assigneeUserIds).size !== assignees.length)
-        return fail(err.badInput(t.invalidAssignees));
+        return fail(localizedRejection(t.invalidAssignees));
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: conversation.data.mailboxInternalId,
         conversationIds: [input.conversationId],
@@ -4763,7 +4764,7 @@ const actionDefinitions = {
         actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
       });
       // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
-      if (input.mode === "remove" && change.requested.length === 0) return fail(err.badInput(t.invalidAssignees));
+      if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(
         mailActionReviews["conversation.assign"](
@@ -4857,7 +4858,7 @@ const actionDefinitions = {
                 limit: input.assigneeUserIds.length,
               });
       if (input.mode !== "remove" && new Set(input.assigneeUserIds).size !== assignees.length)
-        return fail(err.badInput(t.invalidAssignees));
+        return fail(localizedRejection(t.invalidAssignees));
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: scope.data.id,
         conversationIds: input.conversationIds,
@@ -4866,7 +4867,7 @@ const actionDefinitions = {
         actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
       });
       // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
-      if (input.mode === "remove" && change.requested.length === 0) return fail(err.badInput(t.invalidAssignees));
+      if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(
         mailActionReviews["conversation.assign.batch"](
@@ -5955,6 +5956,101 @@ const actionDefinitions = {
   },
 } as const;
 
+/**
+ * Mail's part of the Cloud `messageDrafts` role: other apps draft a message for people without knowing Mail. Both
+ * delegate to the Mail operations people already use, so access, sender verification, and idempotency stay the same.
+ */
+const MESSAGE_DRAFT_SENDERS_SCOPE = "message-draft.senders";
+const messageDraftCall = (
+  input: MessageDraftCreateInput,
+  context: CapabilityExecutionContext,
+): Result<{ input: z.output<typeof c.DraftCreateInputSchema>; context: CapabilityExecutionContext }> => {
+  if (input.account.type !== "mail.mailbox" || input.identity.type !== "mail.sender-identity")
+    return fail(err.badInput("The account must be a mail.mailbox and the identity a mail.sender-identity from message-draft.senders"));
+  const draft = c.DraftCreateInputSchema.safeParse({
+    senderIdentityId: input.identity.id,
+    to: input.to,
+    subject: input.subject,
+    body: input.text,
+    format: "plain",
+    attachments: input.attachments,
+  });
+  if (!draft.success) return fail(err.badInput("The account or sender is not a Mail sender from message-draft.senders"));
+  return ok({ input: draft.data, context: { ...context, target: { type: "mail.mailbox", id: input.account.id } } });
+};
+const messageDraftQueries = {
+  "message-draft.senders": {
+    title: "List message draft senders",
+    description:
+      "List the verified senders of the mailboxes in which the caller may write new mail, at most 200 mailboxes, for message-draft.create. Mail's part of Cloud's message drafts role.",
+    input: MessageDraftSendersInputSchema,
+    data: MessageDraftSendersDataSchema,
+    openWorld: false,
+    run: async (input: z.output<typeof MessageDraftSendersInputSchema>, context: CapabilityExecutionContext) => {
+      const cursor = decodeListCursor(input.cursor, MESSAGE_DRAFT_SENDERS_SCOPE);
+      if (!cursor.ok) return cursor;
+      const listed = await senderIdentities.listWritableSenderIdentities(requestContext(context));
+      if (!listed.ok) return listed;
+      const verified = listed.data.items.filter((item) => item.status === "verified");
+      const [mailboxIds, identityIds] = await Promise.all([
+        publicResources.publicIds("mailboxes", [...new Set(verified.map((item) => item.mailboxId))]),
+        publicResources.publicIds(
+          "senderIdentities",
+          verified.map((item) => item.id),
+        ),
+      ]);
+      // Mail's picker order: mailbox name, its default sender, then label.
+      const senders = verified.map((item) => ({
+        account: { type: "mail.mailbox" as const, id: requirePublicId(mailboxIds, item.mailboxId) },
+        accountTitle: truncateText(item.mailboxName.trim() || item.fromAddress, 500).text,
+        identity: { type: "mail.sender-identity" as const, id: requirePublicId(identityIds, item.id) },
+        label: truncateText(item.label.trim() || item.fromAddress, 500).text,
+        name: item.displayName?.trim() ? truncateText(item.displayName.trim(), 500).text : null,
+        address: item.fromAddress,
+        isDefault: item.isDefault,
+      }));
+      const start = cursor.data === null ? 0 : senders.findIndex((sender) => sender.identity.id === cursor.data) + 1;
+      if (cursor.data !== null && start === 0)
+        return fail(err.conflict("The sender this cursor continues after is gone; list the senders again without a cursor"));
+      const data = senders.slice(start, start + input.limit);
+      const last = data.at(-1);
+      return ok({
+        data,
+        page: capabilityPage(
+          last && start + data.length < senders.length ? encodeListCursor(MESSAGE_DRAFT_SENDERS_SCOPE, last.identity.id) : undefined,
+        ),
+      });
+    },
+  },
+} as const;
+const messageDraftActions = {
+  "message-draft.create": {
+    title: "Create message draft",
+    description:
+      "Create an idempotent plain-text mail draft from a sender returned by message-draft.senders, with at most one small attachment. Nothing is sent; the draft opens for editing. Mail's part of Cloud's message drafts role.",
+    // Resource Code uses draft.create, whose mailbox target Cloud checks.
+    code: false,
+    input: MessageDraftCreateInputSchema,
+    data: MessageDraftCreateDataSchema,
+    destructive: false,
+    openWorld: false,
+    idempotency: "required",
+    // The mailbox is input, not a target, so a mandate without grants must not run it unsupervised.
+    policy: { silent: "shared", routines: false },
+    review: async (input: MessageDraftCreateInput, context: CapabilityExecutionContext) => {
+      const call = messageDraftCall(input, context);
+      return call.ok ? actionDefinitions["draft.create"].review(call.data.input, call.data.context) : call;
+    },
+    run: async (input: MessageDraftCreateInput, context: CapabilityExecutionContext) => {
+      const call = messageDraftCall(input, context);
+      if (!call.ok) return call;
+      const created = await actionDefinitions["draft.create"].run(call.data.input, call.data.context);
+      if (!created.ok) return created;
+      return ok({ ...created.data, data: { draft: { type: "mail.draft" as const, id: created.data.data.id } } });
+    },
+  },
+} as const;
+
 export const mailCapabilities = localizeCapabilityErrors(
   defineCapabilities({
     protocolVersion: 2,
@@ -6073,8 +6169,9 @@ export const mailCapabilities = localizeCapabilityErrors(
       },
     },
     events: mailEvents,
-    queries: queryDefinitions,
-    actions: actionDefinitions,
+    queries: { ...queryDefinitions, ...messageDraftQueries },
+    actions: { ...actionDefinitions, ...messageDraftActions },
+    messageDrafts: { senders: "message-draft.senders", create: "message-draft.create" },
     // Read-only: attachments come from mail, so there is no save.
     fileProvider: { list: "attachment.files.list", read: "attachment.content.read" },
   }),

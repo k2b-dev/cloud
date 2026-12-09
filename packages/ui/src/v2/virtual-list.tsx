@@ -67,10 +67,12 @@ export type VirtualListProps<T> = VirtualOptions &
      */
     loadingRow?: () => JSX.Element;
     /**
-     * The fixed height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
+     * The height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
      * height of their own (a screen ported from its mockup); not an estimate. The window, a restored place and the end
-     * of the list use it instead of the height of `lines`. Leave it out for `Row`s: they take the height of their
-     * `lines`. A value of 0 or less counts as left out.
+     * of the list use it instead of the height of `lines`. It is the slot's least height and the row fills it: where the
+     * row's own styles make every row taller at a width (a port's container query on a narrow screen), the slots take
+     * that height in the server's markup already, and the list measures it. Leave it out for `Row`s: they take the
+     * height of their `lines`. A value of 0 or less counts as left out.
      */
     rowHeight?: number;
   };
@@ -228,7 +230,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     focus: (rowKey, scroll) => {
       const row = root?.querySelector<HTMLElement>(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`);
       if (scroll && shows(row)) handle.reveal(rowKey);
-      else focusRow(row, true);
+      else focusRow(row);
     },
   });
   const move = (event: KeyboardEvent) => {
@@ -276,9 +278,13 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     }
     focusRow(element);
   };
-  /** A row takes the focus on its link or button, else itself. */
-  const focusRow = (element: HTMLElement | null | undefined, preventScroll = false) =>
-    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus({ preventScroll });
+  /**
+   * A row takes the focus on its link or button, else itself, without scrolling: the list brings it into view itself.
+   * WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made before it
+   * back to the row (#6053).
+   */
+  const focusRow = (element: HTMLElement | null | undefined) =>
+    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus({ preventScroll: true });
   // A reveal while the list is hidden (a phone's list behind an open entry, which never drew a row) waits until it
   // shows, and then takes the focus only if it has not gone elsewhere: to a control in view.
   let whenShown: string | undefined;
@@ -319,6 +325,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-lines={props.lines ?? 1}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
+      data-row-height={rowHeight() ? "" : undefined}
       style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}

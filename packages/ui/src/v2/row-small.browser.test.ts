@@ -33,7 +33,7 @@ const withScene = async (
   run: (page: Page) => Promise<void>,
   options: { dark?: boolean; inset?: number; rtl?: boolean } = {},
 ) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
@@ -345,7 +345,7 @@ for (const width of [1440, 390])
         expect(Math.abs(prefix.gap)).toBeLessThanOrEqual(1);
       }
       expect(imported!.row).toBe(von!.row);
-      const edge = width < 768 ? 16 : 21;
+      const edge = width < 1024 ? 16 : 21;
       expect(measured.edges).toEqual([edge, edge, edge]);
     });
   });

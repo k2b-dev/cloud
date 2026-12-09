@@ -315,7 +315,7 @@ for (const [width, column] of [
         });
         await settled(page);
         const found = await page.evaluate(statusRow);
-        if (width < 768) {
+        if (width < 1024) {
           // on the phone the figures and filters have left, so only the lead is measured there
           expect(found.lead).toEqual({ cut: true, ellipsis: true, word: true });
           return;
@@ -415,13 +415,17 @@ for (const column of [432, 520])
   });
 
 /**
- * The chips of a status row's statement and its lead: each chip in sight whole or not at all, after the lead and clear
- * of the controls; whether the lead keeps about a word (4.5 em, or all of it); and whether the lead stands at that
- * floor, as it does when the chips have given way. Self-contained (Playwright sends its source).
+ * The chips of a status row's statement and its lead: each chip in sight whole or not at all, after the lead or on a
+ * line under it, and clear of the controls; whether the lead keeps about a word (4.5 em, or all of it), stands at that
+ * floor (as it does when the chips have given way), or fills the row's start (where it is cut at the row's end); and
+ * the row's height against its least height, with its start inside it. Self-contained (Playwright sends its source).
  */
 const statusMarks = () => {
-  const row = document.querySelector('[data-k2-part="StatusRow"]')!;
+  const row = document.querySelector<HTMLElement>('[data-k2-part="StatusRow"]')!;
   const lead = row.querySelector<HTMLElement>(".k2-status-lead")!;
+  const leadBox = lead.getBoundingClientRect();
+  const start = row.querySelector(".k2-bar-start")!.getBoundingClientRect();
+  const box = row.getBoundingClientRect();
   const group = row.querySelector(".k2-status-marks")!.getBoundingClientRect();
   const end = row.querySelector(".k2-bar-end");
   const endLeft = end && getComputedStyle(end).display !== "none" ? end.getBoundingClientRect().left : Number.POSITIVE_INFINITY;
@@ -437,22 +441,57 @@ const statusMarks = () => {
         name: chip.textContent?.trim(),
         seen: inside,
         whole: inside || outside,
-        clear: !inside || (box.left >= lead.getBoundingClientRect().right && box.right <= endLeft),
+        clear: !inside || ((box.left >= leadBox.right - 0.5 || box.top >= leadBox.bottom - 0.5) && box.right <= endLeft + 0.5),
+        below: box.top >= leadBox.bottom - 0.5,
       };
     }),
     lead: {
       cut: lead.scrollWidth > lead.clientWidth + 0.5,
       ellipsis: style.textOverflow === "ellipsis" && style.overflow === "hidden",
       word: lead.clientWidth >= floor - 0.5,
-      atFloor: Math.abs(lead.getBoundingClientRect().width - floor) <= 1,
+      atFloor: Math.abs(leadBox.width - floor) <= 1,
+      // a lead cut at the row's end, beside the place of the loading mark where the row has one (16 px and its gap)
+      fills: leadBox.width + (row.querySelector(".k2-status-busy") ? 24 : 0) >= start.width - 1,
     },
+    row: {
+      height: box.height,
+      least: Number.parseFloat(getComputedStyle(row).minHeight) || Number.parseFloat(getComputedStyle(row).height),
+      holds: start.top >= box.top - 0.5 && start.bottom <= box.bottom + 0.5,
+    },
+    // where each line under the lead starts (its chips and the figures in sight), from the lead's left edge
+    lines: (() => {
+      const facts = row.querySelector(".k2-status-facts")?.getBoundingClientRect();
+      const parts = [
+        ...row.querySelectorAll<HTMLElement>(".k2-status-marks .k2-chip"),
+        ...[...row.querySelectorAll<HTMLElement>(".k2-status-facts .k2-fact")].filter((fact) => {
+          const at = fact.getBoundingClientRect();
+          return facts !== undefined && at.top >= facts.top - 0.5 && at.bottom <= facts.bottom + 0.5;
+        }),
+      ].map((part) => part.getBoundingClientRect());
+      // one line is what overlaps vertically: a chip and a smaller figure beside it have different tops
+      const lines: { bottom: number; left: number }[] = [];
+      for (const part of parts.filter((part) => part.top >= leadBox.bottom - 0.5).sort((a, b) => a.top - b.top)) {
+        const line = lines.at(-1);
+        if (line && part.top < line.bottom - 0.5) {
+          line.left = Math.min(line.left, part.left);
+          line.bottom = Math.max(line.bottom, part.bottom);
+        } else lines.push({ bottom: part.bottom, left: part.left });
+      }
+      return lines.map((line) => Math.round((line.left - leadBox.left) * 2) / 2);
+    })(),
   };
 };
 
 /** Every chip whole or not at all, the first ones stay, none under the lead or a control; the lead keeps a word. */
 const expectMarksHeld = (found: ReturnType<typeof statusMarks>) => {
   expect(found.chips.map((chip) => chip.name)).toEqual(["1 ohne Zugriff", "2 laufen ab"]);
-  for (const chip of found.chips) expect({ ...chip, seen: true }).toEqual({ name: chip.name, seen: true, whole: true, clear: true });
+  for (const chip of found.chips)
+    expect({ name: chip.name, seen: true, whole: chip.whole, clear: chip.clear }).toEqual({
+      name: chip.name,
+      seen: true,
+      whole: true,
+      clear: true,
+    });
   const seen = found.chips.map((chip) => chip.seen);
   expect(seen).toEqual(seen.map((_, index) => index < seen.filter(Boolean).length));
   // about a word of the lead stays beside the chips, at every width
@@ -462,10 +501,30 @@ const expectMarksHeld = (found: ReturnType<typeof statusMarks>) => {
   if (seen.includes(false)) expect(found.lead.atFloor).toBe(true);
 };
 
+/**
+ * A narrow row (below 600 px): every chip in sight and whole, beside the lead or on a line of its own under it, clear of
+ * the lead and the controls; the lead whole, or cut with "…" only where it is longer than the row, at the row's end
+ * (#6164: "1.204 wart…" beside a chip); the row holds its lines.
+ */
+const expectNarrowMarks = (found: ReturnType<typeof statusMarks>) => {
+  expect(found.chips.map((chip) => chip.name)).toEqual(["1 ohne Zugriff", "2 laufen ab"]);
+  for (const chip of found.chips)
+    expect({ name: chip.name, seen: chip.seen, whole: chip.whole, clear: chip.clear }).toEqual({
+      name: chip.name,
+      seen: true,
+      whole: true,
+      clear: true,
+    });
+  if (found.lead.cut) expect({ fills: found.lead.fills, ellipsis: found.lead.ellipsis }).toEqual({ fills: true, ellipsis: true });
+  // a line under the lead starts on the lead's edge, a chip's or a figure's
+  expect(found.lines.map((left) => (Math.abs(left) <= 0.5 ? 0 : left))).toEqual(found.lines.map(() => 0));
+  expect(found.row.holds).toBe(true);
+};
+
 // Tinted chips of the statement (W2, Notebooks admin; rule 2): an exception "1 ohne Zugriff" stands as a red chip after
-// the lead, also on the phone, beside a long lead, figures and the filters. Both chips are in sight at 1440 px and on the
-// phone at 390 px; in a desktop row of 320 px beside two folded controls a chip gives way, whole, and the lead keeps
-// about a word.
+// the lead, also on the phone, beside a long lead, figures and the filters. Both chips are in sight at 1440 px, beside
+// the lead; in a narrow row (the phone at 390 px, a desktop row of 320 px beside two folded controls) the lead longer
+// than the row is cut at its end and both chips stand whole on a line under it (#6164).
 for (const [width, column] of [
   [1440, 1440],
   [390, 390],
@@ -480,11 +539,13 @@ for (const [width, column] of [
         });
         await settled(page);
         const found = await page.evaluate(statusMarks);
-        expectMarksHeld(found);
-        const seen = found.chips.map((chip) => chip.seen);
-        // a wide row keeps both; on the phone the end stays too (folded into "+n"), so the chips give way, whole
-        if (column === 1440) expect(seen).toEqual([true, true]);
-        if (column === 320) expect(seen.includes(false)).toBe(true);
+        if (column === 1440) {
+          expectMarksHeld(found);
+          expect(found.chips.map((chip) => chip.seen)).toEqual([true, true]);
+        } else {
+          expectNarrowMarks(found);
+          expect(found.chips.map((chip) => chip.below)).toEqual([true, true]);
+        }
         // the outline names the chips a person sees, not one that gave way
         const outline = await describeV2Page(page);
         for (const chip of found.chips) expect(outline.includes(`"${chip.name}"]`)).toBe(chip.seen);
@@ -493,29 +554,45 @@ for (const [width, column] of [
     );
   });
 
-// Just above and below the points where a chip gives way: rows from 480 down to 320 px in steps of 20. At each width the
-// rule holds; as the row narrows the chips in sight only get fewer, and both steps (two to one, one to none or a chip
-// less) happen in this span, so the series passes over the threshold rather than beside it.
-test("rows from 480 to 320 px: the chips give way one by one, whole, and the lead keeps about a word at every step", async () => {
-  const counts: number[] = [];
-  for (const column of [480, 460, 440, 420, 400, 380, 360, 340, 320])
-    await withPage(
-      async (page) => {
-        await page.evaluate(() => {
-          window.__k2LongLead?.();
-          window.__k2Marks?.();
-        });
-        await settled(page);
-        const found = await page.evaluate(statusMarks);
-        expectMarksHeld(found);
-        counts.push(found.chips.filter((chip) => chip.seen).length);
-      },
-      { column },
-    );
-  // never more chips in a narrower row, and the series crosses a threshold
-  expect(counts).toEqual([...counts].sort((a, b) => b - a));
-  expect(new Set(counts).size).toBeGreaterThan(1);
-}, 60_000);
+// Narrow rows from 580 down to 320 px in steps of 20, with the long lead and with a short one ("11 von 11 Einträgen",
+// the filters beside it): at every width both chips stay whole and in sight, and a lead that the row holds is never cut
+// for them; they take a line of their own under it instead (#6164).
+for (const lead of ["long", "short"] as const)
+  test(`rows from 580 to 320 px with a ${lead} lead: the chips never cut the lead and stay whole, beside it or under it`, async () => {
+    for (const column of [580, 560, 540, 520, 500, 480, 460, 440, 420, 400, 380, 360, 340, 320])
+      await withPage(
+        async (page) => {
+          await page.evaluate((lead) => {
+            if (lead === "long") window.__k2LongLead?.();
+            window.__k2Marks?.();
+          }, lead);
+          await settled(page);
+          const found = await page.evaluate(statusMarks);
+          expectNarrowMarks(found);
+        },
+        { column },
+      );
+  }, 90_000);
+
+// A narrow row whose chips fit beside its short lead ("4 neu", no filters) keeps its one line at the row's own height:
+// the least height that lets a row with chips grow stands exactly where the fixed height stood.
+test("a row of 390 px whose chips fit beside the lead keeps one line at its own height", async () => {
+  await withPage(
+    async (page) => {
+      await page.evaluate(() => {
+        window.__k2NoFilters?.();
+        window.__k2Marks?.();
+      });
+      await settled(page);
+      const found = await page.evaluate(statusMarks);
+      expectNarrowMarks(found);
+      expect(found.lead.cut).toBe(false);
+      expect(found.chips.map((chip) => chip.below)).toEqual([false, false]);
+      expect(found.row.height).toBe(found.row.least);
+    },
+    { column: 390 },
+  );
+});
 
 // `marks={missing() > 0 && <Chip …/>}` passes `false` while nothing is missing: the row is then the row without chips,
 // no empty group, the same lead and figures, so nothing moves when the exception comes or goes (Opus review of #4259).

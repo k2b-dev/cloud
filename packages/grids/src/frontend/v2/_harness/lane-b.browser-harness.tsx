@@ -22,6 +22,7 @@ import {
 } from "../_fixtures/views";
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
+import DisplayEditor from "../config/DisplayEditor";
 import DisplayScreen from "../config/DisplayScreen";
 import { viewTable } from "../record-values";
 import TableScreen, { type TableScreenProps } from "../table/TableScreen";
@@ -334,6 +335,10 @@ const screens: Record<string, () => JSX.Element> = {
   "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
     <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
+  ),
+  // the tab as the page mounts it: its changes go to the display API, which a test routes
+  "darstellung-editor": () => (
+    <DisplayEditor base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} editable />
   ),
   calendar: () => <CalendarPage />,
   tiles: () => <TilesPage />,

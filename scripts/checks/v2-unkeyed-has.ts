@@ -4,7 +4,9 @@
  * WebKit asks such an argument again for every element any page inserts or removes, and the anchors it reaches restyle;
  * these arguments cost half of the sheet's style time when a page inserts nodes (#4860, #5652). Name a class, id,
  * attribute or tag in the subject itself, outside `:is()`, `:where()` and `:not()`: split `> :is(.a, .b)` into
- * `> .a, > .b` inside the `:has()`. See packages/ui/scripts/v2-unkeyed-has.ts.
+ * `> .a, > .b` inside the `:has()`. As written, it also adds no argument that looks at a following sibling and asks a
+ * place (`:has(+ .a:not(:last-child))`), which WebKit asks again whenever any element gets children (#5652). See
+ * packages/ui/scripts/v2-unkeyed-has.ts.
  *
  * Known arguments stay in the baseline, one line per argument as built, with an optional reason after ` # `; the
  * counts only go down.
@@ -13,7 +15,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { transparentIslands, V2_SHEET_SOURCES } from "../../packages/ui/scripts/v2-island-css";
 import { v2Parts } from "../../packages/ui/scripts/v2-parts";
-import { selectorNodes, unkeyedHas } from "../../packages/ui/scripts/v2-unkeyed-has";
+import { placedSibling, selectorNodes, type UnkeyedHas, unkeyedHas } from "../../packages/ui/scripts/v2-unkeyed-has";
 import type { Finding, Rule } from "./rule";
 
 const BASELINE = "scripts/checks/v2-unkeyed-has.baseline";
@@ -35,10 +37,10 @@ export const readBaseline = (path: string): Entry[] =>
     : [];
 
 const HEADER = [
-  "# Known :has() arguments of the shipped v2.css that WebKit cannot key: one line per argument as built, as a JSON",
-  "# string, an optional reason after ` # `. Counts only go down; `bun scripts/check.ts v2-unkeyed-has --fix` removes",
-  "# lines whose argument is gone. A new one names a class, id, attribute or tag in its subject, or gets a line here",
-  "# with its reason.",
+  "# Known :has() arguments of the shipped v2.css that WebKit cannot key, as built, or that ask a sibling's place, as",
+  "# written: one line per argument as a JSON string, an optional reason after ` # `. Counts only go down;",
+  "# `bun scripts/check.ts v2-unkeyed-has --fix` removes lines whose argument is gone. A new one names a class, id,",
+  "# attribute or tag in its subject, asks its anchor's own place, or gets a line here with its reason.",
 ];
 export const formatBaseline = (entries: readonly Entry[]): string =>
   `${[...HEADER, ...entries.map(({ key, reason }) => `${JSON.stringify(key)}${reason ? ` # ${reason}` : ""}`).sort()].join("\n")}\n`;
@@ -46,7 +48,7 @@ export const formatBaseline = (entries: readonly Entry[]): string =>
 export const rule: Rule = {
   name: "v2-unkeyed-has",
   description:
-    "The shipped v2.css adds no :has() argument whose subject names no class, id, attribute or tag (WebKit asks it on every insert)",
+    "The shipped v2.css adds no :has() argument whose subject names no class, id, attribute or tag, or that asks a sibling's place (WebKit asks it on every insert)",
   run: async ({ workspaceRoot, fix }) => {
     const ui = join(workspaceRoot, "packages/ui");
     const parts = v2Parts(join(ui, "src/v2"));
@@ -65,12 +67,18 @@ export const rule: Rule = {
       const source = join(ui, path);
       if (!existsSync(source)) continue;
       const css = readFileSync(source, "utf8");
-      let results: ReturnType<typeof unkeyedHas>;
+      let results: (UnkeyedHas & { placed?: true })[];
       try {
-        results = unkeyedHas(
-          islands ? transparentIslands(css, parts) : css,
-          selectorNodes(css).map((node) => node.source?.start?.line ?? 0),
-        );
+        results = [
+          ...unkeyedHas(
+            islands ? transparentIslands(css, parts) : css,
+            selectorNodes(css).map((node) => node.source?.start?.line ?? 0),
+          ),
+          // as written: the island transform's own `:where(:first-child)` copies do not count
+          ...unkeyedHas(css, undefined, placedSibling)
+            .filter((found) => !found.escaped)
+            .map((found) => ({ ...found, placed: true as const })),
+        ];
       } catch (error) {
         unread = true;
         failures.push({ file: source, message: `cannot read the sheet: ${error instanceof Error ? error.message : String(error)}` });
@@ -92,7 +100,9 @@ export const rule: Rule = {
           failures.push({
             file: source,
             line: found.line,
-            message: `WebKit cannot key :has(${found.key}) in "${found.selector.slice(0, 160)}": name a class, id, attribute or tag in its subject (split an :is() into arguments of the :has()), or add the argument with its reason to ${BASELINE}.`,
+            message: found.placed
+              ? `WebKit asks :has(${found.key}) in "${found.selector.slice(0, 160)}" again whenever any element gets children: ask the anchor's own place instead of a sibling's (:not(:nth-last-child(1 of .x)) for :has(+ .y:not(:last-child))), or add the argument with its reason to ${BASELINE}.`
+              : `WebKit cannot key :has(${found.key}) in "${found.selector.slice(0, 160)}": name a class, id, attribute or tag in its subject (split an :is() into arguments of the :has()), or add the argument with its reason to ${BASELINE}.`,
           });
       }
     }
