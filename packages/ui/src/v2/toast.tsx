@@ -13,7 +13,10 @@ export type ToastOptions = {
    * Without it the toast is its one sentence.
    */
   title?: string;
-  /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
+  /**
+   * Takes the deed back: the toast offers "Undo" and runs this when pressed. While it stands, Ctrl+Z (⌘Z) presses the
+   * Undo of the newest such toast too, unless the person types in a field or works in a dialog.
+   */
   undo?: () => unknown;
   /** `ok` for a deed that worked, `bad` for one that failed (announced at once). Without it the toast only reports. */
   status?: "ok" | "bad";
@@ -78,6 +81,26 @@ const openWhileShowing = (region: HTMLElement) => {
 /** An action's address as something `Show` holds: an empty address is one too (this page), so it never becomes a button. */
 const linkOf = (href: string | undefined) => (href === undefined ? undefined : { href });
 
+/**
+ * Ctrl+Z (⌘Z on a Mac) presses the Undo of the newest toast that offers one (the region lists it first) while it
+ * stands; not where the person types or in a dialog, where their own Undo answers.
+ */
+const undoByKey = (region: HTMLElement) => (event: KeyboardEvent) => {
+  const target = event.target;
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+  if (event.key.toLowerCase() !== "z" || !(event.ctrlKey || event.metaKey)) return;
+  if (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target.closest("input,textarea,select,[role=textbox],[role=combobox],dialog,[role=dialog],[role=alertdialog]"))
+  )
+    return;
+  const undo = region.querySelector<HTMLElement>("[data-undo] button");
+  if (!undo) return;
+  event.preventDefault();
+  undo.click();
+};
+
 /** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
   const { Region, Toast, Title, Description, Action, Close } = props.parts;
@@ -88,6 +111,9 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
     if (!region) return;
     onCleanup(measureToasts(region));
     onCleanup(liftAboveColumnBars(region));
+    const onKey = undoByKey(region);
+    document.addEventListener("keydown", onKey);
+    onCleanup(() => document.removeEventListener("keydown", onKey));
   });
   return (
     <Region
@@ -103,7 +129,13 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
       align="center"
       maxVisible={3}
       toast={(view) => (
-        <Toast id={view().id} class="k2-toast" data-type={view().type} data-titled={view().description !== undefined ? "" : undefined}>
+        <Toast
+          id={view().id}
+          class="k2-toast"
+          data-type={view().type}
+          data-titled={view().description !== undefined ? "" : undefined}
+          data-undo={view().undo ? "" : undefined}
+        >
           <Show when={statusIcon(view().type)}>{(icon) => <Icon name={icon().name} tone={icon().tone} />}</Show>
           {/* with a head (`title`) the sentence is the toast's description: both are read, the head first */}
           <Show
@@ -170,7 +202,7 @@ const showOf =
       action: retry
         ? { label: t().retry, onAction: retry }
         : undo
-          ? { label: t().undo, onAction: undo }
+          ? { label: t().undo, onAction: undo, undo: true }
           : other && ("href" in other ? { label: other.label, href: other.href } : { label: other.label, onAction: other.onClick }),
     });
   };
