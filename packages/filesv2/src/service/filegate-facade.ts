@@ -106,6 +106,10 @@ export class FilesRoot {
   get name(): string {
     return this.#client.name;
   }
+  /** S3 bytes stream through Cloud itself; Filegate's go through its transfer leases. */
+  get s3(): boolean {
+    return this.#client instanceof S3RootClient;
+  }
   as(...args: Parameters<RootClient["as"]>): FilesRoot {
     return new FilesRoot(this.#client.as(...args), this.serverUrl, this.guard);
   }
