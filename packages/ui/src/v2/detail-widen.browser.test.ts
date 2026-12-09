@@ -102,6 +102,38 @@ test("at 1440 px the list takes the reader's empty place and its rows stand on o
   });
 });
 
+// The time column is as wide as a date of another year ("28. Sept. 2025"), so a time of today and such a date keep the
+// parts of their rows under each other; only a longer time grows its own column. Its text stands whole inside the row,
+// never under the row's end (#6215).
+test("at 1440 px a date of another year keeps the wide form's columns, and a longer time stands whole", async () => {
+  await withPage(1440, async (page) => {
+    const before = await measure(page);
+    const ends = (time: string) =>
+      page.evaluate((value) => {
+        const row = document.querySelector<HTMLElement>(".k2-list > .k2-row")!;
+        const cell = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
+        cell.textContent = value;
+        const text = document.createRange();
+        text.selectNodeContents(cell);
+        const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+        return {
+          text: Math.round(text.getBoundingClientRect().right),
+          time: Math.round(cell.getBoundingClientRect().right),
+          end: Math.round(end),
+        };
+      }, time);
+    const date = await ends("28. Sept. 2025");
+    expect(date.text).toBeLessThanOrEqual(date.time);
+    expect(date.time).toBeLessThanOrEqual(date.end);
+    // the date row's parts stand under the other rows' parts, on its one line of 44 px
+    expect(await measure(page)).toEqual(before);
+    const longer = await ends("Mo., 30. Nov. 2027, 09:00");
+    expect(longer.text).toBeLessThanOrEqual(longer.time);
+    expect(longer.time).toBeLessThanOrEqual(longer.end);
+    expect((await measure(page)).heights).toEqual(before.heights);
+  });
+});
+
 test("on the phone the list is the page as before: rows of 72 px, nothing of the wide form", async () => {
   await withPage(390, async (page) => {
     const phone = await measure(page);
