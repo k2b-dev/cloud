@@ -267,11 +267,26 @@ const list = async (
   return { contents, isTruncated: result.isTruncated, nextContinuationToken: result.nextContinuationToken };
 };
 
+const untilAborted = <T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+  if (!signal) return work;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+};
+
 const verify =
   (visibility: ObjectVisibility, id: StorageBucketId) =>
   (expected: Iterable<ObjectVerifyEntry> | AsyncIterable<ObjectVerifyEntry>, options: ObjectVerifyOptions = {}) => {
     validateKey(options.prefix ?? "", objectStoreArea(visibility), true);
-    return verifyObjects(expected, (prefix, continuationToken) => list({ prefix, continuationToken }, visibility, id), options);
+    // Bun's S3 listing takes no signal, so an abort stops waiting for the page in flight.
+    return verifyObjects(
+      expected,
+      (prefix, continuationToken) => untilAborted(list({ prefix, continuationToken }, visibility, id), options.signal),
+      options,
+    );
   };
 
 const bucketStore = (id: StorageBucketId) =>
