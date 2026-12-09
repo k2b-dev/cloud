@@ -22,6 +22,8 @@ function refuse(code: string, message: string, status: 409 | 503 = 409): never {
 /**
  * Internal job seam, deliberately absent from routes, capabilities and CLI. The caller confirms exact image IDs,
  * incarnation and review head. This slice does not start jobs or claim completion across copies or storage.
+ * Before invocation, a future job must commit its PG intent and platform audit; restore reconciliation must also
+ * be installed. The in-file receipt is not an external destruction ledger and cannot replace that ordering.
  */
 export async function eraseConfirmedAuditImages(
   baseId: string,
@@ -81,7 +83,15 @@ export async function eraseConfirmedAuditImages(
     });
   } catch (error) {
     if (error instanceof Refused) return fail(error.error);
-    if (error instanceof GridsDbError) return fail(err.unavailable("Audit images could not be destroyed. Retry the same selection."));
+    if (error instanceof GridsDbError) {
+      if (["range", "schema_changed", "table_identity", "required"].includes(error.code))
+        return fail({
+          code: "AUDIT_SELECTION_CHANGED",
+          message: "The audit-image selection cannot be applied. Review it again.",
+          status: 409,
+        });
+      return fail(err.unavailable("Audit images could not be destroyed. Retry the same selection."));
+    }
     if (budget.aborted) return fail(err.unavailable("Image destruction stopped. Retry the same selection."));
     throw error;
   }

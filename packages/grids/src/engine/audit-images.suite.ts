@@ -135,6 +135,47 @@ export function auditImagesSuite(host: Host) {
       expect(await base.store.query("SELECT value FROM grids_meta WHERE key='audit_erasure'")).toEqual([]);
     });
 
+    test("import refuses malformed or misattributed image-erasure receipts", async () => {
+      const base = await fresh();
+      const id = await base.insert(anna, "entry", { body: "First" });
+      await base.update(ben, "entry", id, { body: "Second" });
+      const page = await auditImageInventory(base.store);
+      await eraseAuditImages(
+        base.store,
+        {
+          jobId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          schemaVersion: 1,
+          throughAuditId: page.throughAuditId,
+          binding: page.binding,
+          items: [{ auditId: 1, tableId: page.entries[0]!.tableId!, before: false, after: true }],
+        },
+        { actor: anna.id, now: "2026-12-09T12:00:00.000Z", authorize: async () => {} },
+      );
+      const file = await base.store.exportFile();
+      for (const [column, value] of [
+        ["job_id", "arbitrary text"],
+        ["table_id", "arbitrary text"],
+        ["table_id", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"],
+        ["at", "not a timestamp"],
+        ["actor", "a".repeat(53)],
+      ] as const) {
+        const changed = Database.deserialize(file);
+        let bytes: Uint8Array;
+        try {
+          changed.run("DROP TRIGGER grids_audit_erasures_update");
+          changed.query(`UPDATE grids_audit_erasures SET ${column}=?`).run(value);
+          bytes = new Uint8Array(changed.serialize());
+        } finally {
+          changed.close();
+        }
+        await expect(
+          importBase(host, `auditimages_invalid${serial++}`, bytes, frozenClock(), { bytes: 64 * 1024 * 1024 }),
+        ).rejects.toMatchObject({
+          code: "import",
+        });
+      }
+    });
+
     test("image erasure upgrades an older unconditional audit guard atomically and refuses oversized selections", async () => {
       const base = await fresh();
       const id = await base.insert(anna, "entry", { body: "First" });

@@ -218,6 +218,9 @@ This entry does not remove attachment bytes, backups or other generations,
 or confirm physical storage cleanup. Product access waits for the external
 destruction state, restore checks and durable job integration. Ordinary trash
 removal continues to preserve audit images.
+Before a future job invokes this entry, it must commit its PostgreSQL intent
+and platform audit record. The receipt inside the base cannot replace that
+external record or the restore checks.
 
 The internal `v2/retention.ts` services own validation and authorization.
 Changes lock platform authority first, then `grids.bases`, then their

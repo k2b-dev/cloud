@@ -31,6 +31,20 @@ export const AuditErasureInputSchema = z
 export type AuditErasureInput = z.infer<typeof AuditErasureInputSchema>;
 export type AuditErasureTarget = AuditErasureInput["items"][number] & { event: AuditImageEntry };
 
+/** Receipt metadata only; the longest Cloud request actor is service_account: followed by a UUID. */
+export const AuditErasureReceiptSchema = z.object({
+  job_id: z.uuid(),
+  audit_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  table_id: z.uuid(),
+  actor: z
+    .string()
+    .min(1)
+    .max("service_account:".length + 36),
+  at: z.iso.datetime(),
+  erase_before: z.union([z.literal(0), z.literal(1)]),
+  erase_after: z.union([z.literal(0), z.literal(1)]),
+});
+
 /**
  * Trusted engine entry, never caller SQL. The service holds its base lock through this call and rechecks current
  * authority, Holds and expiry in authorize. That callback receives engine evidence, never request timestamps.
@@ -42,7 +56,11 @@ export async function eraseAuditImages(
   context: { actor: string; now: string; authorize: (targets: AuditErasureTarget[]) => Promise<void> },
 ): Promise<void> {
   const parsed = AuditErasureInputSchema.safeParse(input);
-  if (!parsed.success || !context.actor || !z.iso.datetime().safeParse(context.now).success)
+  if (
+    !parsed.success ||
+    !AuditErasureReceiptSchema.shape.actor.safeParse(context.actor).success ||
+    !AuditErasureReceiptSchema.shape.at.safeParse(context.now).success
+  )
     throw new GridsDbError("invalid audit-image erasure", "range");
   const selection = parsed.data;
   const page = await auditImageInventory(store, {

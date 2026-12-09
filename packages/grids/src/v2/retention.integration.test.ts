@@ -198,7 +198,21 @@ describe("Grids v2 retention foundations", () => {
         ok: false,
         error: { status: 409 },
       });
+      for (const changed of [
+        { ...selection, binding: "stale review" },
+        { ...selection, schemaVersion: 999 },
+        { ...selection, items: [{ ...selection.items[0]!, tableId: testUuid() }] },
+        { ...selection, items: [{ ...selection.items[0]!, before: true, after: false }] },
+      ])
+        expect(await eraseConfirmedAuditImages(id, changed, caller)).toMatchObject({
+          ok: false,
+          error: { code: "AUDIT_SELECTION_CHANGED", status: 409 },
+        });
       expect(await eraseConfirmedAuditImages(id, selection, caller)).toEqual(ok());
+      expect(await eraseConfirmedAuditImages(id, { ...selection, jobId: testUuid() }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "AUDIT_SELECTION_CHANGED", status: 409 },
+      });
       expect((await engine.audit("entry", record))[0]!.after).toBeNull();
       expect((await engine.audit("entry", record))[1]!.before).not.toBeNull();
       const trace = await engine.store.query("SELECT * FROM grids_audit_erasures");

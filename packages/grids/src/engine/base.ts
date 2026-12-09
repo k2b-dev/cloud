@@ -3,6 +3,7 @@ import { open, stat, statfs, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { AuditErasureReceiptSchema } from "./audit-erasure";
 import {
   AUDIT_ID,
   bootstrap,
@@ -1165,13 +1166,9 @@ export async function rebuildImport(
         copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
         if (isTable("grids_audit_erasures")) {
           copy("grids_audit_erasures", ["job_id", "audit_id", "table_id", "actor", "at", "erase_before", "erase_after"]);
-          if (
-            out
-              .query(`SELECT 1 FROM grids_audit_erasures e LEFT JOIN grids_audit a ON a.id=e.audit_id
-            WHERE a.id IS NULL OR (e.erase_before AND a.before IS NOT NULL) OR (e.erase_after AND a.after IS NOT NULL) LIMIT 1`)
-              .get()
-          )
-            throw new GridsDbError("inconsistent imported image-erasure evidence", "import");
+          for (const receipt of out.query<Row, []>("SELECT * FROM grids_audit_erasures").iterate())
+            if (!AuditErasureReceiptSchema.safeParse(receipt).success)
+              throw new GridsDbError("invalid imported image-erasure metadata", "import");
         }
         if (isTable("grids_table_lifetimes")) {
           copy("grids_table_lifetimes", ["id", "name", "first_audit_id", "last_audit_id"]);
@@ -1218,6 +1215,16 @@ export async function rebuildImport(
           }
           out.run("INSERT INTO grids_meta (key, value) VALUES ('table_lifetimes', 'partial')");
         }
+        if (
+          out
+            .query(`SELECT 1 FROM grids_audit_erasures e LEFT JOIN grids_audit a ON a.id=e.audit_id
+            LEFT JOIN grids_table_lifetimes t ON t.id=e.table_id AND t.name=a.table_name
+              AND t.first_audit_id<=a.id AND (t.last_audit_id IS NULL OR t.last_audit_id>=a.id)
+            WHERE a.id IS NULL OR t.id IS NULL OR (e.erase_before AND a.before IS NOT NULL)
+              OR (e.erase_after AND a.after IS NOT NULL) LIMIT 1`)
+            .get()
+        )
+          throw new GridsDbError("inconsistent imported image-erasure evidence", "import");
         const activeNames = new Set<string>();
         for (const row of out.query<Row, []>("SELECT name FROM grids_table_lifetimes WHERE last_audit_id IS NULL").iterate()) {
           activeNames.add(String(row.name));
