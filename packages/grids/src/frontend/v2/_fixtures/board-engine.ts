@@ -344,7 +344,7 @@ export async function serveBoard(
   await tab.route(`**/api/grids/bases/${BOARD_BASES[table].id}/tables/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const [name = "", , record] = url.pathname.split("/").slice(7);
+    const [name = "", , record] = url.pathname.split("/").slice(6);
     const body = request.postData() ? (JSON.parse(request.postData()!) as Record<string, unknown>) : {};
     try {
       if (request.method() === "POST" && record === "query") {

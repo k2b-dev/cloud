@@ -43,7 +43,7 @@ const info = (summary: string, schema: z.ZodType) =>
   });
 const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 
-/** Mounted under /v2/bases/:id/retention, inheriting authentication and the v2 preview gate. */
+/** Mounted under /bases/:id/retention, inheriting authentication. */
 const v2RetentionApi = new Hono<AuthContext>()
   .get(
     "/tables/:table/policy",

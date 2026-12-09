@@ -13,13 +13,13 @@ answer `grids_v1_removed`; its bases were not carried over.
 ## Records
 
 ```bash
-cld grids v2 records ls <base> <table> --search "Mai" --sort -betrag --limit 20 --json
-cld grids v2 records show <base> <table> <record>
-cld grids v2 records create <base> <table> --body '{"titel":"Werkstatt Mai"}'
-cld grids v2 records update <base> <table> <record> --revision 3 --body '{"betrag":12500}'
-cld grids v2 records next-number <base> <table>
-cld grids v2 records finalize <base> <table> <record> --revision 3 --expect-number R-0042 --yes
-cld grids v2 records history <base> <table> <record> --before 9
+cld grids records ls <base> <table> --search "Mai" --sort -betrag --limit 20 --json
+cld grids records show <base> <table> <record>
+cld grids records create <base> <table> --body '{"titel":"Werkstatt Mai"}'
+cld grids records update <base> <table> <record> --revision 3 --body '{"betrag":12500}'
+cld grids records next-number <base> <table>
+cld grids records finalize <base> <table> <record> --revision 3 --expect-number R-0042 --yes
+cld grids records history <base> <table> <record> --before 9
 ```
 
 - `ls` returns one page, newest first unless `--sort` says otherwise; `--json` has every field, the people named and
@@ -42,5 +42,5 @@ Platform administrators read and change these through `/api/grids/admin/settings
 ## Command index
 
 ```text
-v2 records ls|show|create|update|finalize|next-number|history
+records ls|show|create|update|finalize|next-number|history
 ```
