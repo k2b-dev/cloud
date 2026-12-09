@@ -671,7 +671,7 @@ test("version history is a v2 workspace whose address names the open version", a
   expect(await select(list, '[data-k2-part="Pane"][data-detail]')).toEqual([]);
   // no chart above the versions (notebooks-v2-mockup): the versions stand in groups of their day from the first picture
   expect(await select(list, '[data-k2-part="Cells"]')).toEqual([]);
-  expect((await select(list, ".nb-versions .nb-vgroup")).length).toBe(2);
+  expect((await select(list, ".nb-versions [data-group]")).length).toBe(2);
   // no location-only head above the versions (head rule, 29.11.)
   expect(await select(list, ".k2-ws-main > [data-slot=head] [data-k2-part=Bar]")).toEqual([]);
   const opened = await renderEditorPage({ mode: "versions", versions, query: "&version=Version02" });

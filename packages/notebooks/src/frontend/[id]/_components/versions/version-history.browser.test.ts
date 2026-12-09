@@ -120,38 +120,36 @@ const viewports: { name: string; options: BrowserContextOptions }[] = [
   { name: "phone", options: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "light" } },
 ];
 for (const width of [1440, 390])
-  test(`${width}: an older versions failure keeps the rows and a stable retry strip`, async () => {
-    const page = await open({ viewport: { width, height: 900 }, colorScheme: "light" }, "de", false, null, "paged");
+  test(`${width}: an older versions failure keeps the rows and says so at the list's end, with its retry`, async () => {
     let release = () => {};
     const gate = new Promise<void>((done) => {
       release = done;
     });
     let attempt = 0;
-    try {
-      await page.route("**/api/notebooks/Book01/notes/Note01/versions?*", async (route) => {
+    const page = await open({ viewport: { width, height: 900 }, colorScheme: "light" }, "de", false, null, "paged", (tab) =>
+      tab.route("**/api/notebooks/Book01/notes/Note01/versions?*", async (route) => {
         if (++attempt === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
         await gate;
-        if (!page.isClosed())
+        if (!tab.isClosed())
           await route.fulfill({ json: { data: [], pagination: { page: 2, per_page: 20, total: 3, total_pages: 1, has_next: false } } });
-      });
-      await page.getByRole("button", { name: "Mehr laden" }).click();
-      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
-      await notice.waitFor();
-      const strip = await notice.elementHandle();
-      const height = (await notice.boundingBox())!.height;
-      expect(await page.locator(".nb-vr").count()).toBe(3);
-      const retry = notice.getByRole("button", { name: "Erneut versuchen" });
-      await retry.focus();
-      await retry.press("Enter");
-      await page.locator(".nb-vmore").waitFor();
-      expect(await retry.isEnabled()).toBe(true);
-      expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
-      expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
-      expect((await notice.boundingBox())!.height).toBe(height);
-      expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      }),
+    );
+    try {
+      // the list's end is in view, so the next page loads by itself: no button asks for it
+      const end = page.locator(".nb-versions .k2-virtual-end");
+      const failed = end.locator('[data-k2-part="Failed"]');
+      await failed.waitFor();
+      expect(await page.locator(".nb-versions a.nb-vr").count()).toBe(3);
       expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
+      // the retry asks again and the failure stays, with the focus on its button, until the answer
+      await failed.getByRole("button").click();
+      await page.waitForFunction(() => document.activeElement?.closest(".k2-virtual-end") !== null);
+      for (let step = 0; step < 50 && attempt < 2; step++) await page.waitForTimeout(20);
+      expect(attempt).toBe(2);
+      expect(await page.locator(".nb-versions a.nb-vr").count()).toBe(3);
       release();
-      await notice.waitFor({ state: "detached" });
+      await end.waitFor({ state: "detached" });
+      expect(await page.locator(".nb-versions a.nb-vr").count()).toBe(3);
     } finally {
       release();
       await page.context().close();
@@ -176,42 +174,49 @@ const versionRowShapes = (rows: Locator) =>
   );
 
 for (const width of [1440, 390])
-  test(`${width}: older versions load in the port's exact row shape`, async () => {
+  test(`${width}: older versions load at the list's end in the port's exact row shape`, async () => {
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
     const page = await open(
       { viewport: { width, height: width < 600 ? 844 : 900 }, colorScheme: "light", isMobile: width < 600, hasTouch: width < 600 },
       "de",
       false,
       null,
       "huge",
+      (tab) =>
+        tab.route("**/api/notebooks/Book01/notes/Note01/versions?*", async (route) => {
+          await gate;
+          if (!tab.isClosed())
+            await route.fulfill({ json: { data: [], pagination: { page: 2, per_page: 20, total: 20, total_pages: 1, has_next: false } } });
+        }),
     );
-    let release = () => {};
-    const gate = new Promise<void>((done) => {
-      release = done;
-    });
     try {
-      await page.route("**/api/notebooks/Book01/notes/Note01/versions?*", async (route) => {
-        await gate;
-        if (!page.isClosed())
-          await route.fulfill({ json: { data: [], pagination: { page: 2, per_page: 20, total: 20, total_pages: 1, has_next: false } } });
-      });
       const loaded = page.locator(".nb-versions a.nb-vr");
+      await loaded.nth(1).waitFor();
+      await settled(page);
       const reference = (await versionRowShapes(loaded.nth(1)))[0]!;
       expect(reference.height).toBe(46);
       expect(reference.face.width).toBe(24);
       expect(reference.face.height).toBe(24);
       expect(reference.borderTop).toBe("1px");
-      const kept = await loaded.first().elementHandle();
-      await page.getByRole("button", { name: "Mehr laden" }).click();
-      const pending = page.locator(".nb-vmore [aria-hidden=true] .nb-vr");
+      // scrolling to the end of the list loads the next page: its rows wait in the shape of the loaded ones
+      const pending = page.locator(".nb-versions .k2-virtual-end .nb-vr");
+      for (let step = 0; step < 20 && (await pending.count()) === 0; step++) {
+        await page.evaluate(() =>
+          [...document.querySelectorAll(".nb-versions [data-virtual-index]")].at(-1)?.scrollIntoView({ block: "end" }),
+        );
+        await page.waitForTimeout(100);
+      }
       await pending.first().waitFor();
-      expect(await pending.count()).toBe(20);
+      await settled(page);
+      expect(await pending.count()).toBe(3);
       for (const shape of await versionRowShapes(pending)) expect(shape).toEqual(reference);
-      expect(await page.locator(".nb-vmore [role=status]").count()).toBe(1);
-      expect(await page.locator(".nb-vmore a, .nb-vmore button").count()).toBe(0);
-      expect(await kept!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await page.locator(".nb-versions .k2-virtual-end a, .nb-versions .k2-virtual-end button").count()).toBe(0);
       expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
       release();
-      await page.locator(".nb-vmore").waitFor({ state: "detached" });
+      await page.locator(".nb-versions .k2-virtual-end").waitFor({ state: "detached" });
     } finally {
       release();
       await page.context().close();
@@ -250,13 +255,14 @@ const open = async (
   locked = false,
   version: string | null = null,
   sample: VersionSample = "normal",
-  errors?: (page: Page) => void,
+  /** Runs before the page loads, such as a route for the list's next page, which the list asks for by itself. */
+  before?: (page: Page) => unknown,
 ) => {
   const context = await browser.newContext(options);
   // relative times ("yesterday") read the clock, so the page's Date starts at a fixed instant
   await context.addInitScript(pinPageDate, Date.parse("2026-10-12T10:00:00.000Z"));
   const page = await context.newPage();
-  errors?.(page);
+  await before?.(page);
   await page.goto(new URL(version ? `${listUrl}&version=${version}` : listUrl, server.url).href);
   await page.waitForFunction(() => typeof window.mountVersionHistory === "function");
   await page.evaluate(({ locale, locked, version, sample }) => window.mountVersionHistory(locale, locked, version, sample), {

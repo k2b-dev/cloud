@@ -16,16 +16,16 @@ import {
   Mark,
   Menu,
   type MenuEntry,
-  Notice,
   Pane,
   type Person,
   Tabs,
   Text,
   useToast,
+  VirtualList,
   Workspace,
 } from "@k2b/ui/v2";
 import { diffLines } from "diff";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
@@ -75,6 +75,8 @@ export type VersionsWorkspaceProps = {
 };
 
 const PER_PAGE = 20;
+/** A version row of the port: 46 px, the line above it included. */
+const VERSION_ROW = 46;
 /** The versions the comparison offers, as v1's version search did: the newest 100, one request. */
 const COMPARISON_LIMIT = 100;
 /** The live note, as the other side of a comparison. */
@@ -141,11 +143,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
   const versions = createMemo(() => versionPages.pages().flatMap((page) => page.data));
   const pagination = createMemo(() => versionPages.pages().at(-1)?.pagination ?? null);
-  const olderVersionsFailed = createMemo<boolean>(
-    (failed) => Boolean(versionPages.error()) || (versionPages.loadingMore() && failed),
-    false,
-  );
-  const olderVersionsError = createMemo((message: string) => versionPages.error()?.message ?? message, t().versionsCouldNotLoad);
 
   const loadVersionData = async (source: string, abortSignal: AbortSignal): Promise<LoadedVersionData> => {
     if (source === CURRENT_ID) return { source, data: { contentMd: props.currentContentMd, yjsSnapshot: "" } };
@@ -325,17 +322,14 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         : undefined,
   });
 
-  /** The versions by the day they were saved, newest first: a day is a group, a version its time and its people. */
-  const versionDays = () => {
-    const days: { day: string; versions: NoteVersion[] }[] = [];
-    for (const version of versions()) {
-      const day = dates.formatDate(version.createdAt, props.dateConfig);
-      const last = days.at(-1);
-      if (last?.day === day) last.versions.push(version);
-      else days.push({ day, versions: [version] });
-    }
-    return days;
-  };
+  /** The day a version was saved, its group in the list: the versions by day, newest first. */
+  const dayOf = (version: NoteVersion) => dates.formatDate(version.createdAt, props.dateConfig);
+  /** How many loaded versions each day holds, for its head. */
+  const dayCounts = createMemo(() => {
+    const counts = new Map<string, number>();
+    for (const version of versions()) counts.set(dayOf(version), (counts.get(dayOf(version)) ?? 0) + 1);
+    return counts;
+  });
   /** Everyone who changed the loaded versions, the latest first, each once. */
   const people = createMemo(() => {
     const byId = new Map<string, Person>();
@@ -446,87 +440,57 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
             >
               {/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 3 (versions.port.css): the versions by day, a day head
                   with its count, then a row per version with the first person's face, the time in bold and who changed
-                  the note. A plain click opens a version in place and puts it in the address. */}
+                  the note. A plain click opens a version in place and puts it in the address. A note keeps every save, so
+                  the list draws only the rows in view and loads the next page before its end (#5064). */}
               <Canvas label={t().savedVersions}>
                 <div class="nb-versions">
-                  <For each={versionDays()}>
-                    {(group) => (
-                      <section class="nb-vgroup" aria-label={group.day}>
-                        <h3 class="nb-vday">
-                          {group.day} <em>{group.versions.length}</em>
-                        </h3>
-                        <For each={group.versions}>
-                          {(version) => (
-                            <a
-                              class="nb-vr"
-                              href={versionUrl(version.id)}
-                              aria-current={selectedVersionId() === version.id ? "true" : undefined}
-                              onClick={(event) => {
-                                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-                                event.preventDefault();
-                                open(version.id);
-                                window.history.pushState({}, "", versionUrl(version.id));
-                              }}
-                            >
-                              <Show when={version.contributors?.[0]} fallback={<i class="ti ti-history nb-vicon" aria-hidden="true" />}>
-                                {(person) => <Avatar {...contributor(person())} decorative />}
-                              </Show>
-                              <span class="nb-vt">{dates.formatTime(version.createdAt, props.dateConfig)}</span>
-                              <span class="nb-vm">
-                                {contributorNames(version) || dates.formatDateTimeRelative(version.createdAt, props.dateConfig)}
-                              </span>
-                            </a>
-                          )}
-                        </For>
-                      </section>
-                    )}
-                  </For>
-                  <Show when={versionPages.loadingMore()}>
-                    <div class="nb-vmore">
-                      <span class="sr-only" role="status" aria-live="polite">
-                        {t().loadingMore}
-                      </span>
-                      <div aria-hidden="true">
-                        <For
-                          each={Array.from({
-                            length: Math.max(1, Math.min(versionPages.pages().at(-1)?.data.length ?? 1, total() - versions().length)),
-                          })}
-                        >
-                          {() => (
-                            <div class="nb-vr nb-vr-loading">
-                              <span class="nb-vface" />
-                              <span class="nb-vt">
-                                <span class="nb-vbar">00:00</span>
-                              </span>
-                              <span class="nb-vm">
-                                <span class="nb-vbar" />
-                              </span>
-                            </div>
-                          )}
-                        </For>
+                  <VirtualList
+                    items={versions()}
+                    rowKey={(version) => version.id}
+                    label={t().savedVersions}
+                    restoreKey={`notebook-versions:${notebookId()}:${props.noteId}`}
+                    rowHeight={VERSION_ROW}
+                    group={(version) => {
+                      const day = dayOf(version);
+                      return { key: day, label: day, count: dayCounts().get(day) };
+                    }}
+                    paging={versionPages}
+                    loadingRow={() => (
+                      <div class="nb-vr nb-vr-loading">
+                        <span class="nb-vface" />
+                        <span class="nb-vt">
+                          <span class="nb-vbar">00:00</span>
+                        </span>
+                        <span class="nb-vm">
+                          <span class="nb-vbar" />
+                        </span>
                       </div>
-                    </div>
-                  </Show>
+                    )}
+                    row={(version, index) => (
+                      <a
+                        class="nb-vr"
+                        classList={{ "nb-vfirst": dayOf(versions()[index() - 1] ?? version()) !== dayOf(version()) || index() === 0 }}
+                        href={versionUrl(version().id)}
+                        aria-current={selectedVersionId() === version().id ? "true" : undefined}
+                        onClick={(event) => {
+                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                          event.preventDefault();
+                          open(version().id);
+                          window.history.pushState({}, "", versionUrl(version().id));
+                        }}
+                      >
+                        <Show when={version().contributors?.[0]} fallback={<i class="ti ti-history nb-vicon" aria-hidden="true" />}>
+                          {(person) => <Avatar {...contributor(person())} decorative />}
+                        </Show>
+                        <span class="nb-vt">{dates.formatTime(version().createdAt, props.dateConfig)}</span>
+                        <span class="nb-vm">
+                          {contributorNames(version()) || dates.formatDateTimeRelative(version().createdAt, props.dateConfig)}
+                        </span>
+                      </a>
+                    )}
+                  />
                 </div>
               </Canvas>
-              {/* An older page that failed keeps the loaded versions and says so after them, with the retry. */}
-              <Show when={olderVersionsFailed()}>
-                <Notice
-                  tone="bad"
-                  actions={[
-                    {
-                      label: t().retry,
-                      icon: "refresh",
-                      onClick: () => void versionPages.loadMore(),
-                    },
-                  ]}
-                >
-                  {olderVersionsError()}
-                </Notice>
-              </Show>
-              <Show when={pagination()?.has_next && !olderVersionsFailed() && !versionPages.loadingMore()}>
-                <Bar end={<Button onClick={() => void versionPages.loadMore()}>{t().loadMore}</Button>} />
-              </Show>
             </Show>
           </Pane>
           <Show when={selectedVersionId()}>
