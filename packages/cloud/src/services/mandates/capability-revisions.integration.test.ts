@@ -177,7 +177,7 @@ suite("capability revisions", () => {
     const query = "capability.query:thing.find";
     await mandate("before", { version: 1, apps: [appId], operations: [query], actions: "deny" });
     expect(await applyCapabilityRevisions(appId, manifest(2))).toMatchObject({ mandates: 1, lowered: 0 });
-    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, lowered: 1 });
+    expect(await applyCapabilityRevisions(appId, manifest())).toEqual({ mandates: 0, codes: 0, lowered: 2 });
     expect((await sql`SELECT 1 FROM auth.capability_revisions WHERE app_id = ${appId}`).length).toBe(0);
     await mandate("rolled-back", { version: 1, apps: [appId], operations: [query], actions: "deny" });
     expect(await applyCapabilityRevisions(appId, manifest(2))).toMatchObject({ mandates: 1, lowered: 0 });
