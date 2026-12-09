@@ -592,17 +592,25 @@ test("near the end loads one page; placeholders, failure/retry, announcement and
 });
 
 // #6053: a revealed row stands in view when it takes the focus, and WebKit brings a focused element into view only at
-// its next rendering update. A focus that could scroll pulled a scroll made right after it back to the row (a retried
-// page's first row, as the test above scrolled to the end). The scroll stays where it went.
+// its next rendering update. A focus that could scroll pulled a scroll made before that update back to the row (a
+// retried page's first row, as the test above scrolled to the end). The reveal and the scroll come in two callbacks of
+// one frame, as a frame's work and a person's scroll can: the scroll stays where it went.
 for (const mode of ["list", "table"] as const)
   test(`a ${mode}'s reveal keeps a scroll made right after it`, async () => {
     await withPage({ mode, initial: 80, total: 80 }, async (page) => {
       const table = mode === "table";
-      const went = await scroller(page, table).evaluate((list) => {
-        if (!window.__virtual.reveal("row-3")) return -1;
-        list.scrollTop = 100000;
-        return list.scrollTop;
-      });
+      const went = await scroller(page, table).evaluate(
+        (list) =>
+          new Promise<number>((done) => {
+            requestAnimationFrame(() => {
+              if (!window.__virtual.reveal("row-3")) done(-1);
+            });
+            requestAnimationFrame(() => {
+              list.scrollTop = 100000;
+              done(list.scrollTop);
+            });
+          }),
+      );
       expect(went).toBeGreaterThan(1000);
       await settled(page);
       await page.waitForTimeout(100);
