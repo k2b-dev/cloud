@@ -417,6 +417,44 @@ describe("the request list on v2", () => {
       }
     }, 90_000);
 
+  // The count of the statement is never cut for its chip (#6164): on the phone "1.204 warten" stands whole, and the chip
+  // "1180 warten über eine Woche" stands whole beside it or, where it has no room there, on a line of its own; a line
+  // under the count starts on its edge.
+  test("on the phone the head's count stands whole beside its long chip", async () => {
+    const { context, tab, errors } = await open(phone, "/app/accounts/requests", { worst: true });
+    try {
+      const row = tab.locator("[data-k2-part=StatusRow]");
+      await row.locator(".k2-chip").first().waitFor();
+      const found = await row.evaluate((element) => {
+        const lead = element.querySelector<HTMLElement>(".k2-status-lead")!;
+        const leadBox = lead.getBoundingClientRect();
+        const marks = element.querySelector<HTMLElement>(".k2-status-marks")!.getBoundingClientRect();
+        const chip = element.querySelector<HTMLElement>(".k2-status-marks .k2-chip")!.getBoundingClientRect();
+        // the chips and the figures in sight (a figure without room wraps out of its line's box) under the count
+        const facts = element.querySelector<HTMLElement>(".k2-status-facts")?.getBoundingClientRect();
+        const shownFacts = [...element.querySelectorAll<HTMLElement>(".k2-status-facts .k2-fact")]
+          .map((fact) => fact.getBoundingClientRect())
+          .filter((fact) => facts !== undefined && fact.top >= facts.top - 0.5 && fact.bottom <= facts.bottom + 0.5);
+        const below = [
+          ...[...element.querySelectorAll<HTMLElement>(".k2-status-marks .k2-chip")].map((part) => part.getBoundingClientRect()),
+          ...shownFacts,
+        ].filter((part) => part.top >= leadBox.bottom - 0.5);
+        return {
+          lead: lead.textContent,
+          whole: lead.scrollWidth <= lead.clientWidth,
+          chip: chip.right <= marks.right + 0.5 && chip.bottom <= marks.bottom + 0.5 && chip.top >= marks.top - 0.5,
+          edge: below.length === 0 || Math.abs(Math.min(...below.map((part) => part.left)) - leadBox.left) <= 0.5,
+          held: element.getBoundingClientRect().bottom >= marks.bottom - 0.5,
+        };
+      });
+      expect(found).toEqual({ lead: "1.204 warten", whole: true, chip: true, edge: true, held: true });
+      await shoot(tab, "requests-head-light-390");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone a pending request opens its page, where it is created or denied", async () => {
     const { context, tab, errors } = await open(phone, "/app/accounts/requests");
     try {
