@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.19.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.18.0...npm-editor-v0.19.0) (2026-12-09)
+
+
+### Features
+
+* **editor:** a composer can rest as one line ([#6079](https://github.com/k2b-dev/cloud/issues/6079)) ([3ebe564](https://github.com/k2b-dev/cloud/commit/3ebe56446bd70236c398e77e4a5acb0d4dd10f03))
+* **mail:** new messages in the v2 mailbox open in the mockup's composer frame ([#5901](https://github.com/k2b-dev/cloud/issues/5901)) ([04121d3](https://github.com/k2b-dev/cloud/commit/04121d39d4d9c0a45f730a54db60518776898a25))
+* **mail:** the phone sheet's Send and the Assistant's draft panel follow the compose mockup's v2 frame ([#5908](https://github.com/k2b-dev/cloud/issues/5908)) ([86ec03c](https://github.com/k2b-dev/cloud/commit/86ec03c318ab163d5c40b85215ffd2c6e3a0e547))
+* **spaces:** comments and items are written in the v2 editor ([#6004](https://github.com/k2b-dev/cloud/issues/6004)) ([cd5fe60](https://github.com/k2b-dev/cloud/commit/cd5fe60b60bec1a7230f83f43b41b815b83232e0))
+* **ui:** the phone layout reaches up to 1024 px and the tablet shell goes ([#6216](https://github.com/k2b-dev/cloud/issues/6216)) ([f455ad2](https://github.com/k2b-dev/cloud/commit/f455ad289c2ee7c6cfa34a4c5548ac0ad03ccdaf))
+
+
+### Bug Fixes
+
+* **editor:** a split Send in the composer's foot keeps Send's height and ink on its chevron ([#6087](https://github.com/k2b-dev/cloud/issues/6087)) ([e312f8e](https://github.com/k2b-dev/cloud/commit/e312f8e5c89e27d539b111cd08592854932bc4b1))
+* **editor:** inline code in a Markdown field writes as wide as it reads ([#5982](https://github.com/k2b-dev/cloud/issues/5982)) ([7c84590](https://github.com/k2b-dev/cloud/commit/7c845905e351eed174558053f0b6d92f8b930ec9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.39.0 to 0.40.0
+    * @k2b/ui bumped from 0.69.0 to 0.70.0
+
 ## [0.18.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.17.0...npm-editor-v0.18.0) (2026-12-05)
 
 

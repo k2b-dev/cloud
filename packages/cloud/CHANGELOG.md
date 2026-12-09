@@ -1,5 +1,110 @@
 # Changelog
 
+## [0.82.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.81.0...npm-cloud-v0.82.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **grids:** the old Grids is switched off without a data migration; export old bases, forms, documents, apps and workflows before upgrading. Code made with the Grids preview must be linked to its base again.
+
+### Features
+
+* **assistant:** a Project's chats and Code load on at their end and draw only the rows in view ([#6158](https://github.com/k2b-dev/cloud/issues/6158)) ([94e8de5](https://github.com/k2b-dev/cloud/commit/94e8de572a4adf28d331a4d07561bb63b1f7d898))
+* **assistant:** Gustav's Code list shows Code of places you manage with runs and failures ([#5773](https://github.com/k2b-dev/cloud/issues/5773)) ([08b02c2](https://github.com/k2b-dev/cloud/commit/08b02c26cbd391d2fc76aa7673957c2e7b1237b0))
+* **assistant:** open and send real Mail drafts from Gustav's results ([#5864](https://github.com/k2b-dev/cloud/issues/5864)) ([338beb5](https://github.com/k2b-dev/cloud/commit/338beb544249443ba935edd4b9b20ec5d6a2e9cb))
+* **cli:** initialize Code with readable owner references ([#5872](https://github.com/k2b-dev/cloud/issues/5872)) ([fbdff41](https://github.com/k2b-dev/cloud/commit/fbdff41f272422d97bbb89f337d80de8c83ea703))
+* **cloud:** a Code page carries its own title ([#5895](https://github.com/k2b-dev/cloud/issues/5895)) ([932b4bc](https://github.com/k2b-dev/cloud/commit/932b4bcdb36301a9d2db6ef252ee4076eae988dd))
+* **cloud:** a deletion delay and an object probe let apps survive a database restore ([#6076](https://github.com/k2b-dev/cloud/issues/6076)) ([cd151b4](https://github.com/k2b-dev/cloud/commit/cd151b410243bf9cc5fa773bde35a2419b5bd270))
+* **cloud:** a reused capability ID pauses mandates and Code approved for its earlier meaning ([#6139](https://github.com/k2b-dev/cloud/issues/6139)) ([e00b54d](https://github.com/k2b-dev/cloud/commit/e00b54dd3799fa10d35f5b58ff4b737e125e2fa2))
+* **cloud:** a v2 page's phone bar names the page above it as its way up ([#5775](https://github.com/k2b-dev/cloud/issues/5775)) ([a3e6154](https://github.com/k2b-dev/cloud/commit/a3e6154eaf7d177cd7313055b2c02b4238f9d7b0))
+* **cloud:** align Code handler paths with route matching ([#5914](https://github.com/k2b-dev/cloud/issues/5914)) ([766fedf](https://github.com/k2b-dev/cloud/commit/766fedf3c487e023888e1a3013d162af9be9c7eb))
+* **cloud:** all versions on the v2 Code page are a flat list beside the chosen version, with the same approval as Rights ([#5861](https://github.com/k2b-dev/cloud/issues/5861)) ([24ccb69](https://github.com/k2b-dev/cloud/commit/24ccb69eccceb2e872e12de2ccf89dc01047e26b))
+* **cloud:** an account source writes accounts and groups through one Core contract ([#5874](https://github.com/k2b-dev/cloud/issues/5874)) ([d79014a](https://github.com/k2b-dev/cloud/commit/d79014aa561469fd0a4204b79c25c5969df5d389))
+* **cloud:** an application declares an account source with Core-only sign-in checks ([#5880](https://github.com/k2b-dev/cloud/issues/5880)) ([94f1019](https://github.com/k2b-dev/cloud/commit/94f1019fca13fe1890c0f008024a0c7aac3a5d83))
+* **cloud:** applications draft a message for people through a messageDrafts role that Mail offers ([#6209](https://github.com/k2b-dev/cloud/issues/6209)) ([74f0897](https://github.com/k2b-dev/cloud/commit/74f0897b5c60727e288b5665d897fb34300f53d3))
+* **cloud:** bound pool connection waits on request paths ([#5957](https://github.com/k2b-dev/cloud/issues/5957)) ([a5ec87d](https://github.com/k2b-dev/cloud/commit/a5ec87dd9cf638ef424fd82690bf2f10ac645ef7))
+* **cloud:** carry visitor locale and time zone to Code routes ([#5927](https://github.com/k2b-dev/cloud/issues/5927)) ([367d62a](https://github.com/k2b-dev/cloud/commit/367d62a3c05f8ce5c1e34be8d592640737c4e4fb))
+* **cloud:** CodeProjectAccessRequest says what kind each right is ([#5993](https://github.com/k2b-dev/cloud/issues/5993)) ([f9bceb3](https://github.com/k2b-dev/cloud/commit/f9bceb3b29801436d805bb441cdae8fd80d92be7))
+* **cloud:** follow a live channel from an island with live.create ([#5973](https://github.com/k2b-dev/cloud/issues/5973)) ([22ae6f2](https://github.com/k2b-dev/cloud/commit/22ae6f2bcc4274d756eea5d7813fe259ba5120de))
+* **cloud:** live channels notice when Core's identity events go quiet ([#6210](https://github.com/k2b-dev/cloud/issues/6210)) ([dcc347a](https://github.com/k2b-dev/cloud/commit/dcc347a0073af12aee230360b2d70f960f40593e))
+* **cloud:** object store writes stream with bounded memory and a provable end ([#6075](https://github.com/k2b-dev/cloud/issues/6075)) ([8512001](https://github.com/k2b-dev/cloud/commit/851200173092e86fb16cfd5fea5b36551a31ed23))
+* **cloud:** resolve resource Code accounts for explicit access grants ([#5717](https://github.com/k2b-dev/cloud/issues/5717)) ([3b66b53](https://github.com/k2b-dev/cloud/commit/3b66b530eac49292450df2cd59ef557e97b8d2b0))
+* **cloud:** return HTML error pages and count failed requests ([#5920](https://github.com/k2b-dev/cloud/issues/5920)) ([f150133](https://github.com/k2b-dev/cloud/commit/f150133d7fb9c751aa8ad5799a030abfa317e08d))
+* **cloud:** the Code page's failures fact counts with Core's code.run.failures ([#5759](https://github.com/k2b-dev/cloud/issues/5759)) ([37e6260](https://github.com/k2b-dev/cloud/commit/37e6260f2d0969121992296ea608a4d145f9ba48))
+* **cloud:** the Code page's version switcher lists each version with when it ran and opens its files ([#5875](https://github.com/k2b-dev/cloud/issues/5875)) ([acfc130](https://github.com/k2b-dev/cloud/commit/acfc130eaef2e01c174b1cc0a095280ef230c1f3))
+* **cloud:** the v2 Code overview shows its pages, each automation's last run and the last runs as in code-ueberall v4, and Files holds all versions ([#5747](https://github.com/k2b-dev/cloud/issues/5747)) ([08acec7](https://github.com/k2b-dev/cloud/commit/08acec7f3cb60032fdffbead2352234b2f0e8326))
+* **cloud:** the v2 Code page has Routes and Rights tabs, room for an app's own tabs, and the head and words of code-ueberall v4 ([#5716](https://github.com/k2b-dev/cloud/issues/5716)) ([c22f5fd](https://github.com/k2b-dev/cloud/commit/c22f5fd26e392d985718be9646e8d4557eb98d00))
+* **cloud:** the v2 Code page's Rights tab shows what the Code runs as and may do, missing access with a way on, the approval, who sees it and its secrets ([#5744](https://github.com/k2b-dev/cloud/issues/5744)) ([bfbac40](https://github.com/k2b-dev/cloud/commit/bfbac4037d3095a4031fa5188e4861faab03815b))
+* **cloud:** the v2 Rights tab adds, replaces, rebinds and deletes secrets in v2 dialogs ([#5789](https://github.com/k2b-dev/cloud/issues/5789)) ([6470a37](https://github.com/k2b-dev/cloud/commit/6470a374b6b31df4852346df1c7ce68cdd1376dd))
+* **cloud:** the v2 Routes tab groups a Code's routes and shows calls and failures of seven days ([#5754](https://github.com/k2b-dev/cloud/issues/5754)) ([cb10caf](https://github.com/k2b-dev/cloud/commit/cb10caf097b9f85291d3ebce97b16c578eb2d25a))
+* **cloud:** the v2 runs tab lists runs by day in pages of 50, with v4's rows, filters and run detail ([#5802](https://github.com/k2b-dev/cloud/issues/5802)) ([7087585](https://github.com/k2b-dev/cloud/commit/70875852ff9d71078f5137d4a6ee0f6baa85c9f9))
+* **code:** a route path under /code/ is a route of its Code at every caller ([#5760](https://github.com/k2b-dev/cloud/issues/5760)) ([bd31e9b](https://github.com/k2b-dev/cloud/commit/bd31e9b4ba908c2e09fac09f132989a830a410ba))
+* **code:** a version carries its author's one-line summary into the version switcher ([#5881](https://github.com/k2b-dev/cloud/issues/5881)) ([9d0f3d0](https://github.com/k2b-dev/cloud/commit/9d0f3d0d6b54e4ca0aef469637ce3b6a398c1142))
+* **code:** the checker marks file routes as downloads, and the v2 Code overview offers them ([#5989](https://github.com/k2b-dev/cloud/issues/5989)) ([76f1aeb](https://github.com/k2b-dev/cloud/commit/76f1aeb50750f95ee100eaff2a149321e22b7581))
+* **code:** the files bar names the pull folder and downloads a version as ZIP ([#5884](https://github.com/k2b-dev/cloud/issues/5884)) ([ff0cd5e](https://github.com/k2b-dev/cloud/commit/ff0cd5e3b08107c95dd4a7fc7833d40c1db4ca70))
+* **core:** admin storage shows its last test and retest at the row, and model classes show price and 14-day use ([#5795](https://github.com/k2b-dev/cloud/issues/5795)) ([9fc44bf](https://github.com/k2b-dev/cloud/commit/9fc44bfb91682875aafc1e1a0b68a8e15c60e2bb))
+* **core:** batch managed Code owner reads by application ([#5774](https://github.com/k2b-dev/cloud/issues/5774)) ([e24f0f3](https://github.com/k2b-dev/cloud/commit/e24f0f3a2e94e346cf67e3b43e907f2e00939c2f))
+* **core:** include waiting versions and pages in the managed Code overview ([#5797](https://github.com/k2b-dev/cloud/issues/5797)) ([b9d471d](https://github.com/k2b-dev/cloud/commit/b9d471dd090ee8b0c6635fe03c5d65964d47179d))
+* **core:** preserve group display names ([#5828](https://github.com/k2b-dev/cloud/issues/5828)) ([175a005](https://github.com/k2b-dev/cloud/commit/175a005bc731f5c0718ac9a7bfc078521c8e9452))
+* **core:** provide authorized Code overview reads ([#5730](https://github.com/k2b-dev/cloud/issues/5730)) ([9865fe7](https://github.com/k2b-dev/cloud/commit/9865fe7a21cde81aa217234fbff13f30e9d9d214))
+* **core:** show provenance for each Code right ([#5847](https://github.com/k2b-dev/cloud/issues/5847)) ([da77709](https://github.com/k2b-dev/cloud/commit/da77709cc3be4165880667bfc242a05cd68d5b80))
+* **core:** storage tests name their cause and need bucket listing; model costs show when partial ([#5815](https://github.com/k2b-dev/cloud/issues/5815)) ([8d865e4](https://github.com/k2b-dev/cloud/commit/8d865e444ed18fc8849ea99603ac36d10412441c))
+* **core:** the Code overview shows today's AI cost against the Code's daily allowance ([#5988](https://github.com/k2b-dev/cloud/issues/5988)) ([cb3c429](https://github.com/k2b-dev/cloud/commit/cb3c429a5f3e98329f390194e52e221276c3665c))
+* **filesv2:** browser uploads reach S3 storage through the session protocol ([#6085](https://github.com/k2b-dev/cloud/issues/6085)) ([b869cb2](https://github.com/k2b-dev/cloud/commit/b869cb25c171f6e49d7f93e6c521d50ab15a5890))
+* **filesv2:** Files keeps a tree and revisions for S3 storage behind tests ([#6081](https://github.com/k2b-dev/cloud/issues/6081)) ([cc4612d](https://github.com/k2b-dev/cloud/commit/cc4612db66b5cc11686e9fc2bcc5730c680a38dd))
+* **grids:** a v2 base's Code has its own page, Automationen, in the sidebar's group Seiten ([#5866](https://github.com/k2b-dev/cloud/issues/5866)) ([f507b07](https://github.com/k2b-dev/cloud/commit/f507b0709f7f03af09c8756a81813283a8ab1f30))
+* **grids:** a v2 base's settings say what it holds and keeps, and list who has access ([#5690](https://github.com/k2b-dev/cloud/issues/5690)) ([582e129](https://github.com/k2b-dev/cloud/commit/582e129804e216dbee865535c908530a26ce66d6))
+* **grids:** add DATEV export to receipt templates ([#5918](https://github.com/k2b-dev/cloud/issues/5918)) ([a76d009](https://github.com/k2b-dev/cloud/commit/a76d009187d2be23808ea144a606eeb97ea55d19))
+* **grids:** add inventory lending and return Code ([#5889](https://github.com/k2b-dev/cloud/issues/5889)) ([d4d5fd5](https://github.com/k2b-dev/cloud/commit/d4d5fd545a47a64c22243579af6008110ac23c22))
+* **grids:** add personal bookings to appointment templates ([#5922](https://github.com/k2b-dev/cloud/issues/5922)) ([6c27026](https://github.com/k2b-dev/cloud/commit/6c270267149ad99501bc00bbbe74ad3d89465c0a))
+* **grids:** Grids drops the v2 names from its tables, API, capabilities, events and CLI ([#6109](https://github.com/k2b-dev/cloud/issues/6109)) ([8d0203f](https://github.com/k2b-dev/cloud/commit/8d0203fe509b30f31d9af854b03e74d7faa93c5a))
+* **grids:** Grids is the new Grids; the old Grids and its Code are switched off ([#6014](https://github.com/k2b-dev/cloud/issues/6014)) ([3e2c88d](https://github.com/k2b-dev/cloud/commit/3e2c88d9087922d53bf2d38c091b80bd848e0dde))
+* **grids:** install invoice preparation Code with templates ([#5876](https://github.com/k2b-dev/cloud/issues/5876)) ([f5fc208](https://github.com/k2b-dev/cloud/commit/f5fc208fc06d39de8ce28a42bce57c8619c3aaeb))
+* **grids:** list overdue invoices with their dunning status ([#5945](https://github.com/k2b-dev/cloud/issues/5945)) ([05f95b5](https://github.com/k2b-dev/cloud/commit/05f95b54dd2237d6224a03f401164ef26e8a6af1))
+* **grids:** support invoice preparation through Code ([#5831](https://github.com/k2b-dev/cloud/issues/5831)) ([1765416](https://github.com/k2b-dev/cloud/commit/1765416d8184f43014cb2e0eae939ded00f3b882))
+* **search:** enrich recently opened app resources ([#5843](https://github.com/k2b-dev/cloud/issues/5843)) ([cbe4e46](https://github.com/k2b-dev/cloud/commit/cbe4e46635c7976cb538b4830f55120e13ce04f4))
+* **ui:** a notice is a band from line to line, and a note stands calm grey ([#6082](https://github.com/k2b-dev/cloud/issues/6082)) ([86c0c72](https://github.com/k2b-dev/cloud/commit/86c0c7216ce0901ca87b74b7ea625997b44e4d26))
+* **ui:** Button variant "ai", a plum deed of the assistant beside the page's one primary action ([#5778](https://github.com/k2b-dev/cloud/issues/5778)) ([eab0594](https://github.com/k2b-dev/cloud/commit/eab059419d27aa42b7214c3e2bbc3de526d3de98))
+* **ui:** the assistant's plum button shows its verb alone ([#5893](https://github.com/k2b-dev/cloud/issues/5893)) ([f9d78cf](https://github.com/k2b-dev/cloud/commit/f9d78cfab6561222c82396390ff5aaf5d179b9e6))
+* **ui:** the phone layout reaches up to 1024 px and the tablet shell goes ([#6216](https://github.com/k2b-dev/cloud/issues/6216)) ([f455ad2](https://github.com/k2b-dev/cloud/commit/f455ad289c2ee7c6cfa34a4c5548ac0ad03ccdaf))
+
+
+### Bug Fixes
+
+* **accounts:** distinguish groups with matching membership labels ([#5882](https://github.com/k2b-dev/cloud/issues/5882)) ([e6d67d7](https://github.com/k2b-dev/cloud/commit/e6d67d7062c6fed064ca6132e378d94931aaf9d8))
+* **accounts:** resolve and order groups by their display labels ([#5871](https://github.com/k2b-dev/cloud/issues/5871)) ([060856a](https://github.com/k2b-dev/cloud/commit/060856a91dfe3cfeef9ed014983d7d1c871fe290))
+* **apps:** Assistant and Contacts searches read %, _ and \ as text ([#6035](https://github.com/k2b-dev/cloud/issues/6035)) ([d2eba09](https://github.com/k2b-dev/cloud/commit/d2eba0926b09ed095df3794e9487a3dc3a95ced2))
+* **assistant:** the Gustav v2 test shell keeps Layout's order, so its phone pictures show one bar as the real shell does ([#5729](https://github.com/k2b-dev/cloud/issues/5729)) ([f9a826e](https://github.com/k2b-dev/cloud/commit/f9a826e5897d556293ead7557f613edc6afbb169))
+* **chat:** Chat loads the capability manifest schemas only with the first catalog ([#6180](https://github.com/k2b-dev/cloud/issues/6180)) ([81cd721](https://github.com/k2b-dev/cloud/commit/81cd721588949b6a95d42e7c20cee365718fa661))
+* **cloud:** a Code test's import of its generated module says when it stalls ([#6102](https://github.com/k2b-dev/cloud/issues/6102)) ([1554a6f](https://github.com/k2b-dev/cloud/commit/1554a6f674ff1fcd0af434b74e11d37e69031083))
+* **cloud:** a v2 focus page's content stands in the v2 scope ([#5784](https://github.com/k2b-dev/cloud/issues/5784)) ([29bdcff](https://github.com/k2b-dev/cloud/commit/29bdcffe731b3bc65e5fe3398c3606e073865d33))
+* **cloud:** clarify access conditions on Code routes ([#5919](https://github.com/k2b-dev/cloud/issues/5919)) ([6f45e81](https://github.com/k2b-dev/cloud/commit/6f45e81d296a2c5351ce6fe1f69b0e233ac42a05))
+* **cloud:** live channels hear an ended session at once ([#6207](https://github.com/k2b-dev/cloud/issues/6207)) ([208f286](https://github.com/k2b-dev/cloud/commit/208f2866fa106d95c3c89d8b6294364528f5d61c))
+* **cloud:** live.create counts a read its query replaced as covered ([#5990](https://github.com/k2b-dev/cloud/issues/5990)) ([769a9b3](https://github.com/k2b-dev/cloud/commit/769a9b3ea22334bd02c504ec07900dc93f48719f))
+* **cloud:** own deferred access and launchpad props ([#5830](https://github.com/k2b-dev/cloud/issues/5830)) ([eaf6ea7](https://github.com/k2b-dev/cloud/commit/eaf6ea79aa800a8e45b16e9fda9c347afd0e6bde))
+* **cloud:** read access policies inside the caller's transaction ([#5960](https://github.com/k2b-dev/cloud/issues/5960)) ([dea9c4f](https://github.com/k2b-dev/cloud/commit/dea9c4f0aaa75ea8649be27a4e2da30f8877b093))
+* **cloud:** read the recent-session policy inside its transaction ([#5958](https://github.com/k2b-dev/cloud/issues/5958)) ([f2af494](https://github.com/k2b-dev/cloud/commit/f2af4945f00e5cb033dc23e346b763920ba418e1))
+* **cloud:** service account, machine group and signing key changes reach live channels at once ([#6211](https://github.com/k2b-dev/cloud/issues/6211)) ([5dcc5b3](https://github.com/k2b-dev/cloud/commit/5dcc5b363339eb8c5c7f437ff9b4c78d40528068))
+* **cloud:** tests that run the real Code checker use a measured default timeout ([#6156](https://github.com/k2b-dev/cloud/issues/6156)) ([8f17a3c](https://github.com/k2b-dev/cloud/commit/8f17a3c0e3097bbf645b801c4d23725e841a2191))
+* **cloud:** the Code page's automation trigger stays on one line ([#5905](https://github.com/k2b-dev/cloud/issues/5905)) ([cd595c3](https://github.com/k2b-dev/cloud/commit/cd595c31c218e094a82c1260c09dbb0d29dc1310))
+* **cloud:** wait for Code Launch harness readiness ([#5810](https://github.com/k2b-dev/cloud/issues/5810)) ([e097e70](https://github.com/k2b-dev/cloud/commit/e097e70effadee0f4d082e9e263b9da8ca16fb02))
+* **code:** route URLs on the Code overview follow the page-link rule ([#5733](https://github.com/k2b-dev/cloud/issues/5733)) ([3d09c9b](https://github.com/k2b-dev/cloud/commit/3d09c9b3e9d82f662a59fbcfdc3770c77024831f))
+* **grids:** name invoice pages in their installation language ([#5912](https://github.com/k2b-dev/cloud/issues/5912)) ([00f0996](https://github.com/k2b-dev/cloud/commit/00f0996a9a68fcf35f6db0ddea8e3f80a6c7c53c))
+* **grids:** serve the configured borrower page ([#5924](https://github.com/k2b-dev/cloud/issues/5924)) ([9b13b1d](https://github.com/k2b-dev/cloud/commit/9b13b1dadd4add70948bdfe6c18e37b24477c028))
+* **mail:** Give access proposes View for changing or deleting a comment ([#6003](https://github.com/k2b-dev/cloud/issues/6003)) ([7411052](https://github.com/k2b-dev/cloud/commit/7411052a034eea3455dbe6325780cfcc71227274))
+* **ui:** a ghost button that starts a value stands with its words on the text edge ([#5706](https://github.com/k2b-dev/cloud/issues/5706)) ([f08134f](https://github.com/k2b-dev/cloud/commit/f08134f20cfd13bbf00bd7d24654de03884117ff))
+* **ui:** a keyboard shortcut is one quiet chip on its label's baseline ([#6019](https://github.com/k2b-dev/cloud/issues/6019)) ([d7f26c0](https://github.com/k2b-dev/cloud/commit/d7f26c0a36fd3c6378092cd3e293e818c9ae2067))
+* **ui:** keep the quick filter in reach when the head's row gives way ([#5921](https://github.com/k2b-dev/cloud/issues/5921)) ([dc2f3a7](https://github.com/k2b-dev/cloud/commit/dc2f3a7cfa5e5311c28c45cdbefd416c2a9853b9))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.69.0 to 0.70.0
+    * @k2b/stdlib bumped from 0.39.0 to 0.40.0
+    * @k2b/editor bumped from 0.18.0 to 0.19.0
+
 ## [0.81.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.80.0...npm-cloud-v0.81.0) (2026-12-05)
 
 
