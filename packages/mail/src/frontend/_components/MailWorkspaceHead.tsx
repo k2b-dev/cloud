@@ -95,6 +95,18 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
   const searching = () => Boolean(props.quickSearch.searchValue().trim());
   /** A search tree the chips cannot show; a running text search is the field's own, not a filter. */
   const structured = () => (knownQuick() || searching() ? null : props.quickSearch.structuredSummary());
+  /**
+   * Where All shows, the menu sorts it by last activity and filters it to kept conversations (V9): the views
+   * `recently_active` and `kept`, one at a time, as views exclude each other in the service. A folder, another view, a
+   * saved view, the Outbox and a search have no such entries.
+   */
+  const allView = (): "all" | "recently_active" | "kept" | null => {
+    const params = url().searchParams;
+    if (searching() || props.folderId || ["q", "search", "savedView", "scheduled"].some((name) => params.has(name))) return null;
+    const view = params.get("view");
+    return view === null ? "all" : view === "recently_active" || view === "kept" ? view : null;
+  };
+  const allViewHref = (view: "recently_active" | "kept" | null) => `${url().pathname}${view ? `?view=${view}` : ""}`;
   const placeLabel = (folderId: string) => {
     const match = props.folders.find((candidate) => candidate.id === folderId);
     return listText().onlyFolder({ name: match ? folderName()(match) : folderId });
@@ -117,7 +129,7 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
     const searchCount = searching()
       ? [!isDefaultQuickSearch(props.quickSearch.searchFields()), Boolean(props.quickSearch.scopeFolderId())].filter(Boolean).length
       : 0;
-    return quickCount + searchCount + (structured() ? 1 : 0);
+    return quickCount + searchCount + (structured() ? 1 : 0) + (allView() === "kept" ? 1 : 0);
   };
   const items = (): DropdownItem[] => {
     const value = knownQuick();
@@ -180,6 +192,33 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
         ],
       });
     }
+    const all = allView();
+    if (all) {
+      sections.push({
+        sectionLabel: listText().showOnly,
+        items: [
+          {
+            choice: "checkbox" as const,
+            label: messages().kept,
+            icon: "ti ti-lock",
+            checked: all === "kept",
+            action: () => props.onOpenHref(allViewHref(all === "kept" ? null : "kept")),
+          },
+        ],
+      });
+      sections.push({
+        sectionLabel: listText().sortBy,
+        items: [
+          { label: listText().newestMailFirst, view: null },
+          { label: listText().lastActivityFirst, view: "recently_active" as const },
+        ].map((option) => ({
+          choice: "radio" as const,
+          label: option.label,
+          checked: option.view === "recently_active" ? all === "recently_active" : all !== "recently_active",
+          action: () => props.onOpenHref(allViewHref(option.view)),
+        })),
+      });
+    }
     if (props.localTags.length > 0 && !searching()) {
       const tagId = value?.tagId ?? null;
       sections.push({
@@ -239,6 +278,10 @@ export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
     if (searching()) {
       props.quickSearch.updateSearchFields([...DEFAULT_MAIL_QUICK_SEARCH_FIELDS]);
       props.quickSearch.updateScope(null);
+      return;
+    }
+    if (allView() === "kept") {
+      props.onOpenHref(allViewHref(null));
       return;
     }
     props.onOpenHref(buildMailSearchClearHref(url()));

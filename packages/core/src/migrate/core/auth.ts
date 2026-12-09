@@ -873,6 +873,18 @@ export const migrate = async (): Promise<void> => {
   });
   console.log("  ✓ auth.mandates table");
 
+  // The newest capability revision this installation has applied to mandates; written by each app at startup.
+  await sql`
+    CREATE TABLE IF NOT EXISTS auth.capability_revisions (
+      app_id TEXT NOT NULL,
+      capability_id TEXT NOT NULL,
+      revision INTEGER NOT NULL CHECK (revision > 1),
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (app_id, capability_id)
+    )
+  `.simple();
+  console.log("  ✓ auth.capability_revisions table");
+
   await sql`
     CREATE TABLE IF NOT EXISTS auth.service_account_credentials (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
