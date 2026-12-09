@@ -395,8 +395,8 @@ const HeadBlockContext = createContext<HeadBlock>();
  * attaches itself). Keep the islands small: a control, a row's actions, a list that updates.
  *
  * The sidebar stands beside the columns while the workspace holds it at its default width and every column at its
- * minimum, with the lines between them; a detail it declares (`detail`) counts also while it is closed. Where it does
- * not (a tablet, a narrow window), the sidebar is a drawer from the start of the window, opened by a button at the
+ * preferred width (its minimum by default), with the lines between them; a detail it declares (`detail`) counts also
+ * while it is closed. Where it does not (a tablet, a narrow window), the sidebar is a drawer, opened by a button at the
  * start of the head; on a standalone phone the same sidebar opens as a sheet. Picking an entry closes it. The stylesheet decides this from the workspace's own width, on
  * the server's page too, so nothing moves when the page comes alive. The drawer holds the sidebar's own nodes while it
  * is open, so its scroll position and open folds stay. The rule is a `<style>` of the workspace; a page whose content
@@ -450,8 +450,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
   // The columns are made here, before the workspace's own element: they register their widths as they are made, and the
   // server writes the element's attributes (its room) before it renders what stands inside it.
   const body = resolveChildren(() => <ColumnsContext.Provider value={{ register, empty }}>{props.children}</ColumnsContext.Provider>);
-  // The room the sidebar needs beside the columns: its default, every column's minimum and the lines between them, in
-  // the workspace's content box (inside its edge), which the container query measures. A declared detail counts at
+  // The room the sidebar needs beside the columns: its default, every main column's preferred width and the lines
+  // between them, in the workspace's content box (inside its edge), which the container query measures. A declared detail counts at
   // its declared minimum, open or closed, so the room stays the same when it opens.
   const room = () => {
     const counted = columns().filter((column) => !column.away);
@@ -459,7 +459,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
     const open = counted.filter((column) => column.detail);
     const detail = declared() ?? (open.length > 0 ? Math.max(...open.map((column) => column.need)) : 0);
     const panes = list.length + (detail ? 1 : 0);
-    return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
+    return width().default + 1 + list.reduce((sum, column) => sum + column.preferred, 0) + detail + Math.max(0, panes - 1);
   };
   const railSays = () => rail.look()?.words(locale());
   const collapsible = () => {
@@ -486,7 +486,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
   };
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
-  // need beyond their minimum (the room above without the sidebar's default).
+  // reserve (the room above without the sidebar's default).
   const [side, setSide] = createSignal<number>();
   const sideWidth = () => side() ?? width().default;
   const sideGrip = (): SeamGrip => ({
@@ -654,6 +654,8 @@ type SplitEntry = {
   readonly side?: PaneProps["side"];
   /** What the pane needs: its minimum, or what a split inside it needs beside each other, whichever is more. */
   readonly need: number;
+  /** What the workspace reserves before its sidebar gives way; never a grip's minimum. */
+  readonly preferred: number;
   /** A detail (`Pane detail`): its room is the workspace's declared `detail`, open or closed. */
   readonly detail: boolean;
   element?: HTMLElement;
@@ -664,7 +666,7 @@ type SplitEntry = {
   persistence?: ReturnType<typeof widthCookieAttrs>;
 };
 /** The place of a declared detail while none is open: a pane without a width, which needs no room of its own. */
-const emptyDetail: SplitEntry = { need: 0, detail: true };
+const emptyDetail: SplitEntry = { need: 0, preferred: 0, detail: true };
 /** A pane inside a split registers its width and name for the seam beside it, for as long as it exists. */
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
@@ -701,6 +703,13 @@ export type PaneProps = {
    * inside `Pane.Split`.
    */
   width?: PaneWidth;
+  /**
+   * Preferred width in px of a main column: the workspace's sidebar gives way before this column gets less.
+   * A preference, not a minimum: with the sidebar folded the column can be narrower, and `width.min` still limits
+   * its grip. At least the column's minimum; without it the workspace reserves only that minimum. A detail's room
+   * is declared by `Workspace.detail` instead.
+   */
+  preferredWidth?: number;
   /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
   persistIndex?: number;
   /** The name of the column and of its grip, such as "List". */
@@ -871,18 +880,20 @@ const PaneColumn = (incoming: PaneProps) => {
   const [size, setSize] = createSignal<number>();
   // what a split inside this column needs beside each other (see `InnerContext`); the column needs the larger of that
   // and its own minimum, and says so to the split it stands in or to the workspace, at any depth
-  const [inner, setInner] = createSignal<readonly Accessor<number>[]>([]);
+  const [inner, setInner] = createSignal<readonly { need: Accessor<number>; preferred: Accessor<number> }[]>([]);
   // the split that stands in this column's content, at any depth; `splitOnly` below asks whether it is all the column
   // holds, by its box, so a split that has gone (`Show`) no longer counts
   const [hosted, hostSplit] = createSignal<HostedSplit>();
-  const registerInner = (need: Accessor<number>) => {
-    setInner((list) => [...list, need]);
-    onCleanup(() => setInner((list) => list.filter((other) => other !== need)));
+  const registerInner = (need: Accessor<number>, preferred: Accessor<number>) => {
+    const entry = { need, preferred };
+    setInner((list) => [...list, entry]);
+    onCleanup(() => setInner((list) => list.filter((other) => other !== entry)));
     return hostSplit;
   };
   // a fixed column needs its one width; one that can be dragged, its minimum
   const own = () => (props.width === undefined ? flexibleMin : draggable(props.width) ? props.width.min : columnPx(props.width));
-  const need = () => Math.max(own(), ...inner().map((each) => each()));
+  const need = () => Math.max(own(), ...inner().map((each) => each.need()));
+  const preferred = () => Math.max(need(), props.preferredWidth ?? 0, ...inner().map((each) => each.preferred()));
   const narrow = () => (draggable(props.width) ? props.width.narrow : undefined);
   const entry: SplitEntry = {
     get width() {
@@ -900,6 +911,9 @@ const PaneColumn = (incoming: PaneProps) => {
     get need() {
       return need();
     },
+    get preferred() {
+      return preferred();
+    },
     get detail() {
       return props.detail === true;
     },
@@ -914,6 +928,9 @@ const PaneColumn = (incoming: PaneProps) => {
   useContext(ColumnsContext)?.register({
     get need() {
       return need();
+    },
+    get preferred() {
+      return preferred();
     },
     get detail() {
       return props.detail === true;
@@ -1199,11 +1216,18 @@ const PaneSplit = (props: {
   // workspace's declared `detail` holds its room, open or closed, so the sidebar does not jump when it opens).
   const host = columns
     ? undefined
-    : useContext(InnerContext)?.(() => {
-        if (contextual()) return 0;
-        const beside = entries().filter((entry) => !entry.detail);
-        return beside.reduce((sum, entry) => sum + entry.need, 0) + Math.max(0, beside.length - 1);
-      });
+    : useContext(InnerContext)?.(
+        () => {
+          if (contextual()) return 0;
+          const beside = entries().filter((entry) => !entry.detail);
+          return beside.reduce((sum, entry) => sum + entry.need, 0) + Math.max(0, beside.length - 1);
+        },
+        () => {
+          if (contextual()) return 0;
+          const beside = entries().filter((entry) => !entry.detail);
+          return beside.reduce((sum, entry) => sum + entry.preferred, 0) + Math.max(0, beside.length - 1);
+        },
+      );
   return (
     <SplitContext.Provider value={register}>
       <ContextualContext.Provider value={contextual}>
