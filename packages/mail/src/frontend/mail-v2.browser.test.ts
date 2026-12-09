@@ -1184,6 +1184,10 @@ describe("Mail on the v2", () => {
     try {
       expect(await none.locator(".msearch .hits").textContent()).toBe("0 Treffer");
       expect(await none.getByText("Nichts gefunden für „Angebot 2027“").count()).toBe(1);
+      // one way back: the head row's link, which stands in the same place with hits or without; the empty place adds none
+      expect(await none.getByRole("link", { name: "Suche zurücksetzen" }).count()).toBe(1);
+      expect(await none.getByRole("button", { name: "Suche zurücksetzen" }).count()).toBe(0);
+      expect(await none.locator(".msearch .reset").count()).toBe(1);
     } finally {
       await none.close();
     }
