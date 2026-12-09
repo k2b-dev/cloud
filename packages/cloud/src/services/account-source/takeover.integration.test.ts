@@ -14,12 +14,16 @@ import { flushLogWrites } from "../logging";
 import * as settings from "../settings";
 import { accountSource, SOURCE_CALL_BUDGET_MS, switchTicketId } from ".";
 import { SourceBusy, switchSourceOwner, switchSourceOwnerIn } from "./owner";
+import { codePolicyReads } from "./preview";
 import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverSize } from "./takeover-budget";
 
 type Snapshot = { accounts: SourceAccount[]; groups: SourceGroup[]; memberships: SourceMembership[] };
 
 /** Statements of one attempt: pinned, so a change that adds per-row work shows here first (#6063). */
-const STATEMENTS = { base: 164, perAccount: 16, firstGroup: 6, perGroup: 6 };
+const STATEMENTS = { base: 169, perAccount: 16, firstGroup: 6, perGroup: 6 };
+
+/** The tables Core's code policy and access reads join; their statistics decide the plans of a check. */
+const membershipTables = ["auth.users", "auth.groups", "auth.user_groups_v2", "auth.ipa_user_effective_groups"];
 
 suiteFor("database", "valkey")("account source takeover", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -166,6 +170,8 @@ suiteFor("database", "valkey")("account source takeover", () => {
     await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
     await settings.set("freeipa.sync_guard.max_group_deletion_percent", 100);
     bindProcessApplicationId("freeipa", ["accounts:source"]);
+    // Statistics change only by an explicit ANALYZE: the checks below read tables that were never analyzed first.
+    for (const table of membershipTables) await sql.unsafe(`ALTER TABLE ${table} SET (autovacuum_enabled = false)`);
   });
   beforeEach(async () => {
     await reset();
@@ -363,24 +369,56 @@ suiteFor("database", "valkey")("account source takeover", () => {
   });
 
   // The largest snapshots the size lets through, with the contract's 20,000 memberships: the check reads each within
-  // a source call's budget with room to spare, so a size never ends as a passing timeout.
-  for (const [accountCount, groupCount] of [
+  // a source call's budget with room to spare, so a size never ends as a passing timeout. First on tables a sync has
+  // just written and nobody analyzed, as right after Core's last sync; then analyzed, the normal case.
+  const corners = [
     [TAKEOVER_MAX_ACCOUNTS, 0],
     [1_000, 150],
     [400, 1_000],
-  ] as const)
-    test(`the check reads ${accountCount} accounts with ${groupCount} groups within its budget`, async () => {
+  ] as const;
+  const checkWithinBudget = async (snapshot: Snapshot, state: string) => {
+    const started = performance.now();
+    const preview = await accountSource.preview(snapshot);
+    const previewMs = Math.round(performance.now() - started);
+    console.log(
+      `TAKEOVER-CHECK accounts=${snapshot.accounts.length} groups=${snapshot.groups.length} memberships=${snapshot.memberships.length} ${state} previewMs=${previewMs}`,
+    );
+    expect(preview.ok).toBe(true);
+    expect(previewMs).toBeLessThan(SOURCE_CALL_BUDGET_MS / 2);
+  };
+  type PlanNode = { "Node Type": string; "Actual Loops": number; Plans?: PlanNode[] };
+  const nodesOf = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodesOf)];
+  for (const [accountCount, groupCount] of corners)
+    test(`on tables never analyzed, the check reads ${accountCount} accounts with ${groupCount} groups, each code policy table once`, async () => {
       const snapshot = directory(accountCount, groupCount);
       expect(takeoverSize(accountCount, groupCount).budgetMs).toBeLessThanOrEqual(TAKEOVER_MAX_BUDGET_MS);
       await seed(snapshot);
-      const started = performance.now();
-      const preview = await accountSource.preview(snapshot);
-      const previewMs = Math.round(performance.now() - started);
-      console.log(
-        `TAKEOVER-CHECK accounts=${accountCount} groups=${groupCount} memberships=${snapshot.memberships.length} previewMs=${previewMs}`,
+      expect(
+        await sql<
+          { relname: string }[]
+        >`SELECT relname FROM pg_stat_user_tables WHERE relid = ANY(${sql.array(membershipTables, "text")}::regclass[])
+          AND (last_analyze IS NOT NULL OR last_autoanalyze IS NOT NULL)`,
+      ).toEqual([]);
+      const accounts = await sql<{ id: string; provider: string }[]>`SELECT id, provider FROM auth.users WHERE source = 'freeipa'`;
+      const reads = codePolicyReads(
+        sql,
+        accounts.map((row) => row.id),
+        accounts.filter((row) => row.provider === "ipa").map((row) => row.id),
       );
-      expect(preview.ok).toBe(true);
-      expect(previewMs).toBeLessThan(SOURCE_CALL_BUDGET_MS / 2);
+      // No join and no repeated scan: the work grows with the rows read, whatever the planner believes about the tables.
+      for (const query of [reads.direct, reads.effective]) {
+        const [explained] = await sql<{ "QUERY PLAN": { Plan: PlanNode }[] }[]>`EXPLAIN (ANALYZE, FORMAT JSON) ${query}`;
+        const nodes = nodesOf(explained!["QUERY PLAN"][0]!.Plan);
+        expect(nodes.filter((node) => /Join|Nested Loop/.test(node["Node Type"]) || node["Actual Loops"] !== 1)).toEqual([]);
+      }
+      await checkWithinBudget(snapshot, "never-analyzed");
+    }, 300_000);
+  for (const [accountCount, groupCount] of corners)
+    test(`after ANALYZE, the check reads ${accountCount} accounts with ${groupCount} groups within its budget`, async () => {
+      const snapshot = directory(accountCount, groupCount);
+      await seed(snapshot);
+      await sql.unsafe(`ANALYZE ${membershipTables.join(", ")}`);
+      await checkWithinBudget(snapshot, "analyzed");
     }, 300_000);
 
   test("a snapshot at the limit runs through, with the statements the pin predicts", async () => {

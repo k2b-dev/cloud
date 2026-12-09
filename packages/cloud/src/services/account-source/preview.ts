@@ -17,6 +17,7 @@ import { takeoverSize } from "./takeover-budget";
 type AccountRow = {
   id: string;
   uid: string;
+  provider: string;
   external_id: string | null;
   status: string;
   profile: "user" | "guest";
@@ -26,7 +27,7 @@ type AccountRow = {
   expires_ms: number | null;
   address: string | null;
 };
-type GroupRow = { id: string; cn: string; external_id: string | null; grants: number; managers: number };
+type GroupRow = { id: string; cn: string; name: string; provider: string; external_id: string | null; grants: number; managers: number };
 type Pair = { user_id: string; group_id: string };
 
 const add = (map: Map<string, Set<string>>, key: string, value: string) => {
@@ -50,6 +51,16 @@ const byHandle = (a: { account: string | null; handle: string }, b: { account: s
   compare(a.handle, b.handle) || compare(a.account ?? "", b.account ?? "");
 
 /**
+ * The code policy's groups of a source's accounts, read once per table by the accounts' IDs alone: no join, so no plan
+ * depends on statistics of tables a sync has just written. Queries run when awaited.
+ */
+export const codePolicyReads = (tx: SQL, accounts: string[], ipaAccounts: string[]) => ({
+  direct: tx<Pair[]>`SELECT user_id, group_id FROM auth.user_groups_v2 WHERE user_id = ANY(${tx.array(accounts, "uuid")})`,
+  effective: tx<{ user_id: string; group_name: string }[]>`SELECT user_id, group_name
+    FROM auth.ipa_user_effective_groups WHERE user_id = ANY(${tx.array(ipaAccounts, "uuid")})`,
+});
+
+/**
  * Compares a complete snapshot with what Core holds for the source, inside the caller's read-only transaction, in a
  * fixed number of statements. Accounts and groups match as `applySourceSnapshot` matches them: by external ID, else by
  * name while the row has none. Every view compares Core's state now with the state after the snapshot applied in full,
@@ -63,13 +74,13 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
       (extract(epoch FROM now()) * 1000)::float8 AS now, ${pending} AS pending_requests
     FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
-  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,
+  const accountRows = await tx<AccountRow[]>`SELECT id, uid, provider, external_id, status, profile, is_admin,
       status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable,
       CASE WHEN isfinite(account_expires) THEN to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
         ELSE account_expires::text END AS expires,
       (extract(epoch FROM account_expires) * 1000)::float8 AS expires_ms, lower(trim(mail)) AS address
     FROM auth.users WHERE source = ${source} ORDER BY id`;
-  const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.external_id,
+  const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.name, g.provider, g.external_id,
       (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants,
       (SELECT count(*)::int FROM auth.group_manager_users_v2 m WHERE m.group_id = g.id)
         + (SELECT count(*)::int FROM auth.group_manager_groups_v2 m WHERE m.group_id = g.id) AS managers
@@ -82,19 +93,25 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
       ) SELECT r.user_id, r.group_id FROM reach r JOIN auth.groups g ON g.id = r.group_id WHERE g.source = ${source}`,
   );
   // As Core's code policy resolves FreeIPA groups: an account's groups and the stored effective groups by name, without
-  // following FreeIPA nesting. A test in packages/core binds this to the code policy's own query.
-  const code =
-    source === "freeipa"
-      ? byAccount(
-          await tx<Pair[]>`SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug
-              JOIN auth.users u ON u.id = ug.user_id JOIN auth.groups g ON g.id = ug.group_id
-              WHERE u.source = ${source} AND g.source = ${source}
-            UNION SELECT e.user_id, g.id FROM auth.ipa_user_effective_groups e
-              JOIN auth.users u ON u.id = e.user_id AND u.provider = 'ipa'
-              JOIN auth.groups g ON g.provider = 'ipa' AND g.name = e.group_name
-              WHERE u.source = ${source} AND g.source = ${source}`,
-        )
-      : null;
+  // following FreeIPA nesting. A test in packages/core binds this to the code policy's own query. Both reads go by the
+  // accounts' IDs alone (`codePolicyReads`); the source's groups and the names resolve here.
+  let code: Map<string, Set<string>> | null = null;
+  if (source === "freeipa") {
+    const sourceGroups = new Set(groupRows.map((row) => row.id));
+    const named = new Map<string, string[]>();
+    for (const row of groupRows) if (row.provider === "ipa") named.set(row.name, [...(named.get(row.name) ?? []), row.id]);
+    const reads = codePolicyReads(
+      tx,
+      accountRows.map((row) => row.id),
+      accountRows.filter((row) => row.provider === "ipa").map((row) => row.id),
+    );
+    const direct = await reads.direct;
+    const effective = await reads.effective;
+    code = byAccount([
+      ...direct.filter((pair) => sourceGroups.has(pair.group_id)),
+      ...effective.flatMap((row) => (named.get(row.group_name) ?? []).map((group_id) => ({ user_id: row.user_id, group_id }))),
+    ]);
+  }
   const usableCoreAdmins = (await listUsableAdmins(tx)).filter((admin) => admin.source === "core").length;
   // Core accounts sign in by email only while no FreeIPA account has the same address: those the snapshot gives.
   const emails = [...new Set(snapshot.accounts.flatMap((account) => address(account.email) ?? []))];

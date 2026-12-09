@@ -18,7 +18,7 @@ import { switchSourceOwner } from "./owner";
 
 suiteFor("database", "valkey")("account source writes", () => {
   /** Pinned: begin, isolation, lock timeout, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, Core email addresses, commit. */
-  const PREVIEW_STATEMENTS = 14;
+  const PREVIEW_STATEMENTS = 15;
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let generation = 0;
   const at = (second: number) => `2030-01-02T03:04:${String(second).padStart(2, "0")}.000001Z`;
