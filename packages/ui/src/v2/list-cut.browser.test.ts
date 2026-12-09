@@ -55,7 +55,8 @@ const rows = (page: Page) =>
       const title = row.querySelector<HTMLElement>(".k2-row-title")!;
       const link = title.querySelector<HTMLElement>("a") ?? title;
       return {
-        height: Math.round(row.getBoundingClientRect().height),
+        // without its line: the last row of a list draws none
+        height: row.clientHeight,
         titleLines: lines(title),
         secondLines: lines(row.querySelector<HTMLElement>(".k2-row-l2")!),
         cut: link.scrollWidth > link.clientWidth + 0.5,
@@ -92,11 +93,13 @@ for (const width of [1440, 390])
 
 test("1440: the focus on a cut title's link keeps its whole ring", async () => {
   await withPage(1440, true, async (page) => {
-    await page.keyboard.press("Tab");
+    // the two rows that open a page, then the third row's own link in its title
+    for (let step = 0; step < 3; step++) await page.keyboard.press("Tab");
     await settled(page);
     const ring = await page.evaluate(() => {
       const link = document.activeElement as HTMLElement;
-      const title = link.closest<HTMLElement>(".k2-row-title")!;
+      const title = link.closest<HTMLElement>(".k2-row-title");
+      if (!title) return { link: link.outerHTML.slice(0, 160), padding: "", margin: "" };
       const style = getComputedStyle(title);
       return { link: link.tagName, padding: style.paddingTop, margin: style.marginTop };
     });

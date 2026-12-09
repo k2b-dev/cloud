@@ -22,9 +22,10 @@ export const ListCutFixture = (props: ListCutProps) => (
     <Pane label="Documents">
       <div id="column" style={props.column === undefined ? undefined : { width: `${props.column}px` }}>
         <List label="Documents" cut={props.cut}>
-          {documents.map((entry, index) => (
-            <Row lines={[entry.name, entry.facts]} href={`#document-${index}`} />
-          ))}
+          <Row lines={[documents[0]!.name, documents[0]!.facts]} href="#document-0" />
+          <Row lines={[documents[1]!.name, documents[1]!.facts]} href="#document-1" />
+          {/* a link of the app's own in the title, which a cut line must not cut off its focus ring */}
+          <Row lines={[<a href="#document-2">{documents[2]!.name}</a>, documents[2]!.facts]} />
         </List>
       </div>
     </Pane>
