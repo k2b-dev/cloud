@@ -4371,9 +4371,11 @@
   align-items: first baseline;
   align-content: center;
   gap: 8px;
-  height: var(--k2-h-status);
+  /* one line beside Retry keeps the status height; words that wrap in a narrow pane grow it, and the end with it (its
+     `min-height`), so the whole message stays in view at the end of the scroll (#6131) */
+  min-height: var(--k2-h-status);
   max-width: none;
-  padding: 0 var(--k2-edge);
+  padding: 8px var(--k2-edge);
   border-bottom: var(--k2-hairline-subtle);
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign {
@@ -4403,6 +4405,18 @@
     content: "";
     position: absolute;
     inset: calc((var(--k2-h-control-small) - 44px) / 2);
+  }
+}
+/* In a pane under 360 px (a version history beside its document) Retry would leave the words less than two lines'
+   width: it stands under them, so the failure stays no taller than the three loading rows it replaces (#6131). The
+   same list as above, so these rules weigh as much and come after. */
+@container k2-pane (width < 360px) {
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-btn {
+    grid-column: 2;
+    justify-self: start;
   }
 }
 .k2-ui .k2-virtual-end .k2-row {
