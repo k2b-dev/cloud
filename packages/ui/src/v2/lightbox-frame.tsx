@@ -373,7 +373,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         >
           <Show when={item()?.open}>
             {(open) => (
-              <Button variant="primary" icon="external-link" onClick={() => open().onOpen()}>
+              <Button variant="ghost" icon="external-link" onClick={() => open().onOpen()}>
                 {open().label ?? t().open}
               </Button>
             )}

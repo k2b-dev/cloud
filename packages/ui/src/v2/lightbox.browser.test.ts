@@ -213,6 +213,8 @@ describe("v2 Lightbox", () => {
         expect(await notice.textContent()).toContain("PDF · 412 KB");
         expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
         expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).count()).toBe(1);
+        // one main deed: Download in the notice; Open in the head stays neutral like the other commands there
+        expect(await page.locator('.k2-lightbox [data-variant="primary"]').count()).toBe(1);
         expect(await page.locator(".k2b-pdf-viewer").count()).toBe(0);
         // the same for a text file
         await page.keyboard.press("ArrowRight");
