@@ -466,9 +466,10 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                         </span>
                       </div>
                     )}
-                    row={(version) => (
+                    row={(version, index) => (
                       <a
                         class="nb-vr"
+                        classList={{ "nb-vfirst": dayOf(versions()[index() - 1] ?? version()) !== dayOf(version()) || index() === 0 }}
                         href={versionUrl(version().id)}
                         aria-current={selectedVersionId() === version().id ? "true" : undefined}
                         onClick={(event) => {

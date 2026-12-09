@@ -169,14 +169,14 @@ for (const width of [1440, 390]) {
       const links = await openLinks(page);
       const failed = linksEnd(page).locator('[data-k2-part="Failed"]');
       await failed.waitFor();
-      expect(await links.locator(".k2-virtual-item a.nb-rw").count()).toBe(3);
+      expect(await visibleCount(links.locator(".k2-virtual-item a.nb-rw"))).toBe(3);
       const retry = failed.getByRole("button");
       await retry.focus();
       await retry.press("Enter");
       await page.waitForFunction(() => document.activeElement?.closest(".nb-links .k2-virtual-end") !== null);
       for (let step = 0; step < 50 && attempt < 2; step++) await page.waitForTimeout(20);
       expect(attempt).toBe(2);
-      expect(await links.locator(".k2-virtual-item a.nb-rw").count()).toBe(3);
+      expect(await visibleCount(links.locator(".k2-virtual-item a.nb-rw"))).toBe(3);
       release();
       await linksEnd(page).waitFor({ state: "detached" });
     } finally {

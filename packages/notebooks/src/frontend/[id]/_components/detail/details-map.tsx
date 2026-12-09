@@ -1,11 +1,10 @@
-import { VirtualList, type VirtualPaging } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Index, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { For, Index, type JSX, Show } from "solid-js";
 
 /*
  * The drawn parts of a note's details, ported from cloud-dev/notebooks-details-v2 v1, direction B "Gliederung als
  * Rückgrat" (note-details.port.css). Plain markup without v2 controls: `NoteDetails` places each part inside a v2
- * `Canvas` and hands in the v2 controls (fields, buttons) where a part needs one; a list of links keeps its rows in a
- * `VirtualList`, which draws the port's markup.
+ * `Canvas` and hands in the v2 controls (fields, buttons) where a part needs one, also the `VirtualList` that draws a
+ * list of links as `LinkEntryView`s.
  */
 
 /** A person shown as a face: a picture over the initials on their colour. */
@@ -346,91 +345,58 @@ export type LinkRow = {
 };
 
 /** A row of a list of links, or the head of a notebook's group of them. */
-type LinkEntry = { key: string; row: LinkRow; head: boolean };
+export type LinkEntry = { key: string; row: LinkRow; head: boolean };
 
-/** Where the details' rows grow for touch (note-details.port.css: 32 px, 40 px on the phone). */
-const PHONE_ROWS = "not all and (min-width: 768px)";
-
-/**
- * An opened list of links in the panel: the search field (`search`), the notes grouped by notebook with each group's
- * count, and at its end what loads more (`end`). A group header stands where the notebook changes. The list draws only
- * the rows in view and, with `paging`, loads the next page before its end (#5064); a group header is a row of its own
- * in the port's look.
- */
-export const LinkList = (props: {
-  label: string;
-  search?: JSX.Element;
-  rows: LinkRow[];
-  grouped: boolean;
-  end?: JSX.Element;
-  paging?: VirtualPaging;
-  restoreKey?: string;
-}) => {
-  /** A group's header and its rows, in the list's order; a header's key names the first row after it. */
-  const entries = createMemo(() => {
-    const out: LinkEntry[] = [];
-    props.rows.forEach((row, index) => {
-      if (props.grouped && (index === 0 || props.rows[index - 1]?.groupId !== row.groupId))
-        out.push({ key: `group:${row.groupId}:${row.key}`, row, head: true });
-      out.push({ key: row.key, row, head: false });
-    });
-    return out;
+/** A group's header and its rows, in the list's order; a header's key names the first row after it. */
+export const linkEntries = (rows: LinkRow[], grouped: boolean) => {
+  const out: LinkEntry[] = [];
+  rows.forEach((row, index) => {
+    if (grouped && (index === 0 || rows[index - 1]?.groupId !== row.groupId))
+      out.push({ key: `group:${row.groupId}:${row.key}`, row, head: true });
+    out.push({ key: row.key, row, head: false });
   });
-  /** A row's time is told again when the list grows, as it is when the list opens. */
-  const meta = (row: LinkRow) => {
-    entries();
-    return row.meta;
-  };
-  const [phone, setPhone] = createSignal(false);
-  onMount(() => {
-    const media = window.matchMedia(PHONE_ROWS);
-    const follow = () => setPhone(media.matches);
-    follow();
-    media.addEventListener("change", follow);
-    onCleanup(() => media.removeEventListener("change", follow));
-  });
-  return (
-    <section class="nb-dsec nb-links" aria-label={props.label}>
-      <Show when={props.search}>
-        <div class="nb-search">{props.search}</div>
-      </Show>
-      <VirtualList
-        items={entries()}
-        rowKey={(entry) => entry.key}
-        label={props.label}
-        restoreKey={props.restoreKey}
-        rowHeight={phone() ? 40 : 32}
-        paging={props.paging}
-        loadingRow={() => <LinkRowLoading />}
-        row={(entry) => (
-          <Show
-            when={!entry().head}
-            fallback={
-              <div class="nb-grp">
-                {entry().row.group}
-                <Show when={entry().row.groupCount}>
-                  <em>{entry().row.groupCount}</em>
-                </Show>
-              </div>
-            }
-          >
-            <a class="nb-rw" href={entry().row.href}>
-              <span class="nb-mark" style={{ "--nb-c": entry().row.color }} aria-hidden="true">
-                <i class="ti ti-file-text" />
-              </span>
-              <span class="nb-nm">{entry().row.title}</span>
-              <span class="nb-mt">{meta(entry().row)}</span>
-            </a>
-          </Show>
-        )}
-      />
-      {props.end}
-    </section>
-  );
+  return out;
 };
 
+/**
+ * An opened list of links in the panel: the search field (`search`), the rows (`list`, a `VirtualList` of
+ * `LinkEntryView`s that `NoteDetails` places) and at its end what stands after them (`end`).
+ */
+export const LinkList = (props: { label: string; search?: JSX.Element; list: JSX.Element; end?: JSX.Element }) => (
+  <section class="nb-dsec nb-links" aria-label={props.label}>
+    <Show when={props.search}>
+      <div class="nb-search">{props.search}</div>
+    </Show>
+    {props.list}
+    {props.end}
+  </section>
+);
+
+/** One entry of a list of links: a notebook's header where the notebook changes, or a note's row with its time. */
+export const LinkEntryView = (props: { entry: LinkEntry; meta: string }) => (
+  <Show
+    when={!props.entry.head}
+    fallback={
+      <div class="nb-grp">
+        {props.entry.row.group}
+        <Show when={props.entry.row.groupCount}>
+          <em>{props.entry.row.groupCount}</em>
+        </Show>
+      </div>
+    }
+  >
+    <a class="nb-rw" href={props.entry.row.href}>
+      <span class="nb-mark" style={{ "--nb-c": props.entry.row.color }} aria-hidden="true">
+        <i class="ti ti-file-text" />
+      </span>
+      <span class="nb-nm">{props.entry.row.title}</span>
+      <span class="nb-mt">{props.meta}</span>
+    </a>
+  </Show>
+);
+
 /** One row of a list of links that is still loading: blank, in the row's own box, so nothing moves when it comes. */
-const LinkRowLoading = () => (
+export const LinkRowLoading = () => (
   <div class="nb-rw nb-rw-loading">
     <span class="nb-mark" />
     <span class="nb-nm">

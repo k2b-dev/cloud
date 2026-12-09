@@ -32,11 +32,11 @@
 }
 /* A row fills its slot of the virtual list (VERSION_ROW, 46 px with its line); the day's head stands above its first row
    with the line of a list group, so that row draws none. */
-.nb-versions :is(.k2-virtual-item, .k2-virtual-slot) > .nb-vr {
+.nb-versions .nb-vr {
   box-sizing: border-box;
   height: 100%;
 }
-.nb-versions .k2-virtual-item[data-group] + .k2-virtual-item > .nb-vr {
+.nb-versions .nb-vr.nb-vfirst {
   border-top: 0;
 }
 .nb-versions .nb-vr:hover {

@@ -63,9 +63,12 @@ import {
   FaceMark,
   type IndexRow,
   IndexSection,
+  LinkEntryView,
   LinkList,
   type LinkRow,
+  LinkRowLoading,
   LinkRowsLoading,
+  linkEntries,
   type MapRow,
   OutlineMap,
   type PreviewComment,
@@ -234,6 +237,41 @@ const REFERENCE_ICONS: Partial<Record<NamedBlockSummary["type"], string>> = {
   list: "ti-list",
   data: "ti-database",
   section: "ti-section",
+};
+
+/**
+ * The rows of a list of links in the port's look (`LinkEntryView`, 32 px and 40 px on the phone): a notebook's header
+ * is a row of its own. The list draws only the rows in view and, with `paging`, loads the next page before its end
+ * (#5064).
+ */
+const LinkRows = (props: { label: string; rows: LinkRow[]; grouped: boolean; paging?: VirtualPaging; restoreKey?: string }) => {
+  const entries = createMemo(() => linkEntries(props.rows, props.grouped));
+  /** A row's time is told again when the list grows, as it is when the list opens. */
+  const meta = (row: LinkRow) => {
+    entries();
+    return row.meta;
+  };
+  // false in the server's markup, then the window's own answer once the panel is live
+  const [phone, setPhone] = createSignal(false);
+  onMount(() => {
+    const media = window.matchMedia(phoneQuery);
+    const follow = () => setPhone(media.matches);
+    follow();
+    media.addEventListener("change", follow);
+    onCleanup(() => media.removeEventListener("change", follow));
+  });
+  return (
+    <VirtualList
+      items={entries()}
+      rowKey={(entry) => entry.key}
+      label={props.label}
+      restoreKey={props.restoreKey}
+      rowHeight={phone() ? 40 : 32}
+      paging={props.paging}
+      loadingRow={() => <LinkRowLoading />}
+      row={(entry) => <LinkEntryView entry={entry()} meta={meta(entry().row)} />}
+    />
+  );
 };
 
 /**
@@ -1663,7 +1701,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
               <div class="nb-details">
                 <LinkList
                   label={t().linkedBy}
-                  grouped
                   search={
                     <Input
                       type="search"
@@ -1674,10 +1711,16 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       onInput={searchBacklinks}
                     />
                   }
-                  rows={backlinkRows()}
-                  // another search's rows wait for its answer: only the loaded list pages on
-                  paging={backlinksLoaded() ? backlinkPages : undefined}
-                  restoreKey={`notebook-backlinks:${props.notebookId}:${noteId()}:${backlinksQuery()}`}
+                  list={
+                    <LinkRows
+                      label={t().linkedBy}
+                      grouped
+                      rows={backlinkRows()}
+                      // another search's rows wait for its answer: only the loaded list pages on
+                      paging={backlinksLoaded() ? backlinkPages : undefined}
+                      restoreKey={`notebook-backlinks:${props.notebookId}:${noteId()}:${backlinksQuery()}`}
+                    />
+                  }
                   end={
                     <>
                       {/* Another search: rows in the shape of the answer, as many as stood there; none found keeps saying so. */}
@@ -1702,7 +1745,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           <Match when={view() === "linksTo"}>
             <Canvas label={t().linksTo}>
               <div class="nb-details">
-                <LinkList label={t().linksTo} grouped={false} rows={outgoingRows()} />
+                <LinkList label={t().linksTo} list={<LinkRows label={t().linksTo} grouped={false} rows={outgoingRows()} />} />
               </div>
             </Canvas>
           </Match>
