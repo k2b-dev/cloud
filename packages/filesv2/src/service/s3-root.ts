@@ -1,4 +1,5 @@
 import { ObjectWriteError, sql, storage } from "@k2b/cloud";
+import { env } from "@k2b/cloud/config";
 import { coreSettings } from "@k2b/cloud/services";
 import {
   type DirectoryOptions,
@@ -79,7 +80,13 @@ const TREE_COPY_ENTRIES = 100_000;
 /** The longest one tree copy may run, waits for locks included: the 10 minutes Files grants a Filegate tree operation. */
 const TREE_COPY_MS = 10 * 60 * 1000;
 /** Bounds of one client. Production uses the defaults; tests shrink them to reach a bound quickly. */
-export type S3Tuning = { treeCopyMs?: number };
+export type S3Tuning = {
+  treeCopyMs?: number;
+  /** Rows per search scan statement. */
+  searchBatch?: number;
+  /** Runs before each search scan statement after the first, inside the search's snapshot. */
+  beforeSearchBatch?: () => Promise<void>;
+};
 /** Runs before each statement of a step: a folder copy sets what is left of its time budget there. */
 type BeforeStatement = () => Promise<void>;
 const unbudgeted: BeforeStatement = async () => {};
@@ -249,11 +256,8 @@ const SEARCH_TOP_K = 1000;
 const SEARCH_SLOTS = 2;
 const SEARCH_ADMISSION_MS = 200;
 const SEARCH_ENTRIES = { default: 100_000, max: 100_000 };
-/**
- * Rows per scan statement: a subtree is read in path order, one bounded batch at a time, all in one snapshot. Tests
- * shrink the batch and act between two batches; nothing else changes this.
- */
-export const searchScan = { batch: 5000, between: async (): Promise<void> => {} };
+/** Rows per scan statement: a subtree is read in path order, one bounded batch at a time, all in one snapshot. */
+const SEARCH_BATCH = 5000;
 
 type SearchOptions = {
   limit: number;
@@ -330,15 +334,24 @@ function decodeSearchCursor(value: string): SearchCursor {
 
 /** Searches running per storage in this process; a third waits briefly, then gets Filegate's `429 search_busy`. */
 const searching = new Map<string, number>();
+/**
+ * Each search holds a pooled connection for its snapshot, up to its 10-second budget. All searches of this process
+ * together keep at most half of the process's pool (`CLOUD_DATABASE_POOL_MAX`), so writers keep the other half; beyond
+ * that a search waits briefly and then gets `429 search_busy` too, which Files retries and then reports as busy.
+ */
+let searchingInProcess = 0;
+const processSearchSlots = () => Math.max(1, Math.floor(env.CLOUD_DATABASE_POOL_MAX / 2));
 async function admitSearch(storage: string, signal?: AbortSignal): Promise<() => void> {
   const deadline = Date.now() + SEARCH_ADMISSION_MS;
-  while ((searching.get(storage) ?? 0) >= SEARCH_SLOTS) {
+  while ((searching.get(storage) ?? 0) >= SEARCH_SLOTS || searchingInProcess >= processSearchSlots()) {
     signal?.throwIfAborted();
     if (Date.now() >= deadline) throw fail(429, "search_busy", "Too many searches are running.");
     await Bun.sleep(10);
   }
   searching.set(storage, (searching.get(storage) ?? 0) + 1);
+  searchingInProcess++;
   return () => {
+    searchingInProcess--;
     const running = (searching.get(storage) ?? 1) - 1;
     if (running > 0) searching.set(storage, running);
     else searching.delete(storage);
@@ -543,13 +556,12 @@ export class S3RootClient {
    * changed answers `409 cursor_invalid` as a Filegate continuation does after a write.
    *
    * One root holds every storage, so a search needs a base folder and never runs over the whole root. `storage` is the
-   * path of the storage the base lies in; its two search slots are shared by every search in it. Without it, the base
-   * stands for its storage.
+   * path of the storage the base lies in; its two search slots are shared by every search in it.
    */
-  async search(q: string, options: ListingOptions & { path?: string; storage?: string; signal?: AbortSignal } = {}): Promise<Page> {
-    const base = checkedPath(options.path ?? "");
+  async search(q: string, options: ListingOptions & { path: string; storage: string; signal?: AbortSignal }): Promise<Page> {
+    const base = checkedPath(options.path);
     if (base === "") throw fail(400, "invalid_argument", "Search needs a base folder.");
-    const storage = checkedPath(options.storage ?? base, false);
+    const storage = checkedPath(options.storage, false);
     if (base !== storage && !base.startsWith(`${storage}/`)) throw fail(400, "invalid_argument", "Search base lies outside its storage.");
     const query = searchOptions(options);
     let matcher: NameQuery;
@@ -624,10 +636,10 @@ export class S3RootClient {
       ${query.maxSize === undefined ? sql`` : sql`AND size <= ${query.maxSize}`}
       ${query.modifiedAfter === undefined ? sql`` : sql`AND modified >= ${query.modifiedAfter}`}
       ${query.modifiedBefore === undefined ? sql`` : sql`AND modified < ${query.modifiedBefore}`}`;
-    const { batch } = searchScan;
+    const batch = this.tuning.searchBatch ?? SEARCH_BATCH;
     for (let last: string | undefined; ; ) {
       signal.throwIfAborted();
-      if (last !== undefined) await searchScan.between();
+      if (last !== undefined) await this.tuning.beforeSearchBatch?.();
       const rows = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
         WHERE root = ${this.name} ${scope} ${filters} ${last === undefined ? sql`` : sql`AND path > ${last}`}
