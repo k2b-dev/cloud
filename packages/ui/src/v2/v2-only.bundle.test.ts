@@ -211,6 +211,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A menu at a field's end (a search's filter) keeps that field open while it is open (`data-held`, #6134): the menu marks
 // the field it stands in, so a head's search on the phone no longer folds and takes the menu's sheet with it. Measured
 // 09.12.2026 on main 3e519a9b4a: 67 920 bytes, with it 67 978 (58 more); the reserve stays.
+// A stacked context column opens as a drawer from its `Button opensSide` (#6194): the button marks itself, and the
+// workspace answers every such button with one listener (attach.tsx); the drawer loads with the live parts. Measured
+// 09.12.2026 on main c4810efd4b: 67 978 bytes, with it 68 033 (55 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -241,7 +244,8 @@ const leanBudget =
   86 -
   14_303 +
   23 +
-  58;
+  58 +
+  55;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -379,7 +383,9 @@ test("Board brings the board along, and only it", async () => {
 // Measured 06.12.2026 on main 5a3f608f42: 5,489 B; with the assistant's description of `variant="ai"` (its check, the
 // locale and the Button's own one-word catalog instead of the whole ui catalog) 6,001 B (512 more). Measured again on
 // feat/ai-button-verbs fcdaa3de47: 6,093 B, as the check knows the word only as a word of its own; within the budget.
-const buttonBudget = Math.ceil(5_187 * 1.1) + 512;
+// A `Button opensSide` marks itself for its split's rule and the workspace's drawer (#6194): measured 09.12.2026 on
+// main c4810efd4b: 6,188 B, with it 6,243 B (55 more).
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
