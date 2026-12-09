@@ -780,6 +780,9 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself, so its column head stays; the
+pane's head, status and foot, its phone form and a floating bar may stand beside it. Beside other content, such as an
+admin page's sections or a notice over the list, it flows with the pane as they do, and the pane's column scrolls it.
 Rows the app draws in its own markup at a fixed height (a ported mockup screen) pass `rowHeight` (the fixed slot height in px, line
 included, not an estimate) and `loadingRow={() => <OwnRow skeleton />}`, one loading row in the same markup, which the end draws
 three times, inert, while the next page loads.

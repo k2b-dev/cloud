@@ -78,6 +78,21 @@ The large picture of the open thing at the top of its detail, 4:3; its symbol st
 
 <Props of="Preview" />
 
+### Lightbox
+
+A file or a view shown large over the page: an image, a video, an audio file, or `content` the page already holds. The name and the commands stand in floating bars, the other files in a strip at the foot, and ← and → step. The page carries only a small shell; the rest loads when the Lightbox opens, and a failed load offers **Retry**. A PDF, text, Markdown, code or an Office file needs the views of `@k2b/ui`: pass `renderers={lightboxRenderers}` from `@k2b/ui`, and give the page the `@k2b/ui` stylesheet with a `.k2b-ui` ancestor. Without them, such a file shows its icon, its facts and Download. On the phone, the file's own commands wait behind "…".
+
+```tsx
+import { lightboxRenderers } from "@k2b/ui";
+import { Lightbox } from "@k2b/ui/v2";
+
+<Lightbox items={files} index={index()} onIndexChange={setIndex} onClose={close} renderers={lightboxRenderers} />;
+```
+
+`renderers` is a choice every caller makes: `null` on a page with `v2.css` alone. `actions` returns v2 `Button`s with `variant="ghost"`, the look of the other commands in the pill; a file's own `actions` stand there with their words, and on the phone behind "…".
+
+<Props of="Lightbox" />
+
 ### Canvas
 
 The one place for a drawing of its own: a plan, a map, a chart. Inside it CSS is free, and the rules do not measure it.
@@ -143,7 +158,8 @@ Something that opens in place, such as the answer to a question. Its content is 
 ## Not in v2 yet
 
 - The menus of the Markdown editor: inside a `Canvas` the editor and its toolbar follow v2 (see [Editor](/en/frontend/editor)), but its bubble menu, slash menu and toolbar menus still open with the v1 look.
-- A code block with highlighting (`Code` shows code without colours), and an image or video viewer.
+- A code block with highlighting (`Code` shows code without colours).
+- A PDF and a text view of their own: the `Lightbox` borrows them from `@k2b/ui` through `renderers`.
 - A chart with `v2.css` alone: without the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor it has no size.
 - A loading or failed state as high as a drawing: `Loading` and `Failed` hold rows, so the page moves while a chart loads.
 
