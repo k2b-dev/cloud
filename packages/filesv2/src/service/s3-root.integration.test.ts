@@ -224,6 +224,49 @@ suite("Files S3 root against Postgres and S3", () => {
     expect(paths).not.toContain("failed");
   });
 
+  test("a rename writer that loses the next free name again and again still finds one", async () => {
+    await root.mkdir("free");
+    await root.put("free/r.txt", blob("first"));
+    // Writers of the same name wait for each other on its entry. Other writers creating the next free names do not:
+    // two connections take "r (1)" and then "r (2)" just before the rename writer would, so it loses twice.
+    const take = async (name: string) => {
+      const holder = await sql.reserve();
+      await holder`BEGIN`.simple();
+      await holder`INSERT INTO filesv2.s3_entries (root, path, parent, directory) VALUES (${root.name}, ${name}, 'free', true)`;
+      const [row] = await holder<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      return { holder, pid: row!.pid };
+    };
+    const blocks = async (pid: number) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const [blocked] = await sql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+        if (blocked!.count > 0) return;
+        await Bun.sleep(25);
+      }
+      throw new Error("The writer did not wait for the held name.");
+    };
+    const first = await take("free/r (1).txt");
+    let second: Awaited<ReturnType<typeof take>> | undefined;
+    try {
+      const writer = root.put("free/r.txt", blob("renamed"), { onConflict: "rename" }).then(
+        (node) => node.path,
+        (error: unknown) => String(error),
+      );
+      await blocks(first.pid);
+      second = await take("free/r (2).txt");
+      await first.holder`COMMIT`.simple();
+      await blocks(second.pid);
+      await second.holder`COMMIT`.simple();
+      expect(await writer).toBe("free/r (3).txt");
+    } finally {
+      for (const taken of [first, second]) {
+        if (!taken) continue;
+        await taken.holder`ROLLBACK`.simple();
+        taken.holder.release();
+      }
+    }
+  });
+
   test("an object is queued for deletion before its bytes are written, so a crash cannot strand it", async () => {
     const unnamed = async () =>
       (
@@ -238,6 +281,12 @@ suite("Files S3 root against Postgres and S3", () => {
     await expect(root.put("lost.txt", blob("x"), {}, ended.signal)).rejects.toThrow("process ends");
     expect(await unnamed()).toBe(before + 1);
     expect(await failure(root.stat("lost.txt"))).toEqual({ status: 404, code: "not_found" });
+    // A published object leaves the queue with its revision, not only when the sweep comes by.
+    const kept = await root.put("kept.txt", blob("x"));
+    const [queued] = await sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM filesv2.s3_object_deletions d JOIN filesv2.s3_revisions r ON r.object_key = d.object_key
+      WHERE r.id = ${kept.revision!.replaceAll('"', "")}`;
+    expect(queued!.count).toBe(0);
   });
 
   test("a subtree is one index range also in a generic plan, which a LIKE pattern is not", async () => {
