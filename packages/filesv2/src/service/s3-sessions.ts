@@ -15,7 +15,7 @@ import {
   type WriteOptions,
 } from "@k2b/filegate";
 import { z } from "zod";
-import { type S3Objects, scheduleObjectDeletions } from "./s3-objects";
+import { postponeObjectDeletion, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
 
 /**
  * Browser uploads into S3 storage speak Filegate's session protocol, so the browser code stays one: the session's lease
@@ -311,6 +311,9 @@ export async function commitS3Session(root: string, id: string, objects: S3Objec
   if (parts.length !== segmentCount(size, row.chunk_size) || parts.reduce((sum, part) => sum + part.size, 0) !== size)
     throw fail(409, "session_incomplete", "Upload session is incomplete.");
   const file = objects.file(row.object_key);
+  // The queue row dates from the session's start; an upload that took longer than the deletion delay would let the
+  // sweep delete the finished object before it is published.
+  await postponeObjectDeletion(row.object_key);
   if (size === 0) await file.write(new Uint8Array(), { maxBytes: 1 });
   else
     try {
@@ -354,7 +357,10 @@ export async function abortS3Session(root: string, id: string, objects: S3Object
   if (row.state === "committed") throw fail(409, "session_closed", "Upload session is committed.");
   if (row.state !== "open") return;
   if (row.upload_id) await objects.file(row.object_key).upload.abort(row.upload_id);
-  await sql`UPDATE filesv2.s3_upload_sessions SET state = 'aborted', terminal_at = now() WHERE id = ${id} AND state = 'open'`;
+  const [ended] = await sql`
+    UPDATE filesv2.s3_upload_sessions SET state = 'aborted', terminal_at = now() WHERE id = ${id} AND state = 'open' RETURNING id`;
+  // A commit that published meanwhile wins; another end (an abort, an expiry) is the same outcome.
+  if (!ended && (await read(root, id)).state === "committed") throw fail(409, "session_closed", "Upload session is committed.");
 }
 
 /**

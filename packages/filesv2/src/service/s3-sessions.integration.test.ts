@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { sql, storage } from "@k2b/cloud";
-import { redactSensitivePath } from "@k2b/cloud/services";
+import { type ObjectStoreFile, redactSensitivePath } from "@k2b/cloud/services";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { FilegateError } from "@k2b/filegate";
 import { DirectSession } from "@k2b/filegate/utils";
@@ -9,6 +9,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { migrateS3Store } from "../data/s3-store-migration";
+import { type S3Objects, sweepObjectDeletions } from "./s3-objects";
 import { S3RootClient } from "./s3-root";
 import { handleS3SessionRequest, S3_SEGMENT_BYTES, sweepS3Sessions } from "./s3-sessions";
 
@@ -30,6 +31,15 @@ const browser: typeof fetch = Object.assign(
   },
   { preconnect: fetch.preconnect },
 );
+/** The object store with some upload steps replaced; everything else is the file as it is. */
+const withUpload = (replace: (upload: ObjectStoreFile["upload"]) => Partial<ObjectStoreFile["upload"]>): S3Objects => ({
+  file: (key) => {
+    const file = storage.file(key);
+    const wrapped: ObjectStoreFile = Object.create(file);
+    Object.defineProperty(wrapped, "upload", { value: { ...file.upload, ...replace(file.upload) } });
+    return wrapped;
+  },
+});
 const tokenOf = (url: string) => new URL(url).pathname.split("/").at(-1) ?? "";
 const pattern = (size: number, seed: number) => {
   const bytes = new Uint8Array(size);
@@ -212,6 +222,38 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
       SELECT object_key FROM filesv2.s3_upload_sessions WHERE id = ${kept.session.id})`,
     ).toHaveLength(1);
     expect(await queued(kept.session.id)).toBe(0);
+  });
+
+  test("an upload longer than the deletion delay keeps its object until publication; an abort after a commit is refused", async () => {
+    const created = await root.createSession("in/long.bin", 4, { expiresIn: 300, allowAbort: true });
+    await new DirectSession(created.lease!.url, browser).upload(new Blob(["long"]));
+    // The upload took longer than the delay: its queue row from the start is due. A sweep runs right after `complete`.
+    await sql`UPDATE filesv2.s3_object_deletions SET due_at = now() - interval '1 minute'
+      WHERE object_key = (SELECT object_key FROM filesv2.s3_upload_sessions WHERE id = ${created.session.id})`;
+    const sweeping = withUpload((upload) => ({
+      complete: async (...args) => {
+        const done = await upload.complete(...args);
+        await sweepObjectDeletions({ signal: AbortSignal.timeout(10_000) });
+        return done;
+      },
+    }));
+    expect(await new S3RootClient(root.name, sweeping).commitSession(created.session.id)).toMatchObject({ path: "in/long.bin", size: 4 });
+    expect(await (await root.contentRaw("in/long.bin")).text()).toBe("long");
+
+    // An abort that started before a commit published, and ends after it, reports the commit instead of success.
+    const raced = await root.createSession("in/raced.bin", 4, { expiresIn: 300, allowAbort: true });
+    await new DirectSession(raced.lease!.url, browser).upload(new Blob(["race"]));
+    const committing = withUpload((upload) => ({
+      abort: async (...args) => {
+        await root.commitSession(raced.session.id);
+        return upload.abort(...args);
+      },
+    }));
+    expect(await failure(new S3RootClient(root.name, committing).abortSession(raced.session.id))).toEqual({
+      status: 409,
+      code: "session_closed",
+    });
+    expect(await (await root.contentRaw("in/raced.bin")).text()).toBe("race");
   });
 
   test("one segment costs three statements, its status one", async () => {
