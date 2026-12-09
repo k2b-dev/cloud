@@ -213,7 +213,7 @@ describe("Mail on the v2", () => {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       await page
         .locator('[data-k2-workspace] [data-k2-part="Tabs"]')
-        .getByRole("link", { name: /Wartet auf Antwort/ })
+        .getByRole("link", { name: /^Wartet/ })
         .click();
       await page.waitForURL(/view=waiting/);
       await settled(page);
