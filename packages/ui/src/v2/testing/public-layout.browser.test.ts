@@ -26,7 +26,12 @@ for (const width of [1440, 390])
       await content(`<section class="k2-sec" data-k2-part="Section">${row}<div style="display:contents">${row}</div></section>`);
       const wrong = await measureV2Layout(page);
       expect(wrong.problems.some((problem) => problem.includes("wrapper"))).toBe(true);
-      await expect(assertV2Layout(page)).rejects.toThrow("wrapper");
+      const failure = await assertV2Layout(page).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(Error);
+      expect(String(failure)).toContain("wrapper");
 
       await content(`<section class="k2-sec" data-k2-part="Section">${row}${row}</section>`);
       await assertV2Layout(page);
