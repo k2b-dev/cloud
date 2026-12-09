@@ -13,7 +13,10 @@ import {
   MessageDraftSendersDataSchema,
 } from "@k2b/cloud/contracts";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
+import { logger } from "@k2b/cloud/services";
 import type { CalendarAddress, InvitationSenderAccount } from "../integration";
+
+const log = logger("spaces:message-drafts");
 
 /**
  * The person's request, forwarded to Core and the provider: Spaces drafts under their authority, never its own. A
@@ -29,6 +32,9 @@ type IntegrationResult<T> = { ok: true; data: T } | IntegrationFailure;
 
 // One fifth of the HTTP idle budget, like the server-rendered invitation read.
 const DISCOVERY_MS = (REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 5;
+// Each provider's sender list gets the same budget as discovery; discovery and the parallel lists together stay
+// within two fifths of the idle budget.
+const PROVIDER_MS = DISCOVERY_MS;
 // The picker's bounds: at most 200 accounts with at most 100 senders each (InvitationSenderAccountsSchema).
 const MAX_ACCOUNTS = 200;
 const MAX_IDENTITIES = 100;
@@ -52,13 +58,19 @@ export const discoverMessageDraftProviders = async (request: MessageDraftRequest
 const accountLabel = (provider: MessageDraftProvider, account: CloudResourceRef) =>
   provider.app.manifest.types.find((type) => `${provider.app.appId}.${type.localId}` === account.type)?.title ?? provider.app.appName;
 
+/**
+ * All senders of one provider. A cursor whose sender is gone answers 409 CONFLICT; the list then starts once more
+ * without a cursor, as the role's contract asks. `signal` ends the whole listing, restart included.
+ */
 const listProviderSenders = async (
   provider: MessageDraftProvider,
   request: MessageDraftRequest,
+  signal: AbortSignal,
 ): Promise<IntegrationResult<MessageDraftSender[]>> => {
   const senders: MessageDraftSender[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
+  let restarted = false;
   while (senders.length <= MAX_ACCOUNTS * MAX_IDENTITIES) {
     const page = await invokeCapabilityWithDataSchema(
       {
@@ -66,10 +78,18 @@ const listProviderSenders = async (
         capabilityId: provider.senders,
         kind: "query",
         input: { limit: SENDERS_PAGE, ...(cursor ? { cursor } : {}) },
+        signal,
       },
       MessageDraftSendersDataSchema,
       request,
     );
+    if (!page.ok && page.error.code === "CONFLICT" && cursor && !restarted) {
+      restarted = true;
+      senders.length = 0;
+      seenCursors.clear();
+      cursor = undefined;
+      continue;
+    }
     if (!page.ok) return failure(page.error.code, page.error.message, unavailable(page.error.code) ? 503 : page.error.status);
     senders.push(...page.data.data);
     if (!page.data.page?.hasMore) return { ok: true, data: senders };
@@ -83,15 +103,25 @@ const listProviderSenders = async (
 
 const unavailable = (code: string) => code === "APP_UNAVAILABLE" || code === "CAPABILITY_NOT_FOUND";
 
-/** The accounts of every provider, each with its senders, in the order the providers list them. */
+/**
+ * The accounts of every provider, each with its senders, in the order the providers list them. The providers answer
+ * side by side, each within the discovery's own budget, so the picker waits for at most one such budget after
+ * discovery. A provider that fails or does not answer in time drops out and the others stay usable; only when every
+ * provider fails does the list fail.
+ */
 export const listInvitationSenderAccounts = async (
   providers: MessageDraftProvider[],
   request: MessageDraftRequest,
 ): Promise<IntegrationResult<InvitationSenderAccount[]>> => {
+  const listed = await Promise.all(providers.map((provider) => listProviderSenders(provider, request, AbortSignal.timeout(PROVIDER_MS))));
+  const failures = listed.flatMap((senders, index) => (senders.ok ? [] : [{ provider: providers[index]!, failure: senders }]));
+  for (const { provider, failure } of failures)
+    log.warn("A message draft provider's senders are unavailable", { app: provider.app.appId, code: failure.code });
+  if (failures.length > 0 && failures.length === providers.length) return failures[0]!.failure;
   const accounts = new Map<string, InvitationSenderAccount>();
-  for (const provider of providers) {
-    const senders = await listProviderSenders(provider, request);
-    if (!senders.ok) return senders;
+  for (const [index, provider] of providers.entries()) {
+    const senders = listed[index]!;
+    if (!senders.ok) continue;
     for (const sender of senders.data) {
       const key = JSON.stringify([provider.app.appId, sender.account.type, sender.account.id]);
       let account = accounts.get(key);

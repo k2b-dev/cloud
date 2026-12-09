@@ -18,7 +18,7 @@ import {
   printStructured,
   withCloudResourcePermalink,
 } from "@k2b/cloud/cli";
-import type { PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import { type CloudResourceRef, type PermissionLevel, type Principal, parseCloudResourceUrl } from "@k2b/cloud/contracts";
 import { principalLabel } from "@k2b/cloud/shared";
 import { dates, type Paginated } from "@k2b/stdlib";
 import type {
@@ -1742,7 +1742,14 @@ function spacesCommands(locale?: string) {
           if (
             printStructured(ctx, {
               ...value,
-              accounts: value.accounts.map((account) => ({ ...account, permalink: cloudResourceUrl(ctx, account.account) })),
+              accounts: value.accounts.map((account) => ({
+                ...account,
+                permalink: cloudResourceUrl(ctx, account.account),
+                identities: account.identities.map((identity) => ({
+                  ...identity,
+                  permalink: cloudResourceUrl(ctx, identity.identity),
+                })),
+              })),
             })
           )
             return;
@@ -1785,13 +1792,16 @@ function spacesCommands(locale?: string) {
             required: true,
             aliases: ["mailbox"],
             description: t({
-              en: "Account ID from `invitation context`",
-              de: "Konto-ID aus `invitation context`",
+              en: "Account ID or permalink from `invitation context`",
+              de: "Konto-ID oder Permalink aus `invitation context`",
             }),
           }),
           identity: flag.string({
             required: true,
-            description: t({ en: "Verified sender identity ID", de: "Verifizierte Absenderidentitäts-ID" }),
+            description: t({
+              en: "Verified sender identity ID or permalink",
+              de: "ID oder Permalink der verifizierten Absenderidentität",
+            }),
           }),
           app: flag.string({
             description: t({
@@ -1812,8 +1822,14 @@ function spacesCommands(locale?: string) {
           const item = await resolveItem(ctx, args.item);
           // The IDs a person sees in `invitation context` name the account and the sender; the request names their apps' refs.
           const context = await readApi<EventInvitationContext>(ctx, itemApi(item, "/invitation-context"));
+          // A permalink names the whole ref; a bare ID must name exactly one, since two types may share an ID.
+          const names = (value: string | undefined, ref: CloudResourceRef) => {
+            if (!value) return false;
+            const linked = parseCloudResourceUrl(value, new URL(ctx.options.server).origin);
+            return linked ? linked.type === ref.type && linked.id === ref.id : ref.id === value;
+          };
           const accounts = context.accounts.filter(
-            (account) => account.account.id === flags.account && (!flags.app || account.provider === flags.app),
+            (account) => names(flags.account, account.account) && (!flags.app || account.provider === flags.app),
           );
           if (accounts.length !== 1)
             throw new Error(
@@ -1823,19 +1839,25 @@ function spacesCommands(locale?: string) {
                     de: `Kein Konto ${flags.account} kann Einladungen entwerfen; siehe \`invitation context\`.`,
                   })
                 : t({
-                    en: `Two apps have account ${flags.account}; pass --app.`,
-                    de: `Zwei Apps haben das Konto ${flags.account}; übergib --app.`,
+                    en: `Several accounts have the ID ${flags.account}; pass its permalink from \`invitation context --json\`.`,
+                    de: `Mehrere Konten haben die ID ${flags.account}; übergib ihren Permalink aus \`invitation context --json\`.`,
                   }),
             );
           const account = accounts[0]!;
-          const identity = account.identities.find((candidate) => candidate.identity.id === flags.identity);
-          if (!identity)
+          const identities = account.identities.filter((candidate) => names(flags.identity, candidate.identity));
+          if (identities.length !== 1)
             throw new Error(
-              t({
-                en: `Account ${flags.account} has no verified sender ${flags.identity}.`,
-                de: `Das Konto ${flags.account} hat keinen bestätigten Absender ${flags.identity}.`,
-              }),
+              identities.length === 0
+                ? t({
+                    en: `Account ${flags.account} has no verified sender ${flags.identity}.`,
+                    de: `Das Konto ${flags.account} hat keinen bestätigten Absender ${flags.identity}.`,
+                  })
+                : t({
+                    en: `Several senders have the ID ${flags.identity}; pass its permalink from \`invitation context --json\`.`,
+                    de: `Mehrere Absender haben die ID ${flags.identity}; übergib ihren Permalink aus \`invitation context --json\`.`,
+                  }),
             );
+          const identity = identities[0]!;
           const value = await send<EventInvitationDraft>(ctx, "POST", itemApi(item, "/invitation-draft"), {
             idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID(),
             provider: account.provider,

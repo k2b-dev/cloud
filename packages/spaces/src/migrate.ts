@@ -650,15 +650,24 @@ export const migrate = async (): Promise<void> => {
     calendar_payload: "TEXT",
     attachment_filename: "TEXT",
   });
-  // The app that drafted the invitation and the type of its draft. Older releases drafted in Mail only; the default
-  // keeps their inserts valid during a rolling update, and each start types the drafts they wrote.
+  // The app that drafted the invitation and the types of its account, sender and draft. Older releases drafted in Mail
+  // only; the default keeps their inserts valid during a rolling update, each start types the rows they wrote, and
+  // the reads in service/calendar-invitations.ts type the rows they write after this start the same way.
   await addColumns(sql, "spaces.calendar_invitation_deliveries", {
     provider_app_id: "TEXT NOT NULL DEFAULT 'mail'",
     draft_type: "TEXT",
+    account_type: "TEXT",
+    identity_type: "TEXT",
   });
   await sql`
-    UPDATE spaces.calendar_invitation_deliveries SET draft_type = 'mail.draft'
-    WHERE draft_type IS NULL AND draft_id IS NOT NULL AND provider_app_id = 'mail'
+    UPDATE spaces.calendar_invitation_deliveries SET
+      account_type = COALESCE(account_type, 'mail.mailbox'),
+      identity_type = COALESCE(identity_type, CASE WHEN sender_identity_id IS NOT NULL THEN 'mail.sender-identity' END),
+      draft_type = COALESCE(draft_type, CASE WHEN draft_id IS NOT NULL THEN 'mail.draft' END)
+    WHERE provider_app_id = 'mail'
+      AND (account_type IS NULL
+        OR (identity_type IS NULL AND sender_identity_id IS NOT NULL)
+        OR (draft_type IS NULL AND draft_id IS NOT NULL))
   `;
   await withTableLock(sql, "spaces.calendar_invitation_deliveries", (tx) =>
     tx`

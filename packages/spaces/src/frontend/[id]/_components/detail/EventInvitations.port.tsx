@@ -256,7 +256,7 @@ function InvitationDialog(props: {
       >
         {(value) => (
           <Show when={value().accounts.length > 0} fallback={<Empty icon="mail-off" text={`${t.noSender}. ${t.noSenderDescription}`} />}>
-            <Field label={accountLabel()} name="account" hint={t.deliveryDescription}>
+            <Field label={accountLabel()} name="account">
               <Select
                 value={chosenAccount() ?? undefined}
                 placeholder={t.noWritableAccount}

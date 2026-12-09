@@ -809,12 +809,12 @@ export const prepareEventInvitationAttachment = async (params: {
     // Mail prepares this attachment for its own draft; the reverse path stays Mail's until #6208.
     await tx`
       INSERT INTO spaces.calendar_invitation_deliveries (
-        idempotency_key, item_id, provider_app_id, mailbox_id, sender_identity_id, sequence, method, state,
-        draft_id, draft_type, request_fingerprint, calendar_payload, attachment_filename
+        idempotency_key, item_id, provider_app_id, account_type, mailbox_id, identity_type, sender_identity_id, sequence,
+        method, state, draft_id, draft_type, request_fingerprint, calendar_payload, attachment_filename
       ) VALUES (
-        ${params.deliveryId}::uuid, ${params.itemId}::uuid, 'mail', ${params.mailboxId},
-        ${params.senderIdentityId}, ${sequence}, 'request', 'prepared', ${params.draftId}, 'mail.draft',
-        ${requestFingerprint}, ${calendar}, ${filename}
+        ${params.deliveryId}::uuid, ${params.itemId}::uuid, 'mail', 'mail.mailbox', ${params.mailboxId},
+        'mail.sender-identity', ${params.senderIdentityId}, ${sequence}, 'request', 'prepared', ${params.draftId},
+        'mail.draft', ${requestFingerprint}, ${calendar}, ${filename}
       )
     `;
     return ok({
@@ -903,7 +903,9 @@ export const getEventInvitationContext = async (params: {
       updated_at: Date | string;
     }[]
   >`
-    SELECT provider_app_id, sequence, method, state, draft_id, draft_type, error_message, updated_at
+    SELECT provider_app_id, sequence, method, state, draft_id, error_message, updated_at,
+      -- A release before the provider columns writes Mail drafts untyped until the next start types them.
+      COALESCE(draft_type, CASE WHEN provider_app_id = 'mail' AND draft_id IS NOT NULL THEN 'mail.draft' END) AS draft_type
     FROM spaces.calendar_invitation_deliveries
     WHERE item_id = ${params.itemId}::uuid
     ORDER BY updated_at DESC, created_at DESC
@@ -966,7 +968,9 @@ export const createEventInvitationDraft = async (params: {
       {
         item_id: string;
         provider_app_id: string;
+        account_type: string | null;
         mailbox_id: string;
+        identity_type: string | null;
         sender_identity_id: string | null;
         sequence: number;
         method: "request" | "cancel";
@@ -975,17 +979,25 @@ export const createEventInvitationDraft = async (params: {
         draft_type: string | null;
       }[]
     >`
-      SELECT item_id, provider_app_id, mailbox_id, sender_identity_id, sequence, method, state, draft_id, draft_type
+      -- A release before the provider columns writes Mail rows untyped until the next start types them.
+      SELECT item_id, provider_app_id, mailbox_id, sender_identity_id, sequence, method, state, draft_id,
+        COALESCE(account_type, CASE WHEN provider_app_id = 'mail' THEN 'mail.mailbox' END) AS account_type,
+        COALESCE(identity_type, CASE WHEN provider_app_id = 'mail' AND sender_identity_id IS NOT NULL
+          THEN 'mail.sender-identity' END) AS identity_type,
+        COALESCE(draft_type, CASE WHEN provider_app_id = 'mail' AND draft_id IS NOT NULL THEN 'mail.draft' END) AS draft_type
       FROM spaces.calendar_invitation_deliveries
       WHERE idempotency_key = ${params.input.idempotencyKey}::uuid
       FOR UPDATE
     `;
     if (delivery) {
+      // The whole refs count: two types of one app may share an ID.
       if (
         delivery.item_id !== params.itemId ||
         delivery.provider_app_id !== providerId ||
+        delivery.account_type !== account.account.type ||
         delivery.mailbox_id !== accountId ||
-        (delivery.sender_identity_id !== null && delivery.sender_identity_id !== identityId) ||
+        (delivery.sender_identity_id !== null &&
+          (delivery.identity_type !== identity.identity.type || delivery.sender_identity_id !== identityId)) ||
         delivery.method !== params.input.method
       ) {
         return fail(capabilityIdempotencyConflict("Invitation idempotency key belongs to another request"));
@@ -1028,10 +1040,11 @@ export const createEventInvitationDraft = async (params: {
     `;
     await tx`
       INSERT INTO spaces.calendar_invitation_deliveries (
-        idempotency_key, item_id, provider_app_id, mailbox_id, sender_identity_id, sequence, method, state
+        idempotency_key, item_id, provider_app_id, account_type, mailbox_id, identity_type, sender_identity_id, sequence,
+        method, state
       ) VALUES (
-        ${params.input.idempotencyKey}::uuid, ${params.itemId}::uuid, ${providerId}, ${accountId}, ${identityId},
-        ${sequence}, ${params.input.method}, 'preparing'
+        ${params.input.idempotencyKey}::uuid, ${params.itemId}::uuid, ${providerId}, ${account.account.type}, ${accountId},
+        ${identity.identity.type}, ${identityId}, ${sequence}, ${params.input.method}, 'preparing'
       )
     `;
     return ok({ sequence, draft: null });

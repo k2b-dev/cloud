@@ -122,7 +122,8 @@ describe("Spaces event invitations", () => {
       buttonNamed(dom, "Prepare invitation")!.click();
       await settle();
       const dialog = dom.document.querySelector<HTMLElement>('[role="dialog"]');
-      expect(dialog?.textContent).toContain("Choose the organizer identity and recipients.");
+      // One hint, under From: the account field needs none that repeats it.
+      expect(dialog?.textContent).not.toContain("Choose the organizer identity and recipients.");
       expect(dialog?.textContent).toContain("Choose the sender and recipients.");
     } finally {
       dispose();

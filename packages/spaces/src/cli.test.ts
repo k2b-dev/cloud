@@ -357,6 +357,42 @@ const invitationContext = {
           from: { name: null, address: "team@example.org" },
           isDefault: true,
         },
+        {
+          identity: { type: "mail.alias", id: "i2" },
+          label: "Alias",
+          from: { name: null, address: "alias@example.org" },
+          isDefault: false,
+        },
+        {
+          identity: { type: "mail.sender-identity", id: "i2" },
+          label: "Desk",
+          from: { name: null, address: "desk@example.org" },
+          isDefault: false,
+        },
+      ],
+    },
+    // Another type of the same app with the same ID: only the whole ref tells them apart.
+    {
+      provider: "mail",
+      providerName: "Mail",
+      accountLabel: "Shared mailbox",
+      account: { type: "mail.shared-mailbox", id: "m3" },
+      name: "Shared",
+      identities: [],
+    },
+    {
+      provider: "mail",
+      providerName: "Mail",
+      accountLabel: "Mailbox",
+      account: { type: "mail.mailbox", id: "m3" },
+      name: "Desk",
+      identities: [
+        {
+          identity: { type: "mail.sender-identity", id: "i3" },
+          label: "Desk",
+          from: { name: null, address: "desk@example.org" },
+          isDefault: true,
+        },
       ],
     },
   ],
@@ -833,7 +869,14 @@ describe("secondary resources", () => {
     expect(overlap.requests.at(-1)?.path).toContain("excludeItemId=Item01");
     expect((await run(["invitation", "context", "Item01"])).json).toEqual({
       ...invitationContext,
-      accounts: [{ ...invitationContext.accounts[0], permalink: `${base}/open/mail.mailbox/~m1` }],
+      accounts: invitationContext.accounts.map((account) => ({
+        ...account,
+        permalink: `${base}/open/${account.account.type}/~${account.account.id}`,
+        identities: account.identities.map((identity) => ({
+          ...identity,
+          permalink: `${base}/open/${identity.identity.type}/~${identity.identity.id}`,
+        })),
+      })),
     });
     // The IDs from the context name the account and the sender; `--mailbox` still names the account.
     for (const account of ["--account", "--mailbox"]) {
@@ -849,6 +892,39 @@ describe("secondary resources", () => {
     const unknown = await failing(["invitation", "draft", "Item01", "--account", "m2", "--identity", "i1", "--to", "a@example.org"]);
     expect(unknown.stderr).toContain("No account m2 can draft invitations");
     expect(writes(unknown.requests)).toEqual([]);
+    // A bare ID that two refs share is refused; their permalinks name one each.
+    const sharedAccount = await failing(["invitation", "draft", "Item01", "--account", "m3", "--identity", "i3", "--to", "a@example.org"]);
+    expect(sharedAccount.stderr).toContain("Several accounts have the ID m3");
+    const sharedSender = await failing(["invitation", "draft", "Item01", "--account", "m1", "--identity", "i2", "--to", "a@example.org"]);
+    expect(sharedSender.stderr).toContain("Several senders have the ID i2");
+    expect(writes([...sharedAccount.requests, ...sharedSender.requests])).toEqual([]);
+    const linked = await run([
+      "invitation",
+      "draft",
+      "Item01",
+      "--account",
+      `${base}/open/mail.mailbox/~m3`,
+      "--identity",
+      "i3",
+      "--to",
+      "a@example.org",
+    ]);
+    expect(writes(linked.requests)[0]?.body).toMatchObject({
+      account: { type: "mail.mailbox", id: "m3" },
+      identity: { type: "mail.sender-identity", id: "i3" },
+    });
+    const linkedSender = await run([
+      "invitation",
+      "draft",
+      "Item01",
+      "--account",
+      "m1",
+      "--identity",
+      `${base}/open/mail.alias/~i2`,
+      "--to",
+      "a@example.org",
+    ]);
+    expect(writes(linkedSender.requests)[0]?.body).toMatchObject({ identity: { type: "mail.alias", id: "i2" } });
   });
 });
 
