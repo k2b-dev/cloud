@@ -61,6 +61,16 @@ export function checkedPath(path: string, allowRoot = true): string {
 }
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const nameOf = (path: string) => path.split("/").at(-1) ?? "";
+/**
+ * The exclusive end of everything below a folder: in the C collation `path/…` sorts before `path0` ("0" follows "/").
+ * `path > 'p/' AND path < 'p0'` uses the `(root, path)` index also in a generic plan, where `LIKE $1` cannot.
+ */
+const subtreeEnd = (path: string) => `${path}0`;
+/** Every folder above a path, outermost first. */
+const ancestorsOf = (path: string) => {
+  const parts = path.split("/");
+  return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join("/"));
+};
 /** Timestamps keep millisecond precision, so a listing cursor round-trips through JavaScript exactly. */
 const now = () => new Date(Math.floor(Date.now()));
 
@@ -139,6 +149,22 @@ export class S3RootClient {
       activeUploads: 0,
       stagingBytes: 0,
     };
+  }
+
+  /**
+   * Hold every folder above a path until the transaction ends, outermost first. A writer below a folder and a delete
+   * (or move) of that folder then run one after the other: without it, a delete that started before a write commits
+   * misses the new row, which stays behind without a parent.
+   */
+  async #lockAncestors(tx: typeof sql, path: string): Promise<void> {
+    const ancestors = ancestorsOf(path);
+    if (ancestors.length === 0) return;
+    const rows = await tx<{ directory: boolean }[]>`
+      SELECT directory FROM filesv2.s3_entries
+      WHERE root = ${this.name} AND path = ANY(${sql.array(ancestors, "text")}::text[])
+      ORDER BY path FOR SHARE`;
+    if (rows.some((row) => !row.directory)) throw fail(409, "path_conflict", "Parent is not a directory.");
+    if (rows.length !== ancestors.length) throw notFound();
   }
 
   async #entry(path: string): Promise<EntryRow | undefined> {
@@ -304,12 +330,7 @@ export class S3RootClient {
     checkedPath(path, false);
     const parent = parentOf(path);
     return sql.begin(async (tx) => {
-      if (parent !== "") {
-        const [owner] = await tx<{ directory: boolean }[]>`
-          SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${parent} FOR SHARE`;
-        if (!owner) throw notFound();
-        if (!owner.directory) throw fail(409, "path_conflict", "Parent is not a directory.");
-      }
+      await this.#lockAncestors(tx, path);
       const [row] = await tx<EntryRow[]>`
         INSERT INTO filesv2.s3_entries (root, path, parent, directory, modified)
         VALUES (${this.name}, ${path}, ${parent}, true, ${now()})
@@ -372,14 +393,8 @@ export class S3RootClient {
     options: Pick<WriteOptions, "precondition" | "onConflict"> = {},
     published?: (tx: typeof sql, node: Node) => Promise<void>,
   ): Promise<Node> {
-    const parent = parentOf(path);
     return sql.begin(async (tx) => {
-      if (parent !== "") {
-        const [owner] = await tx<{ directory: boolean }[]>`
-          SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${parent} FOR SHARE`;
-        if (!owner) throw notFound();
-        if (!owner.directory) throw fail(409, "path_conflict", "Parent is not a directory.");
-      }
+      await this.#lockAncestors(tx, path);
       let target = path;
       const [existing] = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
@@ -436,17 +451,19 @@ export class S3RootClient {
   async remove(path: string, recursive = false): Promise<void> {
     checkedPath(path, false);
     await sql.begin(async (tx) => {
+      await this.#lockAncestors(tx, path);
+      // A writer below holds this folder shared until it commits; the delete below then sees its rows.
       const [entry] = await tx<{ id: string; directory: boolean }[]>`
         SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!entry) throw notFound();
-      const below = `${path.replace(/[\\%_]/g, "\\$&")}/%`;
       if (entry.directory && !recursive) {
         const [child] = await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${this.name} AND parent = ${path} LIMIT 1`;
         if (child) throw fail(409, "not_empty", "Directory is not empty.");
       }
       const keys = await tx<{ object_key: string }[]>`
         WITH gone AS (
-          DELETE FROM filesv2.s3_entries WHERE root = ${this.name} AND (path = ${path} OR path LIKE ${below})
+          DELETE FROM filesv2.s3_entries
+          WHERE root = ${this.name} AND (path = ${path} OR (path > ${`${path}/`} AND path < ${subtreeEnd(path)}))
           RETURNING id
         )
         SELECT DISTINCT r.object_key FROM filesv2.s3_revisions r WHERE r.entry_id IN (SELECT id FROM gone)`;
