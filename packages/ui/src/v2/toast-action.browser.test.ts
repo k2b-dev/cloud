@@ -320,7 +320,7 @@ test("at 390 with touch, Close and Retry each take a 44 px area that does not co
 });
 
 // Spaces #921: Ctrl+Z (⌘Z) takes the newest deed back while its toast stands, as the toast's Undo would.
-for (const mode of ["workspace", "standalone", "region"])
+for (const mode of ["workspace", "standalone", "region"]) {
   test(`Ctrl+Z presses the newest standing Undo, never while typing, in a dialog, or once the toast went (${mode})`, async () => {
     const page = await open(1440, mode);
     const deeds = () => page.evaluate(() => window.__k2Deeds ?? []);
@@ -388,3 +388,37 @@ for (const mode of ["workspace", "standalone", "region"])
       await page.close();
     }
   });
+
+  test(`Ctrl+Z that the app already used (defaultPrevented) presses no toast's Undo (${mode})`, async () => {
+    const page = await open(1440, mode);
+    const deeds = () => page.evaluate(() => window.__k2Deeds ?? []);
+    try {
+      await page.evaluate(() =>
+        window.__k2Toast("Karte E gelöscht", { undo: () => (window.__k2Deeds = [...(window.__k2Deeds ?? []), "Karte E"]) }),
+      );
+      await page.locator(".k2-toast", { hasText: "Karte E gelöscht" }).waitFor();
+      // a board of the app that takes Ctrl+Z back itself: no field, no dialog, only its own key handler
+      await page.evaluate(() => {
+        const board = document.createElement("div");
+        board.tabIndex = 0;
+        board.setAttribute("aria-label", "Tafel");
+        board.addEventListener("keydown", (event) => {
+          if (event.key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey)) event.preventDefault();
+        });
+        document.body.append(board);
+        board.focus();
+      });
+      await page.keyboard.press("Control+z");
+      await page.keyboard.press("Meta+z");
+      expect(await deeds()).toEqual([]);
+      await page.locator(".k2-toast", { hasText: "Karte E gelöscht" }).waitFor();
+      // once the board lets the key go, the toast's Undo answers again
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press("Control+z");
+      await gone(page);
+      expect(await deeds()).toEqual(["Karte E"]);
+    } finally {
+      await page.close();
+    }
+  });
+}

@@ -1340,7 +1340,7 @@ const WeekColumn = (props: {
           </ul>
         </div>
       </Show>
-      <TimeOverlays view={view} dayKey={props.dayKey} expanded={props.expanded} />
+      <TimeOverlays view={view} dayKey={props.dayKey} expanded={props.expanded} hourPx={WEEK_HOUR_PX} phoneHourPx={WEEK_PHONE_HOUR_PX} />
       <Show when={hover() !== null}>
         <span class="k2b-calendar-hover" style={{ top: termsCss(dayYTerms(wake(), props.expanded, hover()!)) }} aria-hidden="true">
           {view.clock(hover()!)}
