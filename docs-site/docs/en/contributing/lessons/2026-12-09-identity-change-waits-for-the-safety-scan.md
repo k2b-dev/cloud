@@ -9,6 +9,7 @@
   dispatcher. The delivery time then equals the safety scan interval instead of the commit time.
 - **Guard:** The owners of identity changes wake Core's live delivery after their commit: both account transactions
   in `services/accounts/admin-guard.ts` (account changes, deactivation, signing out everywhere), signing out one
-  session, and the group membership and management changes in `services/accounts/groups.ts`. A rolled-back or refused
-  change wakes nothing. `packages/cloud/src/events/identity-wake.integration.test.ts` counts the wakes for each owner
-  and fails without them. Directory synchronization keeps the safety scan, because it is not immediate by nature.
+  session, removing or replacing a phone in `services/pwa-devices.ts`, and the group membership and management
+  changes in `services/accounts/groups.ts`. A rolled-back or refused change wakes nothing.
+  `packages/cloud/src/events/identity-wake.integration.test.ts` counts the wakes for each owner and fails without them.
+  Directory synchronization keeps the safety scan, because it is not immediate by nature.

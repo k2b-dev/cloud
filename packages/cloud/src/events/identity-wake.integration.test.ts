@@ -9,6 +9,7 @@ import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
 import { withAccountAdminTransaction, withAdminTransaction } from "../services/accounts/admin-guard";
 import * as groups from "../services/accounts/groups";
+import { pwaDevices } from "../services/pwa-devices";
 import { session } from "../services/session";
 
 /**
@@ -88,5 +89,16 @@ suiteFor(
     expect(await wakesOf(() => groups.addMember({ id: group!.id, user: id }))).toBe(1);
     expect(await wakesOf(() => groups.addMember({ id: group!.id, user: id }))).toBe(0);
     expect(await wakesOf(() => groups.removeMember({ id: group!.id, user: id }))).toBe(1);
+  });
+
+  test("removing a phone wakes, a phone that is not there does not", async () => {
+    const id = await user();
+    const [own, other] = [crypto.randomUUID(), crypto.randomUUID()];
+    await sql`INSERT INTO auth.pwa_devices (id, user_id, name, platform, auth_epoch, secret_hash, rotated_at)
+      SELECT d.id, u.id, 'Wake phone', 'other', u.auth_epoch, ${"0".repeat(64)}, now()
+      FROM auth.users u CROSS JOIN (VALUES (${own}::uuid), (${other}::uuid)) AS d(id) WHERE u.id = ${id}::uuid`;
+    expect(await wakesOf(() => pwaDevices.revoke({ userId: id }, own))).toBe(1);
+    expect(await wakesOf(() => pwaDevices.revokeUserDevice({ userId: id, admin: true }, id, other))).toBe(1);
+    expect(await wakesOf(() => pwaDevices.revokeUserDevice({ userId: id, admin: true }, id, crypto.randomUUID()))).toBe(0);
   });
 });

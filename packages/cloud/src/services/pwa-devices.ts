@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import type { Context } from "hono";
 import { lazySync } from "../_internal/process-sync";
 import { PWA_LIMITS as limits, type PwaDeviceView, type PwaErrorCode, type PwaPairingState, type PwaPlatform } from "../contracts/pwa";
+import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { isAccountAllowed } from "./account-category-policy";
 import { adminSql, hasReservedEmergencyUid } from "./accounts/identity";
@@ -517,6 +518,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         if (!device) return fail("NOT_FOUND", 404);
         await revokeDevice(tx, device, "user", actor.userId);
       });
+      wakeIdentityAccessChanged();
     },
 
     // ---------- Phone side: the installed app ----------
@@ -658,6 +660,8 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         });
         return { kind: "issued", deviceKey: `${deviceId}.${secret}`, notice: pairedNotice(device!, p.device_name) };
       });
+      // Recovery and replacement end the earlier sessions of this phone.
+      if (value.kind === "issued") wakeIdentityAccessChanged();
       const platform = snapshot.platform ?? "other";
       if (value.kind === "already") return { state: "paired", credentials: null, platform };
       if (!token) throw new Error("App session was not issued");
@@ -730,6 +734,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         if (!device || !matchKey(device, presented.secret)) return;
         await revokeDevice(tx, device, "unpaired", device.user_id);
       });
+      wakeIdentityAccessChanged();
     },
 
     /** The phone of this request's app session, for the app's Settings. */
@@ -757,7 +762,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
     /** Idempotent: `revoked` is true only for the call that revoked the phone. */
     revokeUserDevice: async (admin: PwaDeviceAdministrator, userId: string, deviceId: string) => {
       if (!admin.admin) return fail("FORBIDDEN", 403);
-      return sql.begin(async (tx) => {
+      const result = await sql.begin(async (tx) => {
         await lockUser(tx, userId);
         const [device] = await tx<DeviceRow[]>`
           SELECT * FROM auth.pwa_devices WHERE id = ${deviceId}::uuid AND user_id = ${userId}::uuid FOR UPDATE
@@ -765,6 +770,8 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         if (!device) return fail("NOT_FOUND", 404);
         return { revoked: await revokeDevice(tx, device, "admin", admin.userId) };
       });
+      wakeIdentityAccessChanged();
+      return result;
     },
 
     // ---------- Maintenance ----------
