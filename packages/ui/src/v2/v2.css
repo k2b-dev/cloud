@@ -4539,7 +4539,8 @@
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark) {
   border-bottom: 0;
 }
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item:not([data-last]) > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)::after {
+/* Inside a section the entries part by spacing alone, as a `List`'s do there (rule 9): no line from their text on. */
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):not(.k2-sec *) > .k2-virtual-item:not([data-last]) > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)::after {
   display: block;
   content: "";
   grid-column: 2 / -1;
