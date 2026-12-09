@@ -807,7 +807,7 @@ describe("Mail on the v2", () => {
           headButtons: [...head.querySelectorAll("button")]
             .filter((button) => !button.closest(".k2b-floating-window__heading"))
             .map((button) => ({ label: button.getAttribute("aria-label"), words: button.textContent?.trim() ?? "" })),
-          // the bar as the mockup: Calendar right before Discard, then "Mehr", "Später senden"; Send at the end
+          // the bar as the mockup: Calendar right before Discard, then "Mehr"; Send at the end with its chevron (V8)
           tools: [...body.querySelectorAll<HTMLButtonElement>(".k2-composer-foot button")].map(
             (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
           ),
@@ -831,7 +831,8 @@ describe("Mail on the v2", () => {
       const calendar = frame.tools.indexOf("Kalendereinladung");
       expect(calendar).toBeGreaterThan(0);
       expect(frame.tools[calendar + 1]).toBe("Entwurf verwerfen");
-      expect(frame.tools.at(-1)).toBe("Senden");
+      expect(frame.tools.slice(-2)).toEqual(["Senden", "Weitere Sendeoptionen"]);
+      expect(frame.tools).not.toContain("Später senden");
       // one quiet "Cc · Bcc": two words around a dot, spaced by the row end's gap
       expect(frame.toEnd).toBe("Cc·Bcc");
       if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-1440.png` });
@@ -845,8 +846,9 @@ describe("Mail on the v2", () => {
 
   // A window can be made as narrow as 420 px. At every width its bar keeps the tools and Send whole and runs nothing
   // sideways: the save state takes the room left and ends in "…", also with the longest state Mail shows (a table
-  // change waiting for its confirmation). Below 600 px of the composer's own width, Send later and the save state show
-  // their symbol alone (their words stay their names). The composer measures itself, not the screen.
+  // change waiting for its confirmation). Below 600 px of the composer's own width the save state shows its symbol alone
+  // (its words stay its name). The composer measures itself, not the screen. Send is one button with a chevron; Send
+  // later waits in its menu (cloud-dev/mail-v3-study v3, V8).
   test("a new message's window keeps Send whole at every width, also with the longest save state", async () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
@@ -882,15 +884,17 @@ describe("Mail on the v2", () => {
             const foot = body.querySelector<HTMLElement>(".k2-composer-foot")!;
             const buttons = [...foot.querySelectorAll<HTMLButtonElement>("button")];
             const send = buttons.find((button) => button.textContent?.trim() === "Senden")!.getBoundingClientRect();
-            const later = buttons.find((button) => button.textContent?.includes("Später senden"))!;
+            const options = buttons.find((button) => button.getAttribute("aria-label") === "Weitere Sendeoptionen")!;
+            const chevron = options.getBoundingClientRect();
             const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!.getBoundingClientRect();
             return {
               frameWidth: Math.round(box.width),
-              sendInside: send.width > 0 && send.left >= box.left - 0.5 && send.right <= box.right + 0.5,
+              sendInside: send.width > 0 && send.left >= box.left - 0.5 && chevron.right <= box.right + 0.5,
+              chevronBesideSend: Math.round(chevron.left - send.right),
               statusBeforeSend: status.right <= send.left,
               sideways: foot.scrollWidth - foot.clientWidth,
-              laterWidth: Math.round(later.getBoundingClientRect().width),
-              laterName: later.textContent?.trim(),
+              optionsWidth: Math.round(chevron.width),
+              laterButton: buttons.some((button) => button.textContent?.includes("Später senden")),
               statusName: text.textContent,
               formattingPressed: buttons
                 .find((button) => button.getAttribute("aria-label") === "Formatierung")
@@ -913,16 +917,71 @@ describe("Mail on the v2", () => {
         });
         expect({ width, sideways: measured.sideways <= 0 }).toEqual({ width, sideways: true });
         // the words stay the names
-        expect(measured.laterName).toBe("Später senden");
         expect(measured.statusName).toBe(longest);
-        // below 600 px symbols alone; from 600 px Send later has its words
-        if (width < 600) expect(measured.laterWidth).toBeLessThanOrEqual(32);
-        else expect(measured.laterWidth).toBeGreaterThan(32);
+        // one Send: its chevron joins it, Send later has no button of its own at any width
+        expect({ width, beside: measured.chevronBesideSend, later: measured.laterButton }).toEqual({ width, beside: 1, later: false });
+        expect(measured.optionsWidth).toBeLessThanOrEqual(32);
         if (width === 600 && process.env.MAIL_V2_SCREENSHOTS)
           await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-600.png` });
         if (width === 420 && process.env.MAIL_V2_SCREENSHOTS)
           await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-420.png` });
       }
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // One Send (cloud-dev/mail-v3-study v3, V8): Tab goes from Send to its chevron, Enter opens "Später senden" with its
+  // times, Escape gives the focus back, and a time chosen by keys sends the draft for then.
+  test("a new message's Send carries Später senden in its menu, by keys too, and a chosen time sends for then", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    const api = await answerReplyApi(page);
+    // the new message goes to someone, so it can be sent
+    await page.route("**/api/mail/mailboxes/Box001/draft-seeds/materialize", (route) => {
+      const body = route.request().postDataJSON();
+      return route.fallback({
+        postData: JSON.stringify({ ...body, draft: { ...body.draft, to: [{ name: null, address: "lea@example.org" }] } }),
+      });
+    });
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
+    await waitForMailV2(page);
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      // a few words to send
+      await window.locator('[contenteditable="true"]').first().click();
+      await page.keyboard.type("Hallo Lea, anbei der Plan.");
+      const foot = window.locator(".k2-composer-foot");
+      expect(await foot.getByRole("button", { name: "Später senden" }).count()).toBe(0);
+      await foot.getByRole("button", { name: "Senden", exact: true }).focus();
+      await page.keyboard.press("Tab");
+      const options = foot.getByRole("button", { name: "Weitere Sendeoptionen", exact: true });
+      expect(await options.evaluate((button) => button === document.activeElement)).toBe(true);
+      await page.keyboard.press("Enter");
+      const menu = page.getByRole("menu", { name: "Weitere Sendeoptionen" });
+      await menu.waitFor();
+      expect(await menu.textContent()).toContain("Später senden");
+      expect(await menu.getByRole("menuitem").allTextContents()).toEqual([
+        expect.stringContaining("Morgen früh"),
+        expect.stringContaining("Montag früh"),
+        expect.stringContaining("Zeitpunkt wählen"),
+      ]);
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-send-menu-light-1440.png` });
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Weitere Sendeoptionen");
+      await page.keyboard.press("Enter");
+      await menu.waitFor();
+      const sent = api.nextSend();
+      await menu.getByRole("menuitem", { name: /Morgen früh/ }).focus();
+      await page.keyboard.press("Enter");
+      const command = (await sent) as { draftId?: string; scheduledAt?: string };
+      expect(command.draftId).toBe("DrfNew");
+      expect(Date.parse(command.scheduledAt ?? "")).toBeGreaterThan(Date.parse(MAIL_V2_NOW));
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();

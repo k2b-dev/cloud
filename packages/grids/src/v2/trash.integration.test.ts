@@ -282,7 +282,7 @@ describe("Grids v2 trash services", () => {
     });
     must(await purgeRecord(id, "entries", record, { revision: 3 }, manager));
     const [purged] = await sql<{ metadata: { table: string; record: string; deletionId: string } }[]>`
-      SELECT metadata FROM audit.events WHERE action='grids.v2_record.purge' AND target_id=${id}`;
+      SELECT metadata FROM audit.events WHERE action='grids.record.purge' AND target_id=${id}`;
     expect(purged!.metadata).toMatchObject({ table: "entries", record, deletionId: again.deletion.deletionId });
     expect(status(await getTrashedRecord(id, "entries", record, manager))).toBe(404);
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries.at(-1)?.action).toBe("purge");
@@ -290,7 +290,7 @@ describe("Grids v2 trash services", () => {
     await deliverChanges(id);
     const events = await sql<
       { payload: { data: { action?: string } } }[]
-    >`SELECT payload FROM events.outbox WHERE app_id='grids' AND payload->'place'->>'id'=${id} AND payload->>'type'='grids.v2_record.deleted' ORDER BY created_at,id`;
+    >`SELECT payload FROM events.outbox WHERE app_id='grids' AND payload->'place'->>'id'=${id} AND payload->>'type'='grids.record.deleted' ORDER BY created_at,id`;
     expect(events.map((event) => event.payload.data.action).sort()).toEqual(["purge", "trash", "trash"]);
   });
 
@@ -327,12 +327,12 @@ describe("Grids v2 trash services", () => {
 
   trashTest("a Code owner's title follows rename; only successful physical purge reports its deletion", async () => {
     const { id } = await fresh();
-    const title = v2CapabilityQueries["v2.base.read"].codeResourceTitle;
+    const title = v2CapabilityQueries["base.read"].codeResourceTitle;
     expect(await title(sql, id)).toBe("Trash contract");
     expect(await title(sql, "not-a-uuid")).toBeNull();
     expect(await title(sql, testUuid())).toBeNull();
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
-      VALUES(${`code:grids.v2_base:${id}`},'code','code-7k2q9m4xwt','Trash contract') RETURNING id`;
+      VALUES(${`code:grids.base:${id}`},'code','code-7k2q9m4xwt','Trash contract') RETURNING id`;
     const principal = { type: "service_account" as const, serviceAccountId: account!.id };
     const reports = () => sql`SELECT payload FROM events.outbox
       WHERE app_id='grids' AND kind='code_owner_deleted' AND payload->>'id'=${id}`;
@@ -366,7 +366,7 @@ describe("Grids v2 trash services", () => {
         remove.mockRestore();
       }
       must(await purgeBase(id, { deletionId: deleted.deletion.deletionId }, manager));
-      expect(await reports()).toEqual([{ payload: { type: "grids.v2_base", id } }]);
+      expect(await reports()).toEqual([{ payload: { type: "grids.base", id } }]);
       expect(await title(sql, id)).toBeNull();
       expect(status(await purgeBase(id, { deletionId: deleted.deletion.deletionId }, manager))).toBe(404);
       expect(await reports()).toHaveLength(1);
@@ -408,7 +408,7 @@ describe("Grids v2 trash services", () => {
     }
     expect(must(await getTrashedBase(id, manager)).purgeStartedAt).not.toBeNull();
     await sql.begin(async (tx) => {
-      const [row] = await tx`SELECT purge_started_at FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      const [row] = await tx`SELECT purge_started_at FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
       // The Hold writer's required gate: it cannot add a Hold after this durable intent.
       expect(row!.purge_started_at).not.toBeNull();
     });
@@ -421,14 +421,14 @@ describe("Grids v2 trash services", () => {
     expect(await host.copies(id)).toEqual([]);
     const audit = await sql<
       { action: string }[]
-    >`SELECT action FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.v2_base.purge%' ORDER BY action`;
-    expect(audit.map((entry) => entry.action)).toEqual(["grids.v2_base.purge", "grids.v2_base.purge_started"]);
+    >`SELECT action FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.base.purge%' ORDER BY action`;
+    expect(audit.map((entry) => entry.action)).toEqual(["grids.base.purge", "grids.base.purge_started"]);
   });
 
   trashTest("maintenance resumes an interrupted purge after grace and completes owner and grant cleanup once", async () => {
     const { id } = await fresh();
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
-      VALUES(${`code:grids.v2_base:${id}`},'code','code-8k2q9m4xwt','Purge recovery fixture') RETURNING id`;
+      VALUES(${`code:grids.base:${id}`},'code','code-8k2q9m4xwt','Purge recovery fixture') RETURNING id`;
     try {
       must(
         await grantBaseAccess({
@@ -438,7 +438,7 @@ describe("Grids v2 trash services", () => {
           caller: manager,
         }),
       );
-      const grants = await sql<{ access_id: string }[]>`SELECT access_id FROM grids.v2_base_access WHERE base_id=${id}::uuid`;
+      const grants = await sql<{ access_id: string }[]>`SELECT access_id FROM grids.base_access WHERE base_id=${id}::uuid`;
       must(await deleteBase(id, manager));
       const { deletion } = must(await getTrashedBase(id, manager));
       installPurgeGuard(async () => ok());
@@ -458,16 +458,16 @@ describe("Grids v2 trash services", () => {
       });
       await sweepPendingBasePurges();
       expect(status(await getTrashedBase(id, manager))).toBe(200);
-      await sql`UPDATE grids.v2_bases SET purge_started_at=now() - ${PURGE_SWEEP_GRACE_MS + 1} * interval '1 millisecond' WHERE id=${id}::uuid`;
+      await sql`UPDATE grids.bases SET purge_started_at=now() - ${PURGE_SWEEP_GRACE_MS + 1} * interval '1 millisecond' WHERE id=${id}::uuid`;
       await Promise.all([sweepPendingBasePurges(), sweepPendingBasePurges()]);
       await sweepPendingBasePurges();
       expect(status(await getTrashedBase(id, manager))).toBe(404);
       expect(await host.copies(id)).toEqual([]);
       expect(await sql`SELECT id FROM auth.access WHERE id IN ${sql(grants.map((grant) => grant.access_id))}`).toHaveLength(0);
       expect(await sql`SELECT id FROM events.outbox WHERE kind='code_owner_deleted' AND payload->>'id'=${id}`).toHaveLength(1);
-      expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_base.purge'`).toHaveLength(1);
+      expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.base.purge'`).toHaveLength(1);
       expect(
-        (await sql`SELECT actor_user_id FROM audit.events WHERE target_id=${id} AND action='grids.v2_base.purge'`)[0]!.actor_user_id,
+        (await sql`SELECT actor_user_id FROM audit.events WHERE target_id=${id} AND action='grids.base.purge'`)[0]!.actor_user_id,
       ).toBe(manager.accessSubject.type === "user" ? manager.accessSubject.userId : null);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
@@ -480,7 +480,7 @@ describe("Grids v2 trash services", () => {
     for (let i = 0; i < count; i++) {
       const id = testUuid();
       ids.push(id);
-      await sql`INSERT INTO grids.v2_bases(id,name,deleted_at,deletion_id,deleted_by,purge_started_at,purge_started_by)
+      await sql`INSERT INTO grids.bases(id,name,deleted_at,deletion_id,deleted_by,purge_started_at,purge_started_by)
         VALUES(${id}::uuid,'Recovery budget',now(),${testUuid()}::uuid,'fixture',now() - interval '1 hour','fixture')`;
     }
     return ids;
@@ -511,19 +511,19 @@ describe("Grids v2 trash services", () => {
       const rows = await sql<
         { id: string; purge_failures: number; deferred: boolean }[]
       >`SELECT id,purge_failures,purge_retry_at > now() AS deferred
-        FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+        FROM grids.bases WHERE id IN ${sql(ids)}`;
       expect(rows.filter((row) => row.purge_failures > 0)).toHaveLength(PURGE_SWEEP_BASES);
       expect(rows.find((row) => row.id === ids.at(-1))).toMatchObject({ purge_failures: 0, deferred: null });
       expect(rows.filter((row) => row.purge_failures > 0).every((row) => row.purge_failures === 1 && row.deferred)).toBe(true);
       const failed = rows.find((row) => row.purge_failures === 1)!;
-      await sql`UPDATE grids.v2_bases SET purge_retry_at=now() - interval '1 second' WHERE id=${failed.id}::uuid`;
+      await sql`UPDATE grids.bases SET purge_retry_at=now() - interval '1 second' WHERE id=${failed.id}::uuid`;
       await sweepPendingBasePurges();
-      expect((await sql`SELECT purge_failures FROM grids.v2_bases WHERE id=${failed.id}::uuid`)[0]!.purge_failures).toBe(2);
+      expect((await sql`SELECT purge_failures FROM grids.bases WHERE id=${failed.id}::uuid`)[0]!.purge_failures).toBe(2);
     } finally {
       release.resolve();
       await first;
       page.mockRestore();
-      await sql`DELETE FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+      await sql`DELETE FROM grids.bases WHERE id IN ${sql(ids)}`;
     }
   });
 
@@ -538,7 +538,7 @@ describe("Grids v2 trash services", () => {
       expect(page).toHaveBeenCalledTimes(1);
       const rows = await sql<
         { id: string; purge_failures: number; purge_retry_at: Date | null }[]
-      >`SELECT id,purge_failures,purge_retry_at FROM grids.v2_bases WHERE id IN ${sql(ids)} ORDER BY purge_started_at,id`;
+      >`SELECT id,purge_failures,purge_retry_at FROM grids.bases WHERE id IN ${sql(ids)} ORDER BY purge_started_at,id`;
       expect(rows[0]!.purge_failures).toBe(1);
       expect(rows.slice(1).map((row) => [row.purge_failures, row.purge_retry_at])).toEqual([
         [0, null],
@@ -547,19 +547,19 @@ describe("Grids v2 trash services", () => {
     } finally {
       await processQuiesce.resume();
       page.mockRestore();
-      await sql`DELETE FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+      await sql`DELETE FROM grids.bases WHERE id IN ${sql(ids)}`;
     }
   });
 
   trashTest("a failed retry-state write is visible and does not strand later bases in the pass", async () => {
     const ids = await pendingPurges(3);
-    await sql`UPDATE grids.v2_bases SET name='Retry write failure' WHERE id=${ids[0]}::uuid`;
+    await sql`UPDATE grids.bases SET name='Retry write failure' WHERE id=${ids[0]}::uuid`;
     await sql`CREATE FUNCTION grids.test_purge_retry_failure() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
         IF NEW.name = 'Retry write failure' THEN RAISE EXCEPTION 'retry state unavailable'; END IF;
         RETURN NEW;
       END $$`.simple();
-    await sql`CREATE TRIGGER test_purge_retry_failure BEFORE UPDATE ON grids.v2_bases
+    await sql`CREATE TRIGGER test_purge_retry_failure BEFORE UPDATE ON grids.bases
       FOR EACH ROW EXECUTE FUNCTION grids.test_purge_retry_failure()`.simple();
     const page = spyOn(PlatformHost.prototype, "purgePage").mockRejectedValue(new GridsDbError("storage offline", "unavailable"));
     const warning = spyOn(console, "warn").mockImplementation(() => {});
@@ -568,7 +568,7 @@ describe("Grids v2 trash services", () => {
       expect(page).toHaveBeenCalledTimes(3);
       const rows = await sql<
         { id: string; purge_failures: number }[]
-      >`SELECT id,purge_failures FROM grids.v2_bases WHERE id IN ${sql(ids)} ORDER BY purge_started_at,id`;
+      >`SELECT id,purge_failures FROM grids.bases WHERE id IN ${sql(ids)} ORDER BY purge_started_at,id`;
       expect(rows.map((row) => row.purge_failures)).toEqual([0, 1, 1]);
       expect(warning.mock.calls).toContainEqual([
         "[grids:v2-purge-sweep]",
@@ -583,9 +583,9 @@ describe("Grids v2 trash services", () => {
     } finally {
       page.mockRestore();
       warning.mockRestore();
-      await sql`DROP TRIGGER test_purge_retry_failure ON grids.v2_bases`.simple();
+      await sql`DROP TRIGGER test_purge_retry_failure ON grids.bases`.simple();
       await sql`DROP FUNCTION grids.test_purge_retry_failure()`.simple();
-      await sql`DELETE FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+      await sql`DELETE FROM grids.bases WHERE id IN ${sql(ids)}`;
     }
   });
 
@@ -743,7 +743,7 @@ describe("Grids v2 trash services", () => {
     must(await deleteRecord(id, "entries", String(purged.id), { revision: 0 }, manager));
     const object = `${id}:g1.pool`;
     await host.importFile(object, await engine.store.exportFile());
-    await sql`UPDATE grids.v2_bases SET generation=1,object=${object} WHERE id=${id}::uuid`;
+    await sql`UPDATE grids.bases SET generation=1,object=${object} WHERE id=${id}::uuid`;
     await host.remove(id, { backup: false });
     const meter = await meterSql();
     try {
@@ -774,12 +774,12 @@ describe("Grids v2 trash services", () => {
     } finally {
       auditFailure.mockRestore();
     }
-    expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
     const original = GridsBase.prototype.purge;
     const storageFailure = spyOn(GridsBase.prototype, "purge").mockImplementation(async () => {
       // A separate PG connection must see the intent and audit before SQLite is touched.
-      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid AND completed_at IS NULL`).toHaveLength(1);
-      expect(await sql`SELECT 1 FROM audit.events WHERE action='grids.v2_record.purge' AND target_id=${id}`).toHaveLength(1);
+      expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid AND completed_at IS NULL`).toHaveLength(1);
+      expect(await sql`SELECT 1 FROM audit.events WHERE action='grids.record.purge' AND target_id=${id}`).toHaveLength(1);
       throw new GridsDbError("storage offline", "unavailable");
     });
     try {
@@ -826,8 +826,8 @@ describe("Grids v2 trash services", () => {
       purgeRecord(id, "entries", record, { revision: 1 }, manager),
     ]))
       must(result);
-    expect(await sql`SELECT 1 FROM audit.events WHERE action='grids.v2_record.purge' AND target_id=${id}`).toHaveLength(1);
-    expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid AND completed_at IS NOT NULL`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='grids.record.purge' AND target_id=${id}`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid AND completed_at IS NOT NULL`).toHaveLength(1);
   });
 
   trashTest("a Hold racing an in-flight record purge refuses its pending intent and retries recheck Holds", async () => {
@@ -851,7 +851,7 @@ describe("Grids v2 trash services", () => {
     try {
       await entered.promise;
       holding = sql.begin(async (tx) => {
-        await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+        await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
         const allowed = await checkHoldAdmission(id, tx, "entries");
         if (!allowed.ok) return allowed;
         await tx`INSERT INTO grids.test_trash_holds VALUES (${id}::uuid,true)`;
@@ -860,7 +860,7 @@ describe("Grids v2 trash services", () => {
       let waiting = 0;
       for (let turn = 0; turn < 100 && !waiting; turn++) {
         const [state] = await sql`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`;
+          WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%grids.bases%FOR UPDATE%'`;
         waiting = Number(state!.n);
         if (!waiting) await Bun.sleep(20);
       }
@@ -870,7 +870,7 @@ describe("Grids v2 trash services", () => {
       expect(code(await holding)).toBe("PURGE_IN_PROGRESS");
       expect(await sql`SELECT 1 FROM grids.test_trash_holds WHERE base_id=${id}::uuid`).toHaveLength(0);
       await sql.begin(async (tx) => {
-        await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+        await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
         expect(code(await checkHoldAdmission(id, tx))).toBe("PURGE_IN_PROGRESS");
         expect(code(await checkHoldAdmission(id, tx, "unrelated"))).toBe("ok");
       });
@@ -887,20 +887,20 @@ describe("Grids v2 trash services", () => {
       expect(code(await purgeRecord(id, "entries", record, { revision: 1 }, manager))).toBe("PURGE_HELD");
       expect(noRemoval).not.toHaveBeenCalled();
       expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Preserved history");
-      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
     } finally {
       noRemoval.mockRestore();
     }
     await sql`UPDATE grids.test_trash_holds SET held=false WHERE base_id=${id}::uuid`;
     must(await purgeRecord(id, "entries", record, { revision: 1 }, manager));
     await sql.begin(async (tx) => {
-      await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
       expect(code(await checkHoldAdmission(id, tx))).toBe("ok");
     });
     // The Hold cancellation is audited; a later confirmation records a new authorization.
     expect(
       await sql<{ outcome: string }[]>`SELECT outcome FROM audit.events
-      WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`,
+      WHERE target_id=${id} AND action='grids.record.purge' ORDER BY id`,
     ).toEqual([{ outcome: "allowed" }, { outcome: "denied" }, { outcome: "allowed" }]);
   });
 
@@ -984,7 +984,7 @@ describe("Grids v2 trash services", () => {
       release = resolve;
     });
     const holding = sql.begin(async (tx) => {
-      await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
       reached();
       await wait;
       await tx`INSERT INTO grids.test_trash_holds VALUES (${id}::uuid,true)`;
@@ -1003,7 +1003,7 @@ describe("Grids v2 trash services", () => {
       for (let turn = 0; turn < 100 && !waiting && !guardEntered; turn++) {
         const [row] = await sql<
           { n: number }[]
-        >`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`;
+        >`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%grids.bases%FOR UPDATE%'`;
         waiting = row!.n;
         if (!waiting && !guardEntered) await Bun.sleep(20);
       }
@@ -1041,7 +1041,7 @@ describe("Grids v2 trash services", () => {
   trashTest("trash cursors survive purging the previous base; scopes and lost grants still limit trash reads", async () => {
     const { id } = await fresh();
     const accountId = testUuid();
-    await sql`INSERT INTO auth.service_accounts (id,name,kind,app_id,resource_type,resource_id) VALUES (${accountId}::uuid,'Trash reader','resource_bound','grids','v2_base',${id})`;
+    await sql`INSERT INTO auth.service_accounts (id,name,kind,app_id,resource_type,resource_id) VALUES (${accountId}::uuid,'Trash reader','resource_bound','grids','base',${id})`;
     const account = ServiceAccountSchema.parse({
       id: accountId,
       name: "Trash reader",
@@ -1049,7 +1049,7 @@ describe("Grids v2 trash services", () => {
       status: "active",
       delegatedUserId: null,
       appId: "grids",
-      resourceType: "v2_base",
+      resourceType: "base",
       resourceId: id,
       createdBy: null,
       createdAt: "2026-12-03T12:00:00Z",
@@ -1091,7 +1091,7 @@ describe("Grids v2 trash services", () => {
     expect(next.entries[0]!.base.id).toBe(all.entries[1]!.base.id);
     const remaining = next.entries[0]!.base.id;
     if (reader.accessSubject.type !== "user") throw new Error("fixture");
-    await sql`UPDATE auth.access SET permission='none' WHERE id IN (SELECT access_id FROM grids.v2_base_access WHERE base_id=${remaining}::uuid) AND user_id=${reader.accessSubject.userId}::uuid`;
+    await sql`UPDATE auth.access SET permission='none' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${remaining}::uuid) AND user_id=${reader.accessSubject.userId}::uuid`;
     expect(status(await getTrashedBase(remaining, reader))).toBe(404);
     expect(must(await listTrashedBases(reader)).entries.some((entry) => entry.base.id === remaining)).toBe(false);
     const meter = await meterSql();

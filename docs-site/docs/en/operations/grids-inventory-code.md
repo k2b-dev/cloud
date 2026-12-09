@@ -25,6 +25,6 @@ See [Inventory template](/en/docs/reference/grids-v2-templates#inventory-templat
 for the setup and archive contract.
 
 This release also adds bounded filters and reference titles to the public
-`grids.v2.records.list` capability. Regenerate a project's SDK before using these
+`grids.records.list` capability. Regenerate a project's SDK before using these
 fields. The permission-aware record page service owns filtering, counting and
 pagination. No new environment variable or background worker is required.

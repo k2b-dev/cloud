@@ -17,7 +17,7 @@ const FileAnswer = z.object({ ref: z.string(), name: z.string(), type: z.string(
 const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 
 /**
- * Files of a Grids v2 table's file fields, mounted at `/api/grids/v2/bases/:id/tables/:table/files` behind the bases
+ * Files of a Grids v2 table's file fields, mounted at `/api/grids/bases/:id/tables/:table/files` behind the bases
  * router's switch. An upload (Write) stores the bytes in the base and answers the reference a record write then sets;
  * a download (Read) goes through the record whose field names the file.
  */
@@ -25,7 +25,7 @@ const v2FilesApi = new Hono<AuthContext>()
   .post(
     "/",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary:
         "Store a file for a file field (Write); the body is the file's bytes, its type the Content-Type; set the answered `ref` as the field's value",
       responses: {
@@ -50,7 +50,7 @@ const v2FilesApi = new Hono<AuthContext>()
   .get(
     "/:record/:field",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Download the file a record's file field names (Read)",
       responses: {
         200: { description: "The file's bytes", content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },

@@ -52,7 +52,7 @@ beforeAll(async () => {
     .parse(await import(new URL("../../grids/src/v2/templates/gantt-source.ts", import.meta.url).href));
   const generated = generateCodeSdk([provider.manifest], {
     mode: "resource",
-    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+    owner: { kind: "resource", ref: { type: "grids.base", id: "11111111-1111-4111-8111-111111111111" } },
   });
   for (const locale of ["de", "en"]) {
     const sdkUrl = moduleUrl(`${generated.runtime}\n// Gantt layout ${locale}`);

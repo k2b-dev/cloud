@@ -6,31 +6,63 @@ import { gridsCapabilities } from "./capabilities";
 
 test("declares only the new Grids: its base as the one type, no discussions, nothing of the old Grids", () => {
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
-  expect(Object.keys(gridsCapabilities.types)).toEqual(["v2_base"]);
-  expect(gridsCapabilities.types.v2_base.pages).toEqual(["/app/grids/:id"]);
-  expect(gridsCapabilities.code.pages).toEqual({ v2_base: "/app/grids/{id}/-/automationen" });
+  expect(Object.keys(gridsCapabilities.types)).toEqual(["base"]);
+  expect(gridsCapabilities.types.base.pages).toEqual(["/app/grids/:id"]);
+  expect(gridsCapabilities.code.pages).toEqual({ base: "/app/grids/{id}/-/automationen" });
   expect("discussions" in gridsCapabilities).toBe(false);
   expect(Object.fromEntries(manifest.actions.map((action) => [action.localId, action.target]))).toEqual({
-    "v2.record.create": "v2_base",
-    "v2.record.update": "v2_base",
-    "v2.record.finalize": "v2_base",
-    "v2.file.upload": "v2_base",
+    "record.create": "base",
+    "record.update": "base",
+    "record.finalize": "base",
+    "file.upload": "base",
   });
-  const old = /^(base\.(list|read|containers)|table\.|view\.|record\.|records\.|gql\.|document\.|workflow\.|form\.)/;
-  expect([...manifest.queries, ...manifest.actions].map((operation) => operation.localId).filter((id) => old.test(id))).toEqual([]);
-  for (const event of Object.values(gridsCapabilities.events)) expect(event.subject).toBe("v2_base");
+  // The new Grids reuses some of the old Grids' IDs (`base.read`, `record.*`); everything else of the old Grids is gone.
+  expect(manifest.queries.map((query) => query.localId).sort()).toEqual([
+    "base.managers",
+    "base.read",
+    "base.readable",
+    "base.search",
+    "code.owner.lookup",
+    "code.owner.read",
+    "record.next-number",
+    "record.read",
+    "records.list",
+  ]);
+  for (const event of Object.values(gridsCapabilities.events)) expect(event.subject).toBe("base");
 });
 
-test("what the old Grids left behind reads as gone in Core: no reader for its types, no discussions, no Code owner", () => {
+test("what the old Grids left behind reads as gone in Core: no reader for its types, a base of the old Grids not found", async () => {
   // Core reads every stored reference through the type's reader: recent searches, /open links, Code owners and names,
   // AI and Spaces references. Without one it shows nothing or "not available", never an error.
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
-  for (const type of ["base", "table", "view", "record", "document"])
+  for (const type of ["table", "view", "record", "document"])
     expect(resolveCapabilityResourceReader(manifest, { type: `grids.${type}`, id: "AbC123" })).toBeNull();
-  expect(resolveCapabilityResourceReader(manifest, { type: "grids.v2_base", id: crypto.randomUUID() })?.localId).toBe("v2.base.read");
+  expect(resolveCapabilityResourceReader(manifest, { type: "grids.base", id: crypto.randomUUID() })?.localId).toBe("base.read");
+  // An old base shares the type but has a short ID: the reader answers not found, without asking the database, so Core
+  // shows it as gone instead of failing on invalid input.
+  const read = gridsCapabilities.queries["base.read"];
+  expect(read.input.safeParse({ id: "AbC123" }).success).toBe(true);
+  const answer = await read.run({ id: "AbC123" }, {} as never);
+  expect(answer.ok ? "found" : answer.error.code).toBe("NOT_FOUND");
   // Chat finds discussions only through a declared role: a chat about an old record answers "not found".
   expect(manifest.discussions).toBeUndefined();
-  expect(manifest.code?.owners).toEqual(["v2_base"]);
+  expect(manifest.code?.owners).toEqual(["base"]);
+});
+
+// Core reads every Code owner of a page in one batch; an owner of the old Grids (a short ID) must not reach the
+// database's uuid cast, or the whole Code overview fails for new Code too.
+test("code owners of the old Grids are left out of the batch before any read", async () => {
+  const caller = { actor: { kind: "user", user: { id: "u1" } }, accessSubject: { type: "user", userId: "u1" } };
+  const answer = await gridsCapabilities.queries["code.owner.read"].run(
+    {
+      owners: [
+        { type: "grids.base", id: "AbC123" },
+        { type: "grids.base", id: "Tbl001" },
+      ],
+    },
+    caller as never,
+  );
+  expect(answer).toEqual({ ok: true, data: { data: { items: [] } } });
 });
 
 test("uses explicit policies instead of remembered approvals", () => {

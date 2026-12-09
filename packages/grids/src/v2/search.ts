@@ -10,7 +10,7 @@ import { ok } from "@k2b/stdlib";
 import { v2Paths } from "../frontend/v2/paths";
 import { type BaseCaller, basePrincipalCondition, scopeCap, V2_BASE_RESOURCE } from "./access";
 
-const REF_TYPE = "grids.v2_base";
+const REF_TYPE = "grids.base";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -30,12 +30,12 @@ export const searchBases = async (caller: BaseCaller, input: UniversalSearchInpu
   if (ids?.length === 0) return [];
   const query = ids ? "" : input.query.trim();
   const rows = await sql<{ id: string; name: string; icon: string }[]>`
-    SELECT b.id, b.name, b.icon FROM grids.v2_bases b
+    SELECT b.id, b.name, b.icon FROM grids.bases b
     WHERE b.deleted_at IS NULL
       AND (${ids === null} OR b.id = ANY(${sql.array(ids ?? [], "uuid")}))
       AND (${query} = '' OR strpos(lower(b.name), lower(${query})) > 0)
       AND EXISTS (
-        SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id = ba.access_id
+        SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id = ba.access_id
         WHERE ba.base_id = b.id AND ${basePrincipalCondition(caller.accessSubject)} AND a.permission IN ('read', 'write', 'admin')
       )
     ORDER BY b.updated_at DESC, b.id
@@ -53,7 +53,7 @@ export const searchBases = async (caller: BaseCaller, input: UniversalSearchInpu
 export const v2SearchQueries = {
   "base.search": {
     title: "Search Grids bases",
-    description: "Find a readable Grids base by name. Returned grids.v2_base refs work with v2.base.read and the record queries.",
+    description: "Find a readable Grids base by name. Returned grids.base refs work with base.read and the record queries.",
     input: UniversalSearchInputSchema,
     data: UniversalSearchDataSchema,
     // The old Grids used this ID for its own bases; approvals given for that meaning do not carry over.

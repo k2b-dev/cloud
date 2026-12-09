@@ -119,7 +119,7 @@ by that caller in the current session or already be readable to that caller.
 
 ## Upload through a capability
 
-`v2.file.upload` targets `grids.v2_base`. Its input names `table`, `field`
+`file.upload` targets `grids.base`. Its input names `table`, `field`
 and `file: { name?, mediaType, size }`; send the bytes through the returned
 write stream. Code passes a run-bound FileRef for `file` and receives the
 completed receipt after transfer. This does not accept arbitrary sandbox bytes.
@@ -134,8 +134,8 @@ record write within the normal 24-hour claim window. Uploading does not assign
 a file to a record or change its revision.
 
 Lasting Code can prepare a draft invoice: calculate VAT, generate PDF and XML
-FileRefs, upload both files and attach their references with `v2.record.update`.
-A person then reviews and finalises the draft. `v2.record.finalize` requires
+FileRefs, upload both files and attach their references with `record.update`.
+A person then reviews and finalises the draft. `record.finalize` requires
 confirmation (`cannot_undo`); a Code version that declares it is refused with
 `code_unattended_forbidden`. See [Code policy](/en/docs/platform/code-policy).
 

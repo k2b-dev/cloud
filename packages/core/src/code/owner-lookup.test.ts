@@ -79,11 +79,11 @@ test("an incomplete answer without candidates reports provider unavailability", 
 
 test.each(["en", "de"])("same-name Grids candidates offer exact ID commands (%s)", async (locale) => {
   const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
-  const { catalog } = setup(ids.map((id) => ({ ref: { type: "grids.v2_base", id }, title: "Werkstatt" })));
-  const grids = codeOwnerCatalogFixture("grids", "v2_base");
+  const { catalog } = setup(ids.map((id) => ({ ref: { type: "grids.base", id }, title: "Werkstatt" })));
+  const grids = codeOwnerCatalogFixture("grids", "base");
   catalog.mockResolvedValue({
     ok: true,
-    data: { ...grids, manifest: { ...grids.manifest, code: { owners: ["v2_base"], ownerLookup: "owner.lookup" } } },
+    data: { ...grids, manifest: { ...grids.manifest, code: { owners: ["base"], ownerLookup: "owner.lookup" } } },
   });
   await expect(resolveCodeOwner({ appId: "grids", reference: "werkstatt" }, { ...context, locale })).rejects.toMatchObject({
     code: "BAD_INPUT",
@@ -91,7 +91,7 @@ test.each(["en", "de"])("same-name Grids candidates offer exact ID commands (%s)
   });
   for (const id of ids)
     await expect(resolveCodeOwner({ appId: "grids", reference: "werkstatt" }, { ...context, locale })).rejects.toThrow(
-      `"Werkstatt" (grids.v2_base, ${id}): cld code init grids/${id}`,
+      `"Werkstatt" (grids.base, ${id}): cld code init grids/${id}`,
     );
 });
 

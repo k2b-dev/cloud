@@ -254,7 +254,7 @@ async function change(
       // As for every grant: the caller's standing is locked first, then the base; Manage is checked under both, so a
       // grant revoked while this change waited for the base counts. One change of a base at a time.
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-      const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${baseId}::uuid FOR UPDATE`;
+      const [row] = await tx`SELECT id FROM grids.bases WHERE id = ${baseId}::uuid FOR UPDATE`;
       const permission = row ? await basePermission(baseId, caller, tx) : "none";
       if (!row || permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
@@ -301,7 +301,7 @@ async function change(
         preview,
       });
       // In the change's transaction, behind any access event before it: open screens read the new fields.
-      await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.schema.changed", version: base.schema.version } });
+      await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "schema.changed", version: base.schema.version } });
       return ok(base);
     });
     // Committed: open screens read the new fields; values a change cleared are changes of their records too.

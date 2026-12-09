@@ -25,7 +25,7 @@ export type ToastInput = {
   duration?: number;
   priority?: "polite" | "assertive";
   /** A button that does something, like Undo, or with `href` a link that leads somewhere (the region renders it). */
-  action?: { label: string; onAction?: () => unknown; dismiss?: boolean; href?: string };
+  action?: { label: string; onAction?: () => unknown; dismiss?: boolean; href?: string; undo?: boolean };
   /** A button that dismisses it, like Cancel. */
   cancel?: { label: string; onCancel?: () => void };
   dismissible?: boolean;
@@ -41,6 +41,8 @@ export type ToastView = {
   actionLabel?: string;
   /** The address of an action that is a link. */
   actionHref?: string;
+  /** The action takes the toast's deed back (`action.undo`). */
+  undo: boolean;
   cancelLabel?: string;
   /** Its place from the front, 0 for the newest. */
   index: number;
@@ -93,6 +95,8 @@ const labelOf = (value: unknown): string | undefined =>
 const hrefOf = (value: unknown): string | undefined =>
   typeof value === "object" && value !== null && "href" in value ? text(value.href) : undefined;
 
+const isUndo = (value: unknown): boolean => typeof value === "object" && value !== null && "undo" in value && value.undo === true;
+
 /** The region's items (core's `{ toast, index }`) as views, by id. */
 const viewsOf = (items: unknown): ToastView[] => {
   if (!Array.isArray(items)) return [];
@@ -109,6 +113,7 @@ const viewsOf = (items: unknown): ToastView[] => {
         description: text("description" in toast ? toast.description : undefined),
         actionLabel: labelOf("action" in toast ? toast.action : undefined),
         actionHref: hrefOf("action" in toast ? toast.action : undefined),
+        undo: "action" in toast && isUndo(toast.action),
         cancelLabel: labelOf("cancel" in toast ? toast.cancel : undefined),
         index,
       },
@@ -161,7 +166,7 @@ export function useToaster(options: { duration?: number } = {}): ToasterParts {
           {
             children: (
               <For each={views().map((view) => view.id)}>
-                {(id) => own.toast(() => views().find((view) => view.id === id) ?? { id, type: "default", index: 0 })}
+                {(id) => own.toast(() => views().find((view) => view.id === id) ?? { id, type: "default", index: 0, undo: false })}
               </For>
             ),
           },
