@@ -51,7 +51,6 @@ export default ssr<AuthContext>(async (c) => {
     const codeAttention = startMailboxCodeAttention(c, mailboxShortId);
     const dateConfig = getDateConfig(c);
     const opened = new URL(c.req.raw.url).searchParams;
-    const opensMail = opened.has("conversation") || opened.has("message") || opened.has("draftView");
     // New message's dialog over this mailbox (UI v2): what it starts from is read only when the URL asks for it
     const composing = opened.has("compose");
     // A draft read in its mailbox (UI v2, `draftView`): the Drafts list with the draft in the reader place, read on the
@@ -66,8 +65,6 @@ export default ssr<AuthContext>(async (c) => {
         ...request,
         listMode: workspacePreferences.listMode,
         locale,
-        // only the v2 reader shows the year of mail, and only while none is open: a deep link to a mail loads it later
-        ...(!opensMail ? { receivedPerDay: "load" as const, timeZone: dateConfig.timeZone } : {}),
       }),
       getSpacesMailIntegrationAvailability(appAccessAuthority(c)),
       loadMailSidebarData(context),
@@ -104,7 +101,6 @@ export default ssr<AuthContext>(async (c) => {
       initialTheme: themePreference === "system" ? null : themePreference,
       calendarIntegrationAvailable: spacesIntegration.invitations,
       liveDictation: liveDictation.available,
-      loadsReceivedPerDay: true,
       sidebar,
       compose,
       // the way back names the list it leads to, as the reader's does

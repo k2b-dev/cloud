@@ -32,7 +32,7 @@ import { mailV2RowTime } from "./mail-v2-time";
  * the floating button repeats when the person may write; another folder, a view, or a search or filter without a match.
  */
 export type MailListEmpty =
-  | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean } }
+  | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean }; done?: { today: number; automated: number } }
   | { kind: "folder"; role: string | null }
   | { kind: "view" }
   | { kind: "search"; query: string };
@@ -54,8 +54,11 @@ export default function MailListV2(props: {
   assigneeNames: (userIds: readonly string[]) => string[];
   text: MailV2Text;
   label: string;
-  /** While conversations are being selected: each row's box, in the place of its lead. */
-  selection?: { selected: (item: MailListItem) => boolean; toggle: (item: MailListItem) => void };
+  /**
+   * Rows that can be chosen: each row's box in the place of its lead, under the pointer and the keyboard's focus, and on
+   * every row while `active` (a selection is under way). `range` is a choice with Shift.
+   */
+  selection?: { active: boolean; selected: (item: MailListItem) => boolean; toggle: (item: MailListItem, range: boolean) => void };
   /** The conversation's menu (v1's row menu), on a right click, a long press or Shift+F10 on the row; empty for none. */
   menu?: (item: MailListItem) => MenuEntry[];
   /** A plain click on a row opens its conversation in place; the row stays a link for a new tab. */
@@ -82,8 +85,18 @@ export default function MailListV2(props: {
         {(start) => (
           <Empty
             illustration={<Illustration name="inbox" />}
-            title={start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle}
-            text={start().kind === "inbox" ? props.text.emptyInbox : props.text.emptyAll}
+            // the empty inbox says what was done today, once (cloud-dev/mail-v3-study v3, V7); with nothing done today it
+            // says only that it is empty
+            title={
+              start().done?.today ? props.text.allDone : start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle
+            }
+            text={
+              start().done?.today
+                ? props.text.allDoneToday({ done: start().done!.today, automated: start().done!.automated })
+                : start().kind === "inbox"
+                  ? props.text.emptyInbox
+                  : props.text.emptyAll
+            }
             action={start().compose}
           />
         )}
@@ -196,7 +209,11 @@ export default function MailListV2(props: {
                   current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
                   select={
                     props.selection && item.conversationId
-                      ? { selected: props.selection.selected(item), onChange: () => props.selection?.toggle(item) }
+                      ? {
+                          selected: props.selection.selected(item),
+                          active: props.selection.active,
+                          onChange: (_selected, how) => props.selection?.toggle(item, how.range),
+                        }
                       : undefined
                   }
                   marks={marks(item)}

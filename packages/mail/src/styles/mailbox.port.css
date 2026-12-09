@@ -54,6 +54,17 @@
   color: var(--k2-n500);
   white-space: nowrap;
 }
+/* quietly at the row's end: what was done today, its number strong (V2) */
+.mail-rp.mhero .aside {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.mail-rp.mhero .aside b {
+  font-weight: 600;
+  color: var(--k2-text);
+}
 
 /* ── the head: the conversation's name, where it stands, its deeds, and its facts (tinted, as the mockup's .ohead) ── */
 .mail-rp.ohead {
