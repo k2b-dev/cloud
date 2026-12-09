@@ -19,6 +19,8 @@ describe("name matching follows Filegate's tiers", () => {
     ["decomposed query", "Ä", "Äpfel.txt", false, { tier: 1, exactRank: 1, wordStart: true }],
     ["full fold", "strasse", "Straße.pdf", false, { tier: 1, exactRank: 1, wordStart: true }],
     ["unicode case", "ДОКУМЕНТ", "Документ.pdf", false, { tier: 1, exactRank: 1, wordStart: true }],
+    ["final sigma", "οδος", "ΟΔΟΣ.TXT", false, { tier: 1, exactRank: 1, wordStart: true }],
+    ["final sigma in the name", "ΟΔΟΣ", "οδος.txt", false, { tier: 1, exactRank: 1, wordStart: true }],
     ["accent", "muller", "Müller.docx", false, { tier: 1, exactRank: 1, wordStart: true, accentFolded: true }],
     ["accent query", "müller", "Muller.docx", false, { tier: 1, exactRank: 1, wordStart: true, accentFolded: true }],
     ["same accent", "müller", "Müller.docx", false, { tier: 1, exactRank: 1, wordStart: true }],
@@ -174,6 +176,8 @@ describe("highlights name original runes, as Filegate reports them", () => {
     ["café", "Café.txt", [[0, 5]]],
     ["cafe", "Café.txt", [[0, 5]]],
     ["e", "é.txt", [[0, 1]]],
+    ["οδος", "ΟΔΟΣ.TXT", [[0, 4]]],
+    ["σ", "ΟΔΟΣ.TXT", [[3, 4]]],
     ["report port", "report.pdf", [[0, 6]]],
     [
       "2026 bericht",

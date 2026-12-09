@@ -34,8 +34,11 @@ const WHITE_SPACE = /^\p{White_Space}$/u;
 const MARK = /^\p{M}$/u;
 const ASCII = /^[\x00-\x7f]*$/;
 const nameBoundary = (rune: string) => rune === "-" || rune === "_" || rune === "." || rune === " " || WHITE_SPACE.test(rune);
-/** Go's full case folding; JavaScript has none, and upper- then lower-casing folds the same expansions (ß, ﬃ). */
-const fold = (text: string) => text.toUpperCase().toLowerCase();
+/**
+ * Go's full case folding; JavaScript has none, and upper- then lower-casing folds the same expansions (ß, ﬃ). Lower-casing
+ * picks the final sigma by context, folding picks σ always.
+ */
+const fold = (text: string) => text.toUpperCase().toLowerCase().replace(/ς/g, "σ");
 const runeCount = (text: string) => {
   let count = 0;
   for (const _ of text) count++;

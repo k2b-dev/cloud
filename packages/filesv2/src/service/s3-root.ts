@@ -229,14 +229,20 @@ const decodeCursor = (value: string, sort: SortKey): Cursor => {
   }
 };
 
-/** Filegate's search bounds: a 10-second scan, the best 1000 relevance hits, two searches per root at a time. */
+/**
+ * Filegate's search bounds: a 10-second scan, the best 1000 relevance hits, two searches at a time per root. One S3 root
+ * holds every storage, so the two slots belong to each storage instead.
+ */
 const SEARCH_BUDGET_MS = 10_000;
 const SEARCH_TOP_K = 1000;
 const SEARCH_SLOTS = 2;
 const SEARCH_ADMISSION_MS = 200;
 const SEARCH_ENTRIES = { default: 100_000, max: 100_000 };
-/** Rows per scan statement: a subtree is read in path order, one bounded batch at a time. */
-const SEARCH_BATCH = 5000;
+/**
+ * Rows per scan statement: a subtree is read in path order, one bounded batch at a time, all in one snapshot. Tests
+ * shrink the batch and act between two batches; nothing else changes this.
+ */
+export const searchScan = { batch: 5000, between: async (): Promise<void> => {} };
 
 type SearchOptions = {
   limit: number;
@@ -311,17 +317,21 @@ function decodeSearchCursor(value: string): SearchCursor {
   }
 }
 
-/** Searches running per root in this process; a third waits briefly, then gets Filegate's `429 search_busy`. */
+/** Searches running per storage in this process; a third waits briefly, then gets Filegate's `429 search_busy`. */
 const searching = new Map<string, number>();
-async function admitSearch(root: string, signal?: AbortSignal): Promise<() => void> {
+async function admitSearch(storage: string, signal?: AbortSignal): Promise<() => void> {
   const deadline = Date.now() + SEARCH_ADMISSION_MS;
-  while ((searching.get(root) ?? 0) >= SEARCH_SLOTS) {
+  while ((searching.get(storage) ?? 0) >= SEARCH_SLOTS) {
     signal?.throwIfAborted();
     if (Date.now() >= deadline) throw fail(429, "search_busy", "Too many searches are running.");
     await Bun.sleep(10);
   }
-  searching.set(root, (searching.get(root) ?? 0) + 1);
-  return () => searching.set(root, (searching.get(root) ?? 1) - 1);
+  searching.set(storage, (searching.get(storage) ?? 0) + 1);
+  return () => {
+    const running = (searching.get(storage) ?? 1) - 1;
+    if (running > 0) searching.set(storage, running);
+    else searching.delete(storage);
+  };
 }
 
 type SearchHit = { path: string; row: EntryRow; score: Relevance };
@@ -516,9 +526,16 @@ export class S3RootClient {
    * Filegate's name search over this root's rows: the same options, tiers, ranking, highlights, totals and errors.
    * Each page scans the subtree again; its cursor carries a hash of the whole selection, so a page whose selection
    * changed answers `409 cursor_invalid` as a Filegate continuation does after a write.
+   *
+   * One root holds every storage, so a search needs a base folder and never runs over the whole root. `storage` is the
+   * path of the storage the base lies in; its two search slots are shared by every search in it. Without it, the base
+   * stands for its storage.
    */
-  async search(q: string, options: ListingOptions & { path?: string; signal?: AbortSignal } = {}): Promise<Page> {
+  async search(q: string, options: ListingOptions & { path?: string; storage?: string; signal?: AbortSignal } = {}): Promise<Page> {
     const base = checkedPath(options.path ?? "");
+    if (base === "") throw fail(400, "invalid_argument", "Search needs a base folder.");
+    const storage = checkedPath(options.storage ?? base, false);
+    if (base !== storage && !base.startsWith(`${storage}/`)) throw fail(400, "invalid_argument", "Search base lies outside its storage.");
     const query = searchOptions(options);
     let matcher: NameQuery;
     try {
@@ -531,16 +548,18 @@ export class S3RootClient {
     const cursor = options.after === undefined ? undefined : decodeSearchCursor(options.after);
     const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify([this.name, base, q, query])).digest("base64url");
     if (cursor && cursor.q !== fingerprint) throw fail(409, "cursor_invalid", "Search cursor is invalid.");
-    const release = await admitSearch(this.name, options.signal);
+    const release = await admitSearch(`${this.name}\0${storage}`, options.signal);
     const budget = AbortSignal.timeout(SEARCH_BUDGET_MS);
     const signal = options.signal ? AbortSignal.any([options.signal, budget]) : budget;
     try {
-      if (base !== "") {
-        const parent = await this.#entry(base);
+      // One snapshot for the base and every batch: a folder moved meanwhile shows up once, where it was.
+      const selection = await sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (tx) => {
+        const [parent] = await tx<{ directory: boolean }[]>`
+          SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${base}`;
         if (!parent) throw notFound();
         if (!parent.directory) throw fail(400, "invalid_argument", "Search base is not a directory.");
-      }
-      const selection = await this.#select(base, query, matcher, signal);
+        return this.#select(tx, base, query, matcher, signal);
+      });
       const hash = new Bun.CryptoHasher("sha256");
       for (const row of selection.rows) hash.update(`${row.id}\0${row.path}\0`);
       const selected = hash.digest("base64url");
@@ -568,7 +587,13 @@ export class S3RootClient {
    * The sorted selection: every match below the base that passes the filters. Once a word matches exactly or with a
    * typo anywhere, loose hits leave the selection, as in Filegate; relevance keeps every tier and its best 1000 hits.
    */
-  async #select(base: string, query: SearchOptions, matcher: NameQuery, signal: AbortSignal): Promise<{ rows: EntryRow[]; total: number }> {
+  async #select(
+    tx: typeof sql,
+    base: string,
+    query: SearchOptions,
+    matcher: NameQuery,
+    signal: AbortSignal,
+  ): Promise<{ rows: EntryRow[]; total: number }> {
     const relevant = query.sort === "relevance";
     const hits = new TopHits(SEARCH_TOP_K);
     let entries: EntryRow[] = [];
@@ -576,7 +601,7 @@ export class S3RootClient {
     let strong = false;
     let looseOverflow = false;
     // Descendants only, as one index range (a LIKE pattern would scan the whole root in a generic plan).
-    const scope = base === "" ? sql`` : sql`AND path > ${`${base}/`} AND path < ${subtreeEnd(base)}`;
+    const scope = sql`AND path > ${`${base}/`} AND path < ${subtreeEnd(base)}`;
     const files = query.extensions.length > 0 || query.minSize !== undefined || query.maxSize !== undefined;
     const filters = sql`
       ${query.type === "files" || files ? sql`AND NOT directory` : query.type === "directories" ? sql`AND directory` : sql``}
@@ -584,12 +609,14 @@ export class S3RootClient {
       ${query.maxSize === undefined ? sql`` : sql`AND size <= ${query.maxSize}`}
       ${query.modifiedAfter === undefined ? sql`` : sql`AND modified >= ${query.modifiedAfter}`}
       ${query.modifiedBefore === undefined ? sql`` : sql`AND modified < ${query.modifiedBefore}`}`;
+    const { batch } = searchScan;
     for (let last: string | undefined; ; ) {
       signal.throwIfAborted();
-      const rows = await sql<EntryRow[]>`
+      if (last !== undefined) await searchScan.between();
+      const rows = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
         WHERE root = ${this.name} ${scope} ${filters} ${last === undefined ? sql`` : sql`AND path > ${last}`}
-        ORDER BY path LIMIT ${SEARCH_BATCH}`;
+        ORDER BY path LIMIT ${batch}`;
       for (const row of rows) {
         if (!hasExtension(row.path, query.extensions)) continue;
         const found = matcher.match(matcher.subject(row.path));
@@ -614,7 +641,7 @@ export class S3RootClient {
         }
         entries.push(row);
       }
-      if (rows.length < SEARCH_BATCH) break;
+      if (rows.length < batch) break;
       last = rows.at(-1)!.path;
     }
     if (relevant) return { rows: hits.sorted().map((hit) => hit.row), total };

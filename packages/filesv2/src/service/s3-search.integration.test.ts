@@ -5,7 +5,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { migrateS3Store } from "../data/s3-store-migration";
-import { S3RootClient } from "./s3-root";
+import { S3RootClient, searchScan } from "./s3-root";
 
 const failure = async (run: Promise<unknown>) => {
   const error = await run.then(
@@ -47,7 +47,7 @@ suite("Files S3 search against Postgres", () => {
           ${row.directory ? null : crypto.randomUUID()}, ${new Date(row.modified ?? "2026-12-01T00:00:00Z")})
         ON CONFLICT (root, path) DO NOTHING`;
   };
-  const all = async (q: string, options: ListingOptions & { path?: string }) => {
+  const all = async (q: string, options: ListingOptions & { path?: string; storage?: string }) => {
     const paths: string[] = [];
     for (let after: string | undefined; ; ) {
       const page = await root.search(q, { ...options, after });
@@ -171,9 +171,91 @@ suite("Files S3 search against Postgres", () => {
     await put({ path: "f/file.txt" });
     expect(await failure(root.search("x", { path: "missing" }))).toEqual({ status: 404, code: "not_found" });
     expect(await failure(root.search("x", { path: "f/file.txt" }))).toEqual({ status: 400, code: "invalid_argument" });
-    expect(await failure(root.search("", { sort: "relevance" }))).toEqual({ status: 400, code: "invalid_argument" });
-    expect(await failure(root.search("a b c d e f g h i"))).toEqual({ status: 400, code: "invalid_argument" });
-    expect((await root.search("file")).items.map((item) => item.path)).toEqual(["f/file.txt"]);
+    expect(await failure(root.search("", { path: "f", sort: "relevance" }))).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.search("a b c d e f g h i", { path: "f" }))).toEqual({ status: 400, code: "invalid_argument" });
+    expect((await root.search("file", { path: "f" })).items.map((item) => item.path)).toEqual(["f/file.txt"]);
+  });
+
+  test("a search stays in its base and storage: no empty base, no neighbours that sort around it", async () => {
+    await put(
+      { path: "c/file.txt" },
+      { path: "c-x/file.txt" },
+      { path: "c.x/file.txt" },
+      { path: "c0/file.txt" },
+      { path: "s1/report.txt" },
+      { path: "s2/report.txt" },
+      { path: "s2/x/report.txt" },
+    );
+    expect(await all("file", { path: "c" })).toEqual(["c/file.txt"]);
+    expect(await all("report", { path: "s1", storage: "s1" })).toEqual(["s1/report.txt"]);
+    expect(await failure(root.search("report"))).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.search("report", { path: "" }))).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.search("report", { path: "s2/x", storage: "s1" }))).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.search("report", { path: "s10", storage: "s1" }))).toEqual({ status: 400, code: "invalid_argument" });
+  });
+
+  test("%, _ and \\ in a query are plain characters", async () => {
+    await put(
+      { path: "w/100% done.txt" },
+      { path: "w/100x done.txt" },
+      { path: "w/back\\slash.txt" },
+      { path: "w/backslash.txt" },
+      { path: "w/snake_case.txt" },
+      { path: "w/snakexcase.txt" },
+    );
+    expect(await all("100%", { path: "w" })).toEqual(["w/100% done.txt"]);
+    expect(await all("k\\s", { path: "w" })).toEqual(["w/back\\slash.txt"]);
+    expect(await all("snake_case", { path: "w" })).toEqual(["w/snake_case.txt"]);
+  });
+
+  test("one search reads one snapshot: a folder moved between two batches shows up once, where it was", async () => {
+    await put({ path: "m/a/1.txt" }, { path: "m/a/2.txt" }, { path: "m/a/3.txt" }, { path: "m/b.txt" });
+    let moved = false;
+    searchScan.batch = 2;
+    searchScan.between = async () => {
+      if (moved) return;
+      moved = true;
+      await sql`
+        UPDATE filesv2.s3_entries
+        SET path = 'm/z' || substr(path, 4), parent = CASE WHEN path = 'm/a' THEN 'm' ELSE 'm/z' || substr(parent, 4) END
+        WHERE root = ${root.name} AND (path = 'm/a' OR (path > 'm/a/' AND path < 'm/a0'))`;
+    };
+    try {
+      const page = await root.search("", { path: "m", limit: 1000 });
+      expect(moved).toBe(true);
+      expect(page.items.map((item) => item.path)).toEqual(["m/a", "m/a/1.txt", "m/a/2.txt", "m/a/3.txt", "m/b.txt"]);
+      expect(new Set(page.items.map((item) => item.id)).size).toBe(5);
+    } finally {
+      searchScan.batch = 5000;
+      searchScan.between = async () => {};
+    }
+    // The next search sees the move.
+    expect(await all("", { path: "m" })).toEqual(["m/b.txt", "m/z", "m/z/1.txt", "m/z/2.txt", "m/z/3.txt"]);
+  });
+
+  test("each storage runs two searches at a time; a third waits briefly, then gets search_busy", async () => {
+    await put({ path: "s1/a/1.txt" }, { path: "s1/b/1.txt" }, { path: "s2", directory: true });
+    const gate = Promise.withResolvers<void>();
+    let waiting = 0;
+    searchScan.batch = 1;
+    searchScan.between = async () => {
+      waiting++;
+      await gate.promise;
+    };
+    try {
+      const running = [root.search("", { path: "s1/a", storage: "s1" }), root.search("", { path: "s1/b", storage: "s1" })];
+      while (waiting < 2) await Bun.sleep(5);
+      expect(await failure(root.search("", { path: "s1", storage: "s1" }))).toEqual({ status: 429, code: "search_busy" });
+      // Another storage in the same root has its own slots.
+      expect((await root.search("", { path: "s2", storage: "s2" })).items).toEqual([]);
+      gate.resolve();
+      expect((await Promise.all(running)).map((page) => page.items.map((item) => item.path))).toEqual([["s1/a/1.txt"], ["s1/b/1.txt"]]);
+    } finally {
+      gate.resolve();
+      searchScan.batch = 5000;
+      searchScan.between = async () => {};
+    }
+    expect((await root.search("", { path: "s1", storage: "s1" })).items).toHaveLength(4);
   });
 
   test("one page costs a fixed number of statements while the subtree fits one scan batch", async () => {
@@ -188,6 +270,7 @@ suite("Files S3 search against Postgres", () => {
         await meter.close();
       }
     }
-    expect(statements).toEqual([2, 2]);
+    // BEGIN, the base, one batch, COMMIT: the scan reads one snapshot.
+    expect(statements).toEqual([4, 4]);
   });
 });
