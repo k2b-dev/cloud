@@ -2,7 +2,6 @@
 export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
   "Work with the records of Grids bases through the Grids HTTP API.":
     "Mit den Datensätzen von Grids-Basen über die Grids-HTTP-API arbeiten.",
-  "Work with Grids bases": "Mit Grids-Basen arbeiten",
   "Read, create, change, and finalise records of Grids tables": "Datensätze von Grids-Tabellen lesen, anlegen, ändern und finalisieren",
   "List records of a Grids table": "Datensätze einer Grids-Tabelle auflisten",
   "One page of records, newest first unless --sort says otherwise. --json returns every field, the people named and the counts.":

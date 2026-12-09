@@ -54,7 +54,7 @@ the Code is activated or resumed. Code made with the Grids preview must be
 linked to its base again. Old workflows no longer run; their queued runs stay
 unclaimed until the cleanup release removes them.
 
-## The preview's names lose `v2`
+## The preview's names drop their v2 prefix
 
 The names the Grids preview carried for its `v2` prefix are now the names of
 Grids. The upgrade renames the preview's tables in the database; its bases,

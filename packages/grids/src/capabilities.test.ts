@@ -16,18 +16,34 @@ test("declares only the new Grids: its base as the one type, no discussions, not
     "record.finalize": "base",
     "file.upload": "base",
   });
-  const old = /^(base\.(list|read|containers)|table\.|view\.|record\.|records\.|gql\.|document\.|workflow\.|form\.)/;
-  expect([...manifest.queries, ...manifest.actions].map((operation) => operation.localId).filter((id) => old.test(id))).toEqual([]);
+  // The new Grids reuses some of the old Grids' IDs (`base.read`, `record.*`); everything else of the old Grids is gone.
+  expect(manifest.queries.map((query) => query.localId).sort()).toEqual([
+    "base.managers",
+    "base.read",
+    "base.readable",
+    "base.search",
+    "code.owner.lookup",
+    "code.owner.read",
+    "record.next-number",
+    "record.read",
+    "records.list",
+  ]);
   for (const event of Object.values(gridsCapabilities.events)) expect(event.subject).toBe("base");
 });
 
-test("what the old Grids left behind reads as gone in Core: no reader for its types, no discussions, no Code owner", () => {
+test("what the old Grids left behind reads as gone in Core: no reader for its types, a base of the old Grids not found", async () => {
   // Core reads every stored reference through the type's reader: recent searches, /open links, Code owners and names,
   // AI and Spaces references. Without one it shows nothing or "not available", never an error.
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
-  for (const type of ["base", "table", "view", "record", "document"])
+  for (const type of ["table", "view", "record", "document"])
     expect(resolveCapabilityResourceReader(manifest, { type: `grids.${type}`, id: "AbC123" })).toBeNull();
   expect(resolveCapabilityResourceReader(manifest, { type: "grids.base", id: crypto.randomUUID() })?.localId).toBe("base.read");
+  // An old base shares the type but has a short ID: the reader answers not found, without asking the database, so Core
+  // shows it as gone instead of failing on invalid input.
+  const read = gridsCapabilities.queries["base.read"];
+  expect(read.input.safeParse({ id: "AbC123" }).success).toBe(true);
+  const answer = await read.run({ id: "AbC123" }, {} as never);
+  expect(answer.ok ? "found" : answer.error.code).toBe("NOT_FOUND");
   // Chat finds discussions only through a declared role: a chat about an old record answers "not found".
   expect(manifest.discussions).toBeUndefined();
   expect(manifest.code?.owners).toEqual(["base"]);

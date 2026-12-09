@@ -21,11 +21,17 @@ import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPa
  * The Grids base as a Cloud resource type (`grids.base`): Core reads it to show and link a base and resolves its
  * managers for the access dialog; resource-bound keys name it.
  */
-export const V2BaseReadInputSchema = z.object({ id: z.string().uuid().describe("Base ID.") }).strict();
+// The old Grids named its bases `grids.base` too, with short IDs that Core still holds in stored references (Code owners,
+// recent searches, links). Such an ID reads as a missing base, not as invalid input, so Core shows it as gone.
+const BaseId = z.string().uuid();
+export const V2BaseReadInputSchema = z
+  .object({ id: z.string().min(1).max(200).describe("Base ID; an ID that names no base, such as one of the old Grids, is not found.") })
+  .strict();
 export const V2BaseReaderDataSchema = z.object({ id: z.string().uuid(), name: z.string(), view: CloudResourceReaderViewSchema }).strict();
 
 const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, context: CapabilityExecutionContext) => {
   const missing = () => fail(err.notFound("Base"));
+  if (!BaseId.safeParse(input.id).success) return missing();
   const [base] = await sql<
     { id: string; name: string }[]
   >`SELECT id, name FROM grids.bases WHERE id = ${input.id}::uuid AND deleted_at IS NULL`;
@@ -97,7 +103,7 @@ export const v2CapabilityQueries = {
     data: V2BaseReaderDataSchema,
     openWorld: false,
     codeResourceTitle: async (tx: SQL, id: string) => {
-      if (!V2BaseReadInputSchema.shape.id.safeParse(id).success) return null;
+      if (!BaseId.safeParse(id).success) return null;
       const [base] = await tx<{ name: string }[]>`SELECT name FROM grids.bases WHERE id=${id}::uuid AND deleted_at IS NULL`;
       return base?.name ?? null;
     },

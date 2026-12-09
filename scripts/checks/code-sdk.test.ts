@@ -202,7 +202,7 @@ test("built-in SDK paths use camelCase and the Files export while preserving cap
   expect(typeof loaded.mail.mailbox("Mail001").mailingList.subscription.get).toBe("function");
   for (const [capability, methodPath] of [
     ["spaces.task.set-completed", ["task", "setCompleted"]],
-    ["grids.record.next-number", ["v2", "record", "nextNumber"]],
+    ["grids.record.next-number", ["record", "nextNumber"]],
     ["pulse.base.saved_query.list", ["savedQuery", "list"]],
     ["pulse.base.sql.run", ["sql", "run"]],
   ] as const)

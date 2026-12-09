@@ -1,7 +1,7 @@
 {
   "protocolVersion": 2,
   "appId": "grids",
-  "manifestHash": "b8d1111d96f72a32346b9bc4d9d4d6a59ac0572aab834cf1d9432de668adb535",
+  "manifestHash": "cb5307aaf4d83882951b4c3302ec223a6b523b0c53448adc40db6f7aacdc4848",
   "types": [
     {
       "codeAccount": {
@@ -84,9 +84,9 @@
         "properties": {
           "id": {
             "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Base ID."
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Base ID; an ID that names no base, such as one of the old Grids, is not found."
           }
         },
         "required": ["id"],
@@ -171,7 +171,7 @@
         "required": ["id", "name", "view"],
         "additionalProperties": false
       },
-      "schemaHash": "23016c7fd7a1c64e887178489048f79beb8a7520ff821f18adceee8d7020c05e",
+      "schemaHash": "6d164e86ac55f8f91d5585774673d2e962346aa65808b79c38bc05ba6e7a1500",
       "openWorld": false
     },
     {
