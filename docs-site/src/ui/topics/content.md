@@ -17,7 +17,7 @@ A guide of a consuming app: the title and the one deed "Bearbeiten" in the head,
 A chart is the `Chart` of `@k2b/ui` (data types in `@k2b/ui/charts`, every kind in [Charts](/en/ui/charts)) in a `Canvas` with a height, directly in its `Section`. The chart fills the `Canvas`; with no data, `Empty` stands in place of the `Canvas`.
 
 ```tsx
-<Section icon="chart-line" title="Einlieferungen je Monat">
+<Section title="Einlieferungen je Monat">
   <Canvas label="Einlieferungen je Monat, Juni bis November" height={240}>
     <Chart kind="line" style={{ height: "100%" }} series={series} xAxis={{ format: (x) => months[x] ?? "" }} />
   </Canvas>
@@ -50,7 +50,7 @@ Words only for assistive technology: a screen reader reads them where they stand
 
 ### Prose
 
-Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
+Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. Inline code and code blocks use the mono face at the size of the text. A code block stands on the code surface of a `CodeLine` and keeps its lines: a line wider than the column scrolls the block sideways, never the page. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
 
 <Props of="Prose" />
 
@@ -68,7 +68,7 @@ A command, a line of code or a program's output in monospace, with a button that
 
 ### Tiles
 
-Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select.
+Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select. A video without a picture of its own gives its address as `video`: its first frame becomes the picture, and its symbol stands until the frame shows. Among other sections, such as the attachments of a task, `flat` draws the pictures wide and 72 px high. A media tile has no deeds of its own; it opens its file in the `Lightbox`, whose pill holds them (Download, Save to Files, Delete).
 
 <Props of="Tiles Tile" />
 

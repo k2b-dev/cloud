@@ -1,6 +1,6 @@
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { EditorSelection, type Range } from "@codemirror/state";
-import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { EditorSelection, Prec, type Range } from "@codemirror/state";
+import { Decoration, type DecorationSet, type EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { createEffect, untrack } from "solid-js";
 import { markdownActions } from "./actions";
@@ -72,6 +72,8 @@ export function FieldEditor(props: {
   placeholder?: string;
   maxLength: number;
   readOnly: boolean;
+  /** Ctrl or Cmd with Enter, before any other use of the keys; without it the keys go on to the editor. */
+  onSubmit?: () => void;
   locale: string;
   /** The selection it starts with, in the Markdown. */
   selection: { anchor: number; head: number };
@@ -106,6 +108,19 @@ export function FieldEditor(props: {
     }
   };
   createEffect(() => follow(props.value));
+  const submit = Prec.highest(
+    keymap.of([
+      {
+        key: "Mod-Enter",
+        run: () => {
+          const send = props.onSubmit;
+          if (!send) return false;
+          send();
+          return true;
+        },
+      },
+    ]),
+  );
   return (
     <>
       <Toolbar
@@ -122,7 +137,7 @@ export function FieldEditor(props: {
         <Editor
           editor={editor}
           label={props.label}
-          extensions={fieldType}
+          extensions={[fieldType, submit]}
           initialValue={untrack(() => props.value)}
           placeholder={props.placeholder}
           maxLength={props.maxLength}

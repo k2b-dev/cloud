@@ -7363,6 +7363,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* With a description below the label, the shortcut stays on the label's line. */
 .k2b-ui .k2b-dropdown__item:has(> .k2b-dropdown__copy > small) > .k2b-kbd {
   align-self: flex-start;
+  margin-block: 0;
 }
 
 /* A phone sheet has no keyboard, so its entries show no shortcuts. */
@@ -20504,6 +20505,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font: 500 0.625rem/1 var(--k2b-font-sans);
   color: var(--k2b-text-muted);
   pointer-events: none;
+}
+/* the hint is a caption under its icon, not a shortcut chip */
+.k2b-ui .k2b-toolbar .k2b-toolbar__hint.k2b-kbd {
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 .k2b-ui .k2b-toolbar .k2b-toolbar__hint .k2b-kbd__keys {
   display: flex;

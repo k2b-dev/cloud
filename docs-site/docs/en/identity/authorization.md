@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Resolve resource grants in application services for users, groups, service accounts, and public callers.
 tags: [identity, authorization, permissions, services]
-updated: 2026-11-04
+updated: 2026-12-08
 ---
 
 # Resource authorization
@@ -315,8 +315,8 @@ user lookups keep their directory/provider rules, while machine lookups
 expand only local groups.
 
 Use these helpers for the authenticated subject's own membership, for example
-to build Grids App `@auth.subjects` from the subject ID and effective group
-IDs. This does not authorize a directory listing or expose other identities.
+to match the subject and its effective groups against people stored in a
+record. This does not authorize a directory listing or expose other identities.
 
 ## Check inside the service
 
@@ -822,7 +822,7 @@ changes not saved · Discard · Save"); a failed save keeps the open changes the
 with **Try again**. Without changes the foot offers **Close** at the same height.
 
 Pass `inherited: [{ from, href, entries }]` for access that applies because it is
-given on a container, such as the base of a Grids app. The dialog shows it
+given on a container that holds the resource. The dialog shows it
 read-only under "Inherited from …" with a link to `href`, where it is changed.
 It is display only: the server stays the authority for what applies.
 
@@ -1102,7 +1102,7 @@ and the service refuses.
 ```
 
 The lock matches the service's refusal when only a `none` shadows other
-entries, as in Grids. The editor never offers `none`, so a change to another
+entries. The editor never offers `none`, so a change to another
 row cannot hide the remaining manager, and lowering or removing that manager
 brings no other one into effect. Under other rules, for example when the latest
 of two `admin` grants wins, the editor can lock a row whose change the service
@@ -1184,11 +1184,8 @@ local Cloud group or a direct grant. Cloud rejects these recipients in
 directory groups. Change eligible membership in the directory, or grant the
 local recipient separately.
 
-## Automatic machine workflows
+## Machine-owned file storage
 
-Grids can run scheduled and record-event workflows under a named machine account
-with its own base grant and an exact-workflow, revocable mandate. See
-[Machine workflow mandates](./machine-workflow-mandates.md).
 For independently owned file storage and explicit path grants, see
 [Files machine storage](/en/docs/identity/files-machine-storage).
 

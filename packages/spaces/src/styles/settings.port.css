@@ -128,8 +128,7 @@
    instead, as in the mockup. */
 .sp-sec.sp-danger .sp-content {
   margin-inline: calc(-1 * var(--k2-edge));
-}
-.sp-content {
+}.sp-content {
   display: flex;
   flex-direction: column;
   min-width: 0;

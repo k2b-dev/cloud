@@ -1997,10 +1997,70 @@ describe("Assistant on v2", () => {
     const row = [...(table?.querySelectorAll<HTMLAnchorElement>(".cp-rr") ?? [])].find((link) => link.getBoundingClientRect().top >= top);
     return row?.getAttribute("href") ?? null;
   };
-  /** Waits until the list's first row in view is `place`, and names the row it stands at when it never gets there. */
+  /**
+   * Logs, from the next document on, every scrollTop write to the runs scroller: when, the offset asked for, the offset
+   * it took and the scroll height then. Only the test reads the log (`__runsScrollWrites`); the page stays as it was.
+   */
+  const logRunsScrollWrites = (page: Page) =>
+    page.addInitScript(() => {
+      const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+      if (!own?.get || !own.set) return;
+      const { get, set } = own;
+      const writes: { ms: number; asked: number; took: number; height: number }[] = [];
+      Reflect.set(window, "__runsScrollWrites", writes);
+      Object.defineProperty(Element.prototype, "scrollTop", {
+        configurable: true,
+        get(this: Element) {
+          return get.call(this);
+        },
+        set(this: Element, value: number) {
+          set.call(this, value);
+          if (this.querySelector(".cp-rtable"))
+            writes.push({
+              ms: Math.round(performance.now()),
+              asked: Math.round(value),
+              took: Math.round(get.call(this)),
+              height: this.scrollHeight,
+            });
+        },
+      });
+    });
+  /** Where the runs list stands and what its restore did, for a failure message. */
+  const runsRestoreEvidence = () => {
+    const table = document.querySelector('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"] .cp-rtable');
+    let at = table?.parentElement ?? null;
+    while (at && !(/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement;
+    const places = Object.keys(sessionStorage)
+      .filter((key) => key.startsWith("k2-virtual:code-runs:"))
+      .map((key) => ({ key, value: sessionStorage.getItem(key) }));
+    const logged: unknown = Reflect.get(window, "__runsScrollWrites");
+    const writes = (Array.isArray(logged) ? logged : []).filter(
+      (write): write is { ms: number; asked: number; took: number; height: number } =>
+        typeof write === "object" && write !== null && "height" in write && typeof write.height === "number",
+    );
+    // The restore takes its last step once the end stood at one height for two frames, so its last three writes share
+    // that height (see `settle` in @k2b/ui's virtual behavior); a restore given up or still under way ends otherwise.
+    const last = writes.slice(-3);
+    return {
+      places,
+      scroller: at ? `${at.tagName.toLowerCase()}.${[...at.classList].join(".")}` : null,
+      scrollTop: at?.scrollTop,
+      scrollHeight: at?.scrollHeight,
+      clientHeight: at?.clientHeight,
+      windowScrollY: window.scrollY,
+      restoreReachedLastStep: last.length === 3 && last.every((write) => write.height === last[0]?.height),
+      writes: writes.slice(-40).map((write) => `${write.ms} ms: ${write.asked} → ${write.took} of ${write.height}`),
+    };
+  };
+  /**
+   * Waits until the list's first row in view is `place`. When it never gets there, the failure names the row it stands
+   * at, the stored place, the scroller's offsets, the window's and the restore's scroll writes (see #6010).
+   */
   const standsAt = async (page: Page, place: string | null) => {
     await page.waitForFunction(`(${firstRunInView})() === ${JSON.stringify(place)}`).catch(() => undefined);
-    expect(await page.evaluate(firstRunInView)).toBe(place);
+    const first = await page.evaluate(firstRunInView);
+    const evidence = first === place ? undefined : { firstRunInView: first, ...(await page.evaluate(runsRestoreEvidence)) };
+    expect(first, evidence && `the runs list stands elsewhere:\n${JSON.stringify(evidence, null, 2)}`).toBe(place);
   };
   /** Resolves once the page has asked Core for `count` pages of runs; the test's deadline bounds it. */
   const runPagesReach = (page: Page, calls: string[], count: number) =>
@@ -2222,6 +2282,7 @@ describe("Assistant on v2", () => {
         await settled(page);
         const place = await page.evaluate(firstRunInView);
         expect(place).toMatch(/[?&]run=/);
+        await logRunsScrollWrites(page);
         await page.reload();
         await page.waitForSelector('body[data-ready="true"]');
         // The three pages load again, then the list stands at its place.
@@ -2706,7 +2767,7 @@ describe("Assistant on v2", () => {
         await dialog.locator(".cp-diff").waitFor();
         await shootDialog("binding");
         expect(await layoutProblems(page)).toEqual([]);
-        // What happened to a secret stands as an inset v2 notice at the top of the secrets.
+        // What happened to a secret stands as a v2 notice at the top of the secrets.
         for (const state of ["secrets-unsubmitted", "secrets-refused"] as const) {
           await page.goto(new URL(`/app/assistant/code/c_woche1?tab=rights&state=${state}`, page.url()).href);
           const secrets = pane.locator('section[aria-labelledby="cp-rx-secrets"]');
@@ -2714,7 +2775,7 @@ describe("Assistant on v2", () => {
           await secrets.scrollIntoViewIfNeeded();
           await settled(page);
           await shoot(page, `${view.name}-code-secret-${state}`);
-          expect(await secrets.locator('[data-k2-part="Notice"][data-inset]').count()).toBe(1);
+          expect(await secrets.locator('[data-k2-part="Notice"]').count()).toBe(1);
           expect(await layoutProblems(page)).toEqual([]);
         }
         expect(errors).toEqual([]);

@@ -45,7 +45,44 @@ const STATIC_BUDGET = 1280 * 1024;
 // A `List` the keyboard walks takes the focus itself and hands it to its row, without scrolling after a press outside
 // its rows: measured 05.12.2026 (Bun 1.4.4) on main 04ee2ab28c, the page 1,690,329 and the panel 1,686,325 bytes; with
 // the change 1,690,646 and 1,686,642 (+317 each). The budget takes that share.
-const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317;
+// Mutations end their calls on a back/forward cache restore through the page-restore listener that queries use, so the
+// page carries one `pageshow` listener: measured 08.12.2026 (Bun 1.4.4) on main 9cb8d7d3ec, the page 1,690,926 and the
+// panel 1,686,973 bytes; with the change 1,691,093 and 1,687,138 (+167, +165). The budget takes the page's share.
+// An app reveals and focuses a row by its key (`RowsHandle`, #5984), also one that comes in the same update and one
+// below a sticky group head; a list may keep no place, and a retry keeps the focus on the end row: measured 08.12.2026
+// (Bun 1.4.4) on main 3dc2003486, the page 1,691,093 and the panel 1,687,138 bytes; with the change 1,691,984 and
+// 1,688,029 (+891 each). The budget takes that share. This measurement ran on the test VM, whose build of the same
+// commit comes out about 3 bytes larger than CI's (main measured 3 over its budget there and passes in CI); the cause
+// is not known, so the share is the difference of two runs on one machine.
+// A `VirtualList` or a windowed `Table` that is hidden when an app reveals a row (a phone's list behind an open entry)
+// reveals it once it shows: measured 08.12.2026 (Bun 1.4.4) on the test VM on main 693747ebfc, the page 1,691,984 and the
+// panel 1,688,029 bytes; with the change 1,692,191 and 1,688,236 (+207 each). The budget takes that share.
+// A `VirtualList` draws its loading rows in the app's row shape (`loadingRow`) at the app's row height (`rowHeight`),
+// a retry that brings its page focuses the first row it brought, and an arrow key keeps the row below a sticky group
+// head: measured 08.12.2026 (Bun 1.4.4) on the test VM on #5984's head 05e03ddce8, the page 1,691,984 and the panel
+// 1,688,029 bytes; with the change 1,693,126 and 1,689,171 (+1,142 each). The budget takes that share.
+// `Loading` brings its parts for an own drawing, `Loading.Text` and `Loading.Lead` (#5999): Chat draws `Loading`
+// itself, so its parts come along as members of it; the lists inside @k2b/ui draw their rows without them. Measured
+// 08.12.2026 (Bun 1.4.4) on the test VM on main c80201f46e, the page 1,691,984 and the panel 1,688,029 bytes; with
+// the change 1,692,619 and 1,688,664 (+635 each). The budget takes that share.
+// A retried page's first row comes into view only while it still shows in the frame after the page came, so a scroll in
+// that moment stands (#6026): measured 08.12.2026 (Bun 1.4.4) on the test VM on main 5ebdd39c7d, the page 1,693,003
+// and the panel 1,689,048 bytes; with the change 1,693,353 and 1,689,398 (+350 each). The budget takes that share.
+// A record's head can stand in one line while a column under it scrolls (RecordHead condense; the motion loads as a
+// chunk of its own once a head condenses): measured 08.12.2026 (Bun 1.4.4) on the test VM on main 82dcd35ed7, the page
+// 1,694,269 and the panel 1,690,314 bytes; with the change 1,695,006 and 1,691,051 (+737 each). The budget takes that share.
+// The main deed's twin leaves a record's head on the phone where the workspace's floating button stands for it, and one
+// that held the focus hands it to its head's "…" (bar-fold.ts): measured 08.12.2026 (Bun 1.4.4) on the test VM on main
+// 9066f51cb9, the page 1,695,006 and the panel 1,691,051 bytes; with the change 1,695,814 and 1,691,859 (+808 each). The
+// budget takes that share.
+// A record's head draws the record's way under its facts (`RecordHead steps`, so `Steps`, its measure and its words
+// come with every head): measured 08.12.2026 (Bun 1.4.4) on the test VM on main ae2d46cf74, the page 1,695,814 and the
+// panel 1,691,859 bytes; with the change 1,699,530 and 1,695,575 (+3,716 each). The budget takes that share.
+// A pane with its own head carries that head's deeds at the way back's end on the phone (`Pane backActions`): measured
+// 08.12.2026 (Bun 1.4.4) on the test VM on main d1bf5eff02, the page 1,699,400 and the panel 1,695,445 bytes; with the
+// change 1,699,609 and 1,695,654 (+209 each). The budget takes that share.
+const V2_STATIC_BUDGET =
+  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737 + 808 + 3_716 + 209;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

@@ -2,12 +2,8 @@ import { For } from "solid-js";
 import { Notice } from "../src/v2";
 
 const cases = (["note", "ai", "bad", "warn"] as const).flatMap((tone) =>
-  [false, true].flatMap((inset) =>
-    ([false, true, "primary"] as const).flatMap((deeds) =>
-      [false, true].flatMap((bare) =>
-        [false, true].flatMap((wrap) => [false, true].map((titled) => ({ tone, inset, deeds, bare, wrap, titled }))),
-      ),
-    ),
+  ([false, true, "primary"] as const).flatMap((deeds) =>
+    [false, true].flatMap((bare) => [false, true].flatMap((wrap) => [false, true].map((titled) => ({ tone, deeds, bare, wrap, titled })))),
   ),
 );
 
@@ -16,12 +12,11 @@ export function Demo() {
     <For each={cases}>
       {(item) => (
         <section
-          data-case={`${item.tone}-${item.inset}-${item.deeds}-${item.bare}-${item.wrap}-${item.titled}`}
+          data-case={`${item.tone}-${item.deeds}-${item.bare}-${item.wrap}-${item.titled}`}
           style={item.wrap ? { "max-width": "400px" } : undefined}
         >
           <Notice
             tone={item.tone}
-            inset={item.inset}
             icon={item.bare ? false : undefined}
             title={
               item.titled

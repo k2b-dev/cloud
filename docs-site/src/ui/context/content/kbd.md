@@ -1,6 +1,6 @@
 # Kbd
 
-`Kbd` shows a shortcut as accessible key caps.
+`Kbd` shows a shortcut as one quiet, flat chip: a hairline drawn inside, no ground, no raised edge, its keys a small gap apart in the subtle ink. Its words are 12 px beside text of 14 px and more and 7/8 of smaller text, on the text's baseline, and the chip never makes a line taller. Assistive technology hears the keys by name.
 
 ## Use Kbd
 

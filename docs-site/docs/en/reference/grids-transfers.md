@@ -11,8 +11,7 @@ updated: 2026-12-05
 # Grids v2 transfers
 
 Use `/api/grids/v2/transfers` to export a Grids v2 base or import a SQLite
-snapshot as a new base. These routes require authentication and the
-`grids.v2_preview` switch. With the switch off, every route returns 404.
+snapshot as a new base. These routes require authentication.
 
 An export requires current Read access to its source. Only its requesting
 principal can read its status or download it. Source access is checked again

@@ -223,7 +223,7 @@ export async function werkstattEngine(
 
 /** The props of the table page for an address, as `frontend/v2/table/page.tsx` renders them. */
 export async function tableProps(engine: GridsBase, path: string, search: string) {
-  const name = path.split("/")[5] ?? "";
+  const name = path.split("/")[4] ?? "";
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
@@ -234,7 +234,7 @@ export async function tableProps(engine: GridsBase, path: string, search: string
 
 /** The props of the record page, as `frontend/v2/record/page.tsx` renders them; `neu` is a new record. */
 export async function recordProps(engine: GridsBase, path: string) {
-  const [, , , , , name = "", record = ""] = path.split("/");
+  const [, , , , name = "", record = ""] = path.split("/");
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
@@ -255,7 +255,7 @@ export async function recordProps(engine: GridsBase, path: string) {
 
 /** The props of the tab "Regeln" of a table's configuration, as `frontend/v2/config/page.tsx` renders them. */
 export async function rulesProps(engine: GridsBase, path: string) {
-  const name = path.split("/")[5] ?? "";
+  const name = path.split("/")[4] ?? "";
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const [count] = await engine.store.query(`SELECT count(*) AS n FROM "${name}"`);
@@ -414,7 +414,7 @@ export async function serveWerkstatt(
     const path = url.pathname.slice("/__grids-view".length);
     const props = path.includes("/konfiguration/regeln")
       ? await rulesProps(engine, path)
-      : path.split("/").length > 6
+      : path.split("/").length > 5
         ? await recordProps(engine, path)
         : await tableProps(engine, path, url.search);
     onView?.(path);

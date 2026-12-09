@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import * as cloudRuntime from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
+import { migrateCloudAi } from "@k2b/cloud/ai";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
@@ -16,6 +17,7 @@ import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateEvents } from "../migrate/core/events";
+import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
 import { readCodeAdminVersionSource } from "./admin";
 import { clearCodeAttentionCache, readCodeAttention } from "./attention";
@@ -125,6 +127,9 @@ databaseSuite()("Core Code data and Query authorization", () => {
     await migrateCode();
     // The public run list also reads event admission receipts from the scheduling schema.
     await migrateScheduling();
+    // The Code read reports today's AI cost (`code.ai`): the installation time zone and the inference ledger.
+    await migrateSettings();
+    await migrateCloudAi();
     settingsSpy = spyOn(codeSettings, "get").mockImplementation(async (key) => {
       const definition = Object.entries(CODE_SETTINGS).find(([name]) => name === key)?.[1];
       if (!definition) throw new Error(`Unexpected setting ${key}`);

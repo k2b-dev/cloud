@@ -1,0 +1,6 @@
+### An offline Mail draft test lost its input to the page it meant to reload
+
+- **What happened:** In a merge queue run, the Mail draft test "offline input survives cleanup/reload" waited 10 s for the recovery draft after the reload and failed. None of the queued pull requests touched Mail.
+- **Root cause:** The test turned the network back on and then reloaded the page. Back online, the old page reconnected at once from its `online` handler and delivered its offline input to the fixture's room. The page that loaded next then found no input on the device to recover. On an idle machine the reload almost always came first. With a 2 s pause between the two steps, the test failed every time. The real room refuses a closed generation, so in Mail that early reconnect leads to a recovery copy. Only the test depended on which page made the copy.
+- **Error class:** A test that ends a network outage while the page it is about to reload still lives, and then expects the next page to find work the old page left.
+- **Guard:** `packages/mail/src/frontend/_components/mail-draft-document.browser.test.ts`: the old page leaves for `about:blank` while still offline, then the network comes back, then the page loads again. With a 2 s pause after the network came back, the test passes 3 of 3 runs.

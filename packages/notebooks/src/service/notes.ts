@@ -1,7 +1,7 @@
 import { lazySync, sql } from "@k2b/cloud";
 import type { MutationResult, PaginationParams, PermissionLevel } from "@k2b/cloud/contracts";
 import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS } from "@k2b/cloud/server";
-import { logger, get as settingsGet, toPgTextArray, toPgUuidArray, trace } from "@k2b/cloud/services";
+import { escapeLikePattern, logger, get as settingsGet, toPgTextArray, toPgUuidArray, trace } from "@k2b/cloud/services";
 import {
   planTableAction,
   prepareTableActionFocus,
@@ -627,10 +627,9 @@ type NoteListParams = {
 
 const listCondition = (params: NoteListParams) => {
   const query = params.query?.trim();
-  const pattern = `%${query}%`;
   const textCondition = query
     ? // Part of a title matches anywhere in it; the search index finds whole words and word starts in the text.
-      sql`(n.title ILIKE ${pattern} OR n.search_document @@ ${buildTextQuery(query)})`
+      sql`(n.title ILIKE ${`%${escapeLikePattern(query)}%`} OR n.search_document @@ ${buildTextQuery(query)})`
     : sql`true`;
   const parentCondition =
     params.parentId === undefined
@@ -649,7 +648,7 @@ export const listPageQuery = (params: NoteListParams) => {
     WITH page AS MATERIALIZED (
       SELECT n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
         n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, ${noteLook()},
-        ${query ? sql`CASE WHEN n.title ILIKE ${`%${query}%`} THEN 0 ELSE 1 END` : sql`0`} AS title_rank
+        ${query ? sql`CASE WHEN n.title ILIKE ${`%${escapeLikePattern(query)}%`} THEN 0 ELSE 1 END` : sql`0`} AS title_rank
       FROM notebooks.notes n WHERE ${listCondition(params)}
       ORDER BY title_rank, n.position ASC, n.updated_at DESC, n.id DESC
       ${params.pagination ? sql`LIMIT ${params.pagination.limit} OFFSET ${params.pagination.offset}` : sql``}
@@ -807,17 +806,16 @@ export const findByTitle = async (params: {
   limit: number;
 }): Promise<{ notes: Array<{ shortId: string; title: string }>; hasMore: boolean }> => {
   const query = params.query.trim();
-  const escaped = query.replace(/[\\%_]/g, (char) => `\\${char}`);
   const rows = await sql<{ short_id: string; title: string }[]>`
     SELECT n.short_id, n.title
     FROM notebooks.notes n
     WHERE n.notebook_id = ${params.notebookId}::uuid
-      AND (${query === ""} OR n.title ILIKE ${`%${escaped}%`})
+      AND (${query === ""} OR n.title ILIKE ${`%${escapeLikePattern(query)}%`})
     ORDER BY
       ${
         query === ""
           ? sql`n.updated_at DESC`
-          : sql`CASE WHEN lower(n.title) = lower(${query}) THEN 0 WHEN n.title ILIKE ${`${escaped}%`} THEN 1 ELSE 2 END,
+          : sql`CASE WHEN lower(n.title) = lower(${query}) THEN 0 WHEN n.title ILIKE ${`${escapeLikePattern(query)}%`} THEN 1 ELSE 2 END,
                 length(n.title), lower(n.title)`
       },
       n.short_id

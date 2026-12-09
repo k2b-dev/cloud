@@ -299,7 +299,10 @@ type MenuRootProps = MenuProps & {
   side?: "left" | "right";
   /** The grouping of a list's order (`ListOrder`): on the phone it waits in the filter line's "Ansicht" (v2.css). */
   grouping?: boolean;
-  /** The floating main action of the phone (`Workspace primary` with `items`): its button, its entries its menu. */
+  /**
+   * The floating main action of the phone (`Workspace primary` with `items`): its button, its entries its menu. Its
+   * chevron says that it opens entries, as on its twin in the head.
+   */
   fab?: boolean;
   /**
    * A hint under the pointer for a button with words, as `Button title`: an action in a head whose words give way to its
@@ -952,7 +955,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
           icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
           label={words()}
           iconOnly={iconOnly()}
-          chevron={!iconOnly() && !props.fab}
+          chevron={!iconOnly()}
           switches={props.switches}
           prefix={props.name}
           reserve={reserve()}

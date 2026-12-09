@@ -185,7 +185,7 @@ const TableParam = z.object({ id: z.string().uuid(), table: z.string().regex(/^[
 const errors = {
   400: jsonResponse(ErrorResponseSchema, "Invalid input, or a field the engine cannot build"),
   403: jsonResponse(ErrorResponseSchema, "Needs Manage"),
-  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+  404: jsonResponse(ErrorResponseSchema, "Not found"),
   409: jsonResponse(
     ErrorResponseSchema,
     "The schema changed meanwhile, stored records or preservation holds refuse the change, or BASE_BACKUP_CAPACITY means kept copies fill the backup budget; a Cloud administrator can review copies and holds",

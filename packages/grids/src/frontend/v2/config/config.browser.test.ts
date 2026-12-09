@@ -23,8 +23,8 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-const RECHNUNGEN = "/app/grids/v2/werkstatt/rechnungen/konfiguration";
-const KUNDEN = "/app/grids/v2/werkstatt/kunden/konfiguration";
+const RECHNUNGEN = "/app/grids/werkstatt/rechnungen/konfiguration";
+const KUNDEN = "/app/grids/werkstatt/kunden/konfiguration";
 /** A choice's tint as the chip gets it: the palette colour in light, its light step in dark (`bases/identity.ts`). */
 const BLUE = "light-dark(#2563eb, #60a5fa)";
 const EMERALD = "light-dark(#047857, #34d399)";
@@ -105,7 +105,7 @@ describe("Konfiguration › Felder", () => {
   }, 60_000);
 
   test("a computed money factor keeps its currency in the example", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2/werkstatt/angebote/konfiguration?field=posten");
+    const { context, tab, errors } = await openV2(wide, "/app/grids/werkstatt/angebote/konfiguration?field=posten");
     try {
       const editor = tab.getByRole("complementary", { name: "Posten" });
       await editor.waitFor();
@@ -376,7 +376,7 @@ describe("Konfiguration › Felder", () => {
       await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
       await tab.getByText("Auf dem Telefon arbeitest du mit den Datensätzen.", { exact: false }).waitFor();
       // the way back to the records, as the mockup's "Zur Tabelle"
-      expect(await tab.getByRole("link", { name: "Zur Tabelle" }).getAttribute("href")).toMatch(/^\/app\/grids\/v2\/[^/]+\/[^/]+$/);
+      expect(await tab.getByRole("link", { name: "Zur Tabelle" }).getAttribute("href")).toMatch(/^\/app\/grids\/[^/]+\/[^/]+$/);
       await tab.getByRole("list", { name: "Felder" }).waitFor({ state: "hidden" });
       await shoot(tab, "config-phone-light-390");
       // a tab still being built says the same sentence and nothing else

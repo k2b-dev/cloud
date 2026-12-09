@@ -19,7 +19,7 @@ import {
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
-const PATH = "/app/grids/v2/werkstatt/rechnungen/konfiguration/regeln";
+const PATH = "/app/grids/werkstatt/rechnungen/konfiguration/regeln";
 
 async function fixture(tab: Page, readOnly = false) {
   const { engine } = await werkstattEngine();

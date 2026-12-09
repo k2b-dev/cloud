@@ -114,9 +114,9 @@ suite("Spaces wormholes", () => {
       expect(several.length).toBe(one.length);
       const destinations = await read();
       if (!destinations.ok) throw new Error(destinations.error);
-      const reachable = (await spaces.list({ subject: actorFor(fixture).subject, requiredLevel: "admin" })).filter(
-        (space) => space.id !== fixture.sourceSpaceId,
-      );
+      const reachable = (
+        await spaces.listPage({ subject: actorFor(fixture).subject, requiredLevel: "admin", pagination: { page: 1, perPage: 50 } })
+      ).items.filter((space) => space.id !== fixture.sourceSpaceId);
       expect(destinations.data).toEqual(
         await Promise.all(
           reachable.map(async (space) => ({
@@ -132,6 +132,23 @@ suite("Spaces wormholes", () => {
       expect(
         destinations.data.find((destination) => destination.spaceId === fixture.targetSpaceId)?.columns.map((column) => column.name),
       ).toEqual(["First", "Done", "Last"]);
+
+      // #5130: one read is a page, whatever the actor administers: the first `limit` by name, a search, or one Space
+      // named by its ID; each in the same statements.
+      const page = (params: { query?: string; spaceShortIds?: string[]; limit?: number }) =>
+        listDestinations({ sourceSpaceId: fixture.sourceSpaceId, actor: actorFor(fixture), ...params });
+      const names = async (params: Parameters<typeof page>[0]) => {
+        const result = await page(params);
+        if (!result.ok) throw new Error(result.error);
+        return result.data.map((destination) => destination.spaceName);
+      };
+      expect(await names({ limit: 2 })).toEqual(reachable.slice(0, 2).map((space) => space.name));
+      expect(await names({ query: "Destination 1" })).toEqual(["Destination 1"]);
+      const [named] = await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.spaces WHERE id = ${extraIds[2]!}::uuid`;
+      expect(await names({ spaceShortIds: [named!.short_id] })).toEqual(["Destination 2"]);
+      expect(await names({ query: "Destination 3" })).toEqual([]);
+      expect((await meter.during(() => page({ limit: 2 }))).length).toBe(one.length);
+      expect((await meter.during(() => page({ query: "Destination" }))).length).toBe(one.length);
     } finally {
       await meter.close();
       await sql`DELETE FROM spaces.spaces WHERE id = ANY(${toPgUuidArray(extraIds)}::uuid[])`;

@@ -11,9 +11,8 @@ updated: 2026-12-05
 # Grids v2 SQL console
 
 Use `/api/grids/v2/bases/:id/sql` to read a Grids v2 base with one SQLite
-`SELECT`, `WITH` or `VALUES` statement. These routes require authentication,
-Read access to the base and the `grids.v2_preview` switch. Without access, or
-with the switch off, every route returns 404.
+`SELECT`, `WITH` or `VALUES` statement. These routes require authentication
+and Read access to the base. Without access, every route returns 404.
 
 ## Run a query
 

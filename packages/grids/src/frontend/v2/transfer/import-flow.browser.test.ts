@@ -27,7 +27,7 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-const HOME = `/app/grids/v2/${WERKSTATT_BASE.id}`;
+const HOME = `/app/grids/${WERKSTATT_BASE.id}`;
 const ID = "5b7f3c1e-8d2a-4f6b-9c0d-1e2f3a4b5c6d";
 const FILE = "werkstatt-2026-11-30.sqlite";
 // two whole parts and a half one
@@ -238,7 +238,7 @@ const fromCard = (tab: Page) => () => tab.getByRole("button", { name: "Aus einer
 
 describe("Grids v2 › a new base from a file", () => {
   test("the first start's last card and the foot of “Neue Base” open the file picker; the phone keeps the card only", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const cards = tab.getByRole("list", { name: "Wege zum Start" }).getByRole("listitem");
       expect(await cards.last().innerText()).toContain("Aus einer Datei");
@@ -267,7 +267,7 @@ describe("Grids v2 › a new base from a file", () => {
     try {
       await small.tab.getByRole("dialog", { name: "Neue Base" }).waitFor();
       await small.tab.getByRole("button", { name: "Aus einer Datei" }).waitFor({ state: "hidden" });
-      await small.tab.goto(`${origin}/app/grids/v2`);
+      await small.tab.goto(`${origin}/app/grids`);
       const cards = small.tab.getByRole("list", { name: "Wege zum Start" }).getByRole("listitem");
       expect(await cards.last().innerText()).toContain("Exportierte Base");
       expect(small.errors).toEqual([]);
@@ -278,7 +278,7 @@ describe("Grids v2 › a new base from a file", () => {
 
   test("sends the file in parts, follows the checks and opens the base under the name typed meanwhile", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(view, "/app/grids");
       try {
         // the last part waits until the test lets it go, so the dialog shows the upload under way
         let release: () => void = () => {};
@@ -348,7 +348,7 @@ describe("Grids v2 › a new base from a file", () => {
         // read in this page, before the base's page replaces it
         const sent = await partsSent(tab);
         await box.getByRole("button", { name: "Base öffnen" }).click();
-        await tab.waitForURL(`${origin}/app/grids/v2/${EMPTY_BASE.id}`);
+        await tab.waitForURL(`${origin}/app/grids/${EMPTY_BASE.id}`);
         const start = calls.find((call) => call.method === "POST" && call.path === "");
         expect(start?.body).toEqual({
           kind: "import",
@@ -380,7 +380,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 90_000);
 
   test("an unchanged name opens the base without renaming it", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       await transfers(tab, { steps: [READY] });
       let patched = 0;
@@ -391,7 +391,7 @@ describe("Grids v2 › a new base from a file", () => {
       await pick(tab, fromCard(tab));
       const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
       await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).click();
-      await tab.waitForURL(`${origin}/app/grids/v2/${EMPTY_BASE.id}`);
+      await tab.waitForURL(`${origin}/app/grids/${EMPTY_BASE.id}`);
       expect(patched).toBe(0);
       expect(errors).toEqual([]);
     } finally {
@@ -400,7 +400,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("closing while the file goes up stops the import and takes it out of the address", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const calls = await transfers(tab, {
         hook: async (call) => call.method === "PUT" && call.path.endsWith("/chunks/1"),
@@ -419,7 +419,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("a dropped connection pauses the upload; “Erneut versuchen” goes on from the part the server has", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       let dropped = false;
       const calls = await transfers(tab, {
@@ -450,7 +450,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("a server that does not count the parts it got stops the upload instead of sending on and on", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const calls = await transfers(tab, {
         hook: async (call, route) => {
@@ -477,7 +477,7 @@ describe("Grids v2 › a new base from a file", () => {
       [429, "Es laufen schon zwei deiner Übertragungen. Versuche es, wenn eine fertig ist.", true],
       [500, "Der Import ließ sich nicht abschließen.", true],
     ] as const) {
-      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(wide, "/app/grids");
       try {
         let refused = false;
         const calls = await transfers(tab, {
@@ -535,7 +535,7 @@ describe("Grids v2 › a new base from a file", () => {
       ["future_code", "Der Import ließ sich nicht abschließen.", true],
       ["constructor", "Der Import ließ sich nicht abschließen.", true],
     ] as const) {
-      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(wide, "/app/grids");
       try {
         const failed: Partial<Transfer> = {
           status: "failed",
@@ -594,7 +594,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 200_000);
 
   test("after a reload the upload waits for its file: another or a changed one is refused, the same one goes on where it stopped", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       // the second part never arrives: the reload stops the upload after the first
       let dropped = false;
@@ -646,8 +646,8 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("after a reload during the checks the dialog follows them on, on the first start and on a base's home", async () => {
-    for (const address of [`/app/grids/v2?import=${ID}`, `${HOME}?import=${ID}`]) {
-      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    for (const address of [`/app/grids?import=${ID}`, `${HOME}?import=${ID}`]) {
+      const { context, tab, errors } = await openV2(wide, "/app/grids");
       try {
         await transfers(tab, { start: transferOf({ ...CHECKED, bytes: SIZE, nextPart: 3 }), steps: [CHECKED, READY] });
         await tab.goto(`${origin}${address}`);
@@ -667,7 +667,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("closing while the start waits for its answer stops the transfer the server accepted", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       let release: () => void = () => {};
       const held = new Promise<void>((resolve) => {
@@ -697,7 +697,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("a retry runs once at a time, and closing while it waits stops the job it started again", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       let release: () => void = () => {};
       const held = new Promise<void>((resolve) => {
@@ -731,7 +731,7 @@ describe("Grids v2 › a new base from a file", () => {
 
   test("a cancel the server refuses reads the import: one that ended closes, one that runs keeps the dialog and is followed", async () => {
     for (const ended of [true, false]) {
-      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(wide, "/app/grids");
       try {
         let refused = false;
         const calls = await transfers(tab, {
@@ -784,7 +784,7 @@ describe("Grids v2 › a new base from a file", () => {
       ["PUT", 403, "Du darfst diesen Import nicht ausführen."],
       ["GET", 404, "Grids hat die hochgeladene Datei nicht mehr."],
     ] as const) {
-      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      const { context, tab, errors } = await openV2(wide, "/app/grids");
       try {
         await transfers(tab, {
           steps: [RUNNING, CHECKED],
@@ -808,7 +808,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 60_000);
 
   test("a retry the server took without its answer arriving: closing reads the job and stops it", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const answer = gate();
       const calls = await transfers(tab, {
@@ -839,7 +839,7 @@ describe("Grids v2 › a new base from a file", () => {
 
   test("a retry that answers with the upload again goes on with the file, or waits for it", async () => {
     const bytes = fileBytes(SIZE);
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       // a stopped upload, opened from its address: the server takes it up again where its parts end
       const stopped = transferOf({ status: "cancelled", bytes: TRANSFER_CHUNK_BYTES, nextPart: 1 });
@@ -856,7 +856,7 @@ describe("Grids v2 › a new base from a file", () => {
           return !retried && call.method === "GET" ? stopped : false;
         },
       });
-      await tab.goto(`${origin}/app/grids/v2?import=${ID}&file=${printOf(bytes)}`);
+      await tab.goto(`${origin}/app/grids?import=${ID}&file=${printOf(bytes)}`);
       const failed = tab.getByRole("dialog", { name: "Import abgebrochen" });
       await failed.getByRole("button", { name: "Erneut versuchen" }).click();
       const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
@@ -872,7 +872,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("closing while the chosen file is still read for the upload that waits drops the file", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       let dropped = false;
       const calls = await transfers(tab, {
@@ -908,7 +908,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("leaving the page while a chosen file is still read starts nothing", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const calls = await transfers(tab);
       const reading = await holdFingerprint(tab);
@@ -926,7 +926,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("a retry in doubt holds back another file until a read settles it, and closing then stops the job it started", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       let retried = false;
       let readDropped = false;
@@ -963,7 +963,7 @@ describe("Grids v2 › a new base from a file", () => {
   }, 30_000);
 
   test("leaving the page while closing waits for the server writes nothing and reads no more", async () => {
-    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
       const reading = gate();
       let refused = false;

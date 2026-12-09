@@ -187,18 +187,18 @@ function SecretNotices(props: {
   return (
     <Switch>
       <Match when={notice() === "replaced"}>
-        <Notice tone="neutral" icon="circle-check" inset title={t().secretReplacedTitle}>
+        <Notice tone="neutral" icon="circle-check" title={t().secretReplacedTitle}>
           {t().secretReplacedDetail}
         </Notice>
       </Match>
       <Match when={notice() === "saved"}>
-        <Notice tone="neutral" icon="circle-check" inset title={t().secretSavedTitle}>
+        <Notice tone="neutral" icon="circle-check" title={t().secretSavedTitle}>
           {t().secretSavedDetail}
         </Notice>
       </Match>
       <Match when={notice() === "submitted" && props.state.waiting}>
         {(waiting) => (
-          <Notice tone="neutral" icon="circle-check" inset title={t().secretSubmittedTitle({ version: waiting().number })}>
+          <Notice tone="neutral" icon="circle-check" title={t().secretSubmittedTitle({ version: waiting().number })}>
             {waiting().status === "pending"
               ? t().secretSubmittedWaiting({ running: props.state.active?.number ?? null })
               : t().secretSubmittedReady}
@@ -206,13 +206,11 @@ function SecretNotices(props: {
         )}
       </Match>
       <Match when={notice() === "submit-failed"}>
-        <Notice tone="bad" inset>
-          {t().secretSubmitFailed}
-        </Notice>
+        <Notice tone="bad">{t().secretSubmitFailed}</Notice>
       </Match>
       <Match when={notice() === "refused" && props.secret}>
         {(secret) => (
-          <Notice tone="bad" inset primary={{ label: t().secretEnterAgain, onClick: () => props.enterAgain(secret()) }}>
+          <Notice tone="bad" primary={{ label: t().secretEnterAgain, onClick: () => props.enterAgain(secret()) }}>
             {t().secretRefused({ name: secret().name })}
           </Notice>
         )}
@@ -220,7 +218,6 @@ function SecretNotices(props: {
       <Match when={notice() === "unknown"}>
         <Notice
           tone="warn"
-          inset
           title={t().secretUnknown}
           primary={{
             label: t().checkStatus,
@@ -235,7 +232,6 @@ function SecretNotices(props: {
           <Notice
             tone="warn"
             icon="user-shield"
-            inset
             title={t().secretUnsubmittedTitle}
             primary={{
               label: t().secretSubmitVersion({ version: (props.state.secrets?.latest?.number ?? 0) + 1 }),

@@ -53,6 +53,15 @@ export type CalendarTray = NonNullable<z.infer<typeof CalendarTraySchema>>;
  */
 const CalendarOverdueSchema = z.object({ total: z.number().int().nonnegative(), firstTitle: z.string().nullable() }).nullable();
 export type CalendarOverdue = NonNullable<z.infer<typeof CalendarOverdueSchema>>;
+/**
+ * Set when the first HTML of the day, week, or month carries only the entries of the days it shows (#4487), and of a
+ * crowded day in the month only those its cell can draw, with the rest counted per `YYYY-MM-DD` day. The
+ * browser loads the whole window once it took over.
+ */
+const CalendarFirstPictureSchema = z.object({
+  omittedByDay: z.record(z.string(), z.number().int().positive()).optional(),
+});
+export type CalendarFirstPicture = z.infer<typeof CalendarFirstPictureSchema>;
 
 const KanbanBucketInitialSchema = z.object({
   key: z.string(),
@@ -152,6 +161,7 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     calendarFilter: CalendarFilterSchema,
     calendarRange: CalendarRangeSchema,
     calendarItems: z.array(CalendarItemSchema),
+    calendarFirstPicture: CalendarFirstPictureSchema.optional(),
     calendarTray: CalendarTraySchema,
     /** Left out by fixtures and older snapshots, as null. */
     calendarOverdue: CalendarOverdueSchema.optional(),

@@ -38,6 +38,28 @@ application rebuilds it from FreeIPA. Pages under `/admin/ipa-hosts` redirect to
 dashboard widgets and dashboard shortcuts of `ipa-hosts` move to `freeipa`.
 The FreeIPA connection settings stay where they are.
 
+## The new Grids replaces the old Grids
+
+Grids at `/app/grids` is the new Grids for everyone, and the
+`grids.v2_preview` setting is removed. The old Grids is switched off without
+a data migration: old bases, forms, documents, published apps and workflows
+are not carried over, so export them before upgrading. Old addresses show one
+"no longer available" page, the old API answers 404 with the code
+`grids_v1_removed`, and `cld grids` keeps only `v2 records`. Code made with
+the Grids preview must be linked to its base again. See
+[the operator note](/en/docs/operations/grids-cutover).
+
+## Code downloads come from the checker, not the route's name
+
+The UI v2 Code page lists a route as a download only when the checker proved
+that it answers with `c.file(…)`, and otherwise only with an error status
+(`download: true` in the version's route manifest). It no longer guesses from a file name in the path,
+so a JSON route such as `/data.json` stays a data route. Versions checked
+before this release carry no such fact: their file routes show under **Forms
+and API** without a download button until the Code's next version is checked.
+The route itself keeps working. Nothing needs migrating. See
+[Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
+
 ## Storage connection tests require bucket listing
 
 Operator note: the connection test now also requires `s3:ListBucket`; before
@@ -2424,7 +2446,7 @@ later, such as an import, could be skipped. The feed now resumes after the
 writing transaction and returns a change only once every earlier write has
 ended. Cursors saved before the upgrade answer `409` once: perform a full
 Record scan and continue with the new cursor, as for an expired cursor. See
-[Grids](/en/apps/grids#automate-grids-from-the-terminal).
+[Grids](/en/apps/grids).
 
 ## Contacts writes live updates through the platform outbox
 
@@ -2606,7 +2628,7 @@ verbs. The old names are removed without aliases; scripts must switch to the
 new names. Arguments, flags, and `--json` output are unchanged, and every base,
 table, or record argument now also accepts an address such as
 `<base>:<table>/<record id>`. See
-[Grids](/en/apps/grids#automate-grids-from-the-terminal).
+[Grids](/en/apps/grids).
 
 | Old command | New command |
 | --- | --- |

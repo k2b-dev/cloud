@@ -700,10 +700,10 @@
       "version": "0.0.0",
       "dependencies": {
         "@k2b/cloud": "workspace:*",
+        "@k2b/editor": "workspace:*",
         "@k2b/ssr": "workspace:*",
         "@k2b/stdlib": "workspace:*",
         "@k2b/ui": "workspace:*",
-        "dayjs": "catalog:",
         "hono": "catalog:",
         "hono-openapi": "catalog:",
         "ical-generator": "11.1.3",

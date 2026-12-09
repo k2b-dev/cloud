@@ -2,7 +2,7 @@ import { spyOn } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { Hono } from "hono";
+import { type Env, Hono, type MiddlewareHandler } from "hono";
 import { createComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { AppAppearance, User } from "../../packages/cloud/src/contracts";
@@ -78,35 +78,40 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
     return null;
   };
   type Environment = { Variables: { runtime: RuntimeContext; user: User } };
-  const routes = new Hono<Environment>()
-    .use(async (c, next) => {
-      c.set("runtime", { apps });
-      c.set("user", person);
-      await next();
-    })
-    .get(
-      "*",
-      ...defined.ssr<Environment>(
-        (c) => () =>
-          createComponent(Layout, {
-            c,
-            fullWidth: true,
-            ui: "v2",
-            get title() {
-              return titles.get(c.req.url) ?? app.name;
-            },
-            get headTitle() {
-              return heads.get(c.req.url);
-            },
-            get children() {
-              return [
-                menus.has(c.req.url) && createComponent(markPageMenu, {}),
-                createComponent(Dynamic, { component: "div", id: "root", class: "flex min-h-0 flex-1 flex-col" }),
-              ];
-            },
-          }),
-      ),
-    );
+  const shellContext: MiddlewareHandler<Environment> = async (c, next) => {
+    c.set("runtime", { apps });
+    c.set("user", person);
+    await next();
+  };
+  // the shell stays as the server drew it: its islands and their module links do not load in these pictures
+  const picture = (html: string) =>
+    html
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")
+      .replace(/<link\b[^>]*rel="modulepreload"[^>]*>/g, "")
+      .replaceAll('src="/branding/logo"', `src="${logo}"`);
+  const routes = new Hono<Environment>().use(shellContext).get(
+    "*",
+    ...defined.ssr<Environment>(
+      (c) => () =>
+        createComponent(Layout, {
+          c,
+          fullWidth: true,
+          ui: "v2",
+          get title() {
+            return titles.get(c.req.url) ?? app.name;
+          },
+          get headTitle() {
+            return heads.get(c.req.url);
+          },
+          get children() {
+            return [
+              menus.has(c.req.url) && createComponent(markPageMenu, {}),
+              createComponent(Dynamic, { component: "div", id: "root", class: "flex min-h-0 flex-1 flex-col" }),
+            ];
+          },
+        }),
+    ),
+  );
   return {
     /**
      * The shell's page for an address, with `#root` where the screen goes, without the shell's scripts. `marks.pageMenu`:
@@ -122,11 +127,19 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
       else menus.delete(url);
       const response = await routes.request(url, { headers: { "accept-language": "de" } });
       if (response.status !== 200) throw new Error(`The shell answered ${response.status} for ${address}.`);
-      // the shell stays as the server drew it: its islands and their module links do not load in these pictures
-      return (await response.text())
-        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")
-        .replace(/<link\b[^>]*rel="modulepreload"[^>]*>/g, "")
-        .replaceAll('src="/branding/logo"', `src="${logo}"`);
+      return picture(await response.text());
+    },
+    /**
+     * What the app's own `routes` answer for an address, with the same apps and person in the shell, made a picture
+     * like `page`: for pages the server draws whole, such as an app's error pages.
+     */
+    async respond<E extends Env>(routes: Hono<E>, address: string) {
+      const url = new URL(address, `http://${app.id}.test`).href;
+      const response = await new Hono<Environment>()
+        .use(shellContext)
+        .route("/", routes)
+        .request(url, { headers: { "accept-language": "de" } });
+      return { status: response.status, html: picture(await response.text()) };
     },
     restore() {
       for (const spy of spies) spy.mockRestore();
