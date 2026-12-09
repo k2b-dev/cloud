@@ -4360,7 +4360,11 @@
   padding: 0;
   border: 0;
 }
-.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+/* A windowed table that fills its pane alone scrolls itself, so its column head stays: beside it stand only the
+   pane's head, status and foot slots, its own phone form, a bar that floats over it or hidden words. Beside other
+   content, such as an admin page's sections, it flows with the pane as they do; its own box would get only the
+   height they leave (#6124). behavior/virtual.ts takes the same scroller (`windowedTableAlone`). */
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;

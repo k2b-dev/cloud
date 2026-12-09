@@ -4,6 +4,7 @@ import { batch, createComputed, createEffect, createMemo, createSignal, on, onCl
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
+import { windowedTableAlone } from "./table-alone";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
@@ -569,7 +570,7 @@ export const useVirtualRows = (options: {
         while (parent) {
           const scrolls = (element: Element) => /^(auto|scroll)$/.test(getComputedStyle(element).overflowY);
           const tableViewport =
-            parent.matches(".k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid])") &&
+            parent.matches(`.k2-scroll > .k2-table-scroll[data-grid], ${windowedTableAlone}`) &&
             parent.parentElement !== null &&
             scrolls(parent.parentElement);
           // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow.
