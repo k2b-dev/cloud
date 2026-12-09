@@ -218,6 +218,18 @@ test("switching the review's views keeps the head in place, writes ?tab= without
   expect(await tab("Änderungen").count()).toBe(0);
 });
 
+// A review's comments grow without end: they draw only those in view, and the older ones load when the end of the
+// comments comes near, without a button that grows the list (#5064).
+test("a review's older comments load at the end of its comments, without a button", async () => {
+  await goto(`${review}&state=long`);
+  await page.evaluate(() => {
+    const scrollers = [document.scrollingElement, ...document.querySelectorAll(".k2-scroll")];
+    for (const scroller of scrollers) if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
+  await main().getByText("Ein älterer Kommentar zur Zeile 5.").first().waitFor();
+  expect(await button("Ältere Kommentare laden").count()).toBe(0);
+});
+
 test("the + at a line comments on that line, and the focus returns to it", async () => {
   await goto(`${review}&tab=code`);
   await settled(page);

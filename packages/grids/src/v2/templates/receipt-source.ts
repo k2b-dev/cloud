@@ -162,18 +162,18 @@ function page(record: Record<string, unknown>, error = "", values?: FormData) {
 app.get("/", { title: ${JSON.stringify(t.title)} }, async c => {
   const offset = Number(c.req.query("offset") ?? "0");
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return c.json({ error: t.invalidPage }, 400);
-  const { data } = await owner.v2.records.list({ table: "belege", limit: 50, offset });
+  const { data } = await owner.records.list({ table: "belege", limit: 50, offset });
   return html\`<title>\${t.title}</title>\${style}<main class="page"><h1>\${t.title}</h1><p>\${t.intro}</p><section class="section receipt-list">
   \${!data.rows.length ? html\`<p>\${t.empty}</p>\` : data.rows.map(row => html\`<article class="receipt-row"><div><a href="/receipts/\${String(row.id)}">\${String(row.belegnummer ?? row.nr ?? row.id)}</a><p>\${String(row.lieferant ?? "")} · \${row.state === "final" ? t.final : t.draft}</p></div><span class="receipt-total">\${amount(row.brutto)}</span></article>\`)}
   <nav class="receipt-actions">\${offset > 0 ? html\`<a class="btn" href="/?offset=\${Math.max(0,offset-50)}">\${t.previous}</a>\` : ""}
   \${offset + data.rows.length < data.matching && offset + 50 <= 100000 ? html\`<a class="btn" href="/?offset=\${offset+50}">\${t.next}</a>\` : ""}</nav></section></main>\`;
 });
 app.get("/receipts/:record", { title: ${JSON.stringify(t.detail)} }, async c => {
-  const { data: { record } } = await owner.v2.record.read({ table: "belege", record: c.req.param("record") });
+  const { data: { record } } = await owner.record.read({ table: "belege", record: c.req.param("record") });
   return page(record);
 });
 app.post("/receipts/:record/export.csv", { title: ${JSON.stringify(t.exportTitle)} }, async c => {
-  const { data: { record } } = await owner.v2.record.read({ table: "belege", record: c.req.param("record") });
+  const { data: { record } } = await owner.record.read({ table: "belege", record: c.req.param("record") });
   const form = await c.req.formData();
   const rows = lines(record);
   if (!rows) return page(record, record.state !== "final" ? t.unavailable : t.invalidReceipt, form);

@@ -115,7 +115,7 @@ let sweptAfter = "00000000-0000-0000-0000-000000000000";
 const readPage = (after: string) =>
   sql<
     { id: string }[]
-  >`SELECT id::text AS id FROM grids.v2_bases WHERE deleted_at IS NULL AND id > ${after}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
+  >`SELECT id::text AS id FROM grids.bases WHERE deleted_at IS NULL AND id > ${after}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
 
 /**
  * The next page of every base, from where the sweep stopped; at the end it begins again. A page that cannot be read

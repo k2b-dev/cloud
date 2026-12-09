@@ -128,9 +128,9 @@ app.get("/", { title: ${JSON.stringify(resolved.t.mine)}, audience: "owner-data"
   const offset = page(c.req.query("offset"));
   const itemsOffset = page(c.req.query("items"));
   if (offset === null || itemsOffset === null) return c.json({ error: t.invalidPage }, 400);
-  const { data: loans } = await owner.v2.records.list({ table: "ausleihen", filters: [{ field: "person", in: ["account:" + c.user!.id] }], limit: 50, offset });
-  const { data: items } = await owner.v2.records.list({ table: "gegenstaende", limit: 50, offset: itemsOffset });
-  const { data: taken } = items.rows.length ? await owner.v2.records.list({ table: "ausleihen", filters: [{ field: "gegenstand", in: items.rows.map(row => Number(row.id)) }, { field: "zurueck_am", in: [null] }], limit: 50 }) : { data: { rows: [] } };
+  const { data: loans } = await owner.records.list({ table: "ausleihen", filters: [{ field: "person", in: ["account:" + c.user!.id] }], limit: 50, offset });
+  const { data: items } = await owner.records.list({ table: "gegenstaende", limit: 50, offset: itemsOffset });
+  const { data: taken } = items.rows.length ? await owner.records.list({ table: "ausleihen", filters: [{ field: "gegenstand", in: items.rows.map(row => Number(row.id)) }, { field: "zurueck_am", in: [null] }], limit: 50 }) : { data: { rows: [] } };
   const available = items.rows.filter(item => !taken.rows.some(loan => loan.gegenstand === item.id));
   const moreItems = itemsOffset + 50 < items.matching && itemsOffset + 50 <= 100000;
   const key = c.req.query("key") ?? crypto.randomUUID();
@@ -160,7 +160,7 @@ app.post("/borrow", { title: ${JSON.stringify(resolved.t.borrow)} }, async c => 
     back.set("error", "INVALID"); return c.redirect("/?" + back);
   }
   try {
-    await owner.v2.record.create({ table: "ausleihen", values: { gegenstand: Number(item), person: "account:" + c.user!.id, von: from, bis: until }, idempotencyKey: "inventory-loan:" + c.user!.id + ":" + key });
+    await owner.record.create({ table: "ausleihen", values: { gegenstand: Number(item), person: "account:" + c.user!.id, von: from, bis: until }, idempotencyKey: "inventory-loan:" + c.user!.id + ":" + key });
     return c.redirect("/?saved=1");
   } catch (error) {
     if (!(error instanceof CodeError)) throw error;
@@ -172,7 +172,7 @@ app.get("/returns", { title: ${JSON.stringify(resolved.t.desk)} }, async c => {
   if (!c.user?.groupIds.some(id => deskGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const offset = page(c.req.query("offset"));
   if (offset === null) return c.json({ error: t.invalidPage }, 400);
-  const { data } = await owner.v2.records.list({ table: "ausleihen", filters: [{ field: "zurueck_am", in: [null] }], limit: 50, offset });
+  const { data } = await owner.records.list({ table: "ausleihen", filters: [{ field: "zurueck_am", in: [null] }], limit: 50, offset });
   const error = errorText(c.req.query("error"));
   return html\`<style>@media(min-width:40rem){form.row>.field{flex:0 1 14rem}}</style><title>\${t.desk}</title><main class="page"><h1>\${t.desk}</h1><p>\${t.deskIntro}</p>
     \${error ? html\`<p class="notice" data-tone="bad" role="alert">\${error}</p>\` : c.req.query("saved") ? html\`<p class="notice" data-tone="ok">\${t.returnSaved}</p>\` : ""}
@@ -188,10 +188,10 @@ app.post("/returns/:record", { title: ${JSON.stringify(resolved.t.returnAction)}
   const back = new URLSearchParams({ returned, offset: String(page(String(form.get("offset") ?? "0")) ?? 0) });
   if (!validDate(returned) || !Number.isSafeInteger(revision) || revision < 0) { back.set("error", "INVALID"); return c.redirect("/returns?" + back); }
   try {
-    const { data: { record } } = await owner.v2.record.read({ table: "ausleihen", record: c.req.param("record") });
+    const { data: { record } } = await owner.record.read({ table: "ausleihen", record: c.req.param("record") });
     if (record.zurueck_am) return c.redirect("/returns?saved=1");
     if (returned < String(record.von)) { back.set("error", "INVALID"); return c.redirect("/returns?" + back); }
-    await owner.v2.record.update({ table: "ausleihen", record: c.req.param("record"), revision, values: { zurueck_am: returned }, idempotencyKey: "inventory-return:" + c.req.param("record") + ":" + revision });
+    await owner.record.update({ table: "ausleihen", record: c.req.param("record"), revision, values: { zurueck_am: returned }, idempotencyKey: "inventory-return:" + c.req.param("record") + ":" + revision });
     return c.redirect("/returns?saved=1");
   } catch (error) {
     if (!(error instanceof CodeError)) throw error;

@@ -298,7 +298,7 @@ describe("Tabelle", () => {
         () => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more, .k2-virtual-gap)").length === 2,
       );
       expect(calls).toEqual([
-        { method: "DELETE", path: `/api/grids/v2/bases/werkstatt/tables/rechnungen/records/${own.ids.get("re-mia")}`, body: null },
+        { method: "DELETE", path: `/api/grids/bases/werkstatt/tables/rechnungen/records/${own.ids.get("re-mia")}`, body: null },
       ]);
       expect(errors).toEqual([]);
     } finally {

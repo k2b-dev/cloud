@@ -111,12 +111,12 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
   const offset = page(c.req.query("offset")), projectOffset = page(c.req.query("projects")), dependencyOffset = page(c.req.query("dependencies"));
   const requested = c.req.query("project");
   if (offset === null || projectOffset === null || dependencyOffset === null || (requested !== undefined && !/^[1-9][0-9]{0,15}$/.test(requested))) return c.json({ error: t.invalid }, 400);
-  const { data: projects } = await owner.v2.records.list({ table: "projekte", sort: { field: "name", direction: "asc" }, limit: 50, offset: projectOffset });
+  const { data: projects } = await owner.records.list({ table: "projekte", sort: { field: "name", direction: "asc" }, limit: 50, offset: projectOffset });
   const project = requested ? projects.rows.find(row => String(row.id) === requested) : projects.rows[0];
   if (requested && !project) return c.html(html\`<title>\${t.title}</title><main class="page narrow"><h1>\${t.title}</h1><p class="notice" role="alert">\${t.notFound}</p><a class="btn" href="/?projects=\${projectOffset}">\${t.back}</a></main>\`, 404);
-  const empty: Awaited<ReturnType<typeof owner.v2.records.list>>["data"] = { rows: [], matching: 0, total: 0, titles: {}, people: {} };
-  const { data: tasks } = project ? await owner.v2.records.list({ table: "aufgaben", filters: [{ field: "projekt", in: [Number(project.id)] }], sort: { field: "start", direction: "asc" }, limit: 50, offset }) : { data: empty };
-  const { data: dependencies } = tasks.rows.length ? await owner.v2.records.list({ table: "abhaengigkeiten", filters: [{ field: "nachfolger", in: tasks.rows.map(row => Number(row.id)) }], sort: { field: "id", direction: "asc" }, limit: 50, offset: dependencyOffset }) : { data: empty };
+  const empty: Awaited<ReturnType<typeof owner.records.list>>["data"] = { rows: [], matching: 0, total: 0, titles: {}, people: {} };
+  const { data: tasks } = project ? await owner.records.list({ table: "aufgaben", filters: [{ field: "projekt", in: [Number(project.id)] }], sort: { field: "start", direction: "asc" }, limit: 50, offset }) : { data: empty };
+  const { data: dependencies } = tasks.rows.length ? await owner.records.list({ table: "abhaengigkeiten", filters: [{ field: "nachfolger", in: tasks.rows.map(row => Number(row.id)) }], sort: { field: "id", direction: "asc" }, limit: 50, offset: dependencyOffset }) : { data: empty };
   const dated = tasks.rows.flatMap(row => { const start = day(row.start), end = day(row.faellig); return start !== null && end !== null && end >= start ? [{ start, end }] : []; });
   const first = dated.length ? Math.min(...dated.map(row => row.start)) : 0;
   const last = dated.length ? Math.max(...dated.map(row => row.end)) : 0;

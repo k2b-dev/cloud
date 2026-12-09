@@ -2,7 +2,7 @@ import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../../config";
-import { GRIDS_V2_BASE } from "./paths";
+import { GRIDS_BASE } from "./paths";
 
 /**
  * Addresses of the old Grids, which the new Grids did not take over (no data migration): its bases, shared forms and
@@ -51,10 +51,10 @@ export const oldGridsApi = (c: Context) =>
  * apps get the page above.
  */
 export const oldGridsRoutes = new Hono<AuthContext>()
-  .get("/app/grids/v2", (c) => c.redirect(`${GRIDS_V2_BASE}${new URL(c.req.url).search}`, 301))
+  .get("/app/grids/v2", (c) => c.redirect(`${GRIDS_BASE}${new URL(c.req.url).search}`, 301))
   .get("/app/grids/v2/*", (c) => {
     const url = new URL(c.req.url);
-    return c.redirect(`${GRIDS_V2_BASE}${url.pathname.slice("/app/grids/v2".length)}${url.search}`, 301);
+    return c.redirect(`${GRIDS_BASE}${url.pathname.slice("/app/grids/v2".length)}${url.search}`, 301);
   })
   .get(`/app/grids/:base{${OLD_BASE_ID}}`, auth.requireRole("*"), (c) => oldGridsPage(c))
   .get(`/app/grids/:base{${OLD_BASE_ID}}/*`, auth.requireRole("*"), (c) => oldGridsPage(c))

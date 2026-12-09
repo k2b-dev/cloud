@@ -153,6 +153,16 @@ describe("object-store key boundary", () => {
     expect(signed.pathname).toStartWith("/cloud-test/private/inventory/");
     expect(signed.searchParams.get("X-Amz-Credential")).toStartWith("test-access/");
   });
+  test("a GET presign names the download as RFC 8187 asks, and a type needs that name", async () => {
+    const file = storage.file("file");
+    const url = new URL(await file.presign({ fileName: `Max's "Plan" (v2)*ä.txt`, type: "text/plain" }));
+    expect(url.searchParams.get("response-content-disposition")).toBe(
+      `attachment; filename="Max's _Plan_ (v2)*_.txt"; filename*=UTF-8''Max%27s%20%22Plan%22%20%28v2%29%2A%C3%A4.txt`,
+    );
+    expect(url.searchParams.get("response-content-type")).toBe("text/plain");
+    expect(() => file.presign({ type: "text/html" })).toThrow("fileName");
+    expect(() => file.presign({ method: "HEAD", fileName: "a.txt" })).toThrow("GET");
+  });
   test("bounds known and streamed upload sizes before contacting S3 and cancels overload", async () => {
     const file = storage.file("file");
     for (const data of ["界".repeat(11), new Uint8Array(33), new ArrayBuffer(33), new Blob([new Uint8Array(33)])]) {

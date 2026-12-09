@@ -679,7 +679,11 @@ const DefaultForm = (props: { t: StorageAreaMessages; entries: SettingFieldDef[]
     groups={["storage", "previews"]}
     sections={[
       { title: props.t.connection, keys: CONNECTION_KEYS },
-      { title: props.t.limits, description: props.t.maxSize, keys: ["storage.max_object_bytes", "previews.max_bytes"] },
+      {
+        title: props.t.limits,
+        description: props.t.maxSize,
+        keys: ["storage.max_object_bytes", "storage.deleted_object_retention_days", "previews.max_bytes"],
+      },
     ]}
     entries={props.entries}
     reloadAfter={CONNECTION_KEYS}

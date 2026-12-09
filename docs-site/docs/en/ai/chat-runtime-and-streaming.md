@@ -462,7 +462,7 @@ For other resource chips, supply `title` and `icon` alongside `ref` to show a
 useful name instead of the ID fallback. Do not repeat resource IDs as draft text.
 
 Pass `allowedTools: string[]` to restrict a launched chat to exact built-in names
-or qualified capability IDs such as `grids.v2.records.list`. Omission preserves normal
+or qualified capability IDs such as `grids.records.list`. Omission preserves normal
 discovery; an empty array permits no task tools. Preloads must belong to this set.
 The ceiling is stored on the conversation, cannot be widened through updates, and
 is preserved by forks. Each turn filters static tools, capability discovery and

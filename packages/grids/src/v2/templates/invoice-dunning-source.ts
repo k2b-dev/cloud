@@ -85,12 +85,12 @@ app.get("/mahnliste", { title: ${JSON.stringify(d.title)} }, async c => {
     const today = part("year")+"-"+part("month")+"-"+part("day");
     const todayTime = Date.parse(today+"T00:00:00Z");
     const yesterday = new Date(todayTime-86400000).toISOString().slice(0,10);
-    const { data:invoices } = await owner.v2.records.list({ table:"rechnungen", filters:[
+    const { data:invoices } = await owner.records.list({ table:"rechnungen", filters:[
       {field:"state",in:["final"]},{field:"offen",min:1},{field:"faellig",max:yesterday}
     ], sort:{field:"faellig",direction:"asc"},limit:50,offset });
     const ids = invoices.rows.map(row => Number(row.id));
-    const { data:reversals } = ids.length ? await owner.v2.records.list({ table:"rechnungen",filters:[{field:"reverses_id",in:ids},{field:"state",in:["final"]}],limit:50 }) : {data:{rows:[],matching:0}};
-    const { data:statuses } = ids.length ? await owner.v2.records.list({ table:"mahnstatus",filters:[{field:"rechnung",in:ids}],limit:50 }) : {data:{rows:[],matching:0}};
+    const { data:reversals } = ids.length ? await owner.records.list({ table:"rechnungen",filters:[{field:"reverses_id",in:ids},{field:"state",in:["final"]}],limit:50 }) : {data:{rows:[],matching:0}};
+    const { data:statuses } = ids.length ? await owner.records.list({ table:"mahnstatus",filters:[{field:"rechnung",in:ids}],limit:50 }) : {data:{rows:[],matching:0}};
     if (reversals.matching > reversals.rows.length || statuses.matching > statuses.rows.length) throw new Error("Related page is incomplete");
     const rows = invoices.rows.filter(row => !reversals.rows.some(reversal => reversal.reverses_id === row.id));
     return html\`<title>\${d.title}</title>\${dunningStyle}<main class="page"><h1>\${d.title}</h1>
