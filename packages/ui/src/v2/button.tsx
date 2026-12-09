@@ -17,6 +17,7 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { BarFold } from "./bar-fold-context";
 import { assistantWord } from "./button-messages";
+import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
 import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
@@ -108,6 +109,8 @@ type ButtonBase = {
    * button is no toggle. Not for a link (`href`) and not for the primary action.
    */
   pressed?: boolean;
+  /** A shortcut hint after the words: `menuKeys("mod+s")`, using Kbd. It registers no hotkey and hides on touch screens. */
+  keys?: MenuKeys;
   /** `submit` sends the form the button stands in; `button` by default. */
   type?: "button" | "submit";
   /**
@@ -376,7 +379,10 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class="k2-btn-label">{label()}</span>
+          <span class="k2-btn-label">
+            {label()}
+            {props.keys?.Caps()}
+          </span>
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />
