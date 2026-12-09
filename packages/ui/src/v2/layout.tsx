@@ -267,8 +267,14 @@ export type WorkspaceProps = {
    * place. Leave it out; an app passes no `icon` or `text` of its own unless the place is no choice of an entry (say
    * why where it does). Not on the phone, where the list is the page. `hero` stands above the sentence: a picture of
    * the place as a whole, such as a `Heat` of the mails received per day with a line that sums it up.
+   *
+   * With `widen` nothing stands in the place: while no detail is open, the column before it takes the free width, and
+   * the rows of three lines of a `List` in it stand on one line, 44 px high, their parts side by side (the title, line
+   * 2, line 3, the marks and the time), so a list of mails reads like a table. When a detail opens, the column takes its
+   * own width again. The room still counts, so the sidebar does not move between column and drawer. `icon`, `text` and
+   * `hero` are not drawn. Not on the phone, where the list is the page anyway.
    */
-  detailEmpty?: { icon?: string; text?: string; hero?: JSX.Element };
+  detailEmpty?: { icon?: string; text?: string; hero?: JSX.Element; widen?: boolean };
   /**
    * The page's own accent, a colour from data (such as the colour a place or a team chose), as
    * `pageAccent("#c2410c")` works it out (`#rrggbb` or `#rgb`): a part of its own, so a page without an accent loads
@@ -425,7 +431,12 @@ export const Workspace = (incoming: WorkspaceProps) => {
   const empty = () =>
     declared() === undefined || columns().some((column) => column.detail)
       ? undefined
-      : { icon: detailEmpty()?.icon ?? "click", text: detailEmpty()?.text ?? t().nothingSelected, hero: emptyHero() };
+      : {
+          icon: detailEmpty()?.icon ?? "click",
+          text: detailEmpty()?.text ?? t().nothingSelected,
+          hero: emptyHero(),
+          widen: detailEmpty()?.widen === true,
+        };
   // The columns are made here, before the workspace's own element: they register their widths as they are made, and the
   // server writes the element's attributes (its room) before it renders what stands inside it.
   const body = resolveChildren(() => <ColumnsContext.Provider value={{ register, empty }}>{props.children}</ColumnsContext.Provider>);
@@ -1222,7 +1233,7 @@ const SplitBody = (props: {
   // of a detail that is not open counts as a pane without a width, so the grip stays where it is when it opens.
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
-    const right = entryOf(index + 1) ?? (props.empty && index === panes().length - 1 ? emptyDetail : undefined);
+    const right = entryOf(index + 1) ?? (props.empty && !props.empty.widen && index === panes().length - 1 ? emptyDetail : undefined);
     if (!right) return undefined;
     // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
     // no other column changes (#5387).
@@ -1308,6 +1319,8 @@ const SplitBody = (props: {
         // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
         // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
         data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
+        // no detail is open and its place is given to the column before it (`detailEmpty widen`)
+        data-widen={props.empty?.widen ? "" : undefined}
       >
         <For each={panes()}>
           {(pane, index) => (
@@ -1318,7 +1331,7 @@ const SplitBody = (props: {
           )}
         </For>
         {/* the place of the declared detail while none is open: the column beside it keeps its width (not on the phone) */}
-        <Show when={props.empty}>
+        <Show when={props.empty?.widen ? undefined : props.empty}>
           {(empty) => (
             <section class="k2-pane" data-k2-part="Pane" data-detail-empty="" aria-label={empty().text}>
               <div class="k2-scroll">
