@@ -18,7 +18,7 @@ export const GridsV2LiveEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.enum(["schema.changed", "base.restored"]), version: z.number().int().positive() }).strict(),
   z.object({ type: z.literal("v2.retention.changed") }).strict(),
   z
-    .object({ type: z.literal("v2.trash.changed"), action: z.enum(["trash", "restore", "purge_started", "purge"]), deletionId: z.uuid() })
+    .object({ type: z.literal("trash.changed"), action: z.enum(["trash", "restore", "purge_started", "purge"]), deletionId: z.uuid() })
     .strict(),
 ]);
 

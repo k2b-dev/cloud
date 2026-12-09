@@ -49,6 +49,22 @@ test("what the old Grids left behind reads as gone in Core: no reader for its ty
   expect(manifest.code?.owners).toEqual(["base"]);
 });
 
+// Core reads every Code owner of a page in one batch; an owner of the old Grids (a short ID) must not reach the
+// database's uuid cast, or the whole Code overview fails for new Code too.
+test("code owners of the old Grids are left out of the batch before any read", async () => {
+  const caller = { actor: { kind: "user", user: { id: "u1" } }, accessSubject: { type: "user", userId: "u1" } };
+  const answer = await gridsCapabilities.queries["code.owner.read"].run(
+    {
+      owners: [
+        { type: "grids.base", id: "AbC123" },
+        { type: "grids.base", id: "Tbl001" },
+      ],
+    },
+    caller as never,
+  );
+  expect(answer).toEqual({ ok: true, data: { data: { items: [] } } });
+});
+
 test("uses explicit policies instead of remembered approvals", () => {
   const rememberable = (Object.entries(gridsCapabilities.actions) as Array<[string, CapabilityActionDefinition]>)
     .filter(([, action]) => action.approval === "rememberable")

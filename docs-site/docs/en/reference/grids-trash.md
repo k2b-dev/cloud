@@ -265,7 +265,7 @@ purging a trash entry does not erase it.
 Normal record images keep their existing storage representation. Record live
 and application events retain their saved/deleted names and add the same
 optional `action`. A restored record has `created: false` in its saved event.
-Whole-base transitions emit `v2.trash.changed` live invalidations and
+Whole-base transitions emit `trash.changed` live invalidations and
 `grids.base.trash_changed` application events, with `action` equal to
 `trash`, `restore`, `purge_started` or `purge` and its `deletionId`. The existing
 `base.restored` signal still means a schema-backup restore.

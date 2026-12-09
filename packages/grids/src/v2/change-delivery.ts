@@ -24,6 +24,8 @@ type Change = {
 
 /** The event ID of one change: the same change always gets the same ID (a UUID with version 8, derived by SHA-256). */
 export const changeEventId = (baseId: string, change: { id: number; at: string }, object = baseId) => {
+  // `grids.v2:` stays from the preview: the ID of an event already delivered must not change, or a consumer would
+  // take it again.
   const bytes = new Bun.CryptoHasher("sha256").update(`grids.v2:${object}:${change.id}:${change.at}`).digest();
   bytes[6] = (bytes[6]! & 0x0f) | 0x80;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
@@ -159,7 +161,7 @@ export async function publishBaseTrash(
   deletionId: string,
   action: "trash" | "restore" | "purge_started" | "purge",
 ): Promise<void> {
-  await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "v2.trash.changed", action, deletionId }, access: true });
+  await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "trash.changed", action, deletionId }, access: true });
   await publisher.publish(
     tx,
     "base.trash_changed",

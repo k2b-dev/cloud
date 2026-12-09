@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { SQL } from "bun";
 import { createMigratedDatabase, testFor } from "../../../scripts/fixtures/test-infra";
 import { migrate } from "./migrate";
+import { definePreviewSchema } from "./migrate-preview.test-fixture";
 
 const dbTest = testFor("database");
 
@@ -20,23 +21,31 @@ const catalog = async (db: SQL, schema: string) => ({
   sequences: await db`SELECT sequencename AS name FROM pg_sequences WHERE schemaname = ${schema} ORDER BY 1`,
 });
 
-// The names the preview release used: every table, index, constraint and sequence had a `v2_` prefix.
-const restorePreviewNames = async (db: SQL): Promise<void> => {
-  const constraints = await db<{ table: string; name: string }[]>`
-    SELECT c.relname AS "table", k.conname AS name FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
-    WHERE c.relnamespace = 'grids'::regnamespace AND k.contype IN ('c', 'f', 'n')`;
-  for (const { table, name } of constraints) await db.unsafe(`ALTER TABLE grids.${table} RENAME CONSTRAINT ${name} TO v2_${name}`);
-  const relations = await db<{ name: string; kind: string }[]>`
-    SELECT relname AS name, relkind::text AS kind FROM pg_class WHERE relnamespace = 'grids'::regnamespace AND relkind IN ('r', 'i', 'S')`;
-  for (const { name, kind } of relations) {
-    const statement = kind === "r" ? "TABLE" : kind === "i" ? "INDEX" : "SEQUENCE";
-    const previous = name.startsWith("idx_grids_") ? name.replace("idx_grids_", "idx_grids_v2_") : `v2_${name}`;
-    await db.unsafe(`ALTER ${statement} grids.${name} RENAME TO ${previous}`);
-  }
+// The old Grids as far as the migration cares: a table that holds the name `grids.bases`, with a row, a view on it, a
+// free sequence, a type and a function.
+const createOldGrids = async (db: SQL): Promise<void> => {
+  await db`CREATE SCHEMA IF NOT EXISTS grids`.simple();
+  await db`CREATE TABLE grids.bases (id uuid PRIMARY KEY, name text NOT NULL)`.simple();
+  await db`INSERT INTO grids.bases (id, name) VALUES ('00000000-0000-4000-8000-0000000000a1', 'Alte Base')`;
+  await db`CREATE VIEW grids.base_names AS SELECT name FROM grids.bases`.simple();
+  await db`CREATE SEQUENCE grids.record_numbers`.simple();
+  await db`CREATE TYPE grids.field_kind AS ENUM ('text', 'number')`.simple();
+  await db`CREATE FUNCTION grids.canonical_text(value text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower(value)'`.simple();
 };
 
-// An installation that ran the preview next to the old Grids: the old Grids' objects move to grids_legacy, the
-// preview's tables keep their rows under the final names, and the result equals a new installation. A second run
+const expectOldGridsInLegacy = async (db: SQL): Promise<void> => {
+  expect([...(await db`SELECT name FROM grids_legacy.base_names`)]).toEqual([{ name: "Alte Base" }]);
+  const legacy = await db<{ name: string }[]>`
+    SELECT relname AS name FROM pg_class WHERE relnamespace = 'grids_legacy'::regnamespace AND relkind IN ('r', 'v', 'S') ORDER BY 1`;
+  expect(legacy.map((row) => row.name)).toEqual(["base_names", "bases", "record_numbers"]);
+  const [moved] = await db<{ type: boolean; routine: boolean }[]>`
+    SELECT to_regtype('grids_legacy.field_kind') IS NOT NULL AS type,
+      to_regprocedure('grids_legacy.canonical_text(text)') IS NOT NULL AS routine`;
+  expect(moved).toEqual({ type: true, routine: true });
+};
+
+// An installation that ran the preview (its schema as release af6411ee17 created it) next to the old Grids: the old
+// Grids' objects move to grids_legacy, the preview's tables keep their rows under the final names, and the result equals a new installation. A second run
 // changes nothing.
 dbTest("the migration moves the old Grids aside and gives the preview's tables their final names", async () => {
   const fresh = await createMigratedDatabase("grids_migrate_fresh");
@@ -47,17 +56,11 @@ dbTest("the migration moves the old Grids aside and gives the preview's tables t
     await migrate(freshDb);
     const expected = await catalog(freshDb, "grids");
 
-    await migrate(db);
-    await restorePreviewNames(db);
+    await createOldGrids(db);
+    await definePreviewSchema(db);
     await db`INSERT INTO grids.v2_bases (id, name) VALUES ('00000000-0000-4000-8000-0000000000b1', 'Neue Base')`;
     await db`INSERT INTO grids.v2_sql_runs (base_id, owner, sql, summary) VALUES ('00000000-0000-4000-8000-0000000000b1', 'user', 'SELECT 1', '{}')`;
     await db`INSERT INTO settings.entries (key, value) VALUES ('grids.v2_base_bytes', 'stored')`;
-    await db`CREATE TABLE grids.bases (id uuid PRIMARY KEY, name text NOT NULL)`.simple();
-    await db`INSERT INTO grids.bases (id, name) VALUES ('00000000-0000-4000-8000-0000000000a1', 'Alte Base')`;
-    await db`CREATE VIEW grids.base_names AS SELECT name FROM grids.bases`.simple();
-    await db`CREATE SEQUENCE grids.record_numbers`.simple();
-    await db`CREATE TYPE grids.field_kind AS ENUM ('text', 'number')`.simple();
-    await db`CREATE FUNCTION grids.canonical_text(value text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower(value)'`.simple();
 
     await migrate(db);
     await migrate(db);
@@ -68,14 +71,34 @@ dbTest("the migration moves the old Grids aside and gives the preview's tables t
     expect([...(await db`SELECT key, value FROM settings.entries WHERE key LIKE 'grids.%base_bytes'`)]).toEqual([
       { key: "grids.base_bytes", value: "stored" },
     ]);
-    expect([...(await db`SELECT name FROM grids_legacy.base_names`)]).toEqual([{ name: "Alte Base" }]);
-    const legacy = await db<{ name: string }[]>`
-      SELECT relname AS name FROM pg_class WHERE relnamespace = 'grids_legacy'::regnamespace AND relkind IN ('r', 'v', 'S') ORDER BY 1`;
-    expect(legacy.map((row) => row.name)).toEqual(["base_names", "bases", "record_numbers"]);
-    const [moved] = await db<{ type: boolean; routine: boolean }[]>`
-      SELECT to_regtype('grids_legacy.field_kind') IS NOT NULL AS type,
-        to_regprocedure('grids_legacy.canonical_text(text)') IS NOT NULL AS routine`;
-    expect(moved).toEqual({ type: true, routine: true });
+    await expectOldGridsInLegacy(db);
+  } finally {
+    await freshDb.close();
+    await db.close();
+    await fresh.drop();
+    await upgraded.drop();
+  }
+});
+
+// An installation that never ran the preview: only the old Grids holds `grids.bases`. It moves aside, and the
+// migration creates a new installation's schema.
+dbTest("the migration moves the old Grids aside also where the preview never ran", async () => {
+  const fresh = await createMigratedDatabase("grids_migrate_fresh_old");
+  const upgraded = await createMigratedDatabase("grids_migrate_old_only");
+  const freshDb = new SQL(fresh.url);
+  const db = new SQL(upgraded.url);
+  try {
+    await migrate(freshDb);
+    await createOldGrids(db);
+    await db`CREATE TABLE grids._cloud_probe (id integer PRIMARY KEY)`.simple();
+    await migrate(db);
+    await migrate(db);
+    // The platform's own objects in the app's schema stay where the platform looks for them.
+    expect((await db`SELECT to_regclass('grids._cloud_probe') IS NOT NULL AS stays`)[0]).toEqual({ stays: true });
+    await db`DROP TABLE grids._cloud_probe`.simple();
+    expect(await catalog(db, "grids")).toEqual(await catalog(freshDb, "grids"));
+    expect([...(await db`SELECT count(*)::int AS n FROM grids.bases`)]).toEqual([{ n: 0 }]);
+    await expectOldGridsInLegacy(db);
   } finally {
     await freshDb.close();
     await db.close();

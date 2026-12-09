@@ -89,9 +89,7 @@ export const v2CapabilityQueries = {
     code: false as const,
     openWorld: false,
     run: async (input: z.infer<typeof codeOwnerRead.input>, context: CapabilityExecutionContext) => {
-      const ids = input.owners
-        .filter((ref) => ref.type === "grids.base" && V2BaseReadInputSchema.shape.id.safeParse(ref.id).success)
-        .map((ref) => ref.id);
+      const ids = input.owners.filter((ref) => ref.type === "grids.base" && BaseId.safeParse(ref.id).success).map((ref) => ref.id);
       const rows = await managedV2Bases(ids, { actor: context.actor, accessSubject: context.accessSubject });
       return ok({ data: { items: rows.map((row) => ({ ref: { type: "grids.base", id: row.id }, title: row.name.slice(0, 500) })) } });
     },

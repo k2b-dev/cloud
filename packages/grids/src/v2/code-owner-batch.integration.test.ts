@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { gridsCapabilities } from "../capabilities";
 import { type BaseCaller, basePermission, basePrincipalCondition, lookupManagedV2Bases, managedV2Bases } from "./access";
 
 suiteFor("database")("Grids Code owner management batch", () => {
@@ -110,6 +111,18 @@ suiteFor("database")("Grids Code owner management batch", () => {
     } finally {
       await sql`UPDATE grids.bases SET name='Batch base' WHERE id=${second}::uuid`;
     }
+  });
+  test("a batch with an owner of the old Grids reads the new bases and leaves the old one out", async () => {
+    const read = await gridsCapabilities.queries["code.owner.read"].run(
+      {
+        owners: [
+          { type: "grids.base", id: "AbC123" },
+          { type: "grids.base", id: ids[5]! },
+        ],
+      },
+      caller as never,
+    );
+    expect(read.ok && read.data.data.items).toEqual([{ ref: { type: "grids.base", id: ids[5]! }, title: "Batch base" }]);
   });
   test("fifty owners cost one grouped statement and repeat the canonical admin decision after changes", async () => {
     const meter = await meterSql();

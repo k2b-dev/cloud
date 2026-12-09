@@ -234,6 +234,7 @@ const auditAccess = (caller: BaseCaller, baseId: string, action: string, accessI
       action,
       outcome: "allowed",
       actor: { userId: userFromActor(caller.actor)?.id },
+      // Stored audit entries carry this target type; it keeps the preview's name so a base's history stays one.
       target: { type: "grids_v2_base", id: baseId },
       metadata: { accessId },
     },

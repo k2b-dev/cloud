@@ -74,6 +74,15 @@ records and settings stay. Clients of the preview change these names:
   upgrade carries a stored value over.
 - API keys bound to one base of the preview no longer match their base;
   create them again on the base.
+- Code and automations made with the preview, also those installed from a
+  template, keep the old names in their stored source and event handlers
+  (`grids.v2Base(...)`, `grids.v2_record.saved`). Linking them to their base
+  again is not enough: publish a new version with the new names, or install
+  the template again.
+- Approvals and mandates for `grids.v2.*` operations no longer match. Code
+  that relies on them pauses until someone approves it again.
+- Events that the preview published but had not delivered when the upgrade
+  ran still carry the old names; they are dropped.
 
 ## Settings, notifications and monitoring
 
