@@ -3,7 +3,7 @@ import { Bar, Button, Facts, List, Nav, navRail, Pane, Row, Section, Text, Virtu
 
 // A main column with its context column (`Pane side={{ from: 1340 }}`, 360 px by default) in a workspace with a
 // sidebar that collapses to a rail, a head and a top band, beside a host's rail (src/v2/split-room.browser.test.ts,
-// #6177). `window.__k2SplitCase` chooses before this bundle runs:
+// #6177). `window.__k2SplitRoom` chooses before this bundle runs:
 // - "loose": both columns stand in the workspace on their own, without a `Pane.Split`;
 // - "split": both stand in a `Pane.Split`;
 // - "virtual": as "split", the main column a windowed list.
@@ -11,7 +11,7 @@ import { Bar, Button, Facts, List, Nav, navRail, Pane, Row, Section, Text, Virtu
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2SplitCase?: "loose" | "split" | "virtual";
+    __k2SplitRoom?: "loose" | "split" | "virtual";
   }
 }
 
@@ -20,7 +20,7 @@ if (!root) throw new Error("split-room: #root is missing");
 
 const ids = Array.from({ length: 400 }, (_, index) => index);
 const receipts = () =>
-  window.__k2SplitCase === "virtual" ? (
+  window.__k2SplitRoom === "virtual" ? (
     <VirtualList label="Belege" items={ids} rowKey={(id) => String(id)} lines={2}>
       {(id) => <Row lines={[`Beleg ${id + 1}`, `${id + 3},40 € · Do., 17. Dez.`]} />}
     </VirtualList>
@@ -65,7 +65,7 @@ render(
       head={<Bar start={<Text type="lead">Belege</Text>} end={<Button variant="primary">Neuer Beleg</Button>} />}
       top={<Text muted>Drei Belege warten.</Text>}
     >
-      {window.__k2SplitCase === "loose" ? columns() : <Pane.Split>{columns()}</Pane.Split>}
+      {window.__k2SplitRoom === "loose" ? columns() : <Pane.Split>{columns()}</Pane.Split>}
     </Workspace>
   ),
   root,

@@ -908,9 +908,7 @@ const PaneColumn = (incoming: PaneProps) => {
   // main column a sliver (#6177); development says so once.
   if (DEV && props.side && !split && !warnedSideAlone) {
     warnedSideAlone = true;
-    console.warn(
-      "Pane: `side` works inside a `Pane.Split` only. Put the main column and its context column in one; without it the context column stands under the main column at every width.",
-    );
+    console.warn("Pane: `side` works inside a `Pane.Split` only.");
   }
   const contextual = useContext(ContextualContext);
   // a column at the top of a workspace tells it what it needs; panes inside this one are not its columns, but what a
