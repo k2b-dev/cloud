@@ -650,7 +650,7 @@ describe("MailComposer in a floating window", () => {
   describe("in the v2 frame (cloud-dev/m-mail-v2, Neue Nachricht)", () => {
     const menuItems = (role: string) => Array.from(dom.document.querySelectorAll<HTMLElement>(`[role="${role}"]`));
 
-    test("rows say from whom, to whom and about what; the bar holds the tools, the save state, Send later and Send", async () => {
+    test("rows say from whom, to whom and about what; the bar holds the tools, the save state and one Send with Send later in its menu", async () => {
       await mount({ frame: true });
       expect(frameRows().map((entry) => entry.label)).toEqual(["From", "To", "Subject"]);
       expect(frameRow("From")!.textContent).toContain("Support");
@@ -665,8 +665,10 @@ describe("MailComposer in a floating window", () => {
       );
       expect(controls).toContain("Attach files");
       expect(controls).toContain("Discard draft");
-      expect(controls.at(-2)).toContain("Send later");
-      expect(controls.at(-1)).toBe("Send");
+      // one Send, its chevron beside it; Send later waits in the chevron's menu (cloud-dev/mail-v3-study v3, V8)
+      expect(controls.at(-2)).toBe("Send");
+      expect(controls.at(-1)).toBe("More send options");
+      expect(controls.some((control) => control.includes("Send later"))).toBe(false);
       // None of v1's head, bar or split button.
       expect(
         dom.root.querySelector(".mail-inline-draft-head, .mail-inline-draft-meta, .mail-compose-window-foot, .mail-compose-action"),
@@ -734,10 +736,14 @@ describe("MailComposer in a floating window", () => {
       expect(dom.window.localStorage.length).toBeGreaterThan(0);
     });
 
-    test("Send later offers tomorrow, Monday and a chosen time beside Send", async () => {
+    test("Send's menu offers Send later: tomorrow, Monday and a chosen time, under its heading", async () => {
       await mount({ frame: true });
-      [...frameFoot().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Send later"))!.click();
+      frameFoot().querySelector<HTMLButtonElement>('button[aria-label="More send options"]')!.click();
       await waitFor(() => menuItems("menuitem").some((item) => item.textContent?.includes("Tomorrow morning")));
+      const menu = menuItems("menuitem")
+        .find((item) => item.textContent?.includes("Tomorrow morning"))!
+        .closest('[role="menu"]');
+      expect(menu?.textContent).toContain("Send later");
       const labels = menuItems("menuitem").map((item) => item.textContent ?? "");
       expect(labels.some((label) => label.includes("Monday morning"))).toBe(true);
       expect(labels.some((label) => label.includes("Choose a time"))).toBe(true);
@@ -762,6 +768,9 @@ describe("MailComposer in a floating window", () => {
       setSheet(false);
       await waitFor(() => frameSend() !== null);
       expect(headSend()).toBeNull();
+      // back in the bar, Send carries Send later in its menu again
+      expect([...frameFoot().querySelectorAll("button")].some((button) => button.textContent?.includes("Send later"))).toBe(false);
+      expect(frameFoot().querySelector('button[aria-label="More send options"]')).not.toBeNull();
     });
 
     test("Send in a phone sheet's head sends through the composer's own send", async () => {

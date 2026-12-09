@@ -217,10 +217,14 @@
   opacity: 0.5;
   cursor: default;
 }
-/* a deed whose dialog is on its way: quiet, at its width, the pointer says it waits */
-.mail-rp .brief .deeds [aria-busy="true"] {
-  opacity: 0.6;
-  cursor: progress;
+/* "…" of the text (cloud-dev/mail-v3-study v3, V5): where it comes from and its deeds; the symbol at the line's end,
+   its button reaching past the line so the name's line keeps its height */
+.mail-rp .brief .more {
+  display: flex;
+  margin: -7px -8px -7px auto;
+}
+.mail-rp .brief .deeds + .more {
+  margin-left: 0;
 }
 .mail-rp .brief :is(.next, .sub) {
   display: block;

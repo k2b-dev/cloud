@@ -263,18 +263,16 @@ export function createMailV2ReaderMenus(props: {
   };
 
   /**
-   * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive, Delete)
-   * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button wideOnly`): Archive and
-   * Later stand in the reader's foot there, and Delete comes back into "…". While the foot gives way (a reply being
-   * written), Archive and Later come into "…" too, so each stays reachable once. Asked when the menu opens.
+   * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive) stays out of
+   * it. Delete is one of the rare ones on every width (cloud-dev/mail-v3-study v3, V4). On the phone the head keeps only
+   * Erledigt and "…" at its way back (`Button wideOnly`): Archive and Later stand in the reader's foot there. While the
+   * foot gives way (a reply being written), Archive and Later come into "…" too, so each stays reachable once. Asked
+   * when the menu opens.
    */
   const phone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
   /** On the phone, Archive and Later have no place but "…" while the foot is away. */
   const footAway = () => phone() && !(props.footDeeds?.() ?? false);
-  const headActionLabels = () =>
-    new Set(
-      !phone() ? [mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")] : footAway() ? [] : [mailActionLabel(t(), "archive")],
-    );
+  const headActionLabels = () => new Set(footAway() ? [] : [mailActionLabel(t(), "archive")]);
 
   const moreItems = (): DropdownItem[] => {
     const reply = props.reply?.();
