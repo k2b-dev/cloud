@@ -91,6 +91,8 @@ const calendarMessages = i18n.define({
       calendarDays: "Days",
       calendarKeyboardHelp: "Arrow keys move between days, events, and free time. Enter opens or creates, Space checks off.",
       calendarDayKeyboardHelp: "Tab moves through the events and free time of each day. Enter opens or creates, Space checks off.",
+      calendarMoveKeyboardHelp: "Alt and an arrow key move an event: up and down by 15 minutes, left and right by a day.",
+      calendarMovedTo: ({ title, when }: { title: string; when: string }) => `${title} moved to ${when}`,
       calendarShortcuts: "Keyboard shortcuts",
       calendarShortcutsNote: "Shortcuts work anywhere on this page, except while you type in a text field or a dialog is open.",
       calendarCommandToday: "Today",
@@ -191,6 +193,9 @@ const calendarMessages = i18n.define({
       calendarKeyboardHelp: "Pfeiltasten wechseln zwischen Tagen, Terminen und freier Zeit. Enter öffnet oder legt an, Leertaste hakt ab.",
       calendarDayKeyboardHelp:
         "Tab wechselt zwischen den Terminen und der freien Zeit jedes Tages. Enter öffnet oder legt an, Leertaste hakt ab.",
+      calendarMoveKeyboardHelp:
+        "Alt und eine Pfeiltaste verschieben einen Termin: hoch und runter um 15 Minuten, links und rechts um einen Tag.",
+      calendarMovedTo: ({ title, when }) => `„${title}“ verschoben auf ${when}`,
       calendarShortcuts: "Tastenkürzel",
       calendarShortcutsNote: "Kürzel wirken überall auf dieser Seite, nur nicht beim Tippen in einem Eingabefeld oder bei offenem Dialog.",
       calendarCommandToday: "Heute",

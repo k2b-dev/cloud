@@ -2451,9 +2451,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
           return false;
         }
-        // its window item, which keeps it below a sticky group head (its scroll margin)
+        // its window item, which keeps it below a sticky group head (its scroll margin); the focus then does not scroll:
+        // WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made
+        // before it back to the row (#6053)
         (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
-        return focusRowNow(rowKey, phone);
+        return focusRowNow(rowKey, phone, false);
       });
       return true;
     },

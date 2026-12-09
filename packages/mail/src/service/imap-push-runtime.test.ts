@@ -93,23 +93,29 @@ const startIdleListener = (options: {
   permitTransport?: Mutex;
   permits?: Parameters<typeof runImapPushBinding>[1]["permits"];
   updateHealth?: (patch: { state: string; error?: unknown }) => Promise<void>;
+  /** The plan the database holds now; the listener started with `plan`. */
+  currentPlan?: () => ImapPushBindingPlan;
 }) => {
   const controller = new AbortController();
   const listening = Promise.withResolvers<void>();
   const events = {
     listens: 0,
     closedAt: [] as number[],
-    health: [] as { state: string; error?: unknown }[],
+    health: [] as { state: string; error?: unknown; hint?: boolean }[],
     reachable: [] as string[],
     folderSyncs: 0,
     pushedFolderSyncs: 0,
+    planLoads: 0,
   };
   let releaseIterator: ((value: IteratorResult<ConnectorChangeHint>) => void) | null = null;
   const task = runImapPushBinding(
     plan,
     {
       listPlans: async () => [plan],
-      loadPlan: async () => plan,
+      loadPlan: async () => {
+        events.planLoads += 1;
+        return options.currentPlan?.() ?? plan;
+      },
       claimGeneration: async () => 1,
       updateHealth: async (_bindingId, _generation, patch) => {
         events.health.push(patch);
@@ -162,7 +168,13 @@ const startIdleListener = (options: {
     () => ({ error: null }),
     (error: unknown) => ({ error }),
   );
-  return { task, controller, events, listening: listening.promise };
+  /** Hands the listener one hint from the server, as IDLE announces it. */
+  const deliver = (hint: ConnectorChangeHint): void => {
+    const release = releaseIterator;
+    releaseIterator = null;
+    release?.({ done: false, value: hint });
+  };
+  return { task, controller, events, deliver, listening: listening.promise };
 };
 
 const plan: ImapPushBindingPlan = {
@@ -934,6 +946,75 @@ describe("IMAP push lease renewal", () => {
 
       listener.controller.abort(new Error("test shutdown"));
       expect(await listener.task).toEqual({ error: null });
+    }));
+
+  test("a burst of hints reads the plan at most once a scan interval and writes health only with its heartbeat (#3742)", () =>
+    withFakeTimers(async () => {
+      const listener = startIdleListener({ leader: new FakeMutex() });
+      await listener.listening;
+      await settle();
+      const loads = listener.events.planLoads;
+      const writes = listener.events.health.length;
+      const syncs = listener.events.folderSyncs;
+
+      // twenty hints inside one scan interval, flushed in many batches: each batch queues its folder's sync, none reads
+      // or writes the database
+      for (let hint = 0; hint < 20; hint += 1) {
+        listener.deliver({ type: "folder_changed", cause: "exists", folderPath: "INBOX", uid: null, modseq: null });
+        await settle();
+      }
+      const flushes = listener.events.folderSyncs - syncs;
+      expect(flushes).toBeGreaterThanOrEqual(10);
+      expect(listener.events.pushedFolderSyncs).toBe(flushes);
+      expect(listener.events.planLoads - loads).toBeLessThanOrEqual(1);
+      expect(listener.events.health.length - writes).toBe(0);
+
+      // the next heartbeat notes that hints came, in its one write; the one after it carries no hint
+      await advance(150_000);
+      const heartbeats = listener.events.health.slice(writes);
+      expect(heartbeats.length).toBeGreaterThanOrEqual(2);
+      expect(heartbeats[0]).toMatchObject({ state: "listening", hint: true });
+      expect(heartbeats.filter((patch) => patch.hint).length).toBe(1);
+
+      listener.controller.abort(new Error("test shutdown"));
+      expect(await listener.task).toEqual({ error: null });
+    }));
+
+  test("a plan that changed reaches the listener within one scan interval: then no more syncs, and it stops (#3742)", () =>
+    withFakeTimers(async () => {
+      let current = plan;
+      const listener = startIdleListener({ leader: new FakeMutex(), currentPlan: () => current });
+      await listener.listening;
+      await settle();
+      const hint: ConnectorChangeHint = { type: "folder_changed", cause: "exists", folderPath: "INBOX", uid: null, modseq: null };
+      // one flush: until its folder sync is queued
+      const flushed = async (): Promise<void> => {
+        const syncs = listener.events.folderSyncs;
+        listener.deliver(hint);
+        for (let turn = 0; turn < 20 && listener.events.folderSyncs === syncs; turn += 1) await settle();
+      };
+      await flushed();
+      const verified = listener.events.planLoads;
+
+      // the plan changes after the listener checked it: within the interval its hints still queue the folder's sync
+      current = { ...plan, secretRevision: plan.secretRevision + 1 };
+      const syncs = listener.events.folderSyncs;
+      await flushed();
+      expect(listener.events.folderSyncs).toBe(syncs + 1);
+      expect(listener.events.planLoads).toBe(verified);
+
+      // after the interval the next flush reads the plan, sees the change, queues nothing and stops the listener
+      await advance(15_000);
+      const before = listener.events.folderSyncs;
+      listener.deliver(hint);
+      await settle();
+      expect(listener.events.planLoads).toBeGreaterThan(verified);
+      expect(await listener.task).toEqual({ error: null });
+      expect(listener.events.folderSyncs).toBe(before);
+      expect(listener.events.health).toContainEqual(
+        expect.objectContaining({ state: "reconnecting", error: expect.objectContaining({ code: "IMAP_PUSH_PLAN_CHANGED" }) }),
+      );
+      expect(listener.events.health.at(-1)).toMatchObject({ state: "stopped" });
     }));
 
   test("keeps the listener up through one renewal the lease store did not answer", () =>

@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # App capabilities
@@ -1840,6 +1840,57 @@ assertCapabilityManifestEvolution(previousManifestFixture, current);
 Titles and descriptions may improve without changing the local ID. Consumers
 should still project only the fields they need with permissive runtime schemas
 so additive result fields remain compatible.
+
+### Reuse a local ID with a new meaning
+
+Prefer a new local ID. When an app must reuse an ID for something different,
+for example after it replaced an older version of itself, declare a
+`revision` on the Query or Action. Without a revision the operation has
+revision 1, so the first new meaning is `revision: 2`:
+
+```ts
+queries: {
+  "base.search": {
+    title: "Search bases",
+    description: "Find a readable base by name.",
+    revision: 2,
+    // ...
+  },
+},
+```
+
+A mandate or a Code version approves the meaning a person saw. Before an app
+serves a higher revision for the first time, Cloud pauses what was approved
+for the earlier meaning:
+
+- every active mandate that names the operation in its operations list or in a
+  grant. Its workload gets "Mandate is not active" until it is resumed. The
+  owning app resumes it from its own UI through `mandates.resume` when a
+  person confirms the new meaning. An app that cannot resume it creates and
+  confirms a new mandate instead. A mandate that was still waiting for
+  confirmation gets "Mandate revision changed" (409) on confirm and is
+  created again.
+- every active Code whose approved version declares the operation. It shows
+  as paused with its approval revoked until an execution editor resumes it or
+  activates a new version. An unfinished activation of a version that declares
+  the operation is cancelled.
+
+Approvals made afterwards stay active. A mandate that allows every operation
+(`operations: "*"`), or only Universal Search (`search.query`), and has no
+grant for the operation never named it, so it stays as it is. Each pause has an
+audit event, `mandate.capability_revision.pause` or
+`code.capability_revision.pause`, with the operation and its revision. As with
+a revoked mandate, a call admitted just before the pause can remain valid for
+at most 32 seconds.
+
+Cloud applies a revision once per installation, at the start of the app
+version that declares it and before the app registers. A start of an earlier
+app version with a lower revision lowers the stored one, so the next raise
+pauses again, including what was approved in between. A revision is an integer
+from 2 to 1000 and never goes down between releases;
+`assertCapabilityManifestEvolution` reports a lower one. It does not change the
+schema hash, and it is not a substitute for the compatible changes above, which
+keep their meaning and need no revision.
 
 ### Read manifests from other Cloud releases
 

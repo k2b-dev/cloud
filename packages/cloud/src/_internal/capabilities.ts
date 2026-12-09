@@ -71,6 +71,7 @@ import {
   type CapabilityResourceTypeDefinition,
   type CapabilityResourceTypeModel,
   type CapabilityResult,
+  CapabilityRevisionSchema,
   type CapabilitySearchTagDefinition,
   type CapabilityStreamDefinition,
   type CapabilityUniversalSearchDefinition,
@@ -197,6 +198,7 @@ const QUERY_FIELDS = {
   codeResourceTitle: true,
   code: true,
   inputRefs: true,
+  revision: true,
   run: true,
 } satisfies DefinedFields<CapabilityQueryDefinition>;
 const ACTION_FIELDS = {
@@ -216,6 +218,7 @@ const ACTION_FIELDS = {
   approval: true,
   policy: true,
   review: true,
+  revision: true,
   run: true,
 } satisfies DefinedFields<Omit<CapabilityActionDefinition, "appOnly">>;
 const COMMAND_FIELDS = {
@@ -940,6 +943,12 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
   };
 };
 
+const operationRevision = (revision: number, label: string): number => {
+  const parsed = CapabilityRevisionSchema.safeParse(revision);
+  if (!parsed.success) throw new Error(`${label} revision must be an integer from 2 to 1000`);
+  return parsed.data;
+};
+
 /** An app describes its known resources through one search Query, so a lookup of them is one request per app. */
 const assertOneSearchLookup = (queries: Iterable<{ localId: string; universalSearch?: { lookup?: boolean } }>) => {
   const lookups = [...queries].filter((query) => query.universalSearch?.lookup).map((query) => query.localId);
@@ -1166,6 +1175,7 @@ export const compileCapabilities = (
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
       ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
+      ...(definition.revision !== undefined ? { revision: operationRevision(definition.revision, label) } : {}),
       openWorld: definition.openWorld,
       universalSearch: normalizeSearchTags(definition, label),
       ...(widget ? { widget } : {}),
@@ -1276,6 +1286,7 @@ export const compileCapabilities = (
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
       ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
+      ...(definition.revision !== undefined ? { revision: operationRevision(definition.revision, label) } : {}),
       destructive: definition.destructive,
       openWorld: definition.openWorld,
       idempotency: definition.idempotency,
@@ -2090,6 +2101,7 @@ export const capabilityManifestEvolutionIssues = (previous: CapabilityManifest, 
       continue;
     }
     if (operation.openWorld !== current.openWorld) issues.push(`Query ${operation.localId} openWorld changed`);
+    if ((current.revision ?? 1) < (operation.revision ?? 1)) issues.push(`Query ${operation.localId} revision went down`);
     const currentSearchTokens = searchTokens(current);
     for (const token of searchTokens(operation)) {
       if (!currentSearchTokens.has(token)) issues.push(`Query ${operation.localId} removed Universal Search token ${token}`);
@@ -2108,6 +2120,7 @@ export const capabilityManifestEvolutionIssues = (previous: CapabilityManifest, 
       continue;
     }
     if (operation.openWorld !== current.openWorld) issues.push(`Action ${operation.localId} openWorld changed`);
+    if ((current.revision ?? 1) < (operation.revision ?? 1)) issues.push(`Action ${operation.localId} revision went down`);
     if (operation.destructive !== current.destructive) issues.push(`Action ${operation.localId} destructive changed`);
     if (operation.idempotency !== current.idempotency) issues.push(`Action ${operation.localId} idempotency changed`);
     if (operation.review && !current.review) issues.push(`Action ${operation.localId} review was removed`);
