@@ -11,7 +11,7 @@ import { hydrateMessageFromSource } from "../../src/service/message-hydration";
 import { getConversationViewCounts, listConversations, listFolders } from "../../src/service/messages";
 import { ingestEnvelope } from "../../src/service/sync-runtime";
 import { loadMailboxListView, loadMailboxPageData, resolveWorkspaceRequest } from "../../src/service/workspace";
-import { anchor, planLargeMailbox, seedLargeMailbox } from "./large-mailbox";
+import { anchor, fixtureTables, planLargeMailbox, seedLargeMailbox } from "./large-mailbox";
 
 /** The statements of one warm mailbox page load (see the test below); a new one needs a reason in its PR. */
 const PAGE_LOAD_STATEMENTS = 40;
@@ -29,18 +29,54 @@ const exclusions: Record<string, string> = {
   hydration_jobs: "Work queue; fixture bodies are already complete.",
   workflow_events: "Workflow outbox; no automations run during fixture setup.",
 };
-async function snapshot() {
-  const tables = await sql<{ table_name: string; keys: string[] }[]>`SELECT t.table_name,
+/**
+ * How a mail table's rows belong to one mailbox (`$1`): the first of its columns this list names. The earlier tests in
+ * this file seed large mailboxes, so a snapshot of every row grew with them and ran into the timeout in CI (#6125). Only
+ * a uuid column links (a text `message_id` is a header). A table without such a column is read whole; none of those
+ * is one the fixture fills.
+ */
+const messagesOf = "SELECT id FROM mail.message_contents WHERE mailbox_id = $1::uuid";
+/** A message's blobs: its parts, its attachments and its source. */
+const blobsOf = `SELECT blob_id FROM mail.message_parts WHERE message_id IN (${messagesOf})
+  UNION SELECT blob_id FROM mail.attachments WHERE message_id IN (${messagesOf})
+  UNION SELECT source_blob_id FROM mail.message_contents WHERE mailbox_id = $1::uuid`;
+const mailboxScopes: [column: string, condition: string][] = [
+  ["mailbox_id", "= $1::uuid"],
+  ["owner_mailbox_id", "= $1::uuid"],
+  ["message_id", `IN (${messagesOf})`],
+  ["conversation_id", "IN (SELECT id FROM mail.conversations WHERE mailbox_id = $1::uuid)"],
+  ["remote_resource_id", "IN (SELECT id FROM mail.remote_resources WHERE mailbox_id = $1::uuid)"],
+  [
+    "folder_id",
+    "IN (SELECT f.id FROM mail.folders f JOIN mail.remote_resources r ON r.id = f.remote_resource_id WHERE r.mailbox_id = $1::uuid)",
+  ],
+  ["sender_identity_id", "IN (SELECT id FROM mail.sender_identities WHERE mailbox_id = $1::uuid)"],
+  ["blob_id", `IN (${blobsOf})`],
+];
+/** Tables whose own `id` is what the mailbox reaches. */
+const ownIdScopes: Record<string, string> = { mailboxes: "= $1::uuid", message_part_blobs: `IN (${blobsOf})` };
+/** The tables a snapshot read whole, for the check that every table the fixture fills has a scope. */
+const unscoped = new Set<string>();
+/** Every row of the mail schema that belongs to `mailboxId`, by table and primary key. */
+async function snapshot(mailboxId: string) {
+  const tables = await sql<{ table_name: string; keys: string[]; columns: string[] }[]>`SELECT t.table_name,
     coalesce((SELECT array_agg(a.attname ORDER BY k.ordinality) FROM pg_index i
       CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(attnum,ordinality)
       JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum
-      WHERE i.indrelid=('mail.' || t.table_name)::regclass AND i.indisprimary), ARRAY[]::name[])::text[] AS keys
+      WHERE i.indrelid=('mail.' || t.table_name)::regclass AND i.indisprimary), ARRAY[]::name[])::text[] AS keys,
+    coalesce((SELECT array_agg(c.column_name::text) FROM information_schema.columns c
+      WHERE c.table_schema = 'mail' AND c.table_name = t.table_name AND c.udt_name = 'uuid'), ARRAY[]::text[]) AS columns
     FROM information_schema.tables t WHERE t.table_schema='mail' AND t.table_type='BASE TABLE' ORDER BY t.table_name`;
   const output = new Map<string, Map<string, z.infer<typeof jsonRow>>>();
-  for (const { table_name, keys } of tables) {
+  for (const { table_name, keys, columns } of tables) {
     // Names come exclusively from Postgres metadata; quote even those identifiers.
     const table = `mail."${table_name.replaceAll('"', '""')}"`;
-    const rows = await sql.unsafe<{ data: unknown }[]>(`SELECT to_jsonb(t) AS data FROM ${table} t`);
+    const own = ownIdScopes[table_name];
+    const scope = own ? (["id", own] as const) : mailboxScopes.find(([column]) => columns.includes(column));
+    if (!scope) unscoped.add(table_name);
+    const rows = scope
+      ? await sql.unsafe<{ data: unknown }[]>(`SELECT to_jsonb(t) AS data FROM ${table} t WHERE t."${scope[0]}" ${scope[1]}`, [mailboxId])
+      : await sql.unsafe<{ data: unknown }[]>(`SELECT to_jsonb(t) AS data FROM ${table} t`);
     const entries = rows.map(({ data }) => {
       const row = jsonRow.parse(data);
       return [JSON.stringify(keys.length ? keys.map((k) => row[k]) : row), row] as const;
@@ -225,7 +261,7 @@ suite("large mailbox fixture persistence", () => {
     const ingestedMailbox = await mailbox("Ingest parity");
     const setup = planLargeMailbox({ seed: 17, anchor, messages: 1, conversations: 1, folders: 6 });
     const boundary = await seedLargeMailbox(sql, setup, { mailboxId: ingestedMailbox, userIds: [userId] });
-    const before = await snapshot();
+    const before = await snapshot(ingestedMailbox);
     const date = new Date("2026-09-30T23:00:00Z"),
       messageHeader = "<fixture-ingest-parity@example.test>";
     const messageId = await sql.begin((tx) =>
@@ -285,17 +321,19 @@ suite("large mailbox fixture persistence", () => {
       ].join("\r\n"),
     );
     await hydrateMessageFromSource({ messageId, source: Readable.from([source]), expectedSize: source.length });
-    const ingestRows = gained(before, await snapshot());
+    const ingestRows = gained(before, await snapshot(ingestedMailbox));
     expect(ingestRows.has("message_contents")).toBe(true);
     expect(ingestRows.has("attachments")).toBe(true);
     expect(ingestRows.has("message_parts")).toBe(true);
     const fixtureMailbox = await mailbox("Seed parity");
-    const beforeSeed = await snapshot();
+    const beforeSeed = await snapshot(fixtureMailbox);
     await seedLargeMailbox(sql, planLargeMailbox({ seed: 118, anchor, messages: 600, conversations: 120, folders: 6 }), {
       mailboxId: fixtureMailbox,
       userIds: [userId],
     });
-    const fixtureRows = gained(beforeSeed, await snapshot());
+    const fixtureRows = gained(beforeSeed, await snapshot(fixtureMailbox));
+    // every table the fixture fills is read for its mailbox only, so the check stays as fast as one mailbox (#6125)
+    expect(fixtureTables.filter((name) => unscoped.has(name))).toEqual([]);
     for (const [table, rows] of ingestRows) {
       if (exclusions[table]) continue;
       const seeded = fixtureRows.get(table);
@@ -313,5 +351,7 @@ suite("large mailbox fixture persistence", () => {
           `Fixture lacks non-null mail.${table}.${column}`,
         ).toBe(true);
     }
-  }, 30000);
+    // Measured 09.12.2026 on the test VM after the three tests above: 5.5 s to 6.3 s in four runs (23.0 s before #6125).
+    // CI ran this file's other tests about 1.25 times slower than the VM (#6125), so twice that leaves room.
+  }, 15000);
 });
