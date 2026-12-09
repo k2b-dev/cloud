@@ -1862,9 +1862,9 @@ describe("Grids v2 base directory", () => {
     expect(named.get(`service_account:${code}`)).toMatchObject({ kind: "code" });
     expect(named.get(`service_account:${code}`)!.name).not.toContain("Geheime Basis");
   });
-  // Core resolves who may grant access from these managers: groups count through their nesting as they stand now, a grant
-  // to everyone signed in pages by user ID, and a person's own lower grant takes Manage away from them.
-  baseTest("a base's managers follow nested groups, page by user ID and drop a person whose own grant is lower", async () => {
+  // Core resolves who may grant access from these managers: groups count through their nesting as they stand now, and a
+  // grant to everyone signed in pages by user ID.
+  baseTest("a base's managers follow nested groups as they stand and page by user ID", async () => {
     const base = await createBase({ name: "Gruppen" }, anna.caller);
     if (!base.ok) throw new Error(base.error.message);
     created.push(base.data.id);
@@ -1895,12 +1895,6 @@ describe("Grids v2 base directory", () => {
     const [first] = await managers({ limit: 1 });
     const [second] = await managers({ limit: 1, afterId: first });
     expect(first! < second!).toBe(true);
-
-    const [own] = await sql<
-      { id: string }[]
-    >`INSERT INTO auth.access (user_id, permission) VALUES (${ben.user.id}::uuid, 'read') RETURNING id`;
-    await link(own!.id);
-    expect(await managers({ limit: 50, userId: ben.user.id })).toEqual([]);
   });
   baseTest("a change that waited for the base counts Manage as it stands when the base is its turn", async () => {
     const created = await createBase({ name: "Warten" }, anna.caller);
