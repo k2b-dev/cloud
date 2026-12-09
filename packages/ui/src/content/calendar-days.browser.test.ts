@@ -1325,7 +1325,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     try {
       const fixture = () =>
         page.evaluate(() => ({ moves: (window as unknown as Fixture).moves, copies: (window as unknown as Fixture).copies }));
-      const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" }).first();
+      const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" });
       const hour = await page.locator('[data-calendar-body="2026-10-09"]').evaluate((body) => {
         const lines = body.closest("[data-calendar-group]")!.querySelectorAll<HTMLElement>(".k2b-calendar-days__hour");
         return lines[1]!.getBoundingClientRect().top - lines[0]!.getBoundingClientRect().top;
@@ -1371,25 +1371,12 @@ describe(`Calendar day and week views in ${browserName}`, () => {
   // height of Cloud's pages (1.5, Tailwind's base), with which the two lines took 43.5 px.
   for (const width of [390, 1440])
     test(`at ${width} px the ghost of a dragged 45-minute entry shows its title and its time whole`, async () => {
-      const page = await open(
-        { viewport: { width, height: 2400 } },
-        {
-          movable: true,
-          events: [
-            {
-              id: "call",
-              title: "Supplier call",
-              start: "2026-10-09T09:00:00+02:00",
-              end: "2026-10-09T09:45:00+02:00",
-              colorHex: "#0ea5e9",
-            },
-          ],
-        },
-      );
+      // The fixture's "Supplier call" lasts 45 minutes (10:30–11:15).
+      const page = await open({ viewport: { width, height: 2400 } }, { movable: true });
       try {
         await page.addStyleTag({ content: "html { line-height: 1.5; }" });
         await settled(page);
-        const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" }).first();
+        const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" });
         const hour = await page.locator('[data-calendar-body="2026-10-09"]').evaluate((body) => {
           const lines = body.closest("[data-calendar-group]")!.querySelectorAll<HTMLElement>(".k2b-calendar-days__hour");
           return lines[1]!.getBoundingClientRect().top - lines[0]!.getBoundingClientRect().top;
