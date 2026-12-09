@@ -1,8 +1,7 @@
-import { sameValue, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
+import { sameValue, UnsavedBar, useLocale } from "@k2b/ui/v2";
 import { createSignal, onCleanup, Show } from "solid-js";
 import type { Base, TableConfig } from "../model";
 import { viewsApi } from "../views/api";
-import { viewMessages } from "../views/messages";
 import type { V2Display } from "../views/view-model";
 import DisplayScreen, { type DisplayScreenProps } from "./DisplayScreen";
 import { displayMessages } from "./display-messages";
@@ -51,8 +50,6 @@ const changesOf = (settings: DisplaySettings, stored: DisplaySettings) => {
  */
 export default function DisplayEditor(props: DisplayEditorProps) {
   const locale = useLocale();
-  const toast = useToast();
-  const t = () => viewMessages.resolve([locale()]).t;
   const words = () => displayMessages.resolve([locale()]).t;
   let version = props.config.schemaVersion;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +64,7 @@ export default function DisplayEditor(props: DisplayEditorProps) {
 
   const save = async (settings: DisplaySettings) => {
     const display: V2Display = { title: settings.title || null, facts: settings.facts, tiles: settings.tiles, calendar: settings.calendar };
-    await viewsApi.display(props.base.id, props.config.id, display, t().saveFailed);
+    await viewsApi.display(props.base.id, props.config.id, display, words().saveFailed);
     setStored((before) => ({
       ...before,
       title: settings.title,
@@ -81,7 +78,7 @@ export default function DisplayEditor(props: DisplayEditorProps) {
         props.base.id,
         props.config.id,
         { version, name: props.config.name, recordName: name },
-        t().saveFailed,
+        words().saveFailed,
       );
       setStored((before) => ({ ...before, recordName: name }));
     }
@@ -118,14 +115,8 @@ export default function DisplayEditor(props: DisplayEditorProps) {
           ? (settings) => {
               setLatest(settings);
               clearTimeout(timer);
-              timer = setTimeout(
-                () =>
-                  void send().catch((error: unknown) => {
-                    setFailed(true);
-                    toast(error instanceof Error ? error.message : t().saveFailed, { status: "bad" });
-                  }),
-                SETTLE_MS,
-              );
+              // a failure shows in the bar alone, which keeps it with the way back; a toast would only repeat it
+              timer = setTimeout(() => void send().catch(() => setFailed(true)), SETTLE_MS);
             }
           : undefined
       }

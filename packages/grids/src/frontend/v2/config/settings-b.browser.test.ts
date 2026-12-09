@@ -113,7 +113,9 @@ describe("the tab Darstellung", () => {
       expect(words(await bar(tab).innerText())).toContain("1 Änderung nicht gespeichert");
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).waitFor();
       expect(await top()).toBe(before);
-      await tab.getByText("Die Ansicht ließ sich nicht speichern").first().waitFor();
+      // the bar alone says it: no toast repeats it
+      const toasts = tab.locator(".k2-toast");
+      expect(await toasts.count()).toBe(0);
       await shoot(tab, "grids-v2-darstellung-unsaved-light-1440");
       // a second change while the base is down: both stay, both are counted
       await tab.getByRole("combobox", { name: "Beginn" }).click();
@@ -122,6 +124,8 @@ describe("the tab Darstellung", () => {
       // a retry that fails again keeps the bar with the reason
       await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
       await tab.waitForFunction(() => document.querySelector('[data-k2-part="UnsavedBar"]')?.hasAttribute("data-failed"));
+      expect(words(await bar(tab).innerText())).toContain("Nicht gespeichert: Die Darstellung ließ sich nicht speichern");
+      expect(await toasts.count()).toBe(0);
       await shoot(tab, "grids-v2-darstellung-unsaved-failed-light-1440");
       await expectClean(tab);
       expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);

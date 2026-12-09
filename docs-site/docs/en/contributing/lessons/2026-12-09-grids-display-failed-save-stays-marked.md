@@ -8,7 +8,7 @@
 - **Error class:** A screen that saves on its own shows a change as done before the server confirms it. A failure that
   only says so once leaves the screen and the stored state apart, with no way back.
 - **Guard:** `DisplayEditor` keeps what is stored and, after a failed save, marks the difference with Cloud's
-  `UnsavedBar`. The typed words stay, "Erneut versuchen" sends the newest settings, "Verwerfen" goes back to what is
-  stored, and the next save that succeeds takes the mark away. `config/settings-b.browser.test.ts` covers the failed
-  save, the retry, a later save and Verwerfen. `views/views.browser.test.ts` now also covers a refused move in the
+  `UnsavedBar`; no toast repeats it. The typed words stay, "Erneut versuchen" sends the newest settings, "Verwerfen"
+  goes back to what is stored, and the next save that succeeds takes the mark away. `config/settings-b.browser.test.ts`
+  covers the failed save without a toast, the retry, a later save and Verwerfen. `views/views.browser.test.ts` now also covers a refused move in the
   calendar, which puts the entry back where it was.
