@@ -1350,7 +1350,7 @@ const SplitBody = (props: {
     `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
     (props.contextual
-      ? `${split} .k2-btn[data-opens-side] { display: inline-flex; } ${split}:has(.k2-btn[data-opens-side]) > :is(.k2-seam, .k2-pane[data-side]) { display: none; } `
+      ? `${split} .k2-btn[data-opens-side]{display:inline-flex}${split}:has(.k2-btn[data-opens-side])>:is(.k2-seam,.k2-pane[data-side]){display:none}`
       : "") +
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +

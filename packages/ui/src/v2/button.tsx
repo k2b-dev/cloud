@@ -333,7 +333,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
       title={reason() ?? (iconOnly() ? props.label : props.title)}
-      aria-haspopup={props.menu ? "menu" : props.opensSide ? "dialog" : undefined}
+      aria-haspopup={props.menu ? "menu" : undefined}
       // a tip that could not load is asked for again by the next focus or press (below)
       onFocusIn={() => reason() !== undefined && loadTip()}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
