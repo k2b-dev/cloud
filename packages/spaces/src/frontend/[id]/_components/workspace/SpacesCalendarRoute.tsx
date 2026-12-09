@@ -13,23 +13,23 @@ import { type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { buildCalendarHref, calendarCheckable } from "../calendar/links";
 import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import {
-  CALENDAR_MAX_DAYS,
   type CalendarRange,
   calendarBlock,
   calendarBlockDays,
   calendarWindow,
+  holdCalendarDays,
   isBlockLoadingCalendarView,
   mergeCalendarItems,
+  touchesCalendarRange,
 } from "../calendar/range";
 import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
 import type { CalendarProps, CalendarView } from "../calendar/types";
+import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
 import { requestSpacesDetailNavigation } from "./workspace-events";
-import type { CalendarOverdue, CalendarTray } from "./workspace-types";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import type { CalendarFirstPicture, CalendarOverdue, CalendarTray } from "./workspace-types";
 
 type CalendarState = {
   view: CalendarView;
@@ -37,6 +37,8 @@ type CalendarState = {
   filter: CalendarFilter;
   range: CalendarRange;
   items: CalendarItem[];
+  /** The page's first HTML carried only the days the view shows (#4487). */
+  firstPicture?: CalendarFirstPicture;
   tray: CalendarTray | null;
   overdue?: CalendarOverdue | null;
 };
@@ -82,14 +84,26 @@ export default function SpacesCalendarRoute(props: Props) {
       ? { source, view: snapshot.view, anchor: snapshot.date, filter: snapshot.filter, ...snapshot.range, items: snapshot.items }
       : null;
   const [stream, setStream] = createSignal(streamOf(calendarViewSource(props.baseUrl), props.initialState));
+  /**
+   * The first HTML carries only the days the view shows, and of a crowded month day only what it draws (#4487). Right after
+   * the browser took over, it loads the whole window the view scrolls through; until then a cut day counts what it left
+   * out, and its "+N" waits for that load. Every snapshot loaded later is whole.
+   */
+  let firstPicture = Boolean(props.initialState.firstPicture && stream());
+  const [omittedByDay, setOmittedByDay] = createSignal(props.initialState.firstPicture?.omittedByDay);
+  const firstPictureDone = () => {
+    firstPicture = false;
+    setOmittedByDay(undefined);
+  };
   const [loadingBlocks, setLoadingBlocks] = createSignal(0);
   /** Counts the snapshots that started to load: a week loaded meanwhile may predate a change they bring. */
   let snapshotsStarted = 0;
   const navigation = useSpacesCalendarQuery({
     spaceId: props.spaceId,
     initialSource: props.baseUrl,
-    initialSnapshot: { kind: "calendar", ...props.initialState },
+    initialSnapshot: (({ firstPicture: _, ...snapshot }) => ({ kind: "calendar" as const, ...snapshot }))(props.initialState),
     dateConfig: props.dateConfig,
+    retryToast,
     // A refresh or another filter from any loaded day covers every day the view already shows.
     rangeFor: (source) => {
       snapshotsStarted += 1;
@@ -103,6 +117,14 @@ export default function SpacesCalendarRoute(props: Props) {
     },
   });
   const state = navigation.current;
+  // The Space opens its calendar in the view it was left in (#1177): the view of the days on screen, once they loaded,
+  // so a switch that failed leaves the remembered view as it was.
+  createEffect(
+    on(
+      () => navigation.loaded()?.snapshot.view,
+      (view) => view && writeSpaceSettings(props.spaceId, { calendarView: view }),
+    ),
+  );
   const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
 
   // A refresh of the same days merges into the loaded ones; another view, filter, or date replaces them.
@@ -112,6 +134,8 @@ export default function SpacesCalendarRoute(props: Props) {
       (loaded) => {
         const incoming = loaded ? streamOf(loaded.source, loaded.snapshot) : null;
         const current = untrack(stream);
+        // A snapshot covers every day the view held, or replaces them: the first picture's days are whole again.
+        if (loaded) firstPictureDone();
         setStream(
           incoming && current && current.source === incoming.source && current.anchor === incoming.anchor
             ? { ...current, ...mergeCalendarItems(current, incoming, props.dateConfig) }
@@ -174,8 +198,8 @@ export default function SpacesCalendarRoute(props: Props) {
         // Another view or a date outside the loaded days asks for its own weeks.
         if (load.signal.aborted || !previous || !current || !sameDays(previous, current)) return;
         previous = current;
-        const block = calendarBlock(current, edge, calendarBlockDays(current.view), props.dateConfig);
-        if (!block) return;
+        const days = calendarBlockDays(current.view);
+        const block = calendarBlock(current, edge, days, props.dateConfig);
         const started = snapshotsStarted;
         // The tray stays with the snapshot of the days, so a week loads without it.
         const snapshot = await loadSpacesViewSnapshot(blockSource(current), load.signal, locale(), { ...block, includeTray: "false" });
@@ -184,10 +208,9 @@ export default function SpacesCalendarRoute(props: Props) {
         previous = latest;
         const moved = edge === "earlier" ? latest.from !== block.to : latest.to !== block.from;
         if (snapshotsStarted !== started || latest.source !== current.source || moved) continue;
+        // Past the widest range a refresh may ask for, the far edge lets go of as many days as the block brings.
         const merged = mergeCalendarItems(latest, { ...block, items: snapshot.items }, props.dateConfig);
-        // Weeks at both ends load at once; together they must stay within the range a refresh may ask for.
-        if (Date.parse(merged.to) - Date.parse(merged.from) > CALENDAR_MAX_DAYS * DAY_MS) return;
-        setStream({ ...latest, ...merged });
+        setStream({ ...latest, ...holdCalendarDays(merged, edge, days, props.dateConfig) });
         return;
       }
     } catch {
@@ -196,6 +219,48 @@ export default function SpacesCalendarRoute(props: Props) {
       loads.delete(load);
       setLoadingBlocks((count) => count - 1);
     }
+  };
+
+  /**
+   * Loads the whole window behind the first picture, once; a snapshot that started meanwhile ends it, as it brings the
+   * same days whole. A failed load may run again.
+   */
+  let completion: Promise<void> | undefined;
+  const completeFirstPicture = (): Promise<void> => {
+    completion ??= (async () => {
+      const load = new AbortController();
+      loads.add(load);
+      try {
+        for (;;) {
+          await settled();
+          const current = stream();
+          if (load.signal.aborted || !firstPicture || !current) return;
+          const started = snapshotsStarted;
+          const range = { from: current.from, to: current.to };
+          const snapshot = await loadSpacesViewSnapshot(blockSource(current), load.signal, locale(), { ...range, includeTray: "false" });
+          const latest = stream();
+          if (snapshot.kind !== "calendar" || !firstPicture || !latest) return;
+          if (snapshotsStarted !== started || latest.source !== current.source || latest.anchor !== current.anchor) continue;
+          setStream({ ...latest, ...mergeCalendarItems(latest, { ...range, items: snapshot.items }, props.dateConfig) });
+          firstPictureDone();
+          return;
+        }
+      } catch (error) {
+        completion = undefined;
+        if (!load.signal.aborted) throw error;
+      } finally {
+        loads.delete(load);
+      }
+    })();
+    return completion;
+  };
+  const completeOrRetry = (): Promise<void> => completeFirstPicture().catch(() => retryToast(t.calendarDaysLoadFailed, completeOrRetry));
+  /** A cut day's whole list for its "+N": the day's entries once the window is in. */
+  const loadDay = async (day: string): Promise<CalendarItem[]> => {
+    await completeFirstPicture();
+    const start = calendar.parseCalendarDate(day, props.dateConfig);
+    const range = { from: start.toISOString(), to: calendar.addDays(start, 1, props.dateConfig).toISOString() };
+    return (stream()?.items ?? []).filter((item) => touchesCalendarRange(item, range, props.dateConfig));
   };
 
   /**
@@ -224,6 +289,7 @@ export default function SpacesCalendarRoute(props: Props) {
   onMount(() => {
     const unsubscribe = subscribeToDetailSelection(({ selectionId }) => setSelectedItemId(selectionId ?? ""));
     onCleanup(unsubscribe);
+    if (firstPicture) void completeOrRetry();
   });
 
   const [controls, setControls] = createSignal<Parameters<NonNullable<CalendarProps["onControls"]>>[0]>();
@@ -238,6 +304,7 @@ export default function SpacesCalendarRoute(props: Props) {
       date: new Date(state().date),
       filter: state().filter,
       dateConfig: props.dateConfig,
+      omittedByDay: omittedByDay(),
     }),
   );
   // The Space's colour on the calendar only: today, the now line and the chosen day; the primary stays the app's blue.
@@ -281,6 +348,8 @@ export default function SpacesCalendarRoute(props: Props) {
             spaceId={props.spaceId}
             items={shown().items}
             range={shown().range}
+            omittedByDay={omittedByDay()}
+            loadDay={omittedByDay() ? loadDay : undefined}
             columns={props.columns}
             tags={props.tags}
             templates={props.templates}

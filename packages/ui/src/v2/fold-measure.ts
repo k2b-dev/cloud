@@ -104,7 +104,9 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   // toolbar in its row keeps the cut it has before the fold (v2.css): the bar is not fitted.
   if ((!end && !bar) || style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name"))
     return { folded: [], host: undefined, fitted: !inRow };
-  const room = row.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+  // a record's head in one line (`RecordHead condense`) keeps only what never folds: every other deed goes into the "…"
+  const all = row.hasAttribute("data-k2-fold-all");
+  const room = all ? 0 : row.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
   const endStyle = end ? getComputedStyle(end) : undefined;
   const endGap = Number.parseFloat(endStyle?.columnGap ?? "") || 0;
@@ -304,7 +306,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && (keep !== steps.count || (quickChip !== undefined && folded.includes(quickChip)));
-  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
+  if (saved <= 0 && !steppedDown && !all) return { folded: [], host: undefined, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
@@ -372,4 +374,23 @@ export function settleTabs(row: HTMLElement, measure: (row: HTMLElement) => Tabs
     last = key;
     show(found);
   }
+}
+
+/**
+ * Whether a way of steps (`Steps`) fits across: every step's words stand on one line in its column, which is the
+ * list's room shared by its steps less the room each step keeps at its end. Measured from the words alone, so the way
+ * folds and unfolds at the same width whichever form it stands in now; a list without room (hidden) fits.
+ */
+export function measureSteps(list: HTMLElement): boolean {
+  const steps = [...list.children].filter((step): step is HTMLElement => step instanceof HTMLElement);
+  const first = steps[0];
+  if (!first) return true;
+  const style = getComputedStyle(list);
+  const room = list.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+  if (room <= 0) return true;
+  const column = room / steps.length - Number.parseFloat(getComputedStyle(first).paddingRight);
+  list.setAttribute("data-k2-measuring", "");
+  const widths = steps.map((step) => step.querySelector(":scope > .k2-step-label")?.getBoundingClientRect().width ?? 0);
+  list.removeAttribute("data-k2-measuring");
+  return widths.every((width) => width <= column + 0.5);
 }

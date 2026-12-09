@@ -69,6 +69,144 @@ for (const mode of ["list", "table"] as const)
         );
       });
 
+/** What `reveal` left: the row that holds the focus (its name), whether it stands whole in view, and the scroll offsets. */
+const revealed = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.activeElement?.closest<HTMLElement>("[data-virtual-index], .k2-row, tr");
+    const box = row?.getBoundingClientRect();
+    // whole in view, and not under something else (a sticky head) at its middle
+    const atMiddle = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    // and its top edge free too: a sticky group head stands over a row's top first
+    const atTop = box && document.elementFromPoint(box.left + box.width / 2, box.top + 2);
+    return {
+      name: /(?:Entry|New) \d+/.exec(row?.textContent ?? "")?.[0] ?? null,
+      inView:
+        !!box && box.top >= 0 && box.bottom <= innerHeight && !!atMiddle && row!.contains(atMiddle) && !!atTop && row!.contains(atTop),
+      offsets: [...document.querySelectorAll<HTMLElement>(".k2-scroll, .k2-table-scroll")].map((element) => element.scrollTop),
+    };
+  });
+
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`virtual reveal: ${mode} at ${width}: a row far outside the window comes into view with the focus; a key of no loaded row changes nothing`, async () => {
+    await withPage(
+      { mode, initial: 1000, total: 1000 },
+      async (page) => {
+        const before = await revealed(page);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-5000"))).toBe(false);
+        expect(await revealed(page)).toEqual(before);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-800"))).toBe(true);
+        await settled(page);
+        const far = await revealed(page);
+        expect(far.name).toBe("Entry 800");
+        expect(far.inView).toBe(true);
+        // and back up to one the window left long ago
+        expect(await page.evaluate(() => window.__virtual.reveal("row-3"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 3", inView: true });
+        // the window still holds only the rows in view
+        expect(await page.locator("[data-virtual-index]").count()).toBeLessThan(80);
+      },
+      width,
+    );
+  });
+
+// A reveal in the same batch as the change of the rows (a refetch lands and the app moves on in that update): the row
+// is drawn only after the call, and a new key is no item of the table until its places are read again.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`virtual reveal: ${mode} at ${width}: inside a batch with a change of the rows, the neighbour of a row taken away and a row just come take the focus`, async () => {
+    await withPage(
+      { mode, initial: 1000, total: 1000 },
+      async (page) => {
+        expect(await page.evaluate(() => window.__virtual.changeAndReveal(["row-500"], 0, "row-501"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 501", inView: true });
+        expect(await page.evaluate(() => window.__virtual.changeAndReveal([], 1, "new-0"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "New 0", inView: true });
+      },
+      width,
+    );
+  });
+
+// A table that draws all its rows, and lists and tables whose group heads stick over the rows below them.
+for (const [label, scene, width] of [
+  ["a table without virtual", { mode: "table", nonVirtual: true, initial: 300, total: 300 }, 1440],
+  ["a grouped list", { mode: "group", initial: 1000, total: 1000 }, 1440],
+  ["a grouped table", { mode: "table", grouped: true, initial: 1000, total: 1000 }, 1440],
+  ["a grouped table on the phone", { mode: "table", grouped: true, initial: 1000, total: 1000 }, 390],
+] as const)
+  test(`virtual reveal: ${label}: the row comes whole into view, free of a sticky head, with the focus`, async () => {
+    await withPage(
+      scene,
+      async (page) => {
+        expect(await page.evaluate(() => window.__virtual.reveal("row-5000"))).toBe(false);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-251"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 251", inView: true });
+        expect(await page.evaluate(() => window.__virtual.reveal("row-12"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 12", inView: true });
+      },
+      width,
+    );
+  });
+
+// A reveal while the list is hidden, as a phone's list stands behind an open entry: the row comes into view with the
+// focus once the list shows, unless the focus went to a control in view meanwhile.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`virtual reveal: ${mode} at ${width}: a reveal while the list is hidden waits until it shows`, async () => {
+    await withPage(
+      { mode, hideable: true, initial: 1000, total: 1000 },
+      async (page) => {
+        await page.evaluate(() => window.__virtual.hide(true, 400));
+        await settled(page);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-800"))).toBe(true);
+        await settled(page);
+        // hidden, it takes no focus
+        expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+        await page.evaluate(() => window.__virtual.hide(false));
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 800", inView: true });
+        // a control in view that took the focus while the list was hidden keeps it
+        await page.evaluate(() => {
+          const other = Object.assign(document.createElement("button"), { textContent: "Other" });
+          document.body.append(other);
+        });
+        await page.evaluate(() => window.__virtual.hide(true, 400));
+        await settled(page);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-3"))).toBe(true);
+        await page.getByRole("button", { name: "Other" }).focus();
+        await page.evaluate(() => window.__virtual.hide(false));
+        await settled(page);
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Other");
+      },
+      width,
+    );
+  });
+
+test("virtual reveal: a row the server has but the list did not load yet is no row: false, and nothing loads", async () => {
+  await withPage({ mode: "list", initial: 30, total: 60, paging: true }, async (page) => {
+    const calls = await page.evaluate(() => window.__virtual.calls);
+    const before = await revealed(page);
+    expect(await page.evaluate(() => window.__virtual.reveal("row-45"))).toBe(false);
+    await settled(page);
+    expect(await revealed(page)).toEqual(before);
+    expect(await page.evaluate(() => window.__virtual.calls)).toBe(calls);
+  });
+});
+
 test("server markup contains the authorized first page and its placeholders, without fetching", () => {
   const markup = server({ mode: "list", initial: 30, total: 60, paging: true }).html;
   expect(markup.match(/data-virtual-key=/g)).toHaveLength(30);
@@ -115,6 +253,281 @@ for (const mode of ["list", "table"] as const)
         );
       });
 
+// The end row's Retry goes while the page loads again: the focus waits on the end row and comes back to Retry when the
+// page fails again, never falling to the page.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`${mode} at ${width}: a retry from the end row keeps the focus on it, and on Retry when the page fails again`, async () => {
+    await withPage(
+      { mode, initial: 30, total: 80, paging: true },
+      async (page) => {
+        const focused = () =>
+          page.evaluate(() => {
+            const active = document.activeElement;
+            return active?.matches("button")
+              ? active.textContent
+              : active?.matches(".k2-virtual-end, tr[data-more]")
+                ? "end"
+                : active?.tagName;
+          });
+        await scroll(page, 100000, mode === "table" && width > 390);
+        await page.waitForFunction(() => window.__virtual.calls === 1);
+        await page.evaluate(() => {
+          window.__virtual.fail = true;
+          window.__virtual.release();
+        });
+        const retry = page.getByRole("button", { name: "Retry" });
+        await retry.focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => window.__virtual.calls === 2);
+        await settled(page);
+        expect(await focused()).toBe("end");
+        await page.evaluate(() => {
+          window.__virtual.fail = true;
+          window.__virtual.release();
+        });
+        await retry.waitFor();
+        await settled(page);
+        expect(await focused()).toBe("Retry");
+      },
+      width,
+    );
+  });
+
+// A retry that brings the page gives the focus to the first row it brought, whether more pages follow or not, and the
+// end row gives up its tabindex.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  for (const total of [90, 60])
+    test(`${mode} at ${width}: a retry that brings the page focuses its first row (${total === 60 ? "the last page" : "more pages follow"})`, async () => {
+      await withPage(
+        { mode, initial: 30, total, paging: true },
+        async (page) => {
+          await scroll(page, 100000, mode === "table" && width > 390);
+          await page.waitForFunction(() => window.__virtual.calls === 1);
+          await page.evaluate(() => {
+            window.__virtual.fail = true;
+            window.__virtual.release();
+          });
+          await page.getByRole("button", { name: "Retry" }).focus();
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(() => window.__virtual.calls === 2);
+          await page.evaluate(() => window.__virtual.release());
+          await page.waitForFunction(() =>
+            /Entry 30(?!\d)/.test(document.activeElement?.closest("[data-virtual-index], tr")?.textContent ?? ""),
+          );
+          await settled(page);
+          expect(await revealed(page)).toMatchObject({ name: "Entry 30", inView: true });
+          expect(await page.locator(".k2-virtual-end[tabindex], tr[data-more][tabindex]").count()).toBe(0);
+          expect(await page.locator(".k2-virtual-end:visible, tr[data-more]:visible").count()).toBe(total === 60 ? 0 : 1);
+        },
+        width,
+      );
+    });
+
+// An app that draws its own rows (57 px, `rowHeight`) gives its loading rows the same shape (`loadingRow`): they stand
+// on the rows' edge, at the rows' height.
+test("virtual loadingRow: the end draws the app's loading rows with the edge and the height of a real row", async () => {
+  await withPage({ mode: "list", own: true, initial: 30, total: 80, paging: true }, async (page) => {
+    await scroll(page, 100000);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await settled(page);
+    const shape = await page.evaluate(() => {
+      const box = (element: Element | null | undefined) => {
+        const rect = element!.getBoundingClientRect();
+        return { left: rect.left, height: rect.height };
+      };
+      const items = document.querySelectorAll(".k2-virtual-item");
+      const real = items[items.length - 1]!;
+      const slots = document.querySelectorAll(".k2-virtual-end .k2-virtual-slot");
+      return {
+        slots: slots.length,
+        real: box(real),
+        realRow: box(real.querySelector(".own-row")),
+        realLead: box(real.querySelector(".own-lead")),
+        slot: box(slots[0]),
+        slotRow: box(slots[0]?.querySelector(".own-row")),
+        slotLead: box(slots[0]?.querySelector(".own-lead")),
+        hidden: slots[0]?.getAttribute("aria-hidden"),
+        inert: slots[0]?.hasAttribute("inert"),
+        status: document.querySelector(".k2-virtual-end [role=status]")?.textContent ?? null,
+        // all-forms: no generic loading row may exist at all, drawn or hidden
+        generic: document.querySelectorAll(".k2-virtual-end .k2-loading .k2-row").length,
+      };
+    });
+    expect(shape.slots).toBe(3);
+    expect(shape.real.height).toBe(57);
+    expect(shape.slot).toEqual(shape.real);
+    expect(shape.slotRow).toEqual(shape.realRow);
+    expect(shape.slotLead).toEqual(shape.realLead);
+    expect(shape.hidden).toBe("true");
+    // the app's loading row may hold links or buttons: none of them takes the focus
+    expect(shape.inert).toBe(true);
+    expect(shape.status).toBeTruthy();
+    expect(shape.generic).toBe(0);
+  });
+});
+
+// The reason for `rowHeight`: rows of their own markup at 57 px in a list of two lines (53 px by its lines) made the
+// list jump once the client measured its first row. With `rowHeight` the server's list is as tall as the measured one.
+test("virtual rowHeight: the list is as tall in the server markup as after the first measured row", async () => {
+  await withPage(
+    { mode: "list", own: true, lines: 2, initial: 60, total: 60 },
+    async (page) => {
+      await settled(page);
+      const heights = await page.evaluate(() => ({
+        server: window.__virtualSSRScroll,
+        client: document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!.scrollHeight,
+        slot: document.querySelector(".k2-virtual-item")!.getBoundingClientRect().height,
+      }));
+      expect(heights.slot).toBe(57);
+      // 60 slots of 57 px, where the height of two lines (53 px) gave 60 × 53 before
+      expect(heights.server).toBe(60 * 57);
+      expect(heights.client).toBe(heights.server!);
+    },
+    1440,
+    true,
+  );
+});
+
+// A retry whose page comes after the person scrolled away from the end: the first new row takes the focus only where
+// it is drawn, without scrolling the list back.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`${mode} at ${width}: a retry whose page comes after a scroll away from the end leaves the scroll where it is`, async () => {
+    await withPage(
+      { mode, initial: 30, total: 90, paging: true },
+      async (page) => {
+        const table = mode === "table" && width > 390;
+        await scroll(page, 100000, table);
+        await page.waitForFunction(() => window.__virtual.calls === 1);
+        await page.evaluate(() => {
+          window.__virtual.fail = true;
+          window.__virtual.release();
+        });
+        await page.getByRole("button", { name: "Retry" }).focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => window.__virtual.calls === 2);
+        await scroll(page, 0, table);
+        await settled(page);
+        await page.evaluate(() => window.__virtual.release());
+        await page.waitForFunction(() => !document.querySelector(".k2-virtual-end[tabindex], tr[data-more][tabindex]"));
+        await settled(page);
+        expect(await scroller(page, table).evaluate((element) => element.scrollTop)).toBe(0);
+      },
+      width,
+    );
+  });
+
+// A scroll in the moment the retried page comes, before the frame that focuses its first row: the person's scroll
+// stands (#6026). The row took the focus a frame later by where the end row stood when the page came, and scrolled
+// the list back to itself, so a list scrolled to its end in that moment never showed its last rows.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`${mode} at ${width}: a scroll as the retried page comes stays where the person scrolled`, async () => {
+    await withPage(
+      { mode, initial: 30, total: 90, paging: true },
+      async (page) => {
+        const table = mode === "table" && width > 390;
+        await scroll(page, 100000, table);
+        await page.waitForFunction(() => window.__virtual.calls === 1);
+        await page.evaluate(() => {
+          window.__virtual.fail = true;
+          window.__virtual.release();
+        });
+        await page.getByRole("button", { name: "Retry" }).focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => window.__virtual.calls === 2);
+        // the page comes, and in the same task the person scrolls to the top
+        await scroller(page, table).evaluate((element) => {
+          window.__virtual.release();
+          element.scrollTop = 0;
+        });
+        await page.waitForFunction(() => !document.querySelector(".k2-virtual-end[tabindex], tr[data-more][tabindex]"));
+        await settled(page);
+        expect(await scroller(page, table).evaluate((element) => element.scrollTop)).toBe(0);
+      },
+      width,
+    );
+  });
+
+// Rows replaced while a retried page loads (another source): the page that comes belongs to no row the end row held,
+// so no row takes the focus from it, and the end row gives up its tabindex.
+test("a retry whose rows are replaced while its page loads moves no focus", async () => {
+  await withPage({ mode: "list", initial: 30, total: 90, paging: true }, async (page) => {
+    await scroll(page, 100000);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => {
+      window.__virtual.fail = true;
+      window.__virtual.release();
+    });
+    await page.getByRole("button", { name: "Retry" }).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.__virtual.calls === 2);
+    await page.evaluate(() => window.__virtual.show(500, 60));
+    await settled(page);
+    expect(await page.locator(".k2-virtual-end[tabindex]").count()).toBe(0);
+    await page.evaluate(() => window.__virtual.release());
+    await settled(page);
+    await page.waitForTimeout(100);
+    expect((await revealed(page)).name).not.toBe("Entry 530");
+    expect(await page.locator(".k2-virtual-end[tabindex]").count()).toBe(0);
+  });
+});
+
+// A retried page that fails again gives the focus back to Retry and the end row its tabindex up.
+test("a retry that fails again leaves no tabindex on the end row", async () => {
+  await withPage({ mode: "list", initial: 30, total: 90, paging: true }, async (page) => {
+    await scroll(page, 100000);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => {
+      window.__virtual.fail = true;
+      window.__virtual.release();
+    });
+    const retry = page.getByRole("button", { name: "Retry" });
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.__virtual.calls === 2);
+    await page.evaluate(() => {
+      window.__virtual.fail = true;
+      window.__virtual.release();
+    });
+    await retry.waitFor();
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Retry");
+    expect(await page.locator(".k2-virtual-end[tabindex]").count()).toBe(0);
+  });
+});
+
+// ArrowUp from a group's first row to the last row of the group above it: the row comes whole into view below the
+// group head that now sticks, not under it.
+test("virtual keys: ArrowUp across a sticky group head brings the row whole into view below the head", async () => {
+  await withPage({ mode: "group", initial: 1000, total: 1000 }, async (page) => {
+    expect(await page.evaluate(() => window.__virtual.reveal("row-800"))).toBe(true);
+    await settled(page);
+    expect(await page.evaluate(() => window.__virtual.reveal("row-500"))).toBe(true);
+    await settled(page);
+    expect(await revealed(page)).toMatchObject({ name: "Entry 500", inView: true });
+    for (const name of ["Entry 499", "Entry 498"]) {
+      await page.keyboard.press("ArrowUp");
+      await settled(page);
+      expect(await revealed(page)).toMatchObject({ name, inView: true });
+    }
+  });
+});
+
 test("near the end loads one page; placeholders, failure/retry, announcement and end are visible", async () => {
   await withPage({ mode: "list", initial: 50, total: 80, paging: true }, async (page) => {
     expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);
@@ -136,6 +549,40 @@ test("near the end loads one page; placeholders, failure/retry, announcement and
     await page.evaluate(() => window.__virtual.release());
     await page.waitForFunction(() => !document.querySelector(".k2-virtual-end"));
     await scroll(page, 100000);
+    // The end state, waited for on its own: the list stands at its end with the last entry drawn. On the test VM it
+    // stood there 5 to 26 ms after the scroll settled (53 WebKit runs under load); the whole test took 1.2 to 1.7 s.
+    // When it never gets there, the failure says where the list stood instead of running into the test's timeout (#6053).
+    const ended = await page
+      .waitForFunction(
+        () => {
+          const list = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll");
+          const atEnd = list !== null && list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+          return atEnd && document.querySelector('[aria-posinset="80"]') !== null;
+        },
+        undefined,
+        { timeout: 2500 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    const where = ended
+      ? undefined
+      : await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll");
+          const drawn = [...document.querySelectorAll("[aria-posinset]")].map((row) => Number(row.getAttribute("aria-posinset")));
+          const focused = document.activeElement;
+          return {
+            scrollTop: list?.scrollTop,
+            scrollHeight: list?.scrollHeight,
+            clientHeight: list?.clientHeight,
+            drawn: drawn.length ? `${Math.min(...drawn)}..${Math.max(...drawn)}` : "none",
+            focused: focused ? `${focused.tagName.toLowerCase()} ${focused.getAttribute("aria-posinset") ?? ""}`.trim() : null,
+            endRow: document.querySelector(".k2-virtual-end") !== null,
+            calls: window.__virtual.calls,
+          };
+        });
+    expect(ended, where && `the list never stood at its end with entry 80:\n${JSON.stringify(where, null, 2)}`).toBe(true);
     expect(await page.evaluate(() => window.__virtual.calls)).toBe(2);
     expect(await page.locator('[aria-posinset="80"]').getAttribute("aria-setsize")).toBe("80");
     await page.waitForFunction(() =>
@@ -559,6 +1006,38 @@ test("a list keeps its place under its restoreKey, also after its address change
     await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop === 2000);
   });
 });
+
+// Rows that exist only in the browser (a visitor's uploads) start anew on a reload: a list without `restoreKey` neither
+// stores its place nor takes one that session storage holds, also under the names a keyed list would use.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`${mode} at ${width} without a restoreKey: no place is stored, and a reload over stored places stays at the start`, async () => {
+    await withPage(
+      { mode, initial: 100, total: 100, noKey: true },
+      async (page) => {
+        const table = mode === "table" && width > 390;
+        await page.evaluate(() => {
+          const place = JSON.stringify({ offset: 2000, count: 100 });
+          for (const key of ["entries", "entries:phone", "undefined", "undefined:phone", "", ":phone"])
+            sessionStorage.setItem(`k2-virtual:${key}`, place);
+        });
+        const seeded = await places(page);
+        await scroll(page, 1500, table);
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+        expect(await places(page)).toEqual(seeded);
+        await page.reload();
+        await page.waitForFunction(() => window.__virtualHydrated);
+        await settled(page);
+        await settled(page);
+        expect(await scroller(page, table).evaluate((element) => element.scrollTop)).toBe(0);
+        expect(await places(page)).toEqual(seeded);
+      },
+      width,
+    );
+  });
 
 /** What session storage holds of the places: each `restoreKey` with its offset. */
 const places = (page: Page) =>

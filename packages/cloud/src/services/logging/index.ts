@@ -1,5 +1,6 @@
 import type { PaginationParams } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { withoutRequestSql } from "../../runtime/request-sql";
 import { escapeLikePattern, parsePgJsonRecord, toPgTextArray } from "../postgres";
 import { registerSettings } from "../settings/defaults";
 import { readQuery } from "./read";
@@ -160,7 +161,7 @@ function write(params: WriteParams): void {
     )
     `;
   };
-  const pending = persist()
+  const pending = withoutRequestSql(persist)
     .catch((err: Error) => console.error("[logging] DB write failed:", err.message))
     .finally(() => pendingWrites.delete(pending));
   pendingWrites.add(pending);

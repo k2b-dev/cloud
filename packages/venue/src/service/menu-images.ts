@@ -1,4 +1,4 @@
-import { sql, storage } from "@k2b/cloud";
+import { type ObjectStoreErrorCode, sql, storage } from "@k2b/cloud";
 import { fail, ok, type Result } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { stripImageDataUrlMetadata } from "@k2b/cloud/services/image-metadata";
@@ -58,10 +58,17 @@ const imageOf = (item: unknown): unknown => (item && typeof item === "object" ? 
 export const sectionImageKeys = (location: MenuImageLocation, content: Record<string, unknown>): string[] =>
   menuItems(content).flatMap((item) => ownMenuImageKey(location, imageOf(item)) ?? []);
 
-/** The object store reports missing or unusable configuration with a `storage_*` code. */
-const storageConfigurationCode = (error: unknown): string | null => {
+/** Missing or unusable configuration; write failures (`storage_write_*`) are not, and may have written the object. */
+const CONFIGURATION_CODES: readonly ObjectStoreErrorCode[] = [
+  "storage_not_configured",
+  "storage_unreadable",
+  "storage_bucket_invalid",
+  "storage_bucket_unknown",
+  "storage_bucket_disconnected",
+];
+export const storageConfigurationCode = (error: unknown): ObjectStoreErrorCode | null => {
   const code = error && typeof error === "object" && "code" in error ? error.code : null;
-  return typeof code === "string" && code.startsWith("storage_") ? code : null;
+  return CONFIGURATION_CODES.find((known) => known === code) ?? null;
 };
 
 type CleanupRow = { id: string; attempts: number; venue_short_id: string; object_key: string; prefix: boolean };

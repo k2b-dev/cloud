@@ -276,7 +276,6 @@ describe("calendar of all Spaces and apps", () => {
         await shoot(page, `07-cloud-calendar-light-${view.width}`);
         const before = await notice.boundingBox();
         expect(await notice.getAttribute("data-title")).toBeNull();
-        expect(await notice.getAttribute("data-inset")).toBeNull();
         await notice.evaluate((element) => {
           element.dataset.retained = "true";
         });

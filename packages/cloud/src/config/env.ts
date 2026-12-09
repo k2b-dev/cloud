@@ -45,6 +45,16 @@ const registry = defineEnv({
     default: 10,
     doc: "Maximum connections in this process's global Cloud SQL pool; integer 1–2147483647 (Bun's signed 32-bit pool bound), default 10; restart to apply and size within the database's connection budget; separate createSql pools and Bun-global clients are independent.",
   },
+  CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS: {
+    schema: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(2 ** 31 - 1),
+    // Half the default ten-second request idle budget leaves room for a 503.
+    default: 5_000,
+    doc: "Maximum milliseconds each HTTP-request SQL pool acquisition may wait; default 5000. Applies to shared and createSql pools, including streamed requests; request disconnect cancels waiting acquisitions, not statements already executing. Background workers keep their own lifecycle and retry policy. Restart to apply.",
+  },
   REDIS_URL: {
     schema: z.string(),
     aliases: ["VALKEY_URL"],

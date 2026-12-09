@@ -31,7 +31,16 @@ import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
+import {
+  focusSoon,
+  type RowsHandle,
+  shows,
+  useVirtualPaging,
+  useVirtualRows,
+  type VirtualOptions,
+  type VirtualPaging,
+  virtualTailHeight,
+} from "./behavior/virtual";
 import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
@@ -42,7 +51,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
+import { Empty, type EmptyProps, HeldValue, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -274,6 +283,13 @@ export type Fact = {
    * written without one ("100,00 €"). Assistive technology reads "plus" or "minus". A row without it keeps its place.
    */
   sign?: "+" | "−";
+  /**
+   * At the row's end: what belongs to this fact, such as a small ghost pencil that changes it
+   * (`Button variant="ghost" icon="pencil"`), a text button that adds to it, an amount or a time. The ends of all rows
+   * stand at the list's end edge, each value takes the room up to its own end, and the row keeps its height. Not with
+   * `inline` or `total`.
+   */
+  end?: JSX.Element;
 };
 
 export type FactsProps = {
@@ -322,6 +338,9 @@ export const Facts = (props: FactsProps) => {
     const sum = total();
     return sum ? [...props.items, sum] : props.items;
   });
+  // end cells for the rows, only when a row has an end: a list without looks as before. Read from the
+  // pairs, never from `props.items` again: its getter makes the values' JSX anew, which breaks hydration
+  const ends = createMemo(() => !props.inline && !total() && pairs().some((item) => item.end !== undefined));
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.
   const list = (part?: string) => (
     <dl
@@ -331,6 +350,7 @@ export const Facts = (props: FactsProps) => {
       data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
       data-lines={props.lines && !props.inline ? "" : undefined}
       data-total={total() ? "" : undefined}
+      data-ends={ends() ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
     >
       <For each={pairs()}>
@@ -338,24 +358,32 @@ export const Facts = (props: FactsProps) => {
           <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
             <dt>{item.label}</dt>
             <dd>
-              {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
-              <Show when={item.sign}>
-                {(sign) => (
-                  <span class="k2-fact-sign">
-                    <span aria-hidden="true">{sign()}</span>
-                    <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
-                  </span>
-                )}
-              </Show>
-              <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                <HeldValue loading={props.loading}>{item.value}</HeldValue>
-                <Show when={item.hint}>
-                  <small>{item.hint}</small>
+              {/* the value with its sign and copy button: a cell of its own beside the row's end in a list with ends,
+                  no box of its own in one without */}
+              <span class="k2-fact-main">
+                {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
+                <Show when={item.sign}>
+                  {(sign) => (
+                    <span class="k2-fact-sign">
+                      <span aria-hidden="true">{sign()}</span>
+                      <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
+                    </span>
+                  )}
+                </Show>
+                <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
+                  <HeldValue loading={props.loading}>{item.value}</HeldValue>
+                  <Show when={item.hint}>
+                    <small>{item.hint}</small>
+                  </Show>
+                </span>
+                {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
+                <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
+                  <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
                 </Show>
               </span>
-              {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
-              <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
-                <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
+              {/* every row of a list with ends has its end cell, empty or not, so the values stand on one track */}
+              <Show when={ends()}>
+                <span class="k2-fact-end">{item.end}</span>
               </Show>
             </dd>
           </div>
@@ -1288,12 +1316,21 @@ type TableBase<T> = {
   persist?: WidthPersistence;
   /** The columns, in order; see `Column`. */
   columns: readonly Column<T>[];
+  /**
+   * `false`: a short table whose columns explain themselves, such as an order's positions, leaves out its column heads.
+   * The rows start the table, the first without a line over it, and the column names stay for assistive technology.
+   * Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its
+   * `width` without a grip, and `select` keeps the boxes of the rows only. A table to sort or select in keeps its head.
+   */
+  head?: boolean;
   /** The rows. */
   rows: readonly T[];
   /** Window unbounded rows, keeping the native table and treegrid. Row height follows the declared line count. */
   virtual?: VirtualOptions & { lines?: 1 | 2 };
   /** The app's createInfinite continuation state; rows stay app-owned. */
   paging?: VirtualPaging;
+  /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
+  ref?: RowsHandle | ((handle: RowsHandle) => void);
   /** A name for the table, for assistive technology. */
   label?: string;
   /**
@@ -1921,19 +1958,21 @@ export const Table = <T,>(incoming: TableProps<T>) => {
    * can hold focused details without their row: the row is brought into the window first and looked up again, and
    * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
    */
-  const focusStayingRow = (rowKey: string, phone: boolean) => {
+  /** Focuses a drawn row as a row that stays takes it: its chevron, its link or button, else the row. */
+  const focusRowNow = (rowKey: string, phone: boolean, scroll = true) => {
     const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
       element?.focus({ preventScroll: !scroll });
       return element !== undefined && document.activeElement === element;
     };
-    const attempt = () => {
-      if (arrived(chevronOf(rowKey, phone), true)) return true;
-      const row = rowNow(rowKey, phone);
-      if (!row?.isConnected) return false;
-      if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
-      if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
-      return arrived(row, false);
-    };
+    if (arrived(chevronOf(rowKey, phone), scroll)) return true;
+    const row = rowNow(rowKey, phone);
+    if (!row?.isConnected) return false;
+    if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    return arrived(row, false);
+  };
+  const focusStayingRow = (rowKey: string, phone: boolean) => {
+    const attempt = () => focusRowNow(rowKey, phone);
     if (attempt()) return;
     const item = lastItems.get(rowKey);
     const index = item && (phone ? phonePositions() : itemPositions()).get(item);
@@ -2024,6 +2063,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // Keyed entries keep their identity across refreshes and moves, so their mounted rows stay.
   let body: HTMLTableSectionElement | undefined;
   let phoneBody: HTMLDivElement | undefined;
+  let phoneEnd: HTMLDivElement | undefined;
+  let moreRow: HTMLTableRowElement | undefined;
   let lastItems = new Map<string, TableItem<T>>();
   let lastGroups = new Map<string, { group: TableGroup }[]>();
   const items = createMemo((): TableItem<T>[] => {
@@ -2162,6 +2203,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     restoring: () => Boolean((desktopRoot() && windowed.restoring()) || (phoneRoot() && phoneWindow.restoring())),
     paging: continuation,
     loaded: (count) => virtualWords().loaded({ count }),
+    focus: (rowKey, scroll) => {
+      if (scroll && shows(rowNow(rowKey, phoneForm()))) handle.reveal(rowKey);
+      else focusRowNow(rowKey, phoneForm(), false);
+    },
   });
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
@@ -2178,10 +2223,94 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         : "detail" in item
           ? (detailHeights().desktop ?? 3 * rowHeight())
           : rowHeight();
+  // Drawn heights of rows and group heads, by item (an item stays the same object while its key stays): a row whose
+  // cells wrap (a narrow table) stands taller than its estimate, and the window places it by what it drew, so rows that
+  // leave the window above the view move nothing in it (#5962). A row not drawn yet takes its estimate scaled by how
+  // the drawn rows of the same estimate compare to it, as `VirtualTableBody` does. A new width measures again.
+  let drawn = new WeakMap<TableItem<T>, number>();
+  let drawnWidth: number | undefined;
+  const [drawnVersion, setDrawnVersion] = createSignal(0);
+  const measures = (item: TableItem<T>) => "row" in item || "group" in item;
+  const scale = createMemo(() => {
+    drawnVersion();
+    const sums = new Map<number, [number, number]>();
+    for (const item of items()) {
+      const height = drawn.get(item);
+      if (height === undefined) continue;
+      const estimate = itemHeight(item);
+      const sum = sums.get(estimate) ?? [0, 0];
+      sums.set(estimate, [sum[0] + height, sum[1] + estimate]);
+    }
+    return sums;
+  });
+  /**
+   * The window's names for the items, which a stored place keeps (a reload or Back comes back to the same row, not to
+   * an offset that rows of other heights fill now): a row by its key, a group's head by its key and run, the details by
+   * their row, a level's "more" by its parent.
+   */
+  const itemKeys = createMemo(() => {
+    const runs = new Map<string, number>();
+    return items().map((item) => {
+      if ("row" in item) return `row:${key(item.row, item.index)}`;
+      if ("detail" in item) return `detail:${item.detail.key}`;
+      if ("more" in item) return `${MORE_ROW}${item.more.parent ?? ""}`;
+      const run = runs.get(item.group.key) ?? 0;
+      runs.set(item.group.key, run + 1);
+      return `group:${item.group.key}:${run}`;
+    });
+  });
+  /** Where the window places an item: by its drawn height, else by its (scaled) estimate. */
+  const placedHeight = (item: TableItem<T>) => {
+    drawnVersion();
+    const estimate = itemHeight(item);
+    const sum = measures(item) && scale().get(estimate);
+    return drawn.get(item) ?? (sum ? (estimate * sum[0]) / sum[1] : estimate);
+  };
+  const measureDrawn = () => {
+    const root = desktopRoot();
+    if (!root || !virtualized()) return;
+    const width = root.getBoundingClientRect().width;
+    let changed = false;
+    if (width !== drawnWidth) {
+      changed = drawnWidth !== undefined;
+      drawn = new WeakMap();
+      drawnWidth = width;
+    }
+    const all = items();
+    /** How much taller the rows stand than they were placed: the page shows it already, the window not yet. */
+    let grown = 0;
+    for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-index]:not([data-loading])")) {
+      const item = all[Number(row.dataset.virtualIndex)];
+      if (!item || !measures(item)) continue;
+      const height = row.getBoundingClientRect().height;
+      // a row out of the page's layout (hidden) says nothing about its height
+      if (!height) continue;
+      const placed = untrack(() => placedHeight(item));
+      drawn.set(item, height);
+      grown += height - placed;
+      // one that stands as it was placed moves nothing
+      if (Math.abs(placed - height) >= 0.5) changed = true;
+    }
+    if (!changed) return;
+    // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    const view = scrollerOf(root);
+    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    setDrawnVersion((value) => value + 1);
+    // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
+    // queue that in the same flush after this one
+    if (ending)
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          view.scrollTop = view.scrollHeight;
+        }),
+      );
+  };
   const windowed = useVirtualRows({
     count: () => items().length,
-    key: (index) => items()[index],
-    height: (index) => itemHeight(items()[index]!),
+    key: (index) => itemKeys()[index],
+    height: (index) => placedHeight(items()[index]!),
+    measure: measureDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),
     root: desktopRoot,
     enabled: virtualized,
@@ -2211,11 +2340,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const out: { more: MoreRow; start: number; height: number }[] = [];
     for (const item of items()) {
       if ("more" in item) out.push({ more: item.more, start, height: itemHeight(item) });
-      start += itemHeight(item);
+      start += placedHeight(item);
     }
     return out;
   });
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
+  // rows that came into the window are measured once they stand
+  createEffect(() => {
+    windowed.indices();
+    untrack(measureDrawn);
+  });
   const phoneItems = createMemo(() =>
     items().filter(
       (item) =>
@@ -2251,8 +2385,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
     sticky: (index) => "group" in phoneItems()[index]!,
     restoreKey: () => {
-      const config = virtual();
-      return config ? `${config.restoreKey}:phone` : undefined;
+      const key = virtual()?.restoreKey;
+      return key ? `${key}:phone` : undefined;
     },
     more: () =>
       treeConfig()
@@ -2279,6 +2413,44 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       } else void paging.load();
     },
   });
+  // The app's way to a row by its key: into view first (in a window, from wherever it is), then the focus as a row that
+  // stays takes it.
+  // A reveal while a windowed table is hidden (behind an open entry on the phone) waits until a form of it shows, and
+  // then takes the focus only if it has not gone elsewhere: to a control in view.
+  let whenShown: string | undefined;
+  const shown = () => windowed.ready() || phoneWindow.ready();
+  createEffect(() => {
+    if (!shown() || whenShown === undefined) return;
+    const rowKey = whenShown;
+    whenShown = undefined;
+    const now = document.activeElement;
+    if (!now || now === document.body || now.getClientRects().length === 0) handle.reveal(rowKey);
+  });
+  const handle: RowsHandle = {
+    reveal: (rowKey) => {
+      if (isServer || !rowsByKey().has(rowKey)) return false;
+      whenShown = virtualized() && !shown() ? rowKey : undefined;
+      if (whenShown) return true;
+      // again in the next frame when the row is not drawn yet: rows that came in the same update may move the view
+      focusSoon(() => {
+        const phone = phoneForm();
+        const row = rowNow(rowKey, phone);
+        if (!row?.isConnected) {
+          // the places first: they bring the items of rows that came in this same update
+          const positions = phone ? phonePositions() : itemPositions();
+          const item = lastItems.get(rowKey);
+          const index = item && positions.get(item);
+          if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
+          return false;
+        }
+        // its window item, which keeps it below a sticky group head (its scroll margin)
+        (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
+        return focusRowNow(rowKey, phone);
+      });
+      return true;
+    },
+  };
+  if (typeof props.ref === "function") props.ref(handle);
   const treeRows = createMemo((): TreegridRow[] =>
     flat().flatMap((item): TreegridRow[] => {
       if ("more" in item)
@@ -2761,10 +2933,36 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     );
   });
 
+  // A table that scrolls itself (windowed, or a large table) as a pane's column under a record's head: the head gives
+  // way to its rows as they scroll, on a wide screen down to its line (pane-head-shrink.ts), on the phone all the way
+  // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
+  // takes its place and gives the head back whole.
+  const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  createEffect(() => {
+    const rows = scroller();
+    if (!rows || empty() || !(virtualized() || grid())) return;
+    const column = rows.parentElement;
+    const pane = column?.parentElement;
+    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
+    const stops: (() => void)[] = [];
+    let gone = false;
+    void Promise.all([import("./pane-head-shrink"), import("./pane-head-away")]).then(([{ watchHeadShrink }, { watchHeadAway }]) => {
+      if (!gone) stops.push(watchHeadShrink(pane, rows), watchHeadAway(pane, rows));
+    });
+    onCleanup(() => {
+      gone = true;
+      for (const stop of stops) stop();
+    });
+  });
+
   const table = () => (
     <>
       <div
-        ref={frame}
+        ref={(element) => {
+          frame = element;
+          setScroller(element);
+        }}
         class="k2-table-scroll"
         data-k2-part="Table"
         data-k2-owner={props.color ? "" : undefined}
@@ -2773,6 +2971,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         data-grid={grid() ? "" : undefined}
         data-wrap={props.columns.some((column) => column.wrap) ? "" : undefined}
         data-virtual={virtualized() ? "" : undefined}
+        data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
       >
         {/* said outside the table, which is busy while its rows load */}
         <Show when={loading()}>
@@ -2842,6 +3041,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           </Show>
           <thead
             ref={head}
+            data-hidden={props.head === false ? "" : undefined}
             data-touched={touched() ? "" : undefined}
             data-focused={headFocused() ? "" : undefined}
             onPointerDown={touchHead}
@@ -2862,12 +3062,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       }
                     }}
                   >
-                    <MarkCheck
-                      label={select().all}
-                      checked={all()}
-                      disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
-                      onChange={toggleAll}
-                    />
+                    {/* without a head no box selects all rows: a box no one sees would still take the focus */}
+                    <Show when={props.head !== false}>
+                      <MarkCheck
+                        label={select().all}
+                        checked={all()}
+                        disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
+                        onChange={toggleAll}
+                      />
+                    </Show>
                   </th>
                 )}
               </Show>
@@ -2881,56 +3084,59 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
                     aria-sort={props.sort?.column === index() ? props.sort.direction : undefined}
                   >
-                    {/* a grip after a column that can be dragged; a fixed one keeps its width */}
-                    <Show when={index() > 0 && dragWidth(index() - 1)}>
-                      {(width) => (
-                        <ColumnGrip
-                          label={props.columns[index() - 1]?.title ?? ""}
-                          width={width()}
-                          max={props.persist?.max}
-                          value={columnWidth(index() - 1) ?? width().default}
-                          onChange={(px) => {
-                            const indexOf = index() - 1;
-                            const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
-                            setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
-                            if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
-                          }}
-                          onReset={
-                            props.persist
-                              ? () => {
-                                  // back to the default, and the kept width is forgotten
-                                  const indexOf = index() - 1;
-                                  setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
-                                  if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
-                                }
-                              : undefined
-                          }
-                        />
-                      )}
-                    </Show>
-                    <Show
-                      when={column.sort}
-                      fallback={
-                        <>
-                          {column.title}
-                          <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
-                        </>
-                      }
-                    >
-                      {(target) => (
-                        // the head itself is the link or button; `aria-sort` on the cell says the order
-                        <Dynamic
-                          component={linkOr(target().href, "button")}
-                          type={target().href === undefined ? "button" : undefined}
-                          href={target().href}
-                          onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
-                          onClick={() => target().onSort?.()}
-                          class="k2-th-sort"
-                        >
-                          {column.title}
-                          <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
-                        </Dynamic>
-                      )}
+                    {/* without a head the column's name is only for assistive technology: no grip, no sort */}
+                    <Show when={props.head !== false} fallback={<span class="k2-hidden-text">{column.title}</span>}>
+                      {/* a grip after a column that can be dragged; a fixed one keeps its width */}
+                      <Show when={index() > 0 && dragWidth(index() - 1)}>
+                        {(width) => (
+                          <ColumnGrip
+                            label={props.columns[index() - 1]?.title ?? ""}
+                            width={width()}
+                            max={props.persist?.max}
+                            value={columnWidth(index() - 1) ?? width().default}
+                            onChange={(px) => {
+                              const indexOf = index() - 1;
+                              const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
+                              setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
+                              if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
+                            }}
+                            onReset={
+                              props.persist
+                                ? () => {
+                                    // back to the default, and the kept width is forgotten
+                                    const indexOf = index() - 1;
+                                    setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
+                                    if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
+                                  }
+                                : undefined
+                            }
+                          />
+                        )}
+                      </Show>
+                      <Show
+                        when={column.sort}
+                        fallback={
+                          <>
+                            {column.title}
+                            <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
+                          </>
+                        }
+                      >
+                        {(target) => (
+                          // the head itself is the link or button; `aria-sort` on the cell says the order
+                          <Dynamic
+                            component={linkOr(target().href, "button")}
+                            type={target().href === undefined ? "button" : undefined}
+                            href={target().href}
+                            onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
+                            onClick={() => target().onSort?.()}
+                            class="k2-th-sort"
+                          >
+                            {column.title}
+                            <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
+                          </Dynamic>
+                        )}
+                      </Show>
                     </Show>
                   </th>
                 )}
@@ -3038,7 +3244,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                             onFocusIn={() => setFocused(moreKey)}
                           >
                             <td colSpan={span()} style={{ height: `${windowed.size(itemPositions().get(item) ?? 0)}px` }}>
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={lines() === "2" ? 2 : 1} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </td>
@@ -3192,10 +3398,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               </tr>
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
-              <tr data-more="" data-virtual-index={items().length} aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
+              <tr
+                ref={moreRow}
+                data-more=""
+                data-virtual-index={items().length}
+                aria-busy={continuation()?.loadingMore() ? "true" : undefined}
+              >
                 <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
-                  <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
-                    <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
+                  <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={virtual()?.lines ?? 1} />}>
+                    <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
                 </td>
               </tr>
@@ -3217,6 +3428,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             }}
             onClick={unfoldPhoneRow}
             data-virtual={virtualized() ? "" : undefined}
+            data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
             ref={(element) => {
               phoneBody = element;
               setPhoneRoot(element);
@@ -3236,7 +3448,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show
                 when={!loading() || retainingGroups()}
                 fallback={
-                  <Show when={props.rows.length > 0} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+                  <Show when={props.rows.length > 0} fallback={<LoadingRows rows={loading()?.rows} lines={2} />}>
                     <div class="k2-list k2-loading" data-k2-part="Loading">
                       <LoadingStatus />
                       <For each={Array.from({ length: Math.max(0, loading()?.rows ?? 0) })}>
@@ -3312,7 +3524,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-virtual-index={phonePositions().get(item)}
                               style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </div>
@@ -3417,13 +3629,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   </Show>
                   <Show when={!treeConfig() && continuation()?.hasMore()}>
                     <div
+                      ref={phoneEnd}
                       class="k2-virtual-end"
-                      role="presentation"
+                      role="listitem"
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
-                      <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
-                        <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
+                      <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
+                        <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />
                       </Show>
                     </div>
                   </Show>

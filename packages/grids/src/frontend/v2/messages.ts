@@ -40,13 +40,13 @@ const typeDe: Record<FieldType, string> = {
 const roundingEn: Record<Rounding, string> = { "half-up": "Commercial", "half-even": "To the even digit", "toward-zero": "Cut off" };
 const roundingDe: Record<Rounding, string> = { "half-up": "Kaufmännisch", "half-even": "Zur geraden Ziffer", "toward-zero": "Abschneiden" };
 
-/** Words of the v2 screens of Grids (the rebuild on SQLite, behind the `grids.v2_preview` switch). */
+/** Words of the screens of Grids (the rebuild on SQLite). */
 export const v2Messages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      liveFailed: "Live updates stopped. Refresh the data to continue.",
-      retryLive: "Refresh data",
+      liveFailed: "Live updates stopped. Changes made elsewhere no longer appear here.",
+      retryLive: "Follow again",
       app: "Grids",
       sidebarWidth: "Width of the sidebar",
       navActions: "Search and new",
@@ -246,8 +246,8 @@ export const v2Messages = i18n.define({
         })[code] ?? `${field}: cannot be saved like this.`,
     },
     de: {
-      liveFailed: "Live-Updates sind unterbrochen. Aktualisiere die Daten, um fortzufahren.",
-      retryLive: "Daten aktualisieren",
+      liveFailed: "Live-Updates sind unterbrochen. Änderungen von anderswo erscheinen hier nicht mehr.",
+      retryLive: "Wieder verfolgen",
       app: "Grids",
       sidebarWidth: "Breite der Seitenleiste",
       navActions: "Suchen und Neu",

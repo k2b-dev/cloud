@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { getProcessSync, lazySync } from "../_internal/process-sync";
 import { sql } from "../runtime/clients";
+import { withoutRequestSql } from "../runtime/request-sql";
 import type { logger } from "./logging";
 import { MIGRATION_LOCK_WAIT_MS } from "./migration-ddl";
 import { backgroundWork } from "./runtime-quiesce";
@@ -294,7 +295,7 @@ export const buildConcurrentIndexesInBackground = (
   const builds = running.get(db) ?? new Map<string, Promise<ConcurrentIndexOutcome>>();
   const pending = builds.get(key);
   if (pending) return pending;
-  const build = (async () => {
+  const build = withoutRequestSql(async () => {
     await untilResumed();
     let outcome = await ensureConcurrentIndexes(indexes, options);
     for (const wait of BUSY_RETRY_MS) {
@@ -305,7 +306,7 @@ export const buildConcurrentIndexesInBackground = (
     }
     if (outcome === "busy") options.log.info(`The ${options.purpose} indexes are still being built elsewhere; the next start continues`);
     return outcome;
-  })();
+  });
   builds.set(key, build);
   running.set(db, builds);
   void build.finally(() => {

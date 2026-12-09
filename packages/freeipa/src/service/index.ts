@@ -1,10 +1,10 @@
 import { err, fail, freeipa, ok, type PageParams, type Paginated, paginate, type Result, type ServiceErrorCode } from "@k2b/cloud/server";
 import { type AuditActor, type AuditTarget, audit } from "@k2b/cloud/services";
 import { getFreeIpaConfig } from "@k2b/cloud/services/freeipa-config";
-import type { IpaHost, IpaHostgroup } from "@/contracts";
+import { DIRECTORY_ACCEPTED, type IpaHost, type IpaHostgroup } from "@/contracts";
 import { ipaHosts } from "../backend";
 
-type IpaMutationResult = { ok: true } | { ok: false; error: string; status: 400 | 401 | 403 | 404 | 500 };
+type IpaMutationResult = { ok: true } | { ok: false; error: string; status: 400 | 401 | 403 | 404 | 500; directoryAccepted?: true };
 type IpaHostsActor = { userId: string; uid: string; roles: string[]; provider?: string | null };
 type MutationAuditConfig = {
   action: string;
@@ -44,7 +44,7 @@ const toErrorCode = (status: 400 | 401 | 403 | 404 | 500): ServiceErrorCode => {
 const fromIpaMutation = (result: IpaMutationResult): Result<void> => {
   if (result.ok) return ok();
   return fail({
-    code: toErrorCode(result.status),
+    code: result.directoryAccepted ? DIRECTORY_ACCEPTED : toErrorCode(result.status),
     message: result.error,
     status: result.status,
   });
@@ -62,14 +62,16 @@ const recordMutationResult = (config: {
   audit: MutationAuditConfig;
   result: Result<void>;
 }): Promise<Result<void>> => {
+  // FreeIPA made the change even when the mirror could not take it: the event says so and is written like a success
+  const directoryAccepted = config.result.ok || config.result.error.code === DIRECTORY_ACCEPTED;
   const params = {
     action: config.audit.action,
     actor: auditActor(config.actor),
     target: config.audit.target,
-    metadata: config.audit.metadata,
+    metadata: config.result.ok || !directoryAccepted ? config.audit.metadata : { ...config.audit.metadata, directoryAccepted: true },
     result: config.result,
   };
-  return config.result.ok ? audit.recordResultAfterSideEffect(params) : audit.recordResult(params);
+  return directoryAccepted ? audit.recordResultAfterSideEffect(params) : audit.recordResult(params);
 };
 
 const getServiceSession = async (): Promise<Result<string>> => {

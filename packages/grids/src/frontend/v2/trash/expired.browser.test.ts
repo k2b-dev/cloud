@@ -25,8 +25,8 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-const REVIEW = `/app/grids/v2/${WERKSTATT_BASE.id}/-/papierkorb/frist`;
-const SETTINGS = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen`;
+const REVIEW = `/app/grids/${WERKSTATT_BASE.id}/-/papierkorb/frist`;
+const SETTINGS = `/app/grids/${WERKSTATT_BASE.id}/einstellungen`;
 const DESTROY = `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/destroy`;
 
 type Sent = { generation: number; items: { table: string; tableId: string; recordId: string; revision: number; deletionId: string }[] };

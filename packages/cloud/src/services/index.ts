@@ -22,11 +22,13 @@ export {
   createRuntimeTaskTracker,
   stopRuntimeJobs,
   startRuntimeInterval,
+  startRuntimeHeartbeat,
   stopRuntimeResources,
   superviseRuntimeTask,
 } from "./runtime-lifecycle";
 export { isScheduleConfigurationError } from "./schedule-configuration";
 export { backgroundWork } from "./runtime-quiesce";
+export { withoutRequestSql } from "../runtime/request-sql";
 export type { RuntimeTaskFailure, RuntimeTaskTracker } from "./runtime-lifecycle";
 export type {
   LogEntry,
@@ -311,6 +313,10 @@ export type {
   ObjectVisibility,
   ObjectWriteData,
   ObjectWriteOptions,
+  ObjectReadOptions,
+  ObjectCopyOptions,
+  ObjectWriteOutcome,
+  ObjectWriteErrorCode,
   ObjectPresignOptions,
   ObjectListOptions,
   ObjectListResult,

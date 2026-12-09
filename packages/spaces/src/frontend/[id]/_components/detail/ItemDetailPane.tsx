@@ -1064,14 +1064,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     initialPage: props.detail.comments,
     retryToast,
   });
-  /** The phone foot's Comment: the comment field of the open item, in view and focused. */
+  /**
+   * The phone foot's Comment: the comment field of the open item, in view and focused. A field that still reads takes the
+   * focus as its text box, which starts its editor; an open editor takes it itself.
+   */
   const focusComment = () => {
-    const field = document.querySelector<HTMLElement>(`[data-k2-part="Pane"][data-detail] [aria-label="${t.addComment}"]`);
-    field?.scrollIntoView({ block: "center" });
-    const editable = field?.matches('[contenteditable="true"], textarea')
-      ? field
-      : field?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
-    editable?.focus();
+    const composer = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-composer');
+    composer?.scrollIntoView({ block: "center" });
+    composer?.querySelector<HTMLElement>('[contenteditable="true"], textarea, [role="textbox"]')?.focus();
   };
   // The server's answer for the item it opened, so its picture and the browser's first one agree; the drawn rows answer
   // from the next frame on.

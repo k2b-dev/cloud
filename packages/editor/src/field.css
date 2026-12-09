@@ -16,7 +16,7 @@
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
 }
 
-/* ── the bar: dimmed formats while reading, the editor's toolbar while editing, the same height ── */
+/* ── the bar: the formats as the toolbar draws them while reading, the toolbar itself while editing, the same height ── */
 .k2-mdfield-bar {
   display: flex;
   align-items: center;
@@ -28,25 +28,35 @@
   overflow: hidden;
   box-sizing: border-box;
 }
+/* Before the editor comes, its formatting bar is drawn as the editor draws it (field-editor.tsx with @k2b/ui's
+   toolbar): 24 px signs 4 px apart in their groups, 20 px between groups, in the toolbar's tone. The field reads as
+   live, and nothing in the bar moves when the editor comes (field.browser.test.ts measures it). */
 .k2-mdfield-formats {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 20px;
   flex: 0 1 auto;
   min-width: 0;
-  /* whole signs only: those that do not fit wrap onto a second line, which stays hidden */
+  /* whole groups only: those that do not fit wrap onto a second line, which stays hidden */
   flex-wrap: wrap;
-  height: 28px;
+  height: 24px;
   overflow: hidden;
-  color: var(--k2-n300);
+  color: var(--k2-text-2);
 }
-.k2-mdfield-formats > .ti {
+.k2-mdfield-group {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.k2-mdfield-group > .ti {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  font-size: 16px;
+  width: 24px;
+  height: 24px;
+}
+/* The signs are 14 px in both bars: the field sets it, so neither the host's type scale nor a button size changes it. */
+.k2-mdfield .k2-mdfield-bar :is(.k2-mdfield-group > .ti, .k2b-button .ti) {
+  font-size: 14px;
 }
 .k2-mdfield-note {
   display: flex;
@@ -57,20 +67,6 @@
   font: var(--k2-t-meta);
   color: var(--k2-n500);
   white-space: nowrap;
-}
-/* The edit button: the bar's quiet words, a button for the keyboard and for assistive technology. */
-.k2-mdfield-start {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.k2-mdfield-start:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: 2px;
-  border-radius: 2px;
 }
 .k2-mdfield-spin {
   width: 12px;
@@ -100,7 +96,7 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
 }
-/* A failed load needs its words more than the dimmed formats: on a phone they leave the bar to them. */
+/* A failed load needs its words more than the formats: on a phone they leave the bar to them. */
 @media not all and (min-width: 768px) {
   .k2-mdfield[data-state="failed"] .k2-mdfield-formats {
     display: none;
@@ -194,6 +190,15 @@
   font-weight: 600;
   color: var(--k2-text);
 }
+/* Inline code writes as Prose reads it: the mono face at the size of the text, without the editor's smaller type, fill
+   and padding, so no line wraps elsewhere when the editor comes. */
+.k2-mdfield .k2-mdfield-edit .cm-line .k2b-ste-code {
+  font-family: var(--k2-font-mono);
+  font-size: inherit;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
 .k2-mdfield .k2-mdfield-edit .cm-line.k2b-ste-quote {
   padding-left: 0 !important;
   box-shadow: none;
@@ -202,18 +207,36 @@
 .k2-mdfield-read {
   cursor: text;
 }
+/* The frame's ring is the text's focus, as it is the editor's. */
 .k2-mdfield-read:focus-visible {
   outline: none;
 }
 .k2-mdfield[data-state="loading"] .k2-mdfield-read {
   opacity: 0.75;
 }
+/* An empty field says its placeholder in the tone of every v2 field's, read, in the textarea and in the editor. */
 .k2-mdfield-empty {
   margin: 0;
-  color: var(--k2-n400);
+  color: var(--k2-subtle);
+}
+.k2-mdfield .k2-mdfield-source::placeholder,
+.k2-mdfield .k2-mdfield-edit .k2b-ste-host .cm-placeholder {
+  color: var(--k2-subtle);
+  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .k2-mdfield-spin {
     animation: none;
+  }
+}
+
+/* On the phone the text is 16 px, as every field's there (a phone zooms into a field with smaller type): read, in the
+   textarea and in the editor alike, so nothing moves when the editor comes. The lines keep 22 px, so does the frame. */
+@media not all and (min-width: 768px) {
+  .k2-mdfield .k2-mdfield-source,
+  .k2-mdfield .k2-mdfield-read > :is(.k2-prose, .k2-mdfield-empty),
+  .k2-mdfield .k2-mdfield-edit .k2b-ste-host .cm-editor,
+  .k2-mdfield .k2-mdfield-edit .k2b-ste-host .cm-scroller {
+    font-size: 16px;
   }
 }

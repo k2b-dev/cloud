@@ -9,11 +9,14 @@ export const launchPages = (state: CodePageReady) => state.pages?.pages ?? [];
 
 /**
  * The route URLs the server may hand this viewer: one per route of the running version. Pages open through Core's own
- * page links. The caller checks `canDescribeCodePages` first; the browser never builds a route URL itself.
+ * page links. The caller checks `canDescribeCodePages` first; the browser never builds a route URL itself. A download
+ * with a named segment (`/rechnung/:id`) gets no URL, as Core's page links (page-links.ts): its literal path would
+ * hand the handler ":id" and save the error as a file.
  */
 export const linkedRoutes = (codeId: string, automations: CodePageAutomation[]) =>
   automations
     .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
+    .filter((automation) => routeKind(automation) !== "download" || !automation.route!.path.includes(":"))
     .flatMap((automation) => {
       const href = routeHref(codeId, automation);
       // A route whose URL cannot be built is listed without one; it never takes the page down.
@@ -39,15 +42,15 @@ export const routeTitle = (automation: CodePageAutomation, text: Pick<PageText, 
 
 /**
  * What a route is, from the checked manifest only (never from the viewer's page links, so every viewer sees the same
- * groups): the group it belongs to and its word when it has no title.
+ * groups): the group it belongs to and its word when it has no title. A download is what the checker proved answers
+ * with a file on every path, never a guess from the path's name.
  */
 export type CodeRouteKind = "page" | "download" | "webhook" | "data" | "input";
-const fileName = /\.[A-Za-z0-9]+$/;
 export const routeKind = (automation: CodePageAutomation): CodeRouteKind => {
   const route = automation.route!;
   const reads = route.method === "GET" || route.method === "ALL";
   if (route.page === true) return "page";
-  if (reads && fileName.test(route.path)) return "download";
+  if (reads && route.download === true) return "download";
   if (route.public && route.method !== "GET") return "webhook";
   if (reads) return route.page === false ? "data" : "page";
   return "input";

@@ -34,6 +34,7 @@ import { MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
+import { MediaMark } from "./media-mark";
 import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
@@ -712,6 +713,15 @@ export type PaneProps = {
    */
   ownHead?: boolean;
   /**
+   * With `ownHead`: that head's deeds (its buttons and its "…") on the phone, at the end of the way back's row, as a
+   * `RecordHead`'s stand there with `headScrolls`: each a symbol without a frame, room for two and "…". The way back's
+   * name ends before them; a deed that `closes` gives way to the way back, and one that `floats` to the floating button.
+   * A deed with a symbol keeps only its symbol, its words stay its name. Give the same deeds the head shows on a
+   * wide screen and leave them out of the head on the phone, so each deed is there once. On a wide screen they are not
+   * there, also with `wideBack`. The server draws them, so nothing moves when the page comes alive.
+   */
+  backActions?: JSX.Element;
+  /**
    * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
    * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
    * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
@@ -722,7 +732,9 @@ export type PaneProps = {
    * Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
    * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
    * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
-   * number as its value. Not for a pane whose content scrolls itself (a large table), and not in a phone's sheet
+   * number as its value. Not for a pane whose content scrolls itself (a large table): there the `RecordHead` gives way
+   * to the rows on its own on a wide screen, down to its line of 60 px (pane-head-shrink.ts), and on the phone it
+   * scrolls away with them (pane-head-away.ts). Not in a phone's sheet
    * (`phone="sheet"`), whose head stays where its grip is.
    */
   headScrolls?: boolean;
@@ -886,6 +898,8 @@ export const Pane = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
+  // the deeds of the content's own head at the way back's end (`backActions`), resolved once for the check and the row
+  const backActions = resolveChildren(() => props.backActions);
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
   // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
   const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
@@ -1061,6 +1075,10 @@ export const Pane = (incoming: PaneProps) => {
                   {label()}
                 </span>
               )}
+            </Show>
+            {/* the deeds of the content's own head stand at the row's end on the phone (`backActions`) */}
+            <Show when={backActions()}>
+              <span class="k2-pane-back-end">{backActions()}</span>
             </Show>
           </div>
         )}
@@ -1636,6 +1654,11 @@ export type Tile = {
   trend?: SparkProps;
   /** Media only: the picture of the thing, such as a photo or the first page of a PDF; its symbol stands without one. */
   image?: string;
+  /**
+   * Media only: the address of a video whose first frame is the picture, where the app has no `image` of it. The
+   * browser reads only the video's start; the symbol stands until the frame shows, and stays where it cannot be read.
+   */
+  video?: string;
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
@@ -1754,6 +1777,11 @@ export type TilesProps = {
    * selected. A selected tile is tinted blue with a line inside its edge.
    */
   select?: { selected: readonly string[]; onChange: (key: string, selected: boolean) => void };
+  /**
+   * Media only: flat pictures, 72 px high across the tile instead of 4:3, for media among other sections, such as a
+   * task's attachments beside its checklist and comments. A library of photos keeps 4:3.
+   */
+  flat?: boolean;
   /**
    * At most this many tiles share a row and grow with its width, such as the four ways to start a notebook across
    * the page. A tile never gets narrower than 240 px for it: where n do not fit, they stand in rows of half of them
@@ -1892,9 +1920,9 @@ const TileMakeMedia = (props: { create: TileCreate }) => (
 const keyOf = (tile: Tile) => tile.key ?? tile.href ?? tile.title;
 
 /**
- * A photo, a page or a video as a tile in a grid of at least 160 px: its picture 4:3 above its name and a quiet line
- * with its owner, its meta and a sign. The whole tile opens its `href` (or presses `onOpen`); the box on the picture
- * selects it.
+ * A photo, a page or a video as a tile in a grid of at least 160 px (three a row where fewer fit, two on the phone):
+ * its picture 4:3 (`flat`: 72 px high) above its name and a quiet line with its owner, its meta and a sign. The whole tile opens its `href`
+ * (or presses `onOpen`); the box on the picture selects it.
  */
 const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
   const title = createUniqueId();
@@ -1908,7 +1936,13 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
       data-selected={selected() ? "" : undefined}
     >
       <span class="k2-tile-media">
-        <Mark icon={props.tile.icon} color={props.tile.color} image={props.tile.image} kind={props.tile.kind} />
+        <MediaMark
+          icon={props.tile.icon}
+          color={props.tile.color}
+          image={props.tile.image}
+          video={props.tile.video}
+          kind={props.tile.kind}
+        />
         <Show when={props.select}>
           {(select) => (
             <span class="k2-tile-check">
@@ -1922,13 +1956,16 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
           {props.tile.title}
         </RowOpen>
       </span>
-      <span class="k2-tile-line">
-        <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
-        <Show when={props.tile.meta}>
-          <span class="k2-tile-meta">{props.tile.meta}</span>
-        </Show>
-        <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
-      </span>
+      {/* the quiet line only with something in it: a tile of a name alone ends under its name */}
+      <Show when={owner() || props.tile.meta || props.tile.sign}>
+        <span class="k2-tile-line">
+          <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
+          <Show when={props.tile.meta}>
+            <span class="k2-tile-meta">{props.tile.meta}</span>
+          </Show>
+          <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
+        </span>
+      </Show>
     </div>
   );
 };
@@ -1951,6 +1988,7 @@ export const Tiles = (props: TilesProps) => {
       data-k2-part="Tiles"
       data-variant={props.variant}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
+      data-flat={props.variant === "media" && props.flat ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
       data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
       data-signs={signs() ? "" : undefined}

@@ -1,16 +1,14 @@
-import { expect, mock, spyOn, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
-import { installV2Globals } from "../../test/v2-dom";
+import { buttonNamed, installV2Globals } from "../../test/v2-dom";
 
 if (!isServer)
   test("cancelling the Space chooser returns to the explicit source; a read-only target is not silently replaced", async () => {
     const dom = createDomTestHarness();
     installV2Globals(dom);
-    const { prompts } = await import("@k2b/ui");
     const { openCommand } = await import("@k2b/cloud/browser/commands");
     const { createSpaceCommands } = await import("./space-commands");
-    const search = spyOn(prompts, "search").mockResolvedValue(undefined);
     const originalFetch = globalThis.fetch;
     const requests: string[] = [];
     globalThis.fetch = Object.assign(
@@ -25,15 +23,27 @@ if (!isServer)
       return null;
     }, dom.root);
     try {
-      await openCommand("spaces.task.compose", {}, { returnTo: "/app/mail?view=waiting&conversation=Conv01" });
+      const opened = openCommand("spaces.task.compose", {}, { returnTo: "/app/mail?view=waiting&conversation=Conv01" });
+      // without a Space the picker asks in a v2 dialog (its code comes with the first use); Cancel answers none. The
+      // test's timeout bounds the wait.
+      let cancel = buttonNamed(dom, "Cancel");
+      while (!cancel) {
+        await Bun.sleep(10);
+        cancel = buttonNamed(dom, "Cancel");
+      }
+      expect(dom.document.body.textContent).toContain("Where should it go?");
+      cancel.click();
+      await opened;
       expect(window.location.pathname + window.location.search).toBe("/app/mail?view=waiting&conversation=Conv01");
-      expect(requests).toEqual([]);
+      // the picker searched the Spaces, and nothing was opened for one
+      expect(requests.filter((url) => !url.includes("/space.browse"))).toEqual([]);
+      expect(buttonNamed(dom, "Cancel")).toBeUndefined();
+      // an explicit Space asks nothing: a read-only one is refused, not replaced by a pick
       await expect(openCommand("spaces.task.compose", { spaceId: "Space1" })).rejects.toThrow("You cannot create items in this Space.");
-      expect(search).toHaveBeenCalledTimes(1);
-      expect(requests).toEqual(["/api/spaces/Space1/settings-context"]);
+      expect(buttonNamed(dom, "Cancel")).toBeUndefined();
+      expect(requests.filter((url) => !url.includes("/space.browse"))).toEqual(["/api/spaces/Space1/settings-context"]);
     } finally {
       dispose();
-      search.mockRestore();
       globalThis.fetch = originalFetch;
       dom.cleanup();
     }

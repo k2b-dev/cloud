@@ -1,7 +1,6 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
-import { app } from "../config";
 import v2TransfersApi from "./v2-transfers";
 
 const router = new Hono().route("/api/grids/v2/transfers", v2TransfersApi);
@@ -16,19 +15,7 @@ const calls = [
   ["POST", `/${id}/cancel`],
   ["GET", `/${id}/download`],
 ] as const;
-let restore: (() => void) | undefined;
-afterEach(() => restore?.());
-
-test("the preview switch hides every transfer path before authentication or data access", async () => {
-  const spy = spyOn(app.settings, "get").mockResolvedValue(false as never);
-  restore = () => spy.mockRestore();
-  for (const [method, path] of calls)
-    expect((await router.request(`/api/grids/v2/transfers${path}`, { method })).status, `${method} ${path}`).toBe(404);
-});
-
-test("all enabled transfer paths require authentication", async () => {
-  const spy = spyOn(app.settings, "get").mockResolvedValue(true as never);
-  restore = () => spy.mockRestore();
+test("every transfer path requires authentication", async () => {
   for (const [method, path] of calls)
     expect((await router.request(`/api/grids/v2/transfers${path}`, { method })).status, `${method} ${path}`).toBe(401);
 });
