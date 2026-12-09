@@ -1752,8 +1752,8 @@ const titlePalette = [
     "#ffff00",
   ]),
 ];
+// the month runs in its own child: all six together came near the budget of one in WebKit
 for (const view of ["month", "week", "day"] as const)
-  // the month runs in its own child: all six together came near the budget of one in WebKit
   for (const theme of ["light", "dark"] as const)
     test(`[${view === "month" ? calendarDaysGroups.titleColorsMonth : calendarDaysGroups.titleColors}] ${view} (${theme}): titles keep their colour and 4.7:1 on their tint`, async () => {
       const page = await open(desktop, {
