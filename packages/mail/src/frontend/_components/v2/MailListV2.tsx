@@ -9,6 +9,7 @@ import {
   Chip,
   Empty,
   Failed,
+  Hit,
   Icon,
   Illustration,
   List,
@@ -18,7 +19,7 @@ import {
   Row,
   Text,
 } from "@k2b/ui/v2";
-import { For, Match, Show, Switch } from "solid-js";
+import { For, type JSX, Match, Show, Switch } from "solid-js";
 import type { MailListError, MailListItem } from "../../../service/workspace";
 import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
@@ -36,6 +37,14 @@ export type MailListEmpty =
   | { kind: "folder"; role: string | null }
   | { kind: "view" }
   | { kind: "search"; query: string };
+
+/** A line's words with each searched word marked where it stands, in any case (mail v3, V6). */
+const marked = (text: string, words: readonly string[]): JSX.Element => {
+  if (words.length === 0) return text;
+  const pattern = new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  const parts = text.split(pattern);
+  return parts.length === 1 ? text : <>{parts.map((part, at) => (at % 2 === 1 ? <Hit>{part}</Hit> : part))}</>;
+};
 
 /**
  * The conversation list of Mail's v2: one `Row` of three lines per conversation, as in the mockup. Each row is
@@ -58,6 +67,8 @@ export default function MailListV2(props: {
    * Rows that can be chosen: each row's box in the place of its lead, under the pointer and the keyboard's focus, and on
    * every row while `active` (a selection is under way). `range` is a choice with Shift.
    */
+  /** The words a search looked for: each row marks them where they stand in its subject and preview (mail v3, V6). */
+  hits?: readonly string[];
   selection?: { active: boolean; selected: (item: MailListItem) => boolean; toggle: (item: MailListItem, range: boolean) => void };
   /** The conversation's menu (v1's row menu), on a right click, a long press or Shift+F10 on the row; empty for none. */
   menu?: (item: MailListItem) => MenuEntry[];
@@ -202,7 +213,11 @@ export default function MailListV2(props: {
                   onNavigate={(nav) => props.onOpen(nav, item)}
                   // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
                   avatar={{ name: sender(item) }}
-                  lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
+                  lines={[
+                    sender(item),
+                    marked(item.subject || t().noSubject, props.hits ?? []),
+                    item.preview ? marked(item.preview, props.hits ?? []) : " ",
+                  ]}
                   meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
                   time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
                   unread={item.unread}

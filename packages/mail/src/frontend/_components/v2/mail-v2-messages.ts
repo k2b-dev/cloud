@@ -40,6 +40,10 @@ export const mailV2Messages = i18n.define({
       allDoneToday: ({ done, automated }: { done: number; automated: number }) =>
         automated > 0 ? `${done} done today, ${automated} of them automatically.` : `${done} done today.`,
       selectConversation: "Select",
+      searchHits: ({ count, more }: { count: string; more: boolean }) =>
+        `${count}${more ? "+" : ""} ${count === "1" && !more ? "result" : "results"}`,
+      searchScope: ({ query, place }: { query: string; place: string }) => (query ? `for “${query}” in ${place}` : `in ${place}`),
+      resetSearch: "Clear search",
       factState: "State",
       factAssignee: "Assigned",
       factLinked: "Linked",
@@ -157,6 +161,9 @@ export const mailV2Messages = i18n.define({
       allDoneToday: ({ done, automated }: { done: number; automated: number }) =>
         automated > 0 ? `Heute ${done} erledigt, ${automated} davon automatisch.` : `Heute ${done} erledigt.`,
       selectConversation: "Auswählen",
+      searchHits: ({ count, more }: { count: string; more: boolean }) => `${count}${more ? "+" : ""} Treffer`,
+      searchScope: ({ query, place }: { query: string; place: string }) => (query ? `für „${query}“ in ${place}` : `in ${place}`),
+      resetSearch: "Suche zurücksetzen",
       factState: "Stand",
       factAssignee: "Zuständig",
       factLinked: "Verknüpft",
