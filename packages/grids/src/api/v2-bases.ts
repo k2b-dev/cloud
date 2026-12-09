@@ -110,14 +110,14 @@ const codeInstallFailed = (baseId: string, error: unknown) => {
 };
 
 /**
- * Grids v2 bases, mounted at `/api/grids/v2/bases`.
+ * Grids v2 bases, mounted at `/api/grids/bases`.
  */
 const v2BasesApi = new Hono<AuthContext>()
   .use(auth.requireRole("authenticated"))
   .get(
     "/",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "List the bases the caller may read",
       responses: { 200: jsonResponse(BaseListSchema, "Bases, oldest first"), ...errors },
     }),
@@ -130,7 +130,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .post(
     "/",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Create a blank base or install a template, optionally with examples; the caller manages it",
       responses: {
         200: jsonResponse(BaseSchema, "The new base"),
@@ -171,7 +171,7 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id/template-code",
     auth.requireOAuthScope("write", "admin"),
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Retry installing stored inactive Code for the base",
       responses: {
         200: jsonResponse(z.object({ installed: z.literal(true) }), "Code saved; approval and activation remain explicit"),
@@ -201,7 +201,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .get(
     "/:id",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Read one base with its tables; `since` adds how many records each table gained since then",
       responses: { 200: jsonResponse(BaseSchema, "The base"), ...errors },
     }),
@@ -216,7 +216,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .patch(
     "/:id",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Change a base's name, icon or colour (Manage)",
       responses: { 200: jsonResponse(BaseSchema, "The base"), ...errors },
     }),
@@ -231,7 +231,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .delete(
     "/:id",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Move a base and its records to the trash (Manage)",
       responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),
@@ -241,7 +241,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .put(
     "/:id/groups",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Replace the table groups of the base's navigation (Manage)",
       responses: {
         200: jsonResponse(z.object({ schemaVersion: z.number(), groups: z.array(GroupSchema) }), "The groups"),
@@ -259,7 +259,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .post(
     "/:id/restore",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Bring back the newest schema backup after checking holds (Manage)",
       responses: { 200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"), ...errors },
     }),
@@ -274,7 +274,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .get(
     "/:id/access",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Who has access; everyone with access of their own may read it",
       responses: { 200: jsonResponse(z.array(AccessEntrySchema), "Grants"), ...errors },
     }),
@@ -289,7 +289,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .post(
     "/:id/access",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Grant access (Manage)",
       responses: { 200: jsonResponse(AccessEntrySchema, "The grant"), ...errors },
     }),
@@ -311,7 +311,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .patch(
     "/:id/access/:accessId",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Change a grant (Manage)",
       responses: { 200: jsonResponse(z.null(), "Changed"), ...errors },
     }),
@@ -333,7 +333,7 @@ const v2BasesApi = new Hono<AuthContext>()
   .delete(
     "/:id/access/:accessId",
     describeRoute({
-      tags: ["Grids v2:Base"],
+      tags: ["Grids:Base"],
       summary: "Revoke a grant (Manage)",
       responses: { 200: jsonResponse(z.null(), "Revoked"), ...errors },
     }),

@@ -2,7 +2,7 @@ import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
 import type { TableRules } from "../../../engine/model";
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 
 /** Why a read or write of the rules did not happen, as a code the tab words from its catalog. */
 export type RulesRefusal =

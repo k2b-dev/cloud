@@ -2,7 +2,7 @@ import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
 import type { SavedSql, SqlList, SqlOutcome, SqlRun } from "./model";
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 
 /** A call that did not answer as hoped: its HTTP status (0 without an answer) and the server's code. */
 export class SqlCallError extends Error {

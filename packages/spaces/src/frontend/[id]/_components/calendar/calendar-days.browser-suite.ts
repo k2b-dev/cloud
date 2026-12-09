@@ -1340,6 +1340,98 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
+  test(`[${calendarDaysGroups.undo}] a moved entry offers Undo, which writes its times back and shows it there; Ctrl+Z does so while the toast stands`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const before = await box(page, call);
+      const hour = await hourHeight(page);
+      const back = { startsAt: at("10-09", "10:30"), endsAt: at("10-09", "11:15"), allDay: false };
+      const patches = () => writes.filter((write) => write.method === "PATCH" && write.path === "/api/spaces/Space1/items/Call09");
+      const toast = page.locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord verschoben" });
+
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      expect(await eventually(() => patches()[0]?.body)).toEqual({
+        startsAt: at("10-09", "11:30"),
+        endsAt: at("10-09", "12:15"),
+        allDay: false,
+      });
+      await withRefreshedCalendar(page, () => toast.getByRole("button", { name: "Rückgängig" }).click());
+      expect(patches().map((write) => write.body)).toHaveLength(2);
+      expect(patches()[1]!.body).toEqual(back);
+      expect(await box(page, call)).toEqual(before);
+
+      // the same with Ctrl+Z, which does nothing once the toast has gone
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      await toast.waitFor();
+      await withRefreshedCalendar(page, () => page.keyboard.press("Control+z"));
+      expect(patches()[3]!.body).toEqual(back);
+      expect(await box(page, call)).toEqual(before);
+      await toast.waitFor({ state: "detached" });
+      await page.keyboard.press("Control+z");
+      await settled(page);
+      expect(patches()).toHaveLength(4);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.undoMore}] a refused Undo leaves the entry where it was moved and says why, and Retry takes it back`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const before = await box(page, call);
+      const hour = await hourHeight(page);
+      await withRefreshedCalendar(page, () => dragBy(page, call, hour));
+      const moved = await box(page, call);
+      refused.add("/api/spaces/Space1/items/Call09");
+      await page
+        .locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord verschoben" })
+        .getByRole("button", { name: "Rückgängig" })
+        .click();
+      const failed = page.locator(".k2-toast", { hasText: "Refused" });
+      await failed.waitFor();
+      await settled(page);
+      expect(await box(page, call)).toEqual(moved);
+      refused.clear();
+      await withRefreshedCalendar(page, () => failed.getByRole("button", { name: "Erneut versuchen" }).click());
+      expect(await box(page, call)).toEqual(before);
+      expect(writes.filter((write) => write.method === "PATCH").at(-1)!.body).toEqual({
+        startsAt: at("10-09", "10:30"),
+        endsAt: at("10-09", "11:15"),
+        allDay: false,
+      });
+    } finally {
+      refused.clear();
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.undoMore}] a moved deadline's Undo gives it its time back and leaves it a deadline`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const hour = await hourHeight(page);
+      await withRefreshedCalendar(page, () => dragBy(page, '.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-event', hour));
+      const deadline = page.locator(".k2-toast", { hasText: "Frachtbriefe prüfen verschoben" });
+      await withRefreshedCalendar(page, () => deadline.getByRole("button", { name: "Rückgängig" }).click());
+      expect(writes.filter((write) => write.method === "PATCH").at(-1)!.body).toEqual({
+        deadline: at("10-09", "16:00"),
+        startsAt: null,
+        endsAt: null,
+        allDay: false,
+      });
+      await page
+        .locator('.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-marker__time')
+        .filter({ hasText: "16:00" })
+        .waitFor();
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
   test(`[${calendarDaysGroups.copy}] an entry dragged with Alt is copied with its fields to the drop, and stays where it was`, async () => {
     const page = await open(desktop);
     try {

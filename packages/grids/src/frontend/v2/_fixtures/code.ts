@@ -20,7 +20,7 @@ export const WERKSTATT_CODE_ACCOUNT: CodeOwnerAccount = {
 /** The base Werkstatt as a target of its own Code. */
 const werkstattTarget = {
   key: "own",
-  ref: { type: "grids.v2_base", id: WERKSTATT_BASE.id },
+  ref: { type: "grids.base", id: WERKSTATT_BASE.id },
   title: WERKSTATT_BASE.name,
   typeTitle: "Base",
   icon: "ti ti-table",
@@ -36,10 +36,10 @@ const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => {
   const current = words?.current;
   return {
     ...state,
-    targets: [{ target: werkstattTarget, operations: ["grids.v2.records.list", "grids.v2.record.update"], newOperations: [] }],
+    targets: [{ target: werkstattTarget, operations: ["grids.records.list", "grids.record.update"], newOperations: [] }],
     operationLabels: {
-      "grids.v2.records.list": { title: "Datensätze lesen", app: "Grids", kind: "query" },
-      "grids.v2.record.update": { title: "Datensatz ändern", app: "Grids", kind: "action" },
+      "grids.records.list": { title: "Datensätze lesen", app: "Grids", kind: "query" },
+      "grids.record.update": { title: "Datensatz ändern", app: "Grids", kind: "action" },
     },
     // The canonical projection must name the same declarations as the refused call and the page's target.
     words:
@@ -54,8 +54,8 @@ const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => {
                 moreText: null,
                 rights: {
                   items: [
-                    { operation: "grids.v2.records.list", title: "Datensätze lesen", kind: "query" as const },
-                    { operation: "grids.v2.record.update", title: "Datensatz ändern", kind: "action" as const },
+                    { operation: "grids.records.list", title: "Datensätze lesen", kind: "query" as const },
+                    { operation: "grids.record.update", title: "Datensatz ändern", kind: "action" as const },
                   ].map((right) => ({
                     ...right,
                     target: werkstattTarget.ref,
@@ -79,7 +79,7 @@ const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => {
         : words,
     refusal:
       state.refusal?.kind === "target_refused"
-        ? { ...state.refusal, call: { capability: "grids.v2.record.update", title: "Datensatz ändern", target: werkstattTarget } }
+        ? { ...state.refusal, call: { capability: "grids.record.update", title: "Datensatz ändern", target: werkstattTarget } }
         : state.refusal,
     account: WERKSTATT_CODE_ACCOUNT,
   };
@@ -139,7 +139,7 @@ export const werkstattCode = (
   const data = codePageFixture(state.hidden ? "no-access" : state.empty ? "empty" : state.refused ? "refused" : "with-pages", "de");
   const owned: CodePageData = {
     ...data,
-    owner: { kind: "resource", ref: { type: "grids.v2_base", id: WERKSTATT_BASE.id }, title: WERKSTATT_BASE.name, typeTitle: "Base" },
+    owner: { kind: "resource", ref: { type: "grids.base", id: WERKSTATT_BASE.id }, title: WERKSTATT_BASE.name, typeTitle: "Base" },
     href: v2Paths.automations(WERKSTATT_BASE.id),
     canManageOwner: !state.reader && !state.hidden,
   };

@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import v2TransfersApi from "./v2-transfers";
 
-const router = new Hono().route("/api/grids/v2/transfers", v2TransfersApi);
+const router = new Hono().route("/api/grids/transfers", v2TransfersApi);
 const id = "0192f5a0-0000-7000-8000-000000000001";
 const calls = [
   ["GET", ""],
@@ -17,16 +17,16 @@ const calls = [
 ] as const;
 test("every transfer path requires authentication", async () => {
   for (const [method, path] of calls)
-    expect((await router.request(`/api/grids/v2/transfers${path}`, { method })).status, `${method} ${path}`).toBe(401);
+    expect((await router.request(`/api/grids/transfers${path}`, { method })).status, `${method} ${path}`).toBe(401);
 });
 
 test("OpenAPI describes binary upload bodies, check details, stable errors and authentication responses", async () => {
   const spec = await generateSpecs(router);
-  expect(spec.paths?.["/api/grids/v2/transfers/{transfer}/chunks/{part}"]?.put?.requestBody).toMatchObject({
+  expect(spec.paths?.["/api/grids/transfers/{transfer}/chunks/{part}"]?.put?.requestBody).toMatchObject({
     required: true,
     content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
   });
-  const responses = spec.paths?.["/api/grids/v2/transfers"]?.get?.responses;
+  const responses = spec.paths?.["/api/grids/transfers"]?.get?.responses;
   expect(responses).toHaveProperty("401");
   expect(responses).toHaveProperty("403");
   const contract = JSON.stringify(responses);

@@ -20,7 +20,7 @@ import {
 
 // The pages of a base on Grids v2 (slice 4), in a real browser inside the Cloud shell: the first start, the base's
 // home (cloud-dev/w4-grids-home v3, p-home) and its settings with the head of cloud-dev/grids-v2-neu v20 (part 8 B).
-// The test stands in for /api/grids/v2/bases and checks what the pages send.
+// The test stands in for /api/grids/bases and checks what the pages send.
 
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
@@ -36,7 +36,7 @@ type Call = { method: string; path: string; body: unknown };
 /** Answers the base API with `answer` and records each call. */
 const api = async (tab: Page, answer: (call: Call) => { status?: number; json?: unknown }) => {
   const calls: Call[] = [];
-  await tab.route(`${origin}/api/grids/v2/bases**`, (route) => {
+  await tab.route(`${origin}/api/grids/bases**`, (route) => {
     const request = route.request();
     const call = { method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() as unknown };
     calls.push(call);
@@ -190,7 +190,7 @@ describe("Grids v2 › bases", () => {
       let finish: (() => void) | undefined;
       try {
         let deletes = 0;
-        await tab.route(`${origin}/api/grids/v2/bases/**`, async (route) => {
+        await tab.route(`${origin}/api/grids/bases/**`, async (route) => {
           deletes++;
           await new Promise<void>((resolve) => {
             finish = resolve;
@@ -303,9 +303,7 @@ describe("Grids v2 › bases", () => {
       await dialog.getByRole("textbox", { name: "Name der Tabelle" }).fill("Geräte");
       await dialog.getByRole("textbox", { name: "Name der Tabelle" }).press("Enter");
       await tab.waitForURL(`${origin}${EMPTY}`);
-      expect(calls).toEqual([
-        { method: "POST", path: `/api/grids/v2/bases/${EMPTY_BASE.id}/tables`, body: { version: 1, name: "Geräte" } },
-      ]);
+      expect(calls).toEqual([{ method: "POST", path: `/api/grids/bases/${EMPTY_BASE.id}/tables`, body: { version: 1, name: "Geräte" } }]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -357,7 +355,7 @@ describe("Grids v2 › bases", () => {
       expect(calls).toEqual([
         {
           method: "PATCH",
-          path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`,
+          path: `/api/grids/bases/${WERKSTATT_BASE.id}`,
           body: { name: "Werkstatt Nord", icon: "tool", color: "orange" },
         },
       ]);
@@ -468,8 +466,8 @@ describe("Grids v2 › bases", () => {
         // the count follows the change, read once again with the summary
         await row.getByText("10 Entwürfe · 4 davon gesperrt").waitFor();
         expect(calls.map(({ method, path }) => ({ method, path }))).toEqual([
-          { method: "POST", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds` },
-          { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/summary` },
+          { method: "POST", path: `/api/grids/bases/${WERKSTATT_BASE.id}/retention/holds` },
+          { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}/retention/summary` },
         ]);
         const sent = calls[0]!.body as { id: string; scope: unknown; reason: string };
         expect(sent.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -493,10 +491,10 @@ describe("Grids v2 › bases", () => {
         expect(calls.slice(2)).toEqual([
           {
             method: "DELETE",
-            path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds/77777777-7777-4777-8777-777777777777`,
+            path: `/api/grids/bases/${WERKSTATT_BASE.id}/retention/holds/77777777-7777-4777-8777-777777777777`,
             body: { reason: "Prüfung abgeschlossen" },
           },
-          { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/summary`, body: null },
+          { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}/retention/summary`, body: null },
         ]);
         await holds.getByText("Betriebsprüfung 2026").waitFor({ state: "detached" });
         await expectClean(tab);
@@ -521,7 +519,7 @@ describe("Grids v2 › bases", () => {
       const late = new Promise<void>((resolve) => {
         answer = resolve;
       });
-      await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+      await tab.route(`${origin}/api/grids/bases**`, async (route) => {
         const method = route.request().method();
         if (method === "DELETE") await late;
         return route.fulfill({
@@ -605,7 +603,7 @@ describe("Grids v2 › bases", () => {
       const deliveredLate = new Promise<void>((resolve) => {
         deliveredA = resolve;
       });
-      await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+      await tab.route(`${origin}/api/grids/bases**`, async (route) => {
         const request = route.request();
         const method = request.method();
         if (method === "GET") {
@@ -769,7 +767,7 @@ describe("Grids v2 › bases", () => {
       await zone.getByRole("button", { name: "In den Papierkorb" }).click();
       await question.getByRole("button", { name: "Löschen" }).click();
       await tab.waitForURL(`${origin}/app/grids`);
-      expect(calls).toEqual([{ method: "DELETE", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`, body: null }]);
+      expect(calls).toEqual([{ method: "DELETE", path: `/api/grids/bases/${WERKSTATT_BASE.id}`, body: null }]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -826,15 +824,15 @@ describe("Grids v2 › bases", () => {
       // after the route recorded it, so waiting for it leaves both calls in `calls`
       const reread = tab.waitForResponse(
         (response) =>
-          response.request().method() === "GET" && new URL(response.url()).pathname === `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`,
+          response.request().method() === "GET" && new URL(response.url()).pathname === `/api/grids/bases/${WERKSTATT_BASE.id}/access`,
       );
       await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
       await reread;
       const jonas = WERKSTATT_ACCESS.find((entry) => entry.displayName === "Jonas Weber")!;
       expect(calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
-        { method: "PATCH", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access/${jonas.id}`, body: { permission: "read" } },
-        { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`, body: null },
+        { method: "PATCH", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access/${jonas.id}`, body: { permission: "read" } },
+        { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access`, body: null },
       ]);
       expect(errors).toEqual([]);
     } finally {
@@ -855,7 +853,7 @@ describe("Grids v2 › bases", () => {
       await dialog.getByRole("textbox", { name: "Name" }).fill("Lager");
       await dialog.getByRole("textbox", { name: "Name" }).press("Enter");
       await tab.waitForURL(`${origin}${EMPTY}`);
-      expect(calls).toEqual([{ method: "POST", path: "/api/grids/v2/bases", body: { name: "Lager" } }]);
+      expect(calls).toEqual([{ method: "POST", path: "/api/grids/bases", body: { name: "Lager" } }]);
       await tab.getByRole("button", { name: /^Base wechseln/ }).click();
       expect(await tab.getByRole("menuitemradio").allInnerTexts()).toEqual(["Lager", "Werkstatt"]);
       // the switcher's "Neue Base" leads to the base's home with the dialog in the address, as "Neu › Tabelle" does
@@ -911,7 +909,7 @@ describe("Grids v2 › bases", () => {
         await dialog.getByRole("button", { name: "Anlegen" }).click();
         await dialog.getByText("Die Base ließ sich nicht anlegen.").waitFor();
         expect(calls).toEqual([
-          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: true } },
+          { method: "POST", path: "/api/grids/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: true } },
         ]);
         await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
         await dialog.getByText("Mit Beispieldaten").click();
@@ -919,8 +917,8 @@ describe("Grids v2 › bases", () => {
         await dialog.getByRole("button", { name: "Anlegen" }).click();
         await tab.waitForURL(`${origin}${EMPTY}/-/automationen`);
         expect(calls).toEqual([
-          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: true } },
-          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "rechnungen", examples: false } },
+          { method: "POST", path: "/api/grids/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: true } },
+          { method: "POST", path: "/api/grids/bases", body: { name: "Werkstatt-Lager", template: "rechnungen", examples: false } },
         ]);
         expect(errors).toEqual([]);
       } finally {
@@ -981,7 +979,7 @@ describe("Grids v2 › bases", () => {
           return { promise, resolve };
         };
         const gates = [gate(), gate()];
-        await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+        await tab.route(`${origin}/api/grids/bases**`, async (route) => {
           posts.push(route.request().postDataJSON());
           // each create waits until the test lets it answer: the first fails, the second succeeds
           const index = posts.length - 1;
@@ -1042,7 +1040,7 @@ describe("Grids v2 › bases", () => {
         // the server publishes the base only after its own budget, within the dialog's margin
         let published = false;
         const madeAt = new Date(Date.parse(FIXTURE_NOW) + BASE_CREATE_MS + 5_000).toISOString();
-        await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+        await tab.route(`${origin}/api/grids/bases**`, async (route) => {
           if (route.request().method() === "POST") {
             // the create never answers
             posts.push(route.request().postDataJSON());

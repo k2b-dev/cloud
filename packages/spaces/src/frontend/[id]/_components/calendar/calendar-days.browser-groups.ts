@@ -10,6 +10,8 @@ export const calendarDaysGroups = {
   detailNavigation: "detail navigation",
   taskPlanning: "task planning",
   copy: "copy",
+  undo: "undo",
+  undoMore: "undo deadline and refusal",
   commands: "commands",
   accessibility: "accessibility",
   titleColors: "title colors",

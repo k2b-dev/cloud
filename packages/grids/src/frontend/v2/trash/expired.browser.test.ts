@@ -19,7 +19,7 @@ import {
 
 // The trash's tab "Frist erreicht" (mockup cloud-dev/grids-frist-pruefen v1) in a real browser inside the Cloud shell:
 // the drafts of Werkstatt past their period, chosen up to 20 and destroyed after a question, with each row's outcome.
-// The test stands in for /api/grids/v2/bases/:id/retention and checks what the screen sends.
+// The test stands in for /api/grids/bases/:id/retention and checks what the screen sends.
 
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
@@ -27,7 +27,7 @@ afterAll(stopV2Browser);
 
 const REVIEW = `/app/grids/${WERKSTATT_BASE.id}/-/papierkorb/frist`;
 const SETTINGS = `/app/grids/${WERKSTATT_BASE.id}/einstellungen`;
-const DESTROY = `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/destroy`;
+const DESTROY = `/api/grids/bases/${WERKSTATT_BASE.id}/retention/destroy`;
 
 type Sent = { generation: number; items: { table: string; tableId: string; recordId: string; revision: number; deletionId: string }[] };
 type Result = { ok: true } | { ok: false; error: { code: string; message: string; status: number } };
@@ -35,7 +35,7 @@ type Result = { ok: true } | { ok: false; error: { code: string; message: string
 /** Answers the destroy route with one result per item, by record id, and records what was sent. */
 const destroyRoute = async (tab: Page, results: (recordId: string, round: number) => Result) => {
   const sent: Sent[] = [];
-  await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+  await tab.route(`${origin}/api/grids/bases/**`, (route) => {
     const request = route.request();
     if (new URL(request.url()).pathname !== DESTROY) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "" } });
     const body = request.postDataJSON() as Sent;
@@ -243,7 +243,7 @@ describe("Grids v2 › Frist erreicht", () => {
     const { context, tab, errors } = await openV2(wide, REVIEW);
     try {
       let reads = 0;
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+      await tab.route(`${origin}/api/grids/bases/**`, (route) => {
         const request = route.request();
         if (new URL(request.url()).pathname === DESTROY) {
           const body = request.postDataJSON() as Sent;
@@ -279,7 +279,7 @@ describe("Grids v2 › Frist erreicht", () => {
     const { context, tab, errors } = await openV2(wide, `${REVIEW}?after=bmV4dA`);
     try {
       let reads = 0;
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+      await tab.route(`${origin}/api/grids/bases/**`, (route) => {
         const request = route.request();
         if (new URL(request.url()).pathname === DESTROY) {
           const body = request.postDataJSON() as Sent;

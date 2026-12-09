@@ -553,7 +553,7 @@ describe("Datensatz", () => {
       expect((await subscribed.promise).scope).toEqual({ base: "werkstatt" });
       viewed = Promise.withResolvers<string>();
       socket!.send(
-        JSON.stringify({ t: "event", id, cursor: "2", data: { type: "v2.record.saved", table: "rechnungen", record: 1, revision: 1 } }),
+        JSON.stringify({ t: "event", id, cursor: "2", data: { type: "record.saved", table: "rechnungen", record: 1, revision: 1 } }),
       );
       expect(await viewed.promise).toMatch(/\/rechnungen\/\d+$/);
       expect(subscriptions).toHaveLength(1);
@@ -679,7 +679,7 @@ describe("Datensatz", () => {
       expect(ref).toMatch(/^file:[0-9a-f]{64}:rechnung-mia\.pdf$/);
       // the stored file downloads from its record; the base holds exactly its bytes
       const link = field.getByRole("link", { name: "rechnung-mia.pdf" });
-      expect(await link.getAttribute("href")).toBe(`/api/grids/v2/bases/werkstatt/tables/rechnungen/files/${own.ids.get("re-mia")}/pdf`);
+      expect(await link.getAttribute("href")).toBe(`/api/grids/bases/werkstatt/tables/rechnungen/files/${own.ids.get("re-mia")}/pdf`);
       const stored = await fileOfRecord(own.engine, { table: "rechnungen", record: String(own.ids.get("re-mia")), field: "pdf" });
       expect(stored.ok).toBe(true);
       // Playwright's WebKit hands an intercepted multipart body to the test without the file's bytes

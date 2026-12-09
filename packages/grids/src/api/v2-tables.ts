@@ -194,14 +194,14 @@ const errors = {
 };
 
 /**
- * Tables and their fields in a Grids v2 base, mounted at `/api/grids/v2/bases/:id/tables` behind the bases router's
+ * Tables and their fields in a Grids v2 base, mounted at `/api/grids/bases/:id/tables` behind the bases router's
  * switch. Reading needs Read; every change needs Manage and names the schema version it is based on.
  */
 const v2TablesApi = new Hono<AuthContext>()
   .post(
     "/",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Add an empty table (Manage)",
       responses: { 200: jsonResponse(TableConfigSchema, "The new table"), ...errors },
     }),
@@ -222,7 +222,7 @@ const v2TablesApi = new Hono<AuthContext>()
   .get(
     "/:table",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "A table's fields, counts and versions",
       responses: { 200: jsonResponse(TableConfigSchema, "The table"), ...errors },
     }),
@@ -235,7 +235,7 @@ const v2TablesApi = new Hono<AuthContext>()
   .patch(
     "/:table",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Rename a table or what one record is called (Manage)",
       responses: { 200: jsonResponse(TableConfigSchema, "The table"), ...errors },
     }),
@@ -252,7 +252,7 @@ const v2TablesApi = new Hono<AuthContext>()
   .delete(
     "/:table",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Remove a table and its records; the base's backup keeps them until the next destructive change (Manage)",
       responses: { 200: jsonResponse(z.null(), "Removed"), ...errors },
     }),
@@ -269,7 +269,7 @@ const v2TablesApi = new Hono<AuthContext>()
   .post(
     "/:table/fields/preview",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "What changing the fields would do to the stored records (Manage)",
       responses: { 200: jsonResponse(PreviewSchema, "Fields that cannot be translated, or the dry run"), ...errors },
     }),
@@ -286,7 +286,7 @@ const v2TablesApi = new Hono<AuthContext>()
   .put(
     "/:table/fields",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Change the fields as one new schema version; a destructive change takes a backup first (Manage)",
       responses: { 200: jsonResponse(TableConfigSchema, "The table after the change"), ...errors },
     }),
@@ -303,7 +303,7 @@ const v2TablesApi = new Hono<AuthContext>()
   .get(
     "/:table/rules",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Read table rules (Read)",
       responses: { 200: jsonResponse(RulesConfigSchema, "The rules and schema version"), ...errors },
     }),
@@ -317,7 +317,7 @@ const v2TablesApi = new Hono<AuthContext>()
     "/:table/rules/preview",
     auth.readOnly,
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Preview table rules against stored records (Manage)",
       responses: { 200: jsonResponse(PreviewSchema.shape.preview.unwrap(), "The schema dry run"), ...errors },
     }),
@@ -340,7 +340,7 @@ const v2TablesApi = new Hono<AuthContext>()
   .put(
     "/:table/rules",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Save table rules as a new schema version (Manage)",
       responses: { 200: jsonResponse(RulesConfigSchema, "The saved rules and schema version"), ...errors },
     }),

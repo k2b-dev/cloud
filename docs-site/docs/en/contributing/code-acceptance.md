@@ -108,7 +108,7 @@ invoice with generated PDF and XML FileRefs. It checks stored file content,
 manual pause, revoked target access and unchanged records after refusals.
 
 Finalisation remains a person's action. A Code version declaring
-`v2.record.finalize` is refused with `code_unattended_forbidden` before it is
+`record.finalize` is refused with `code_unattended_forbidden` before it is
 installed. The probe checks that refusal leaves the active version, record and
 history intact. It then checks `NUMBER_CHANGED` on the person's finalisation
 path and finalises the same draft with the current number. It does not bypass

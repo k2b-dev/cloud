@@ -102,6 +102,26 @@ const toCalendarEvent = (
 
 type RecurringEditScope = "occurrence" | "future" | "series";
 
+/** What Undo of a single entry's move or length change writes back, and where the entry stood before and after. */
+type TimeUndo = {
+  eventId: string;
+  itemId: string;
+  title: string;
+  change: "move" | "resize";
+  previous:
+    | { startsAt: string | null; endsAt: string | null; allDay: boolean }
+    | { deadline: string; startsAt: null; endsAt: null; allDay: boolean };
+  /** The reason a refused Undo shows when the server gives none. */
+  failure: string;
+  shown: CalendarEventTimeChange;
+  moved: CalendarEventTimeChange;
+};
+
+const sameTimes = (read: { start: string; end: string; allDay: boolean }, times: CalendarEventTimeChange) =>
+  new Date(read.start).getTime() === times.start.getTime() &&
+  new Date(read.end).getTime() === times.end.getTime() &&
+  read.allDay === Boolean(times.allDay);
+
 const isRecurringCalendarEvent = (event: CalendarEvent) => Boolean(event.recurrence?.recurrenceId);
 
 const recurrenceIdFromEvent = (event: CalendarEvent): string | null => {
@@ -479,6 +499,51 @@ export default function Calendar(props: CalendarProps) {
     if (isDateOnlyDeadline(deadline) || isScrollingCalendarView(props.view)) return day;
     return instantFromLocalDateTime(day, calendar.formatTime(deadline, props.dateConfig), props.dateConfig);
   };
+  /** Shows an entry at these times until the calendar has read them back. */
+  const showTimes = (eventId: string, times: CalendarEventTimeChange) => setOptimisticTimes({ ...optimisticTimes(), [eventId]: times });
+  /** The Undo toasts that stand, by entry, with the times the entry has after its change. */
+  const undoable = new Map<string, { toast: string; moved: CalendarEventTimeChange }>();
+  // A change made elsewhere after a move or a length change makes its Undo stale: its toast goes once the calendar
+  // reads other times for the entry than the ones it was given.
+  createEffect(() => {
+    const items = props.items;
+    const showing = optimisticTimes();
+    for (const [eventId, offer] of undoable) {
+      const item = eventId in showing ? undefined : items.find((candidate) => candidate.id === eventId);
+      if (!item || sameTimes(calendarEventTimes(item, props.dateConfig), offer.moved)) continue;
+      toast.dismiss(offer.toast);
+      undoable.delete(eventId);
+    }
+  });
+  /**
+   * Confirms a single entry's new place or length with Undo (#921), which writes the previous times back through the
+   * same change of the item and shows the entry where it was at once. A failed Undo puts the entry back where it was
+   * moved and says why, with Retry. A change to a recurring series offers no Undo.
+   */
+  const offerUndo = (undo: TimeUndo) => {
+    let running = false;
+    const run = async () => {
+      if (running) return;
+      running = true;
+      undoable.delete(undo.eventId);
+      showTimes(undo.eventId, undo.shown);
+      try {
+        const res = await apiClient[":id"].items[":itemId"].$patch({
+          param: { id: props.spaceId, itemId: undo.itemId },
+          json: undo.previous,
+        });
+        if (!res.ok) throw new Error(await readResponseError(res, undo.failure));
+        reconcileAfterWrite();
+      } catch (error) {
+        showTimes(undo.eventId, undo.moved);
+        toast(error instanceof Error ? error.message : String(error), { status: "bad", retry: () => void run() });
+      } finally {
+        running = false;
+      }
+    };
+    const message = undo.change === "move" ? t.entryMoved({ item: undo.title }) : t.entryResized({ item: undo.title });
+    undoable.set(undo.eventId, { toast: toast(message, { status: "ok", undo: () => void run() }), moved: undo.moved });
+  };
   const updateEventTime = mutations.create<
     boolean,
     {
@@ -486,19 +551,37 @@ export default function Calendar(props: CalendarProps) {
       sourceItem: CalendarItem | undefined;
       parent: SpaceItem | undefined;
       next: CalendarEventTimeChange;
+      change: TimeUndo["change"];
       recurringScope?: RecurringEditScope;
     },
-    { eventId: string }
+    { eventId: string; undo?: TimeUndo }
   >({
-    onBefore: ({ event, sourceItem, next }) => {
+    onBefore: ({ event, sourceItem, next, change }) => {
       const deadline = sourceItem?.deadline && !sourceItem.startsAt ? movedDeadline(sourceItem.deadline, next) : null;
       const optimistic = deadline
         ? isDateOnlyDeadline(deadline)
           ? { start: new Date(allDayStart(deadline, props.dateConfig)), end: new Date(allDayEnd(deadline, props.dateConfig)), allDay: true }
           : { start: new Date(deadline), end: new Date(deadline), allDay: next.allDay ?? false }
         : next;
-      setOptimisticTimes({ ...optimisticTimes(), [event.id]: optimistic });
-      return { eventId: event.id };
+      showTimes(event.id, optimistic);
+      // Undo is for a single entry: a recurring one changes an occurrence, the series, or splits it.
+      const undo: TimeUndo | undefined =
+        sourceItem && !isRecurringCalendarEvent(event)
+          ? {
+              eventId: event.id,
+              itemId: event.data?.spaceItemId ?? event.id,
+              title: sourceItem.title,
+              change,
+              previous:
+                sourceItem.deadline && !sourceItem.startsAt
+                  ? { deadline: sourceItem.deadline, startsAt: null, endsAt: null, allDay: sourceItem.allDay }
+                  : { startsAt: sourceItem.startsAt, endsAt: sourceItem.endsAt, allDay: sourceItem.allDay },
+              failure: deadline ? t.deadlineUpdateFailed : t.eventTimeUpdateFailed,
+              shown: { start: new Date(event.start), end: new Date(event.end ?? event.start), allDay: event.allDay ?? false },
+              moved: optimistic,
+            }
+          : undefined;
+      return { eventId: event.id, undo };
     },
     mutation: async ({ event, sourceItem, parent, next, recurringScope }) => {
       if (sourceItem?.deadline && !sourceItem.startsAt) {
@@ -532,7 +615,8 @@ export default function Calendar(props: CalendarProps) {
         if (context) clearOptimisticTime(context.eventId);
         return;
       }
-      // The event already sits where it was dropped, so the move needs no confirmation.
+      // The entry already sits where it was dropped; a single one is confirmed with Undo.
+      if (context?.undo) offerUndo(context.undo);
       reconcileAfterWrite();
     },
     onError: (error, context) => {
@@ -544,7 +628,7 @@ export default function Calendar(props: CalendarProps) {
     },
   });
   let updateSubmitting = false;
-  const updateTime = async (event: CalendarEvent, next: CalendarEventTimeChange) => {
+  const updateTime = async (event: CalendarEvent, next: CalendarEventTimeChange, change: TimeUndo["change"]) => {
     if (updateSubmitting || updateEventTime.loading()) return;
     updateSubmitting = true;
     try {
@@ -558,7 +642,7 @@ export default function Calendar(props: CalendarProps) {
         const seriesItemId = sourceItem?.recurringEventId ?? event.data?.spaceItemId ?? event.id;
         parent = await loadSeriesItem(seriesItemId);
       }
-      await updateEventTime.mutate({ event, sourceItem, parent, next, recurringScope });
+      await updateEventTime.mutate({ event, sourceItem, parent, next, change, recurringScope });
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), { status: "bad" });
     } finally {
@@ -879,8 +963,8 @@ export default function Calendar(props: CalendarProps) {
           onPrefetch={props.onPrefetch}
           navigationPending={props.navigationPending}
           onEventActivate={selectEvent}
-          onEventDrop={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
-          onEventResize={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
+          onEventDrop={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next, "move") : undefined}
+          onEventResize={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next, "resize") : undefined}
           onEventCopy={props.canWrite ? (event, next) => void copyEntry(event, next) : undefined}
           onSlotActivate={
             props.canWrite && !creatingEvent() && (props.view === "day" || props.view === "week")
