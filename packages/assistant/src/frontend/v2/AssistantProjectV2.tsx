@@ -39,8 +39,8 @@ const fileSign: Record<ReturnType<typeof fileKind>, { icon: string; colour?: str
  */
 /**
  * A chat's row of the port (project.port.css `.gp-r`): 46 px and its line. Where the Project is at most 600 px wide (its
- * `gp` container), a chat's description stands under its name and the port's container query gives the row's slot
- * 51 px, so the server already draws the stacked row; the list then only measures it.
+ * `gp` container), a chat's description stands under its name and the port's container query makes the row 51 px; the
+ * list's slot (whose least height this is) grows with it in the server's markup already, and the list measures it.
  */
 const CHAT_ROW = 47;
 
