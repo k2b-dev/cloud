@@ -604,8 +604,8 @@ a.gw-rn-cellnm:hover b {
 .gw-rr {
   container: gw-rr / inline-size;
 }
-/* on the phone the open run is the page, and the pane's own back row closes it (the workspace's 768 px step) */
-@media not all and (min-width: 768px) {
+/* on the phone the open run is the page, and the pane's own back row closes it (the workspace's 1024 px step) */
+@media not all and (min-width: 1024px) {
   .gw-rr-close {
     display: none;
   }

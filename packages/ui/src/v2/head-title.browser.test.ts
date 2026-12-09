@@ -27,7 +27,7 @@ const markup = (head: Head) =>
 const bundle = await demoBundle("head-title");
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 /** Cloud's shell: the rail and its gutters take 80 px beside the workspace (a Space's head is 693 px at 1024). */
-const shell = (width: number) => (width < 768 ? 0 : 80);
+const shell = (width: number) => (width < 1024 ? 0 : 80);
 const testCss = (width: number) =>
   `html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 0 0 ${shell(width)}px; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }`;
 

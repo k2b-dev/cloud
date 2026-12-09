@@ -68,10 +68,10 @@ A mockup ports mechanically when it already speaks the library's language.
   Cross-row column alignment stays a visual check: rows can belong to
   unrelated grids, so comparing every marked amount's x-coordinate is unsafe.
   Mark drawer/collapsed navigation `"Nav drawer"` and its head-row create
-  action `"Nav.Primary"` inside `"Bar head"`: at 768–1279 px the check
+  action `"Nav.Primary"` inside `"Bar head"`: at 1024–1279 px the check
   requires that action visibly inside the head. Mark a standalone frame
   `"Workspace standalone"`, its head menu `"Nav.Toggle"`, and its sheet
-  `"Sheet navigation"` (closed is fine); below 768 px it warns when either
+  `"Sheet navigation"` (closed is fine); below 1024 px it warns when either
   is missing. In a detail keep the menu beside the back control. The sheet's
   actual opening, focus and return need an interaction check, not a presence
   warning. All are non-fatal `console.warn` checks; missing marks hide gaps.

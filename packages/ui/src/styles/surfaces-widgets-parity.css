@@ -671,7 +671,7 @@
 .k2b-ui .k2b-notice-card[data-row]:not([data-detail]) > .k2b-notice-card__content { flex: 1 1 auto; }
 .k2b-ui .k2b-notice-card__tile { width: 2rem; height: 2rem; color: var(--k2b-notice-ink); font-size: 1.125rem; }
 .k2b-ui .k2b-notice-card__action { display: flex; flex: 0 0 auto; align-items: center; gap: 0.5rem; }
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui .k2b-notice-card[data-row]:not([data-detail]) { gap: 0.625rem; }
   .k2b-ui .k2b-notice-card__tile { width: 1.75rem; height: 1.75rem; font-size: 1rem; }
 }
@@ -683,7 +683,7 @@
 .k2b-ui .k2b-callout > .k2b-callout__icon { grid-column: 1; grid-row: 1 / span 2; width: 1.25em; height: 1.5em; height: 1lh; color: var(--k2b-notice-ink); }
 .k2b-ui .k2b-callout > .k2b-notice-card__title { color: var(--k2b-notice-ink); }
 .k2b-ui .k2b-notice-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-notice-grid[data-columns="two"],
   .k2b-ui .k2b-notice-grid[data-columns="three"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

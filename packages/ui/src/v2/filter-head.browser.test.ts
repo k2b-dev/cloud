@@ -186,7 +186,7 @@ test("at 390 px a full filter tail hides overflow in its first frame and keeps t
 });
 
 for (const width of [1440, 390])
-  test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's ${width >= 768 ? "one row" : "line under its start"}`, async () => {
+  test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's ${width >= 1024 ? "one row" : "line under its start"}`, async () => {
     await withPage("", width, async (page) => {
       const found = await look(page);
       expect(found.block).toBe("line");
@@ -194,7 +194,7 @@ for (const width of [1440, 390])
       expect(found.results).toBe("41 offen");
       // the quick filter stands beside the count, on the phone in the bar's own line
       expect(found.quick).toBe(true);
-      if (width >= 768) {
+      if (width >= 1024) {
         // the filter button stands in the head's row, beside its start and its end
         expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
         // one row (48 or 52 px and its line), never the two rows of a set filter
@@ -303,7 +303,7 @@ for (const width of [1440, 1024, 390])
       expect([found.inside, found.filter, found.count]).toEqual([true, true, true]);
       // the menu "Ansicht" stands exactly while a part of the order or the grouping has left; at 1440 nothing folds
       // (in Chromium both have room there; WebKit leaves the bar less and the grouping goes). On the phone the sheet holds them.
-      if (width >= 768) expect([found.order || found.more, found.more]).toEqual([true, found.away]);
+      if (width >= 1024) expect([found.order || found.more, found.more]).toEqual([true, found.away]);
       if (width === 1440) expect(found.folded).toBe(0);
       const block = await page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"]')!.getAttribute("data-block"));
       expect(block).toBe("line");

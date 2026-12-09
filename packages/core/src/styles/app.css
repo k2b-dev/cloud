@@ -477,7 +477,7 @@ main > .code-page-host {
   margin: 0;
   color: var(--k2b-text);
 }
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive.code-page-report-frame {
     width: min(var(--k2b-dialog-available-width), 30rem);
   }
@@ -493,7 +493,7 @@ main > .code-page-host {
   }
 }
 /* Phones: one line of 40px plus the safe area at the window's edge, centred; the page keeps that room free. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .code-page-provenance {
     position: fixed;
     inset-inline: 0;
@@ -749,7 +749,7 @@ main > .code-page-host {
     display: none;
   }
 }
-@media (max-width: 47.99rem) {
+@media (max-width: 63.99rem) {
   /* On a phone the head's back arrow closes; the count and arrows keep their room. */
   .core-code-approvals__close {
     display: none;
@@ -1178,7 +1178,7 @@ main > .code-page-host {
     height: 1.5rem;
   }
 }
-@media (max-width: 47.99rem) {
+@media (max-width: 63.99rem) {
   .core-code-policy__table thead {
     display: none;
   }
@@ -1262,7 +1262,7 @@ main > .code-page-host {
 }
 
 /* Phone: the review head wraps instead of cutting the version and the submitter; its count and arrows take a row. */
-@media (max-width: 47.99rem) {
+@media (max-width: 63.99rem) {
   .k2b-ui .k2b-app-workspace__main-pane:has(.core-code-review) > .k2b-app-workspace__level-head {
     flex-wrap: wrap;
     align-items: flex-start;

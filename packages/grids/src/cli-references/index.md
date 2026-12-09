@@ -1,7 +1,7 @@
 # Grids CLI
 
 Grids keeps data in bases. A base holds tables; a table holds records. `cld grids` reads and writes the records of a
-base through the same permission-checked HTTP API the Grids pages use.
+base, and who may open it, through the same permission-checked HTTP API the Grids pages use.
 
 A base is named by its ID, a UUID; a table by its name, as its address shows it; a record by its number. Every change
 names the revision it was made from, as `show` prints it. A record that changed meanwhile is refused, and the answer
@@ -29,6 +29,24 @@ cld grids records history <base> <table> <record> --before 9
   `next-number` showed.
 - `history` lists the writes of a record, newest first; `--before` continues from the cursor the previous page names.
 
+## Access
+
+```bash
+cld grids access list <base>
+cld grids access grant <base> --user ada --permission write
+cld grids access set <base> --group "Buchhaltung" --permission admin
+cld grids access revoke <base> --user ada --yes
+cld grids access search-principals ada --kind user,group
+```
+
+- These commands change the same direct grants as the base's access dialog, through the same API, and write the same
+  audit events. Read, write, and admin are Read, Write, and Manage; a base has no public grants.
+- `list` needs access of your own to the base; `grant`, `set`, and `revoke` need Manage. The last Manage grant cannot
+  be revoked or lowered.
+- Name a principal with exactly one of `--user`, `--group`, `--authenticated`, or `--service-account`; an exact
+  name, mail address, or ID resolves it. `set` creates the grant or changes the existing one; `revoke` takes
+  `--access-id` from `list` or one principal flag, and needs `--yes`.
+
 ## Operator settings
 
 Platform administrators read and change these through `/api/grids/admin/settings`; inspect the contract with
@@ -43,4 +61,5 @@ Platform administrators read and change these through `/api/grids/admin/settings
 
 ```text
 records ls|show|create|update|finalize|next-number|history
+access list|grant|set|revoke|search-principals
 ```

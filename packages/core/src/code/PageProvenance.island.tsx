@@ -7,8 +7,8 @@ import { CODE_PAGE_CHANGED_EVENT } from "./page-request";
 import { type ProvenanceMessages, pillLabel, provenanceMessages } from "./provenance-messages";
 import { type CodePageRef, readCodePageProvenance } from "./provenance-request";
 
-/** Below 48rem HoverCard opens as a sheet on a tap; the same width where the footer becomes one centred line. */
-const PHONE = "(max-width: 47.999rem)";
+/** Below 64rem HoverCard opens as a sheet on a tap; the same width where the footer becomes one centred line. */
+const PHONE = "(max-width: 63.999rem)";
 
 type Props = {
   /** Hosting's seed: the label for this viewer, the delivered version value, the page path, the Cloud's name. */

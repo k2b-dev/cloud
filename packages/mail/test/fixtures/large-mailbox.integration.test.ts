@@ -13,8 +13,11 @@ import { ingestEnvelope } from "../../src/service/sync-runtime";
 import { loadMailboxListView, loadMailboxPageData, resolveWorkspaceRequest } from "../../src/service/workspace";
 import { anchor, planLargeMailbox, seedLargeMailbox } from "./large-mailbox";
 
-/** The statements of one warm mailbox page load (see the test below); a new one needs a reason in its PR. */
-const PAGE_LOAD_STATEMENTS = 40;
+/**
+ * The statements of one warm mailbox page load (see the test below); a new one needs a reason in its PR. 41 since the
+ * rows name their assignees: one statement for all of a page's assignees, none on a page without any (#6133).
+ */
+const PAGE_LOAD_STATEMENTS = 41;
 const suite = suiteFor("database", "nats", "valkey");
 const mailboxIds: string[] = [],
   accessIds: string[] = [],
@@ -282,11 +285,17 @@ suite("large mailbox fixture persistence", () => {
           if (!result.ok) throw new Error(result.error.message);
           expect(result.data.listItems).toHaveLength(50);
           expect(result.data.listError).toBeNull();
+          // the page names every person its rows are assigned to, once, so no open conversation is needed for them (#6133)
+          const assigned = new Set(result.data.listItems.flatMap((item) => item.assigneeUserIds));
+          expect(assigned.size).toBeGreaterThan(0);
+          expect(new Set(Object.keys(result.data.listPeople))).toEqual(assigned);
+          for (const person of Object.values(result.data.listPeople)) expect(person.displayName).not.toBe("");
         });
 
         // Includes folder resolution, authorization and the complete 50-row list projection.
-        // Pin the service path independently of the browser fixture and transport middleware.
-        expect(statements).toHaveLength(20);
+        // Pin the service path independently of the browser fixture and transport middleware. One of them names the
+        // rows' assignees, for all rows at once (#6133).
+        expect(statements).toHaveLength(21);
       }
     } finally {
       await meter.close();

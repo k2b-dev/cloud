@@ -2,7 +2,7 @@
 const KEYBOARD_THRESHOLD = 120;
 /** iOS 26.0 does not always report the final visual viewport right after the keyboard moved (WebKit bug 297779). */
 const LATE_CHECK_MS = 450;
-const PHONE = "(max-width: 47.999rem)";
+const PHONE = "(max-width: 63.999rem)";
 const INTERACTIVE_WIDGET = "interactive-widget=resizes-content";
 
 /**

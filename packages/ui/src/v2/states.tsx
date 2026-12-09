@@ -107,7 +107,7 @@ export type LoadingProps = {
   rows?: number;
   /**
    * The same one, two or three text slots as `Row.lines`. For wrapping, give each slot's visual line count at wide
-   * and narrow (below 768 px) widths: `{ wide: [1, 1], narrow: [1, 2] }` reserves a wrapped second line on the phone.
+   * and narrow (below 1024 px) widths: `{ wide: [1, 1], narrow: [1, 2] }` reserves a wrapped second line on the phone.
    * These counts describe the expected result; unknown text cannot be measured before it arrives.
    */
   lines?:

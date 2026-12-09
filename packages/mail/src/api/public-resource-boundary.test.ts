@@ -3,7 +3,9 @@ import type { User } from "@k2b/cloud/contracts";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { drafts, mailboxAccess, publicResources } from "../service";
+import { EndpointPolicyError } from "../service/connectors/endpoint-policy";
 import { imapSmtpConnector, transportDiagnostic } from "../service/connectors/imap-smtp";
+import { MAX_ERROR_DETAIL_LENGTH } from "../service/error-messages";
 import { mailboxLogoFailure } from "../service/mailbox-logo-errors";
 import { verifyProviderConnection } from "../service/provider-connections";
 import {
@@ -65,22 +67,8 @@ describe("Mail public response projection", () => {
     }
   });
 
-  test("shows the provider's login failure detail with a German invalid-input error", async () => {
-    const password = "correct horse battery staple";
-    const imapFailure = Object.assign(new Error("Command failed"), {
-      authenticationFailed: true,
-      serverResponseCode: "AUTHENTICATIONFAILED",
-      responseText: `Invalid credentials for ${password} (Failure)`,
-    });
-    spyOn(imapSmtpConnector, "verify").mockRejectedValue(
-      Object.assign(new Error("IMAP: Authentication failed; SMTP: Verified"), {
-        code: "PROVIDER_TRANSPORT_VERIFICATION_FAILED",
-        diagnostics: {
-          imap: transportDiagnostic({ status: "rejected", reason: imapFailure }, [password]),
-          smtp: transportDiagnostic({ status: "fulfilled", value: null }),
-        },
-      }),
-    );
+  const password = "correct horse battery staple";
+  const verifyConnectionAs = async (locale: string) => {
     const endpoint = { host: "mail.example.org", port: 993, tlsMode: "implicit" as const };
     const app = new Hono<MailApiContext>().post("/", (c) =>
       respondPublic(
@@ -95,15 +83,76 @@ describe("Mail public response projection", () => {
         }),
       ),
     );
-
-    const response = await app.request("/", { method: "POST", headers: { "Accept-Language": "de-DE" } });
-
+    const response = await app.request("/", { method: "POST", headers: { "Accept-Language": locale } });
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
+    return (await response.json()) as { code: string; message: string };
+  };
+  /** A failed IMAP and SMTP verification as `imapSmtpConnector.verify` throws it. */
+  const verificationFailure = (imap: Error | null, smtp: Error | null) =>
+    Object.assign(new Error("IMAP: …; SMTP: …"), {
+      code: "PROVIDER_TRANSPORT_VERIFICATION_FAILED",
+      diagnostics: {
+        imap: transportDiagnostic(imap ? { status: "rejected", reason: imap } : { status: "fulfilled", value: null }, [password]),
+        smtp: transportDiagnostic(smtp ? { status: "rejected", reason: smtp } : { status: "fulfilled", value: null }, [password]),
+      },
+      failures: [imap, smtp].filter((failure) => failure !== null),
+      imapFailure: imap,
+    });
+  const imapLoginRefused = Object.assign(new Error("Command failed"), {
+    authenticationFailed: true,
+    serverResponseCode: "AUTHENTICATIONFAILED",
+    responseText: `Invalid credentials for ${password} (Failure)`,
+  });
+
+  test("a connection failure says why in the request's language, then the failed transport's own answer", async () => {
+    spyOn(imapSmtpConnector, "verify").mockRejectedValue(verificationFailure(imapLoginRefused, null));
+
+    expect(await verifyConnectionAs("de-DE")).toEqual({
       code: "BAD_INPUT",
       message:
-        "Die Eingabe ist ungültig: IMAP: Authentication failed: AUTHENTICATIONFAILED Invalid credentials for [redacted] (Failure); SMTP: Verified",
+        "Der Mailserver hat die Anmeldung abgelehnt. Prüfe Benutzername und Passwort. Antwort des Mailservers: IMAP: AUTHENTICATIONFAILED Invalid credentials for [redacted] (Failure)",
     });
+    expect(await verifyConnectionAs("en")).toEqual({
+      code: "BAD_INPUT",
+      message:
+        "The mail server refused the login. Check the user name and password. The mail server answered: IMAP: AUTHENTICATIONFAILED Invalid credentials for [redacted] (Failure)",
+    });
+  });
+
+  test("each failed transport's answer keeps its own bound", async () => {
+    const smtpLoginRefused = Object.assign(new Error(`535 ${"too many attempts ".repeat(25)}`), { code: "EAUTH" });
+    spyOn(imapSmtpConnector, "verify").mockRejectedValue(verificationFailure(imapLoginRefused, smtpLoginRefused));
+
+    const { message } = await verifyConnectionAs("en");
+    expect(message).toStartWith(
+      "The mail server refused the login. Check the user name and password. The mail server answered: IMAP: AUTHENTICATIONFAILED Invalid credentials for [redacted] (Failure); SMTP: 535 too many attempts too many",
+    );
+    expect(message.slice(message.indexOf("SMTP: ") + "SMTP: ".length)).toHaveLength(MAX_ERROR_DETAIL_LENGTH);
+  });
+
+  // A refused server name has no mail server's answer, so the reason itself says what is wrong with the name.
+  test("a refused server name says whether it is invalid, not found or not public", async () => {
+    for (const [error, en, de] of [
+      [
+        new EndpointPolicyError("Invalid endpoint host", "invalid"),
+        "The server name is not a valid host name. Check it.",
+        "Der Servername ist kein gültiger Hostname. Prüfe ihn.",
+      ],
+      [
+        new EndpointPolicyError("Endpoint host did not resolve", "unresolved"),
+        "The server name could not be found. Check it for typos.",
+        "Der Servername wurde nicht gefunden. Prüfe ihn auf Tippfehler.",
+      ],
+      [
+        new EndpointPolicyError("Endpoint host resolved to a non-public address", "private"),
+        "Mail cannot use this server because it is not publicly reachable. Use its public name.",
+        "Mail kann diesen Server nicht verwenden, weil er nicht öffentlich erreichbar ist. Verwende seinen öffentlichen Namen.",
+      ],
+    ] as const) {
+      spyOn(imapSmtpConnector, "verify").mockRejectedValue(error);
+      expect(await verifyConnectionAs("en")).toEqual({ code: "BAD_INPUT", message: en });
+      expect(await verifyConnectionAs("de")).toEqual({ code: "BAD_INPUT", message: de });
+    }
   });
 
   test("resolves nested search folder IDs inside the mailbox and rejects unknown folders", async () => {

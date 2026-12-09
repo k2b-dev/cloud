@@ -102,15 +102,17 @@ describe("Mail review contract", () => {
       capabilityActionPolicy(manifest, "draft.attachment.add"),
     );
   });
-  test("all 35 policies compile exactly as decided, without legacy approval declarations", () => {
+  test("all 36 policies compile exactly as decided, without legacy approval declarations", () => {
     const expected: Record<string, import("@k2b/cloud/contracts").CapabilityActionPolicy> = {
       ...Object.fromEntries(silent.map((id) => [id, { silent: "shared" }])),
       ...Object.fromEntries(Object.entries(askPolicies).map(([id, ask]) => [id, { ask }])),
       "conversation.reminder.set": { silent: "you" },
       "conversation.reminder.cancel": { silent: "you" },
       "folder.display.set": { silent: "shared", routines: false },
+      // The mailbox is input, not a target: no unsupervised mandate without grants.
+      "message-draft.create": { silent: "shared", routines: false },
     };
-    expect(Object.keys(expected)).toHaveLength(35);
+    expect(Object.keys(expected)).toHaveLength(36);
     expect(Object.keys(mailActionReviews).sort()).toEqual(Object.keys(expected).sort());
     expect(Object.keys(mailCapabilities.actions).sort()).toEqual(Object.keys(expected).sort());
     for (const [id, policy] of Object.entries(expected)) expect(capabilityActionPolicy(manifest, id)).toEqual(policy);

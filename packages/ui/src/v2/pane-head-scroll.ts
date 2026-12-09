@@ -15,8 +15,8 @@
 import { DEV } from "solid-js";
 
 const watched = new WeakSet<HTMLElement>();
-/** The phone of v2: every width below 768 px (v2.css, `usePhone`). */
-const phoneQuery = "not all and (min-width: 768px)";
+/** The phone of v2: every width below 1024 px (v2.css, `usePhone`). */
+const phoneQuery = "not all and (min-width: 1024px)";
 const controls = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
 /** What opens from a deed: its menu, popover, list or dialog. Their insides are never deeds of the head or the line. */
 const overlays = "[popover], [role='menu'], [role='listbox'], [role='dialog'], [role='alertdialog']";

@@ -92,7 +92,7 @@ A three-line list with an icon, an action and marks uses:
 <Loading rows={3} lines={3} lead="icon" action="icon" end="button" marks />
 ```
 
-For text that wraps, give the visual line count of each text slot at wide and narrow widths. Both tuples have the same length as `Row.lines`; narrow means below 768 px, matching the row's phone layout. For a two-slot shift row whose second slot wraps to two lines on the phone:
+For text that wraps, give the visual line count of each text slot at wide and narrow widths. Both tuples have the same length as `Row.lines`; narrow means below 1024 px, matching the row's phone layout. For a two-slot shift row whose second slot wraps to two lines on the phone:
 
 ```tsx
 <Loading rows={4} lines={{ wide: [1, 1], narrow: [1, 2] }} lead="mark" action="icon" end="text" />

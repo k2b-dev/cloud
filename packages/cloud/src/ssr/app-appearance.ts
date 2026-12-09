@@ -25,29 +25,17 @@ export const appAppearanceStyle = (appearance: AppAppearance | undefined): strin
 };
 
 /**
- * Colors global.css paints the app bar's grounds with; app-appearance.test.ts pins them to the tokens. `shell` is the
- * neutral tint of the tablet bar on a page without an app color (`--color-zinc-400`), `text` the ink of the sidebar's
- * hover (`--k2b-text`), `hover` the narrow bar's `--ui-hover`, and `surface` the tablet bar's hover (`--k2b-surface`).
+ * Colors global.css paints the app bar's grounds with; app-color.test.ts pins them to the tokens. `text` is the ink of
+ * the sidebar's hover (`--k2b-text`) and `hover` the narrow bar's `--ui-hover`.
  */
 export const appBarTokens = {
-  light: {
-    canvas: appColorSurfaces.light.canvas,
-    shell: "#9f9fa9",
-    text: "#09090b",
-    hover: "#eff0ef",
-    hoverShare: 0.9,
-    surface: "#ffffff",
-  },
-  dark: { canvas: appColorSurfaces.dark.canvas, shell: "#9f9fa9", text: "#fafafa", hover: "#252c35", hoverShare: 1, surface: "#11151b" },
+  light: { canvas: appColorSurfaces.light.canvas, text: "#09090b", hover: "#eff0ef", hoverShare: 0.9 },
+  dark: { canvas: appColorSurfaces.dark.canvas, text: "#fafafa", hover: "#252c35", hoverShare: 1 },
 } as const;
-
-/** Shares of the tablet bar's own gradient (global.css `--cloud-shell-gradient`). */
-const shellShares = { light: { edge: 0.34, via: 0.16 }, dark: { edge: 0.22, via: 0.12 } } as const;
 
 /**
  * Every opaque ground the app bar's entries lie on while a page of `appearance` is open: the canvas gradient's three
- * stops (from 1024 px), the tablet bar's own gradient (768 to 1023 px), and the hover fills of the narrow, wide, and
- * tablet bars over them. A page without an app color has the neutral canvas.
+ * stops and the hover fills of the narrow and wide bars over them. A page without an app color has the neutral canvas.
  */
 export const appBarGrounds = (appearance: AppAppearance | undefined) => {
   const canvas = isHexColor(appearance?.accent) ? resolveAppCanvas(appearance, appearance.accent) : undefined;
@@ -61,19 +49,10 @@ export const appBarGrounds = (appearance: AppAppearance | undefined) => {
           mixHex(canvas.to, tokens.canvas, share),
         ]
       : [tokens.canvas];
-    const shellFrom = canvas?.from ?? tokens.shell;
-    const shellTo = canvas?.to ?? tokens.shell;
-    const shell: HexColor[] = [
-      mixHex(shellFrom, tokens.canvas, shellShares[theme].edge),
-      mixHex(mixHex(shellFrom, shellTo, 0.45), tokens.canvas, shellShares[theme].via),
-      mixHex(shellTo, tokens.canvas, shellShares[theme].edge),
-    ];
     return [
       ...stops,
       ...stops.map((ground) => mixHex(tokens.hover, ground, tokens.hoverShare)),
       ...stops.map((ground) => mixHex(tokens.text, ground, 0.05)),
-      ...shell,
-      ...shell.map((ground) => mixHex(tokens.surface, ground, 0.45)),
     ];
   };
   return { light: forTheme("light"), dark: forTheme("dark") };

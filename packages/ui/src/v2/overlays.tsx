@@ -77,7 +77,7 @@ const focusable =
 export { usePhone };
 
 /**
- * The one dialog: 480 px in the middle of the window (560 px around a `Field.Beside`, 720 px `wide`); on the phone (below 768 px, where v2 lays out the phone) a sheet
+ * The one dialog: 480 px in the middle of the window (560 px around a `Field.Beside`, 720 px `wide`); on the phone (below 1024 px, where v2 lays out the phone) a sheet
  * from the bottom, which a swipe down closes. Head, content and foot are parts of one thing, so only spacing separates
  * them (rule 9). While the content scrolls, a hairline shows at the edge behind which more content lies. Focus stays
  * inside, Escape and the close button close it, focus returns to what opened it.
@@ -422,7 +422,7 @@ export type SearchDialogProps = {
 /**
  * The frame of a search over everything, such as the global search of an application: 1160 px wide and 740 px high
  * near the top of the window (less in a smaller window), with no head, foot or close button of its own; on the phone
- * (below 768 px) it fills the screen. Focus moves to its first text field and stays inside, Escape and a press outside
+ * (below 1024 px) it fills the screen. Focus moves to its first text field and stays inside, Escape and a press outside
  * close it, focus returns to what was focused before. An Escape that the content takes (`preventDefault`) leaves it
  * open, so a step inside it, such as a preview on the phone, can go back first.
  */

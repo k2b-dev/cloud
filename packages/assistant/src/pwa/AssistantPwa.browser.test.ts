@@ -26,7 +26,7 @@ const open = async (query: string, size = PHONE): Promise<Page> => {
     viewport: size,
     deviceScaleFactor: 1,
     hasTouch: true,
-    isMobile: size.width < 768,
+    isMobile: size.width < 1024,
     locale: "de-DE",
   });
   const page = await context.newPage();

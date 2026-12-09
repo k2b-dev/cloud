@@ -14,7 +14,7 @@ import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { LoadingRows, LoadingStatus } from "./states";
+import { type LoadingProps, LoadingRows, LoadingStatus } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
 /**
@@ -67,10 +67,18 @@ export type VirtualListProps<T> = VirtualOptions &
      */
     loadingRow?: () => JSX.Element;
     /**
-     * The fixed height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
+     * What the `Row`s hold besides their `lines`, as `Loading` takes it (`lead`, `time`, `action`, `end`, `marks`), so
+     * the generic loading rows at the end have the shape of the rows to come: `{ lead: "avatar", time: true }` for rows
+     * of a person with a time. Leave it out with `loadingRow`.
+     */
+    loadingShape?: Pick<LoadingProps, "lead" | "time" | "action" | "end" | "marks">;
+    /**
+     * The height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
      * height of their own (a screen ported from its mockup); not an estimate. The window, a restored place and the end
-     * of the list use it instead of the height of `lines`. Leave it out for `Row`s: they take the height of their
-     * `lines`. A value of 0 or less counts as left out.
+     * of the list use it instead of the height of `lines`. It is the slot's least height and the row fills it: where the
+     * row's own styles make every row taller at a width (a port's container query on a narrow screen), the slots take
+     * that height in the server's markup already, and the list measures it. Leave it out for `Row`s: they take the
+     * height of their `lines`. A value of 0 or less counts as left out.
      */
     rowHeight?: number;
   };
@@ -323,6 +331,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-lines={props.lines ?? 1}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
+      data-row-height={rowHeight() ? "" : undefined}
       style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}
@@ -407,7 +416,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           <Show
             when={paging.failed()}
             fallback={
-              <Show when={props.loadingRow} fallback={<LoadingRows rows={3} lines={props.lines ?? 1} />}>
+              <Show when={props.loadingRow} fallback={<LoadingRows {...props.loadingShape} rows={3} lines={props.lines ?? 1} />}>
                 {(loadingRow) => (
                   <>
                     <LoadingStatus />

@@ -11,7 +11,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 /**
  * Serves Mail's mailbox on the v2 with the mockup's data (mail-v2.browser-fixture.tsx): server render, the real
  * island bundle, and the few Mail APIs the open page calls. The frame is the one the v2 mockup and the Fibel screen
- * tests measure in: a 56 px rail and an 8 px card inset from 768 px, the phone bar of 52 px below.
+ * tests measure in: a 56 px rail and an 8 px card inset from 1024 px, the phone bar of 52 px below.
  */
 const cache = resolve(import.meta.dir, "../../node_modules/.cache");
 mkdirSync(cache, { recursive: true });
@@ -59,11 +59,11 @@ export const MAIL_V2_PATH = "/app/mail/Box001";
 const frame = `html,body{margin:0;height:100%}
 .v2-shell{position:fixed;inset:8px 8px 8px 56px;display:flex}
 .v2-rail{position:fixed;inset:0 auto 0 0;width:56px;display:flex}.v2-rail>aside{height:100%}.v2-rail>header{display:none}
-@media (max-width:767px){.v2-rail{inset:0 0 auto 0;width:auto;height:52px}.v2-rail>header{display:flex;flex:1}body:has([data-k2-part="Back"]) .v2-rail{display:none}}
+@media (max-width:1023px){.v2-rail{inset:0 0 auto 0;width:auto;height:52px}.v2-rail>header{display:flex;flex:1}body:has([data-k2-part="Back"]) .v2-rail{display:none}}
 .v2-shell>main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
-@media (max-width:767px){.v2-shell{inset:52px 0 0 0}}
+@media (max-width:1023px){.v2-shell{inset:52px 0 0 0}}
 /* as Cloud's shell on the phone (cloud/styles/global.css): an open detail's way back takes the phone bar's row */
-@media (max-width:767px){.v2-shell:has([data-k2-part="Back"]){inset:0}}
+@media (max-width:1023px){.v2-shell:has([data-k2-part="Back"]){inset:0}}
 solid-island,solid-client{display:contents}`;
 
 export type MailV2Server = {
@@ -150,7 +150,7 @@ export const startMailV2Server = async (
           searchLinks: {},
         },
         get children() {
-          // the app bar on wide screens, the phone bar below 768 px, each in the place the frame keeps for it
+          // the app bar on wide screens, the phone bar below 1024 px, each in the place the frame keeps for it
           return [
             createComponent(LayoutRail, { currentPath: MAIL_V2_PATH, name: "Cloud" }),
             createComponent(LayoutHeader, { authenticated: true, pageSearch: true, title: "Mail", launchpad: true }),

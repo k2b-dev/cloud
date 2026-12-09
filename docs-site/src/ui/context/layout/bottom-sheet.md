@@ -11,7 +11,7 @@ Escape and backdrop handling, scroll lock, dialog stack, and dismiss guards.
 Menus, pickers, and navigation that belong to the bottom edge on a phone use
 `bottomSheetOptions` at every width, or the host opens them only on phones.
 Decisions, confirmations, and short forms use `bottomSheetAdaptiveOptions`:
-a sheet below 48rem and a centered 32rem dialog from 48rem up. `prompts`
+a sheet below 64rem and a centered 32rem dialog from 64rem up. `prompts`
 already does this for its alerts, confirmations, and forms; see
 [Prompts](/en/ui/feedback/prompts#on-a-phone).
 CSS chooses the mode, so server and client agree from the first frame and
@@ -88,7 +88,7 @@ cancel the slide. Pulled past its highest rest, the sheet gives like a rubber
 band and lifts off the edge by a few pixels; an apron in its own colour fills
 the gap, and the release returns it. Behind a sheet the page only dims, without
 blur, and the dim follows the sheet below its rest; a centred dialog keeps its
-blur. From 48rem an adaptive sheet is a dialog and moves like one: it rises
+blur. From 64rem an adaptive sheet is a dialog and moves like one: it rises
 8 px and fades in, and sinks 4 px and fades out.
 
 ## Detents
@@ -111,7 +111,7 @@ content's height.
 - The footer stays on the screen's edge between half and full height and rides
   along below half height.
 
-From 48rem an adaptive sheet with detents is the usual centred dialog with its
+From 64rem an adaptive sheet with detents is the usual centred dialog with its
 content's height.
 
 The sheet sits on the bottom edge and respects the bottom safe area. When a

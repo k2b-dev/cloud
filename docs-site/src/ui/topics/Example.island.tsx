@@ -2,10 +2,10 @@ import { DocCode, SegmentedControl } from "@k2b/ui";
 import { Tabs } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 
-/** The widths an Example offers: a desktop, a tablet and a phone. Below 768 px the screen stands 1:1 as a phone. */
+/** The widths an Example offers: a desktop, a narrow desktop and a phone. Below 1024 px the screen stands 1:1 as a phone. */
 export const exampleWidths = [1440, 1024, 390] as const;
 export type ExampleWidth = (typeof exampleWidths)[number];
-const PHONE_BELOW = 768;
+const PHONE_BELOW = 1024;
 
 export type ExampleProps = {
   /** The recipe's file name without `.tsx`. */

@@ -362,7 +362,7 @@ const contextMenuAt =
         // On the phone the area answers the keys themselves, in every browser. Wider, core's context area answers the
         // browser's context menu event, which Safari (WebKit) does not fire for Shift+F10: there the event the key sends
         // elsewhere, without the secondary button, comes from the test.
-        if (browserName === "webkit" && width >= 768) await button.dispatchEvent("contextmenu", { button: 0 });
+        if (browserName === "webkit" && width >= 1024) await button.dispatchEvent("contextmenu", { button: 0 });
         else await page.keyboard.press(key);
         await page.locator(menu).waitFor();
         await settled(page);
@@ -370,7 +370,7 @@ const contextMenuAt =
         expect(await page.locator(menu).count()).toBe(1);
         const found = await shownMenu(page);
         expect(found.name).toBe("Auftrag bearbeiten: Einbauschrank Flur");
-        if (width < 768) expect(found).toMatchObject(sheetOnPhone);
+        if (width < 1024) expect(found).toMatchObject(sheetOnPhone);
         else expect(found).toMatchObject({ head: null });
         // the keys walk the entries from the first; nothing on the page moved for the menu
         expect(await focused(page)).toBe("Öffnen");
@@ -436,7 +436,7 @@ const longPressAt =
         // the lifted finger leaves the menu open
         expect(await page.locator(menu).count()).toBe(1);
         const found = await shownMenu(page);
-        if (width < 768) expect(found).toMatchObject(sheetOnPhone);
+        if (width < 1024) expect(found).toMatchObject(sheetOnPhone);
         else expect(found).toMatchObject({ presentation: "popover", head: null });
         expect(await rowBoxes(page)).toEqual(before);
         if (close === "choice") {
@@ -450,7 +450,7 @@ const longPressAt =
           expect(await deeds(page)).toEqual([]);
         }
         // on the phone the focus lands on the row it came from, not before it or on the page
-        if (width < 768) expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
+        if (width < 1024) expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
         expect(await rowBoxes(page)).toEqual(before);
       },
       { width, touch: true },
@@ -743,18 +743,18 @@ for (const [name, panel] of [
 // A panel behind a button without words in a head keeps the menu's phone contract: the button stays beside the "…",
 // and its panel is a sheet from the bottom, the whole width (#4151). On a wide screen it is the floating panel.
 for (const width of [1440, 390])
-  test(`popover in a head at ${width}: ${width < 768 ? "the button stays and the panel is a sheet" : "the floating panel"}`, async () => {
+  test(`popover in a head at ${width}: ${width < 1024 ? "the button stays and the panel is a sheet" : "the floating panel"}`, async () => {
     await withPage(
       async (page) => {
         const trigger = page.getByRole("button", { name: "Vorschau" });
         expect(await trigger.isVisible()).toBe(true);
         expect(await headMenu(page).isVisible()).toBe(true);
-        await (width < 768 ? trigger.tap() : trigger.click());
+        await (width < 1024 ? trigger.tap() : trigger.click());
         const panel = page.locator(".k2-pop");
         await panel.waitFor();
         await settled(page);
         const p = await box(panel);
-        if (width < 768) {
+        if (width < 1024) {
           expect(await panel.getAttribute("data-presentation")).toBe("sheet");
           expect([p.x, p.width, Math.round(p.y + p.height)]).toEqual([0, 390, 900]);
           // as high as its content (title, box and three lines), never squeezed to a sliver
@@ -767,7 +767,7 @@ for (const width of [1440, 390])
         await page.keyboard.press("Escape");
         await closed(page, ".k2-pop");
       },
-      width < 768 ? { width, touch: true } : { width },
+      width < 1024 ? { width, touch: true } : { width },
     );
   });
 

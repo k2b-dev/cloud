@@ -23,9 +23,9 @@ else
     test("provides matchMedia, which follows the window's width", () => {
       expect(typeof matchMedia).toBe("function");
       dom.window.happyDOM.setWindowSize({ width: 1440, height: 900 });
-      expect(matchMedia("not all and (min-width: 768px)").matches).toBe(false);
+      expect(matchMedia("not all and (min-width: 1024px)").matches).toBe(false);
       dom.window.happyDOM.setWindowSize({ width: 390, height: 844 });
-      expect(matchMedia("not all and (min-width: 768px)").matches).toBe(true);
+      expect(matchMedia("not all and (min-width: 1024px)").matches).toBe(true);
     });
 
     test("renders a v2 menu, which asks for the phone on its first render", async () => {

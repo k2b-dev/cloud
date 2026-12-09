@@ -84,6 +84,11 @@ suite("work lists leave out done and snoozed conversations", () => {
       hiddenDone: view.hiddenDone,
     };
   };
+  const openOnly = async (query: string) => {
+    const request = await resolveWorkspaceRequest(new URL(`http://mail.test/app/mail/${mailboxShortId}${query}`), mailboxId);
+    if (!request) throw new Error(`Workspace URL did not resolve: ${query}`);
+    return unwrap(await loadMailboxListView({ context, mailboxId, ...request, locale: "en" })).listOpenOnly;
+  };
   const searchParam = (expression: unknown) => `search=${encodeURIComponent(JSON.stringify({ expression, sort: "newest" }))}`;
 
   beforeAll(async () => {
@@ -270,6 +275,15 @@ suite("work lists leave out done and snoozed conversations", () => {
 
     test("a text search finds done conversations", async () => {
       expect(await workspace(`?q=${encodeURIComponent(`Invoice March ${suffix}`)}`)).toEqual({ keys: ["done"], hiddenDone: null });
+    });
+
+    // The browser takes a row marked done or snoozed out of such a list at once, before the server answers (#3730).
+    test("the page says which lists leave out done and snoozed conversations", async () => {
+      expect(await openOnly("")).toBe(true);
+      expect(await openOnly(`?folder=${folders.inbox.shortId}`)).toBe(true);
+      expect(await openOnly(`?folder=${folders.archive.shortId}`)).toBe(false);
+      expect(await openOnly("?view=done")).toBe(false);
+      expect(await openOnly(`?q=${encodeURIComponent(`Invoice March ${suffix}`)}`)).toBe(false);
     });
 
     test("work views keep their own rule and name nothing", async () => {

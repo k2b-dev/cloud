@@ -65,9 +65,9 @@ keep the provider's; see
 
 ## Presentation
 
-The chooser is a file dialog of one fixed size: 680 × 480 px from 48 rem,
+The chooser is a file dialog of one fixed size: 680 × 480 px from 64 rem,
 1040 × 640 px with a preview column from 75 rem, and a full-height sheet
-below 48 rem. Moving between sources, folders, and states never resizes or
+below 64 rem. Moving between sources, folders, and states never resizes or
 moves it.
 
 - **Sources on the left:** **This device** first, then every provider in

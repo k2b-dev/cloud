@@ -76,10 +76,10 @@ for (const width of [1440, 390])
     );
     try {
       const { type } = await measureV2Layout(page);
-      expect(type.some((problem) => problem.includes("k2-input-value"))).toBe(width >= 768);
-      expect(type.some((problem) => problem.includes("k2-chip"))).toBe(width >= 768);
-      expect(type.some((problem) => problem.includes("k2-code-box"))).toBe(width >= 768);
-      expect(type.some((problem) => problem.includes("textarea"))).toBe(width >= 768);
+      expect(type.some((problem) => problem.includes("k2-input-value"))).toBe(width >= 1024);
+      expect(type.some((problem) => problem.includes("k2-chip"))).toBe(width >= 1024);
+      expect(type.some((problem) => problem.includes("k2-code-box"))).toBe(width >= 1024);
+      expect(type.some((problem) => problem.includes("textarea"))).toBe(width >= 1024);
       expect(type.some((problem) => problem.includes("k2-field-label"))).toBe(true);
       expect(type.some((problem) => problem.includes("k2-text"))).toBe(true);
       expect(type.some((problem) => problem.includes("k2-btn"))).toBe(true);

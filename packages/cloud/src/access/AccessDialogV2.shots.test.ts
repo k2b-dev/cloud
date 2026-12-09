@@ -63,7 +63,7 @@ afterAll(async () => {
 
 /** A Cloud page with its shell behind the dialog, with the page's fonts and icons, and the dialog's harness. */
 const open = async (width: number, query: string) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const page = await browser.newPage({
     colorScheme: "light",
     viewport: { width, height: phone ? 844 : 900 },

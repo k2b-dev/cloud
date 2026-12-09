@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { AI_INFERENCE_SCOPE, type User } from "../contracts/shared";
+import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 import { accounts } from "./accounts";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
@@ -734,7 +735,7 @@ export const getOverview = async (params: { id: string }): Promise<ServiceAccoun
 export const revokeForDelegatedUser = async (params: { credentialId: string; user: User }): Promise<Result<void>> => {
   if (!UUID_PATTERN.test(params.credentialId)) return fail(err.notFound("API key"));
 
-  return sql.begin(async (tx) => {
+  const revoked = await sql.begin(async (tx) => {
     const [row] = await tx<DbCredentialRow[]>`
       UPDATE auth.service_account_credentials c
       SET status = 'revoked',
@@ -760,6 +761,8 @@ export const revokeForDelegatedUser = async (params: { credentialId: string; use
       db: tx,
     });
   });
+  if (revoked.ok) wakeIdentityAccessChanged();
+  return revoked;
 };
 
 type RevokeCredentialInput =
@@ -842,7 +845,13 @@ export const revoke = async (params: RevokeCredentialInput, options: { db?: SQL 
     }
     return run(db);
   };
-  return options.db ? revokeWithWorkload(options.db) : sql.begin(revokeWithWorkload);
+  // Only app workload keys end inside a caller's transaction (their rotation and release, and a pulse source's unused
+  // key). Request authentication accepts workload keys only at Core's own authority routes, which hold no live
+  // channel, so these do not wake.
+  if (options.db) return revokeWithWorkload(options.db);
+  const revoked = await sql.begin(revokeWithWorkload);
+  if (revoked.ok) wakeIdentityAccessChanged();
+  return revoked;
 };
 
 const findActiveByTokenPrefix = async (tokenPrefix: string): Promise<DbCredentialWithSecretRow | null> => {

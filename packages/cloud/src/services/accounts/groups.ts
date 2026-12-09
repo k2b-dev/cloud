@@ -1,4 +1,5 @@
 import type { BaseGroup, GroupMember, MutationResult, UserProvider } from "../../contracts/shared";
+import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { getServiceIpaSession } from "../ipa/service-account";
@@ -11,6 +12,12 @@ import * as localGroups from "./local-groups";
 import { posix } from "./posix";
 
 type DbRow = Record<string, unknown>;
+
+/** A membership or management change has committed when it returns; open connections hear it now. */
+const woke = <T>(result: MutationResult<T>): MutationResult<T> => {
+  if (result.ok) wakeIdentityAccessChanged();
+  return result;
+};
 
 /** `direct`: the groups a user is in directly (no inherited ones), the same rows `users.getGroupIds` reads. */
 type GroupListScope = "all" | "member" | "managed" | "direct";
@@ -192,14 +199,16 @@ export const update = async (params: { id: string; provider?: UserProvider; desc
 
 export const remove = async (params: { actor?: AccountsActor; id: string; provider?: UserProvider }): Promise<MutationResult<void>> => {
   const provider = params.provider ?? (await getGroup(params.id))?.provider;
-  if (provider === "local") return localGroups.remove({ id: params.id });
+  if (provider === "local") return woke(await localGroups.remove({ id: params.id }));
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
-  return providers.ipa.groups.remove({
-    actor: params.actor,
-    ipaSession: serviceSession.data,
-    id: params.id,
-  });
+  return woke(
+    await providers.ipa.groups.remove({
+      actor: params.actor,
+      ipaSession: serviceSession.data,
+      id: params.id,
+    }),
+  );
 };
 
 export const makePosix = async (params: {
@@ -230,17 +239,21 @@ export const addMember = async (params: {
 }): Promise<MutationResult<void>> => {
   const provider = (await getGroup(params.id))?.provider;
   if (provider === "local")
-    return localGroups.addMember({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount });
+    return woke(
+      await localGroups.addMember({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount }),
+    );
   if (params.serviceAccount)
     return { ok: false, error: "Service accounts can only join local Cloud groups, not directory groups", status: 400 };
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
-  return providers.ipa.groups.addMember({
-    ipaSession: serviceSession.data,
-    id: params.id,
-    user: params.user,
-    group: params.group,
-  });
+  return woke(
+    await providers.ipa.groups.addMember({
+      ipaSession: serviceSession.data,
+      id: params.id,
+      user: params.user,
+      group: params.group,
+    }),
+  );
 };
 
 export const removeMember = async (params: {
@@ -253,18 +266,22 @@ export const removeMember = async (params: {
 }): Promise<MutationResult<void>> => {
   const provider = (await getGroup(params.id))?.provider;
   if (provider === "local")
-    return localGroups.removeMember({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount });
+    return woke(
+      await localGroups.removeMember({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount }),
+    );
   if (params.serviceAccount)
     return { ok: false, error: "Service accounts can only join local Cloud groups, not directory groups", status: 400 };
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
-  return providers.ipa.groups.removeMember({
-    actor: params.actor,
-    ipaSession: serviceSession.data,
-    id: params.id,
-    user: params.user,
-    group: params.group,
-  });
+  return woke(
+    await providers.ipa.groups.removeMember({
+      actor: params.actor,
+      ipaSession: serviceSession.data,
+      id: params.id,
+      user: params.user,
+      group: params.group,
+    }),
+  );
 };
 
 export const addManager = async (params: {
@@ -276,16 +293,20 @@ export const addManager = async (params: {
 }): Promise<MutationResult<void>> => {
   const provider = (await getGroup(params.id))?.provider;
   if (provider === "local")
-    return localGroups.addManager({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount });
+    return woke(
+      await localGroups.addManager({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount }),
+    );
   if (params.serviceAccount) return { ok: false, error: "Machine management requires a local group", status: 400 };
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
-  return providers.ipa.groups.addManager({
-    ipaSession: serviceSession.data,
-    id: params.id,
-    user: params.user,
-    group: params.group,
-  });
+  return woke(
+    await providers.ipa.groups.addManager({
+      ipaSession: serviceSession.data,
+      id: params.id,
+      user: params.user,
+      group: params.group,
+    }),
+  );
 };
 
 export const removeManager = async (params: {
@@ -297,14 +318,18 @@ export const removeManager = async (params: {
 }): Promise<MutationResult<void>> => {
   const provider = (await getGroup(params.id))?.provider;
   if (provider === "local")
-    return localGroups.removeManager({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount });
+    return woke(
+      await localGroups.removeManager({ id: params.id, user: params.user, group: params.group, serviceAccount: params.serviceAccount }),
+    );
   if (params.serviceAccount) return { ok: false, error: "Machine management requires a local group", status: 400 };
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
-  return providers.ipa.groups.removeManager({
-    ipaSession: serviceSession.data,
-    id: params.id,
-    user: params.user,
-    group: params.group,
-  });
+  return woke(
+    await providers.ipa.groups.removeManager({
+      ipaSession: serviceSession.data,
+      id: params.id,
+      user: params.user,
+      group: params.group,
+    }),
+  );
 };

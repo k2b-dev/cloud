@@ -45,8 +45,7 @@ when people navigate.
 
 | Width | Signed-in pages | Anonymous pages |
 | --- | --- | --- |
-| Below 768 px (phones) | App gradient with a title row, search, the Assistant panel control when available, and the app menu; a soft content card down to the screen's bottom edge | Flat header with Home, the app name, search, the app grid on app pages, theme and language, and sign-in |
-| 768 to 1023 px (tablets) | No header. A 60 px app bar in a rounded gradient container sits beside the app card. Both have 20 px corners, 8 px spacing to the window edges, and 8 px between them | The same header controls; header, content, and footer as cards on the app background |
+| Below 1024 px (phones, iPads upright) | App gradient with a title row, search, the Assistant panel control when available, and the app menu; a soft content card down to the screen's bottom edge | Flat header with Home, the app name, search, the app grid on app pages, theme and language, and sign-in |
 | From 1024 px | No header. The 56 px app bar sits on the app background. The app area is a card whose spacing grows from 4 px at 1024 px to 8 px at 1440 px and whose radius grows from 10 px to 14 px. Wider windows keep those dimensions | Header with breadcrumbs, theme and language, and sign-in; cards on the app background |
 | From 1680 px | As from 1024 px, but the app bar shows each entry's name beside its icon and is 208 px wide, unless the person turned names off | As from 1024 px |
 
@@ -60,7 +59,7 @@ When the sidebar is hidden, also together with the app bar, the work area
 takes its column and rounds its start corners with the card, so nothing in the
 workspace paints past the card's corners.
 
-From 768 px the app bar holds Home, the apps, the app grid, the panel button
+From 1024 px the app bar holds Home, the apps, the app grid, the panel button
 when a panel is offered, search, and the profile avatar. Its
 controls are 44 px targets. Each app's icon carries its app's color, held at
 3:1 on the app background (see
@@ -68,10 +67,9 @@ controls are 44 px targets. Each app's icon carries its app's color, held at
 names, counts, and the bar's own controls stay neutral. From 1024 px the open
 app has the tinted fill of a selected sidebar row, without an edge, with its
 icon in the app ink. The panel button's arrow and name say whether a click
-opens or closes the panel, and an open panel keeps a blue fill. From 768 to 1023 px the app bar's container carries the app
-gradient on a neutral canvas. The selected app has a surface background, and
-there is no separator between shortcuts and apps. Announcements and account
-notices above the app are cards with the same 8 px spacing.
+opens or closes the panel, and an open panel keeps a blue fill.
+Announcements and account notices above the app are cards with the card's
+spacing.
 
 From 1680 px the app bar shows names: the installation's name beside the logo,
 each app, shortcut, and the app grid with its name, search with its shortcut,
@@ -87,14 +85,12 @@ on a light ground. The width follows the window alone; the person's setting only
 the setting, so the first frame already has the final width. Hiding the
 sidebar hides the wide app bar as it hides the narrow one.
 
-The installed app on a tablet reports safe areas, such as the status bar and
-the home indicator. From 768 to 1023 px these insets add to the 8 px spacing:
-the app bar and card stay clear of them on every side. From 1024 px the card
-and app bar stay below the status bar. The card keeps its spacing at the
+The installed app reports safe areas, such as the status bar and the home
+indicator. From 1024 px the card and app bar stay below the status bar. The card keeps its spacing at the
 bottom, and its surfaces keep their content
 above the home indicator.
 
-Below 768 px, including narrow tablet split views, the signed-in canvas
+Below 1024 px, including an iPad upright and in Split View, the signed-in canvas
 shows the app gradient. Its title row has no line or surface fill and holds
 the app's name, search, and the app menu in that order. There is no
 bottom bar. The Panel button opens an available provider; the app menu's first tile is **Home** (**Start**
@@ -104,28 +100,27 @@ app.
 The phone's content is a soft card with 28 px top corners that reaches the
 screen's bottom edge. A regular signed-in page scrolls inside that card
 (`main`), while the window stays still. Content wider than the card scrolls
-sideways inside it, as from 768 px. The card's content ends above the bottom
+sideways inside it, as from 1024 px. The card's content ends above the bottom
 safe area; the title row and canvas keep the top and side safe areas. The
 app's primary action stays the round button at the end of the workspace head.
 Anonymous phones retain Home in the header, its bottom line, a flat surface,
 and document scrolling. The device app's own flat bottom bar is unchanged.
 
-Applications need no changes for any of this. `AppWorkspace` adds its compact
-navigation between 768 and 1023 px on its own; see
+Applications need no changes for any of this; see
 [Application shells](/en/docs/frontend/application-shells#supply-mobile-navigation).
 Signed-in pages show the way up to the pages above them instead of a
 breadcrumb header; see [Show the way up](#show-the-way-up).
-A regular page, without `fullWidth` or `fullPage`, owns its inset: from 768 px
+A regular page, without `fullWidth` or `fullPage`, owns its inset: from 1024 px
 no header sits above a signed-in page, so give the content its own padding, as
 `AppOverview` does.
 
-From 768 px, `AppWorkspace.Detail` is a column when it fits beside Main's
+From 1024 px, `AppWorkspace.Detail` is a column when it fits beside Main's
 minimum (320 px, raised with `AppWorkspace.Main minWidth`). Otherwise it waits
 behind **Details**; selecting an item opens it directly as a drawer. The
 column shares the workspace surface. The drawer sits flush with the app card's
 edge; Escape parks it and returns focus to Details. Opening Cloud's panel
 parks the drawer; closing the panel restores the column if it fits. The panel
-never closes automatically. Below 768 px, Detail remains a phone sheet or page.
+never closes automatically. Below 1024 px, Detail remains a phone sheet or page.
 Use `scrollClass="k2b-detail-trail"` on DataTable or mark a board's horizontal
 scroller with `k2b-detail-trail` so its last item can scroll beside an open drawer.
 See [Detail and panel](/en/ui/layout/workspace#detail-and-panel) for sizing,
@@ -133,10 +128,9 @@ focus, gestures, and the close-action contract.
 
 ### Hide the app bar and navigation
 
-From 768 px, **Hide sidebar**, the first entry of the profile menu, or `Cmd+\`
+From 1024 px, **Hide sidebar**, the first entry of the profile menu, or `Cmd+\`
 (`Ctrl+\` on other systems) hides the app bar. From 1024 px, it also hides the outermost
-workspace's sidebar; from 768 to 1023 px that sidebar is an overlay behind the
-workspace head's button anyway. The shortcut is listed under keyboard
+workspace's sidebar. The shortcut is listed under keyboard
 shortcuts in the command palette. Only the avatar stays: it floats at the bottom
 start corner of the app area, and its menu starts with **Show sidebar**. That
 entry, the same shortcut, or a drag from the left edge on a touch screen shows
@@ -315,7 +309,7 @@ button opens the global search, and the app menu has no such entry. The app chan
 A v2 page can also give its own menu to the phone bar. Pass the same
 `{ label, items }` as `menu` to `V2WorkspaceNavigation` and mark the head's
 `Menu` as `hosted`, at the end of a head `Bar` or among a `RecordHead`'s
-`actions`. Below 48rem, where the phone bar shows, the menu appears beside
+`actions`. Below 64rem, where the phone bar shows, the menu appears beside
 the shell's search, leaving the head's width for its view tabs. The bar and
 the head use the same breakpoint, so at every width and browser font size
 exactly one of them shows the menu. Once the page's island runs, the bar's
@@ -339,9 +333,9 @@ overscroll: their inner content, including embedded editors, owns scrolling
 without moving the outer Cloud shell or triggering pull-to-refresh.
 
 The shell measures the visible window with the dynamic viewport (`dvh`), not
-`vh`. Signed-in pages, pages from 768 px, and full-page surfaces at every
+`vh`. Signed-in pages, pages from 1024 px, and full-page surfaces at every
 width are exactly as tall as the window and scroll their content inside it.
-Below 768 px, a regular anonymous page grows with its content. `vh` follows
+Below 1024 px, a regular anonymous page grows with its content. `vh` follows
 the larger viewport of a browser whose toolbar can collapse, such as Safari on
 iPad, so a page sized with it would scroll by that difference although its
 content fits. A surface that renders
@@ -349,7 +343,7 @@ without the shell, such as a pop-out window or an unattended display, takes its
 height from `dvh` too, with `h-dvh` or `min-h-dvh`.
 
 The layout reserves a stable scrollbar gutter on every page scroller it owns:
-the content area of regular pages from 768 px and, below 768 px, the soft card
+the content area of regular pages from 1024 px and, below 1024 px, the soft card
 of signed-in pages and the document of anonymous pages, except full-page and
 focus-mode surfaces. Switching between short and long pages or tabs therefore
 does not shift the content sideways where scrollbars take layout space.
@@ -408,7 +402,7 @@ apps.
 
 The row above the title is 12 px text and the title 14 px, stacked in one
 46 px row, so the height never changes between depths and a list beside a
-detail keeps the same height. Below 768 px a back arrow left of the title
+detail keeps the same height. Below 1024 px a back arrow left of the title
 replaces the row; its accessible name names the parent, for example "Back to
 Users". Depth decides rather than the app, so the same depth looks the same
 in every app, and an app cannot pick a form that breaks on a narrow screen.
@@ -419,9 +413,9 @@ The way up appears where the page's title belongs:
 
 - In an `AppWorkspace`, its head above the work area shows it. On a one-level
   page the head stays away from 1024 px, because the app's own heading or its
-  sidebar names the page and the app bar marks the app; from 768 to 1023 px
-  the head also holds the navigation button and then shows the title alone.
-  So a one-level page without a heading of its own shows no title from
+  sidebar names the page and the app bar marks the app; where the sidebar is
+  an overlay, the head also holds the navigation button and then shows the
+  title alone. So a one-level page without a heading of its own shows no title from
   1024 px; render a heading or `PageTrail` when the page should name itself.
 - A page without a workspace gets a row from the shell above its content, only
   when there is a level above.
@@ -430,7 +424,7 @@ The way up appears where the page's title belongs:
   record below its table. It leads back to that page as this tab left it, and
   its accessible name names the parent ("Back to Rechnungen"). The title and
   the app menu step back; search, the page's menu and the app grid stay. An
-  open detail's `Back` takes the place instead. From 768 px nothing changes.
+  open detail's `Back` takes the place instead. From 1024 px nothing changes.
 - An app that draws its own header places `PageTrail` there, from
   `@k2b/cloud/ssr/islands`. It shows the same title and way up from the same
   title array, as a heading, and the head and the shell's row step back while
@@ -451,7 +445,7 @@ to, the workspace shows no title row and no back link: the marked item names
 the place and links the way up. `AppWorkspace.SidebarItem active` and
 `active="ancestor"` render these marks. The page title stays the document
 title, and a visually hidden `h1` on a page that has no `h1` of its own in
-Main. Compact layouts from 768 to 1023 px and phones keep the back link.
+Main. A workspace whose sidebar is an overlay and phones keep the back link.
 Alt+Up still goes to the parent.
 
 Name the page in its content: Spaces names the space above its views in
@@ -563,7 +557,7 @@ runtime registry, so they appear when the router installs
 `middleware.runtime()`. The language control shows the current language and
 switches between English and German. The theme button shows the current
 choice. Each click switches to the next: **Automatic**, **Light**, **Dark**,
-then **Automatic** again. Below the `md` breakpoint both controls are compact:
+then **Automatic** again. Below the `lg` breakpoint both controls are compact:
 the language control shows the language code, such as `DE`, and the theme
 control only its icon. The full
 language name remains its accessible label. The theme button's accessible
@@ -613,13 +607,13 @@ carries the same v2 rules, so its frame and footer look the same.
 By default the content spans the window. Set `measure` to stand it in one
 centered card instead: `measure="page"` for a page such as a programme, at
 most 1200 px wide, and `measure="task"` for one task such as a feedback form,
-at most 560 px wide. From 768 px the card stands on the page's canvas, 48 px
+at most 560 px wide. From 1024 px the card stands on the page's canvas, 48 px
 below the top of the window, and ends with its content; the `Workspace` is the
 card, with its thin edge and rounded corners, so no second box surrounds it.
 The card's edge closes its content, so the last line in each column gives way.
 The window's own background is the canvas too, so pulling past the end of
 the page shows no strip of another color.
-Below 768 px the content keeps the full width and the normal text edge, as
+Below 1024 px the content keeps the full width and the normal text edge, as
 without a measure. The measure is a rule of Core's `v2.css` on the server's
 markup, so nothing moves while the page loads. Beside a Core from before
 `v2.css` the content spans the window.
@@ -722,7 +716,7 @@ form, a shared document, a short public form. Give that card the
 </MinimalLayout>
 ```
 
-From Tailwind's `md` breakpoint (48rem, 768 px at the default font size) the
+From Tailwind's `lg` breakpoint (64rem, 1024 px at the default font size) the
 card looks as it does without the class. Below it, the card has no border,
 radius, shadow, surface color, or padding of its own: the content sits on the
 page background inside the page padding, and fields use the full width. It
@@ -744,7 +738,7 @@ The Core sign-in, password, and consent pages use the same class.
 Authenticated users change the theme or language from the profile menu and
 can open `/me` for the remaining profile settings. While the installation runs
 the Cloud app (the `pwa` application), the menu also shows **App**, which
-leads to `/me/security`, where people pair and remove devices. From 768 px the
+leads to `/me/security`, where people pair and remove devices. From 1024 px the
 menu starts with **Hide sidebar** or **Show sidebar** and its shortcut. A
 section without a heading follows with **Privacy screen** and its shortcut
 (computers with a mouse or touchpad only) and the **Shared workstation**
@@ -758,9 +752,9 @@ content.
 
 The layout places the profile menu with CSS:
 
-- Below 768 px, the app menu in the header holds Home, the apps, and the
+- Below 1024 px, the app menu in the header holds Home, the apps, and the
   profile actions; the title row has no avatar.
-- From 768 px, the avatar is the last control of the app bar, below search and
+- From 1024 px, the avatar is the last control of the app bar, below search and
   the panel. Its menu opens beside the app bar and grows upward from the avatar.
 
 With a mouse or trackpad, pointing at or focusing the avatar opens the menu.
@@ -845,7 +839,7 @@ router.get("/api/inventory/badge", async (c) => {
   header's app menu button shows one blue dot instead of a number, and screen
   readers hear "Open apps, new in your apps". When the menu opens on the
   current app's own menu, its **All apps** tab carries the same dot, and that
-  tab shows each count. From the `md` breakpoint the app bar shows the counts
+  tab shows each count. From the `lg` breakpoint the app bar shows the counts
   itself, so no dot appears there.
 - **Fresh after a change:** after the person changed what the badge counts,
   for example by reading a conversation, call `refreshAppBadges()` from
@@ -874,9 +868,9 @@ the ordinary list. Links to individual pages can coexist with their
 application. Dashboard shortcuts remain independent.
 
 The editor is one list in the app bar's order, a sheet on phones and a dialog
-from 48 rem. It starts with **Show names in the app bar**, on by default,
+from 64 rem. It starts with **Show names in the app bar**, on by default,
 which allows the app bar with names on windows from 1680 px; phones have no
-app bar, so the switch shows from 768 px. Then come:
+app bar, so the switch shows from 1024 px. Then come:
 
 1. the administration's entries, with a lock and "From the administration,
    always there", which a person cannot change;
@@ -1041,8 +1035,8 @@ The admin bar is the same as the v1 sidebar: the same groups, links, order and
 counts, the open page current. An administration area passes its sections as
 the second argument (`{ label, icon, href, current?, dot? }`); they stand one
 level in under the area's entry, so the way to the other admin pages stays in
-the sidebar. On a tablet the bar becomes the workspace's drawer where it does
-not fit; on the phone it leaves the page and the phone bar's title opens it as
+the sidebar. Where it does not fit beside the columns, the bar becomes the
+workspace's drawer; on the phone it leaves the page and the phone bar's title opens it as
 the shell's menu, from the first render. `scroll`, `contentClass` and `ownMain`
 do not apply to a v2 admin page.
 
@@ -1141,17 +1135,17 @@ search, and keyboard behavior.
 
 ## Mobile workspace menu
 
-Below 768 px, the header launcher hosts the current application's navigation
+Below 1024 px, the header launcher hosts the current application's navigation
 and an **All apps** switch. Pages with `WorkspaceNavigation` also turn the
 phone title into **Name ⌄**, which opens the same menu. Other pages keep the
 plain title. An overview sidebar with `mobile="stacked"` shows a horizontally
 scrolling row of object chips above the content below 64 rem; **All** opens
-the complete sidebar in a bottom sheet below 48 rem and a centered dialog
-from 48 rem. On phones, an outer `mobileSurface="flush"` workspace puts this
+the complete sidebar in a bottom sheet below 64 rem and a centered dialog
+from 64 rem. On phones, an outer `mobileSurface="flush"` workspace puts this
 object row on the shell above the content card. Declare its `Head` after the
 sidebar: view tabs stay inside the card, and server, keyboard, and hydrated
-order agree. Contained workspaces and tablet layouts keep their own surface.
-From 768 px the app bar and the workspace's own
+order agree. Contained workspaces keep their own surface.
+From 1024 px the app bar and the workspace's own
 navigation take over. The mobile workspace uses the full canvas without a
 second application title or exterior frame. See [Application shells](/en/docs/frontend/application-shells#supply-mobile-navigation)
 for the SSR snapshot and island-owned action APIs. `@k2b/ui` remains independent

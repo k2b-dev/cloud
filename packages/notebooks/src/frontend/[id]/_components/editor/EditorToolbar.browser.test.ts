@@ -145,8 +145,8 @@ const load = (page: Page, doc: string) =>
 
 // On the full note page, beside the notebook sidebar, one pill floats centred 20 px above the note's bottom edge
 // (cloud-dev/notebooks-editor-pill v1); below 1200 px it is a bar docked to that edge, a line above it and no shadow.
-// The note scrolls beneath it yet ends above it.
-for (const width of [1440, 900])
+// The note scrolls beneath it yet ends above it. 1024: the narrowest window with the sidebar beside the note.
+for (const width of [1440, 1024])
   test(`on the full note page at ${width} px the pill sits over the note's bottom edge and the note ends above it`, async () => {
     const page = await open({ viewport: { width, height: 800 } }, { shell: true });
     try {

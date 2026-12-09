@@ -110,7 +110,7 @@ for (const width of [1440, 390])
       expect(found.pageScroll).toBe(false);
       expect(found.text?.startsWith('[mail]\nhost = "imap.example.org"\nport = 993\n# a line')).toBe(true);
       // a wrapped line goes on 2ch (16 px in 13 px Geist Mono, its fallback within a pixel or two) further in
-      if (width < 768) expect(found.indents.length).toBeGreaterThan(0);
+      if (width < 1024) expect(found.indents.length).toBeGreaterThan(0);
       for (const indent of found.indents) expect(indent).toBeGreaterThanOrEqual(12);
     });
   });
@@ -129,7 +129,7 @@ for (const width of [1440, 390])
       expect(await more("Befehl")).toBe("");
       expect(await masked("Befehl")).toBe(false);
       // the address is longer than a phone's line: it scrolls sideways, and the right edge fades
-      expect(await more("Befehl mit langer Adresse")).toBe(width < 768 ? "x" : "");
+      expect(await more("Befehl mit langer Adresse")).toBe(width < 1024 ? "x" : "");
       // the terminal holds more lines than its rows
       expect(await more("Messfortschritt")).toContain("y");
       expect(await masked("Messfortschritt")).toBe(true);

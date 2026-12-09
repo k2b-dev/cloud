@@ -158,6 +158,13 @@ The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
 the title, and the views and `toolbarActions` end the row.
 
+The title zooms out. In the day and week views it opens the month at the shown
+day, or the year when `views` has no month. In the month view it opens the
+year, and in the year view it opens Go to. It is a link when the host pages by
+links (`getDateHref`), otherwise a button that switches the view the same way
+the view switcher does. Its text stays where it was; a custom view's title
+stays plain text.
+
 `toolbarContent` can also be a function receiving `{ weekLabel }`: the localized
 ISO week label of the first visible day in week view, or `null` in other views.
 It follows the same live visible-day state as the grid corner, including a
@@ -649,13 +656,19 @@ timed entry in the day and week views starts with "Copy" ("Kopie"). The host
 creates the copy. Some Linux desktops use Alt with a drag to move windows; there
 the browser does not see that drag.
 
-With `onEventDrop`, the keyboard also moves a focused timed entry or deadline in
-the day and week views with `dayHours`. Alt with Up or Down moves it by 15
-minutes, and Alt with Left or Right moves it by one day at the same time. The
-entry keeps its length. Each key press calls `onEventDrop` once, as a drag does,
-so the host's confirmation and Undo apply unchanged. A screen reader hears the
-new day and time, the focus stays on the entry when the host shows it there,
-and the grid's help text names the keys. All-day entries move only by pointer.
+The keyboard also changes a focused entry in the day and week views with
+`dayHours`:
+
+- With `onEventDrop`, Alt with Up or Down moves a timed entry or deadline by 15
+  minutes. Alt with Left or Right moves any entry, also an all-day one, by one
+  day at the same time. The entry keeps its length.
+- With `onEventResize`, Alt+Shift with Up or Down moves the end of a timed entry
+  by 15 minutes, within the day's hours and down to 15 minutes.
+
+Each key press calls `onEventDrop` or `onEventResize` once, as a drag does, so
+the host's confirmation and Undo apply unchanged. A screen reader hears the
+result, the focus stays on the entry when the host shows it anew, and the
+entry's `aria-keyshortcuts` and the grid's help text name the keys.
 
 The toolbar is one row: previous and next, the period title,
 `toolbarContent`, and then Today, the view switcher, and `toolbarActions` at
