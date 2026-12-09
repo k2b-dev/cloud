@@ -13267,16 +13267,47 @@
 }
 /* A failure's reason is longer than the count and would widen the centred bar and move both buttons, Verwerfen under
    the pointer that pressed Speichern (#6199). It takes the count's room instead, out of the flow, and keeps its "…"
-   there; the bar keeps the width the count gave it, its words stand whole in the alert and the hint. */
+   there; the bar keeps the width the count gave it, its words stand whole in the alert and in a panel behind them. */
 .k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text > :is(b, .k2-unsaved-more) {
   visibility: hidden;
 }
+/* The cut reason opens it whole (a panel, on the phone a sheet): plain words without a frame, with a dotted line under
+   them that says there is more, and a press area 8 px taller above and below than the words, within the bar. Under a
+   failure the hidden count needs no clip, so the press area may reach past the words' line. */
+.k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text {
+  overflow: visible;
+}
+/* its panel stands in the bar's DOM and wraps its words, which the bar keeps on one line */
+.k2-ui .k2-unsaved > .k2-pop {
+  white-space: normal;
+}
 .k2-ui .k2-unsaved-why {
   position: absolute;
-  inset: 0;
+  inset: -8px 0;
+  display: flex;
+}
+.k2-ui .k2-unsaved-why > button {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   text-overflow: ellipsis;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--k2-bar-quiet);
+  text-underline-offset: 3px;
   white-space: nowrap;
+  cursor: pointer;
+}
+.k2-ui .k2-unsaved-why > button:focus-visible {
+  outline: 2px solid var(--k2-bar-ink);
+  outline-offset: -2px;
 }
 /* its buttons in the small control height, as in the mockup: the bar stays one slim line */
 .k2-ui .k2-unsaved > .k2-btn {
