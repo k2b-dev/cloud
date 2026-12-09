@@ -5,7 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import { env } from "../../config/env";
 import { PWA_AUTH_PATH, PWA_COOKIES } from "../../contracts/pwa";
 import type { User } from "../../contracts/shared";
-import { scheduleSessionIdleAccessChanged } from "../../events/app-access";
+import { scheduleSessionIdleAccessChanged, wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { getLocale } from "../../server/locale";
 import { describeRequest } from "../../server/request-context";
@@ -175,6 +175,7 @@ const revokeToken = async (token: string, requestId?: string | null): Promise<vo
           revoked_request_id = COALESCE(revoked_request_id, ${requestId?.slice(0, 64) ?? null})
       WHERE sid = ${claims.sid}::uuid AND user_id = ${claims.sub}::uuid
     `;
+    wakeIdentityAccessChanged();
     return;
   }
 };

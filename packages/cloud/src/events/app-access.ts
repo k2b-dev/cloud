@@ -14,6 +14,8 @@ const changes = defineLivePublisher({ appId: "core", event: change });
 export const publishAppAccessChanged = (tx: SQL, appId: string): Promise<void> =>
   changes.publish(tx, { key: `app.access:${appId}`, data: { type: "app.access.changed", appId }, access: true });
 export const wakeAppAccessChanged = (): void => changes.wake();
+/** After an identity commit, open connections hear it now instead of within Core's next safety scan. */
+export const wakeIdentityAccessChanged = (): void => changes.wake();
 
 export type IdentityAccessSubject = { userId?: string | null; sid?: string | null; serviceAccountId?: string | null };
 const identityChange = z.object({
