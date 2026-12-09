@@ -1,0 +1,95 @@
+import { createSignal } from "solid-js";
+import { render } from "solid-js/web";
+import {
+  Bar,
+  Button,
+  Check,
+  Choice,
+  CodeField,
+  CodeInput,
+  Combobox,
+  DateInput,
+  DateTimeInput,
+  Field,
+  Input,
+  Pane,
+  Rating,
+  Section,
+  Select,
+  Slider,
+  TimeInput,
+  Workspace,
+} from "../src/v2";
+
+declare global {
+  interface Window {
+    __setDateDisabled?: (disabled: boolean) => void;
+  }
+}
+const root = document.getElementById("root");
+if (!root) throw new Error("Missing fixture root");
+render(() => {
+  const [disabled, setDisabled] = createSignal(true);
+  window.__setDateDisabled = setDisabled;
+  return (
+    <form id="dates">
+      <Workspace>
+        <Pane
+          label="Project dates"
+          head={<Bar start="Aurora · project dates" end={<Button onClick={() => setDisabled(!disabled())}>Toggle availability</Button>} />}
+        >
+          <Section title="Schedule">
+            <Field
+              label="Delivery date"
+              name="delivery"
+              disabled={disabled()}
+              hint="Available after the project is approved."
+              action={{ label: "Review project", onClick: () => {} }}
+            >
+              <DateInput disabled={false} value="2026-12-15" />
+            </Field>
+            <Field label="Locked date" name="locked">
+              <DateInput disabled value="2026-12-16" />
+            </Field>
+            <Field label="Start date" name="start">
+              <DateInput value="2026-12-17" />
+            </Field>
+            <Field label="Appointment" name="appointment" disabled={disabled()}>
+              <DateTimeInput value="2026-12-18T09:30" />
+            </Field>
+            <Field label="Project name" name="project" disabled={disabled()}>
+              <Input value="Aurora" />
+            </Field>
+            <Field label="Priority" name="priority" disabled={disabled()}>
+              <Select value="normal" options={["normal", "high"]} />
+            </Field>
+            <Field disabled={disabled()}>
+              <Check label="Send updates" name="updates" checked />
+            </Field>
+            <Field label="Shipping" name="shipping" disabled={disabled()}>
+              <Choice name="shipping" value="standard" options={["standard", "express"]} />
+            </Field>
+            <Field label="Dispatch time" name="time" disabled={disabled()}>
+              <TimeInput value="10:30" />
+            </Field>
+            <Field label="Maker" name="maker" disabled={disabled()}>
+              <Combobox value="Aurora" onChange={() => {}} load={async () => ({ items: [] })} />
+            </Field>
+            <Field label="Code" name="code" disabled={disabled()}>
+              <CodeInput length={4} value="1234" />
+            </Field>
+            <Field label="Progress" name="progress" disabled={disabled()}>
+              <Slider value={50} />
+            </Field>
+            <Field label="Rating" name="rating" disabled={disabled()}>
+              <Rating value={3} />
+            </Field>
+            <Field label="Formula" name="formula" disabled={disabled()}>
+              <CodeField value="quantity * price" onInput={() => {}} />
+            </Field>
+          </Section>
+        </Pane>
+      </Workspace>
+    </form>
+  );
+}, root);

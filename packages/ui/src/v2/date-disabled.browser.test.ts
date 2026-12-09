@@ -1,0 +1,80 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-date-disabled.client";
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const fonts = ["onest.css", "tabler.css"]
+  .map((name) =>
+    readFileSync(resolve(import.meta.dir, "../../dist", name), "utf8").replace(
+      /url\((["']?)(\.\/[^"')]+)\1\)/g,
+      (_, _quote: string, file: string) =>
+        `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
+    ),
+  )
+  .join("\n");
+let browser: Browser;
+let bundle: string;
+beforeAll(async () => {
+  [browser, bundle] = await Promise.all([launchBrowser(), bundleV2Entry("v2-date-disabled.client.tsx", "dom")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+for (const width of [1440, 390])
+  for (const dark of [false, true])
+    test(`${width} ${dark ? "dark" : "light"}: field locks controls and date submission; enabling restores the calendar`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: dark ? "dark" : "light" });
+      page.setDefaultTimeout(3000);
+      await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+      const errors = pageErrors(page);
+      try {
+        await page.setContent(
+          `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}#root>form{display:contents}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+        );
+        await page.addScriptTag({ content: bundle });
+        await settled(page);
+        const delivery = page.getByRole("textbox", { name: "Delivery date" });
+        expect(await delivery.isDisabled()).toBe(true);
+        expect(await page.getByRole("textbox", { name: "Locked date" }).isDisabled()).toBe(true);
+        expect(await page.getByRole("textbox", { name: "Start date" }).isDisabled()).toBe(false);
+        const date = page.locator('[data-k2-part="DateInput"]').first();
+        expect(await date.getByRole("button").isDisabled()).toBe(true);
+        expect(await page.getByRole("button", { name: "Review project" }).isEnabled()).toBe(true);
+        const description = await delivery.getAttribute("aria-describedby");
+        expect(await page.locator(`[id="${description}"]`).textContent()).toBe("Available after the project is approved.");
+        for (const name of ["Project name", "Dispatch time", "Maker", "Formula"])
+          expect(await page.getByRole(name === "Maker" ? "combobox" : "textbox", { name, exact: true }).isDisabled()).toBe(true);
+        expect(await page.getByRole("checkbox", { name: "Send updates" }).isDisabled()).toBe(true);
+        const names = () => page.evaluate(() => [...new FormData(document.querySelector<HTMLFormElement>("#dates")!).keys()]);
+        expect(await names()).toEqual(["start"]);
+        if (!dark && process.env.UI_FEATURE_SHOTS) {
+          mkdirSync(process.env.UI_FEATURE_SHOTS, { recursive: true });
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `date-disabled-light-${width}.png`) });
+        }
+        await page.evaluate(() => window.__setDateDisabled?.(false));
+        expect(await delivery.isEnabled()).toBe(true);
+        if (!dark && process.env.UI_FEATURE_SHOTS)
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `date-enabled-light-${width}.png`) });
+        expect(await names()).toContain("delivery");
+        expect(await names()).toContain("appointment");
+        expect(await names()).toContain("time");
+        expect(await names()).not.toContain("locked");
+        await delivery.fill("12/22/2026");
+        await delivery.press("Tab");
+        expect(await page.locator('input[name="delivery"]').inputValue()).toBe("2026-12-22");
+        await delivery.press("Alt+ArrowDown");
+        await page.locator(".k2-dpop").waitFor();
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        await page.locator(".k2-dpop").waitFor({ state: "hidden" });
+        expect(await delivery.isDisabled()).toBe(true);
+        expect(await names()).toEqual(["start"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);

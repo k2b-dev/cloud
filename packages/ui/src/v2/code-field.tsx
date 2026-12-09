@@ -387,7 +387,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
     },
     replace: (from, to, inserted) => {
       // a field that is read only changes for no one, and its focus and selection stay
-      if (!area || props.readOnly) return;
+      if (!area || props.readOnly || field?.disabled) return;
       // the browser types only into the field that has the focus
       if (document.activeElement !== area) area.focus({ preventScroll: true });
       area.setSelectionRange(from, to);
@@ -450,6 +450,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
             aria-autocomplete={popup() ? "list" : undefined}
             aria-activedescendant={popup()?.active}
             readOnly={props.readOnly}
+            disabled={field?.disabled}
             rows={1}
             spellcheck={false}
             autocapitalize="off"

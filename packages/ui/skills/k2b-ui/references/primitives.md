@@ -10,6 +10,14 @@ reason, it is only dimmed), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
 
+`Field disabled` locks its contained form control in addition to the control's
+own `disabled`; a control cannot re-enable a disabled field. Use `hint` to
+explain why it is locked. The label and hint stay readable, and the field's
+label action remains available. `Setting` inherits this option too.
+`DateInput disabled` locks typing and its calendar trigger, closes an open
+calendar, and leaves its value visible. Disabled date and date-time values
+are omitted from native form submission, including their hidden inputs.
+
 `Action busy` uses the shared Button's busy state for Notice actions and
 primary, Row actions, Empty actions, StatusRow deeds, `Section.actions`,
 `Group.actions`, `Group.menu` and other actions rendered as buttons. Keep the label and icon unchanged while it runs: the

@@ -52,6 +52,8 @@ export type FieldIds = {
   /** The id of the label line, when the field has a label. */
   label?: string;
   invalid: boolean;
+  /** Whether the field locks its control, in addition to the control's own disabled state. */
+  disabled?: boolean;
   required: boolean;
   name?: string;
   /** The id of the hint or error, while there is one. */
@@ -85,6 +87,8 @@ export type FieldProps = {
    * label line shows nothing for it; the fields that may stay empty say "optional" instead (as the mockup does).
    */
   required?: boolean;
+  /** The control cannot be edited or submitted; a hint can say why. */
+  disabled?: boolean;
   /**
    * One quiet deed for this field at the end of its label line, such as "Auf Standard zurücksetzen": a text button of
    * the label line's 20 px, so the field keeps its height with and without it. It takes the place of `optional`. With
@@ -169,7 +173,7 @@ export const Setting = (props: SettingProps) => {
 };
 
 const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action }; setting?: boolean; was?: JSX.Element }) => {
-  const props = frame.field;
+  const props = safeProps(frame.field);
   const labelText = () => {
     if (props.labelText !== undefined) return props.labelText;
     const value = labelContent();
@@ -193,6 +197,9 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
         },
         get invalid() {
           return !!props.error;
+        },
+        get disabled() {
+          return props.disabled === true;
         },
         get required() {
           return props.required === true;
@@ -537,6 +544,7 @@ export const Input = (incoming: InputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   let input: HTMLInputElement | undefined;
   const hosted = useHostedHeadSearch(
     () => input,
@@ -573,7 +581,7 @@ export const Input = (incoming: InputProps) => {
     "aria-invalid": field?.invalid ? ("true" as const) : undefined,
     "aria-describedby": field?.described,
     required: field?.required || undefined,
-    disabled: props.disabled,
+    disabled: disabled(),
     // written as attributes, so the first markup from the server already carries them (password managers read it)
     autocomplete: props.autocomplete,
     maxlength: props.maxLength,
@@ -614,7 +622,7 @@ export const Input = (incoming: InputProps) => {
       class="k2-input"
       data-k2-part="Input"
       data-invalid={field?.invalid ? "" : undefined}
-      data-disabled={props.disabled ? "" : undefined}
+      data-disabled={disabled() ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
       data-align={props.amount && !props.multiline ? "end" : props.align}
       data-amount={props.amount && !props.multiline ? "" : undefined}
@@ -673,7 +681,7 @@ export const Input = (incoming: InputProps) => {
               icon={shown() ? "eye-off" : "eye"}
               label={t().showPassword}
               pressed={shown()}
-              disabled={props.disabled}
+              disabled={disabled()}
               onClick={() => setShown((now) => !now)}
             />
           </Show>
@@ -755,6 +763,7 @@ export const Select = (incoming: SelectProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   const t = useControlMessages();
   const failure = createUniqueId();
   let trigger: HTMLButtonElement | undefined;
@@ -792,7 +801,7 @@ export const Select = (incoming: SelectProps) => {
     });
   });
   const open = () => {
-    if (props.disabled || pending()) return;
+    if (disabled() || pending()) return;
     setFailed(false);
     setPending(true);
     loadSelectLive().then(
@@ -832,13 +841,13 @@ export const Select = (incoming: SelectProps) => {
             aria-invalid={field?.invalid ? "true" : undefined}
             aria-required={field?.required ? "true" : undefined}
             aria-busy={pending() ? "true" : undefined}
-            disabled={props.disabled}
+            disabled={disabled()}
             title={failed() ? t().listFailed : undefined}
             data-placeholder={placeholder()}
             data-closed=""
             data-required={field?.required ? "" : undefined}
             data-invalid={field?.invalid ? "" : undefined}
-            data-disabled={props.disabled ? "" : undefined}
+            data-disabled={disabled() ? "" : undefined}
             data-pending={pending() ? "" : undefined}
             data-failed={failed() ? "" : undefined}
             onClick={open}
@@ -874,7 +883,7 @@ export const Select = (incoming: SelectProps) => {
           {/* the form input core puts beside its trigger: sent under the name, required, and reset with the form to
               the value it began with; a form that finds it empty and required focuses it, and it hands that on */}
           <Show when={props.multiple}>
-            <SelectEntries name={props.name ?? field?.name} values={selectValues(props)} disabled={props.disabled} />
+            <SelectEntries name={props.name ?? field?.name} values={selectValues(props)} disabled={disabled()} />
           </Show>
           <input
             data-slot="select-form-input"
@@ -887,7 +896,7 @@ export const Select = (incoming: SelectProps) => {
             }}
             value={props.multiple ? selectValues(props).join(",") : (props.value ?? "")}
             required={field?.required}
-            disabled={props.disabled}
+            disabled={disabled()}
             aria-hidden="true"
             tabIndex={-1}
             onFocus={() => trigger?.focus()}
@@ -944,6 +953,7 @@ export const CodeInput = (incoming: CodeInputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   const length = () => props.length ?? 6;
   const code = useCode(() => ({
     ...(props.onInput ? { value: props.value ?? "" } : { defaultValue: props.value ?? "" }),
@@ -952,7 +962,7 @@ export const CodeInput = (incoming: CodeInputProps) => {
     maxLength: length(),
     pattern: props.characters ?? "digits",
     autoComplete: props.autocomplete ?? "one-time-code",
-    disabled: props.disabled,
+    disabled: disabled(),
     required: field?.required,
     name: props.name ?? field?.name,
   }));
@@ -961,7 +971,7 @@ export const CodeInput = (incoming: CodeInputProps) => {
       class="k2-code"
       data-k2-part="CodeInput"
       data-invalid={field?.invalid ? "" : undefined}
-      data-disabled={props.disabled ? "" : undefined}
+      data-disabled={disabled() ? "" : undefined}
     >
       <code.Control
         id={field?.control}
@@ -1022,6 +1032,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   const t = useControlMessages();
   const [own, setOwn] = createSignal<string[]>([...(props.value ?? [])]);
   const values = () => (props.onChange ? [...(props.value ?? [])] : own());
@@ -1152,7 +1163,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
       if (next.length < values().length || !added.length) return commit(next);
       take(added.join(", "), true);
     },
-    disabled: props.disabled,
+    disabled: disabled(),
     required: field?.required,
     name: props.name ?? field?.name,
   }));
@@ -1168,7 +1179,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
         data-tags=""
         aria-labelledby={field?.label}
         data-invalid={field?.invalid ? "" : undefined}
-        data-disabled={props.disabled ? "" : undefined}
+        data-disabled={disabled() ? "" : undefined}
       >
         <For each={values()}>
           {(value) => (
@@ -1217,7 +1228,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
       {/* core's form input validates and resets the field; the values are sent one entry each under the name */}
       <combo.FormInput />
       <Show when={props.name ?? field?.name}>
-        {(name) => <For each={values()}>{(value) => <input type="hidden" name={name()} value={value} disabled={props.disabled} />}</For>}
+        {(name) => <For each={values()}>{(value) => <input type="hidden" name={name()} value={value} disabled={disabled()} />}</For>}
       </Show>
       <Show when={props.suggestions?.length}>
         <combo.Popup
@@ -1276,6 +1287,7 @@ export const ImageInput = (incoming: ImageInputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   field?.group();
   const t = useControlMessages();
   const [busy, setBusy] = createSignal(false);
@@ -1304,7 +1316,7 @@ export const ImageInput = (incoming: ImageInputProps) => {
     accept: props.accept ?? imageAccept,
     // not disabled while a picked file is read: a disabled input is left out of the form's checks, so a required
     // field would let the form go without its image (a second pick meanwhile replaces the first, see `take`)
-    disabled: props.disabled,
+    disabled: disabled(),
     required: (field?.required && !value()) || undefined,
     onValueChange: (files: File[]) => void take(files[0]),
     onReject: () => setFailed(true),
@@ -1327,7 +1339,7 @@ export const ImageInput = (incoming: ImageInputProps) => {
         <pick.Trigger
           class="k2-btn"
           data-k2-part="Button"
-          disabled={props.disabled}
+          disabled={disabled()}
           aria-busy={busy() ? "true" : undefined}
           data-busy={busy() ? "" : undefined}
           aria-describedby={field?.described}
@@ -1345,13 +1357,13 @@ export const ImageInput = (incoming: ImageInputProps) => {
             variant="ghost"
             icon="trash"
             label={t().removeImage}
-            disabled={props.disabled || busy()}
+            disabled={disabled() || busy()}
             onClick={() => props.onChange(null)}
           />
         </Show>
       </span>
       <pick.Input />
-      <Show when={name()}>{(sent) => <input type="hidden" name={sent()} value={value() ?? ""} disabled={props.disabled} />}</Show>
+      <Show when={name()}>{(sent) => <input type="hidden" name={sent()} value={value() ?? ""} disabled={disabled()} />}</Show>
       <Show when={failed()}>
         <span class="k2-image-failed" role="alert">
           {t().imageFailed}
@@ -1395,6 +1407,7 @@ export const Slider = (incoming: SliderProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   const locale = useLocale();
   const initial = props.value ?? props.min ?? 0;
   const withUnit = (text: string) => (props.unit && text ? `${text} ${props.unit}` : text);
@@ -1407,7 +1420,7 @@ export const Slider = (incoming: SliderProps) => {
     step: props.step,
     format: props.format,
     locale: locale(),
-    disabled: props.disabled,
+    disabled: disabled(),
     name: props.name ?? field?.name,
     thumbInputId: field?.control,
   }));
@@ -1415,7 +1428,7 @@ export const Slider = (incoming: SliderProps) => {
     <range.Root
       class="k2-slider"
       data-k2-part="Slider"
-      data-disabled={props.disabled ? "" : undefined}
+      data-disabled={disabled() ? "" : undefined}
       aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
@@ -1579,6 +1592,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
   // would look for nodes the server never sent
   const preview = resolveChildren(() => props.preview);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   field?.group();
   const t = useControlMessages();
   const colorNames = useDataColorNames();
@@ -1603,7 +1617,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
       props.onChange?.(next);
     },
     onValueCommit: (next: string) => props.onCommit?.(next),
-    disabled: props.disabled,
+    disabled: disabled(),
     // without a colour the form gets "" from the input below, not the colour core holds to edit from
     name: none() ? undefined : formName(),
   }));
@@ -1621,7 +1635,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const takeCode = (input: HTMLInputElement, stay: boolean) => {
     // a disabled control (or one in a disabled fieldset) takes nothing, as core's own field; and once taken the field
     // leaves, which a browser may report as leaving it
-    if (!none() || props.disabled || input.matches(":disabled")) return;
+    if (!none() || disabled() || input.matches(":disabled")) return;
     const text = input.value.trim();
     if (!text || text === taken) return;
     const next = colorCode(text);
@@ -1676,18 +1690,18 @@ export const ColorInput = (incoming: ColorInputProps) => {
       }}
       class="k2-color"
       data-k2-part="ColorInput"
-      data-disabled={props.disabled ? "" : undefined}
+      data-disabled={disabled() ? "" : undefined}
       data-swatches-only={props.custom === false ? "" : undefined}
       aria-label={field?.label ? undefined : props.label}
     >
       <Show when={props.custom !== false}>
         <span class="k2-color-head">
           {/* the colour as a swatch that opens the picker (area and hue) on a panel: a settings row stays one line */}
-          <picker.Trigger class="k2-color-swatch" disabled={props.disabled} aria-label={t().pickColor} aria-describedby={code}>
+          <picker.Trigger class="k2-color-swatch" disabled={disabled()} aria-label={t().pickColor} aria-describedby={code}>
             {/* without a colour the swatch shows the slash of "no colour", never the colour core edits from */}
             <color.Swatch class="k2-color-fill" data-none={none() ? "" : undefined} aria-hidden="true" />
           </picker.Trigger>
-          <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
+          <span class="k2-input" data-disabled={disabled() ? "" : undefined}>
             <Show when={none()} fallback={<color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />}>
               {/* without a colour the code is empty; a colour typed in becomes the colour on Enter or leaving, as in
                   core's code field, which takes over once there is a colour */}
@@ -1699,7 +1713,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
                 spellcheck={false}
                 aria-label={t().colorCode}
                 aria-describedby={field?.described}
-                disabled={props.disabled}
+                disabled={disabled()}
                 ref={() => {
                   taken = undefined;
                 }}
@@ -1771,7 +1785,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
             chosen={chosen()}
             onPick={pick}
             bindTip={bindTip}
-            disabled={props.disabled}
+            disabled={disabled()}
             labelledby={named() ? field?.label : undefined}
             label={named() ? undefined : (props.label ?? t().colorCode)}
           />
@@ -1783,7 +1797,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
         </PageLayer>
       </Show>
       <color.HiddenInput />
-      <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={props.disabled} />}</Show>
+      <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={disabled()} />}</Show>
     </color.Root>
   );
 };
@@ -1803,6 +1817,8 @@ const areaPercents = (attrs: Record<string, unknown>) => {
 };
 
 export type DateInputProps = {
+  /** Locks typing and the calendar; a disabled date is omitted from native form submission. Inherits Field disabled. */
+  disabled?: boolean;
   /** The date as a date key ("2026-12-15") or as the locale writes it ("15.12.2026"); the field shows the second. */
   value?: string;
   /**
@@ -1831,6 +1847,7 @@ export const DateInput = (incoming: DateInputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   const locale = useLocale();
   const t = useDateMessages();
   // today in one zone on the server and in the browser, so "heute" names the same day on both sides
@@ -1852,12 +1869,14 @@ export const DateInput = (incoming: DateInputProps) => {
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
   const take = (key: string) => {
+    if (disabled()) return;
     setUnreadable(false);
     setOwn(key);
     setText(shown(key));
     props.onInput?.(key);
   };
   const commit = (typed: string) => {
+    if (disabled()) return;
     if (!typed.trim()) {
       if (keyOf(own()) !== undefined || own()) take("");
       setUnreadable(false);
@@ -1875,6 +1894,9 @@ export const DateInput = (incoming: DateInputProps) => {
     }
   };
   const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
+  createEffect(() => {
+    if (disabled()) setOpen(false);
+  });
   const invalid = () => field?.invalid || unreadable();
   // text that is no date makes the form invalid too, so it never sends the date the field held before
   // (the message is read before the element is there, so the effect follows it from the start)
@@ -1883,11 +1905,12 @@ export const DateInput = (incoming: DateInputProps) => {
     input?.setCustomValidity(message);
   });
   return (
-    <span class="k2-input" data-k2-part="DateInput" data-invalid={invalid() ? "" : undefined}>
+    <span class="k2-input" data-k2-part="DateInput" data-invalid={invalid() ? "" : undefined} data-disabled={disabled() ? "" : undefined}>
       <input
         ref={input}
         id={field?.control}
         type="text"
+        disabled={disabled()}
         inputmode="numeric"
         autocomplete="off"
         value={text()}
@@ -1897,9 +1920,12 @@ export const DateInput = (incoming: DateInputProps) => {
         aria-describedby={field?.described}
         title={unreadable() ? t().unreadable : undefined}
         required={field?.required || undefined}
-        onInput={(event) => setText(event.currentTarget.value)}
+        onInput={(event) => {
+          if (!disabled()) setText(event.currentTarget.value);
+        }}
         onChange={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => {
+          if (disabled()) return;
           if (event.key === "Enter" && !isComposingKey(event)) commit(event.currentTarget.value);
           if (event.key === "ArrowDown" && event.altKey) {
             event.preventDefault();
@@ -1907,9 +1933,12 @@ export const DateInput = (incoming: DateInputProps) => {
           }
         }}
       />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={keyOf(own()) ?? own() ?? ""} />}</Show>
+      <Show when={props.name ?? field?.name}>
+        {(name) => <input type="hidden" name={name()} value={keyOf(own()) ?? own() ?? ""} disabled={disabled()} />}
+      </Show>
       <span class="k2-input-end">
         <popover.Trigger
+          disabled={disabled()}
           class="k2-btn"
           data-k2-part="Button"
           data-variant="ghost"
@@ -1976,6 +2005,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   const locale = useLocale();
   const t = useDateMessages();
   /** The "HH:MM" a text means, or `undefined` when it is no time. */
@@ -2041,12 +2071,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
     input?.setCustomValidity(message);
   });
   return (
-    <span
-      class="k2-input"
-      data-k2-part="TimeInput"
-      data-invalid={invalid() ? "" : undefined}
-      data-disabled={props.disabled ? "" : undefined}
-    >
+    <span class="k2-input" data-k2-part="TimeInput" data-invalid={invalid() ? "" : undefined} data-disabled={disabled() ? "" : undefined}>
       <input
         ref={input}
         id={field?.control}
@@ -2056,7 +2081,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
         autocomplete="off"
         value={text()}
         placeholder={props.placeholder}
-        disabled={props.disabled}
+        disabled={disabled()}
         aria-label={field?.label ? undefined : props.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={field?.described}
@@ -2067,18 +2092,20 @@ export const TimeInput = (incoming: TimeInputProps) => {
         onKeyDown={(event) => {
           if (isComposingKey(event)) return;
           if (event.key === "Enter") commit(event.currentTarget.value);
-          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.altKey && !props.disabled) {
+          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.altKey && !disabled()) {
             event.preventDefault();
             move(event.key === "ArrowUp" ? 1 : -1);
           }
         }}
       />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={own()} />}</Show>
+      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={own()} disabled={disabled()} />}</Show>
     </span>
   );
 };
 
 export type DateTimeInputProps = {
+  /** Locks both the date and time, also inherited from Field; omitted from native form submission. */
+  disabled?: boolean;
   /** The moment as a wall time "YYYY-MM-DDTHH:MM" ("2026-12-01T09:30"); "" or left out while there is none. */
   value?: string;
   /** The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. */
@@ -2127,10 +2154,18 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
     >
       {/* each part is named by its own word; the field's label names the pair */}
       <FieldContext.Provider value={undefined}>
-        <DateInput value={parts().date} onInput={(date) => set({ date })} timeZone={props.timeZone} label={t().day} />
-        <TimeInput value={parts().time} onInput={(time) => set({ time })} label={t().time} />
+        <DateInput
+          value={parts().date}
+          onInput={(date) => set({ date })}
+          timeZone={props.timeZone}
+          label={t().day}
+          disabled={props.disabled || field?.disabled}
+        />
+        <TimeInput value={parts().time} onInput={(time) => set({ time })} label={t().time} disabled={props.disabled || field?.disabled} />
       </FieldContext.Provider>
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={joined()} />}</Show>
+      <Show when={props.name ?? field?.name}>
+        {(name) => <input type="hidden" name={name()} value={joined()} disabled={props.disabled || field?.disabled} />}
+      </Show>
     </span>
   );
 };
@@ -2165,6 +2200,7 @@ export const Check = (incoming: CheckProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   field?.group();
   const [own, setOwn] = createSignal(props.checked);
   // With `onChange` the caller holds the state; without, the box keeps it, so the mark always shows what is set.
@@ -2179,7 +2215,7 @@ export const Check = (incoming: CheckProps) => {
       data-k2-part="Check"
       data-label-hidden={props.labelHidden ? "" : undefined}
       data-switch={props.switch ? "" : undefined}
-      data-disabled={props.disabled ? "" : undefined}
+      data-disabled={disabled() ? "" : undefined}
     >
       <span class="k2-mark">
         <input
@@ -2194,7 +2230,7 @@ export const Check = (incoming: CheckProps) => {
           aria-describedby={[field?.described, props.description ? described : undefined].filter(Boolean).join(" ") || undefined}
           aria-invalid={field?.invalid ? "true" : undefined}
           required={field?.required || undefined}
-          disabled={props.disabled}
+          disabled={disabled()}
           onChange={(event) => {
             const input = event.currentTarget;
             setOwn(input.checked);
@@ -2420,6 +2456,7 @@ export const Choice = (incoming: ChoiceProps) => {
 
 const ChoiceGroup = (props: ChoiceProps) => {
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   field?.group();
   const t = useControlMessages();
   /** A row of chips instead of a column of boxes; only for several to choose. */
@@ -2474,7 +2511,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
-      aria-disabled={props.disabled ? "true" : undefined}
+      aria-disabled={disabled() ? "true" : undefined}
       data-inline={inline() ? "" : undefined}
       data-cards={cards() ? "" : undefined}
     >
@@ -2501,14 +2538,14 @@ const ChoiceGroup = (props: ChoiceProps) => {
                     input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
                   );
               }}
-              disabled={props.disabled}
+              disabled={disabled()}
               onChange={(event) => choose(option.value, event.currentTarget.checked)}
             />
           );
           if (cards())
             return (
               // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-              <label class="k2-choice-card" data-checked={on() ? "" : undefined} data-disabled={props.disabled ? "" : undefined}>
+              <label class="k2-choice-card" data-checked={on() ? "" : undefined} data-disabled={disabled() ? "" : undefined}>
                 <Show when={"mark" in option && option.mark}>{(mark) => <Mark {...mark()} />}</Show>
                 <span class="k2-choice-card-text">
                   <span class="k2-choice-card-label">{option.label}</span>
@@ -2525,7 +2562,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
               when={inline()}
               fallback={
                 // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-                <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
+                <label class="k2-choice" data-disabled={disabled() ? "" : undefined}>
                   <span class="k2-mark">
                     {box()}
                     <Show when={props.multiple} fallback={<span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />}>
@@ -2543,7 +2580,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
             >
               {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
               {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
-              <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
+              <label class="k2-choice-chip" data-disabled={disabled() ? "" : undefined}>
                 {box()}
                 <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
                   <Show when={"short" in option && option.short} fallback={option.label}>
@@ -2631,7 +2668,7 @@ const RatingStars = (props: RatingProps) => {
         if (next !== null) own?.onChange?.(next);
       },
       readOnly: props.readOnly,
-      disabled: own?.disabled,
+      disabled: own?.disabled || field?.disabled,
       required: field?.required,
       name: own?.name ?? field?.name,
       getValueLabel: words,

@@ -1,5 +1,12 @@
 # Date pickers
 
+In `@k2b/ui/v2`, `DateInput disabled` locks the text and calendar together,
+keeps the value visible, and closes a calendar that is already open.
+`Field disabled` carries the lock to its form control; use a `hint` to say
+why the field is unavailable. A control's `disabled={false}` cannot override
+that lock. Field label actions remain available. Disabled dates and
+`DateTimeInput` values are omitted from native form submission.
+
 `DatePicker`, `DateTimePicker`, and `DateRangePicker` provide one controlled calendar interaction for date-only values, instants, and ranges. The parent owns the value and any preset choices.
 
 ## Use a date picker
