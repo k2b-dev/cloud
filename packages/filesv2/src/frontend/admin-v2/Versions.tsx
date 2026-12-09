@@ -102,7 +102,7 @@ export default function Versions(props: {
         {t().versionsLead}
       </Text>
       <Show when={currentVersions() !== undefined && readFailed()}>
-        <Notice tone="bad" inset actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>
           {failedMessage()}
         </Notice>
       </Show>

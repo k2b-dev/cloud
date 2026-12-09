@@ -78,9 +78,7 @@ export function SignInTask(props: {
         <Show when={failure()}>
           {(message) => (
             <VisitGap small>
-              <Notice tone="bad" inset>
-                {message()}
-              </Notice>
+              <Notice tone="bad">{message()}</Notice>
             </VisitGap>
           )}
         </Show>

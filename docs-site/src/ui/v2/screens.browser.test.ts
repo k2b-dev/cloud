@@ -48,9 +48,11 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
       status: ['[data-k2-part="StatusRow"]', "250,57 432x52"],
       row: [".k2-list > .k2-row", "250,109 432x73"],
       readerHead: ['.k2-pane[data-detail] > [data-slot="head"] > .k2-bar', "683,57 692x52"],
-      notice: ['.k2-notice[data-tone="ai"]', "683,149 692x85"],
+      // A notice is a band from line to line with no line of its own (Valentin's rule of 08.12.): the mockup's line under
+      // it is gone, so the notice is 1 px shorter than the mockup's 85 and what follows stands 1 px higher.
+      notice: ['.k2-notice[data-tone="ai"]', "683,149 692x84"],
       // the first message 12 px below the framed composer, with no line between them (Valentin, v2 of ui-v2-bausteine)
-      message: [".k2-pane[data-detail] .k2-canvas + .k2-band", "683,456 692x285"],
+      message: [".k2-pane[data-detail] .k2-canvas + .k2-band", "683,455 692x285"],
       listGrip: [".k2-split .k2-grip", "677,460 11x20"],
     },
   },
@@ -68,13 +70,15 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     1440: {
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
       tabs: ['[data-slot="head"] > .k2-tabs-nav', "250,57 1125x44"],
-      notice: [".k2-notice", "250,101 1125x65"],
-      cells: [".k2-cells", "250,166 1125x117"],
-      section: [".k2-sec", "250,283 765x181"],
-      todo: [".k2-sec .k2-row", "250,335 765x60"],
+      // the notice's band has no line under it (Valentin's rule of 08.12.): 1 px shorter than the mockup's 65, and all
+      // below it 1 px higher
+      notice: [".k2-notice", "250,101 1125x64"],
+      cells: [".k2-cells", "250,165 1125x117"],
+      section: [".k2-sec", "250,282 765x181"],
+      todo: [".k2-sec .k2-row", "250,334 765x60"],
       // the mockup's 200 px and two rows of 32 px more: the kinds of the head ("Kundentyp", "Art") also stand in the
       // facts, since on the phone they give way to the name (decision of 27.11., #4465)
-      facts: [".k2-facts", "1016,499 359x264"],
+      facts: [".k2-facts", "1016,498 359x264"],
       // the rail of the shell beside the app: its logo and the open app (Kunden)
       railLogo: [".ui-v2-rail__logo", "-44,4 32x32"],
       railApp: [".ui-v2-rail__app[data-current]", "-48,92 40x36"],
@@ -82,10 +86,11 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     390: {
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x57"],
       tabs: ['[data-slot="head"] > .k2-tabs-nav', "0,57 390x44"],
-      notice: [".k2-notice", "0,101 390x137"],
-      cells: [".k2-cells", "0,238 390x279"],
-      section: [".k2-sec", "0,517 390x245"],
-      todo: [".k2-sec .k2-row", "0,569 390x92"],
+      // the band without its line (see 1440)
+      notice: [".k2-notice", "0,101 390x136"],
+      cells: [".k2-cells", "0,237 390x279"],
+      section: [".k2-sec", "0,516 390x245"],
+      todo: [".k2-sec .k2-row", "0,568 390x92"],
     },
   },
   // akte-einlieferungen.html
