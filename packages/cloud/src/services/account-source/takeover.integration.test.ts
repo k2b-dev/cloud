@@ -198,7 +198,7 @@ suiteFor("database", "valkey")("account source takeover", () => {
     ).toEqual({ ok: true, data: { outcome: "already_switched" } });
   });
 
-  test("after a takeover, applications still read the Unix identity of a FreeIPA account the application creates", async () => {
+  test("after a takeover, applications still read the Unix identity of a FreeIPA account and check it live through Core", async () => {
     const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
     await seed(snapshot);
     expect(await attempt(snapshot, await ticketFor(await fingerprintOf(snapshot)))).toMatchObject({ ok: true });
@@ -244,6 +244,45 @@ suiteFor("database", "valkey")("account source takeover", () => {
       expect(await sql<{ gid: number }[]>`SELECT gid_number AS gid FROM auth.groups WHERE external_id = 'g-1'`).toEqual([
         { gid: 1_284_500_101 },
       ]);
+      // Files checks an identity live against the directory through Core's FreeIPA connection until its network drives
+      // move to the application; the takeover leaves that connection in place.
+      for (const [key, value] of Object.entries({
+        "freeipa.url": "fixture.invalid",
+        "freeipa.service_user": "fixture",
+        "freeipa.service_password": "fixture-only",
+        "freeipa.groups.base_sync": ["cloud"],
+        "freeipa.groups.base_ipa_realm": ["cloud-users"],
+      }))
+        await settings.set(key, value);
+      const session = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fixture-session");
+      const read = spyOn(freeipa.client, "read").mockResolvedValue({
+        result: { result: { uid: ["person1"], uidnumber: [1_284_400_101], gidnumber: [1_284_400_101] } },
+        error: null,
+        id: 0,
+      });
+      try {
+        const [account] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = 'freeipa' AND external_id = 'e-1'`;
+        if (!account) throw new Error("no account");
+        expect(
+          await accountIdentities.provisioningIdentity({ kind: "users", provider: "ipa", name: "person1", identityId: account.id }),
+        ).toEqual({
+          state: "present",
+          identity: { id: null, name: "person1", uidNumber: 1_284_400_101, gidNumber: 1_284_400_101 },
+          eligible: true,
+        });
+        expect(read.mock.calls.map(([call]) => [call.method, call.args])).toEqual([["user_show", ["person1"]]]);
+      } finally {
+        read.mockRestore();
+        session.mockRestore();
+        for (const key of [
+          "freeipa.url",
+          "freeipa.service_user",
+          "freeipa.service_password",
+          "freeipa.groups.base_sync",
+          "freeipa.groups.base_ipa_realm",
+        ])
+          await settings.remove(key);
+      }
     } finally {
       await settings.set("freeipa.enable", false);
     }
