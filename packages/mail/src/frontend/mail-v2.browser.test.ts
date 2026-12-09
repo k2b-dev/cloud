@@ -121,6 +121,37 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  // The date is the row's last column: it always stands whole inside its row, also a long German date of another year,
+  // in the list's one-line table form (1440, 1000 and 834 px without an open conversation) and in its three lines (#6215).
+  for (const [width, path] of [
+    [1440, `${MAIL_V2_PATH}?aged=1`],
+    [1000, `${MAIL_V2_PATH}?aged=1`],
+    [834, `${MAIL_V2_PATH}?aged=1`],
+    [1440, `${MAIL_V2_PATH}?aged=1&conversation=Demo01`],
+    [390, `${MAIL_V2_PATH}?aged=1`],
+  ] as const)
+    test(`shows every row's whole date at ${width} px${path.includes("conversation") ? " beside the reader" : ""}`, async () => {
+      const page = await open(path, width);
+      try {
+        await settled(page);
+        const dates = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="List"] > [data-k2-part="Row"]')].map((row) => {
+            const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
+            const text = document.createRange();
+            text.selectNodeContents(time);
+            const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+            return { text: time.textContent, overflow: Math.round(text.getBoundingClientRect().right - end) };
+          }),
+        );
+        expect(dates.length).toBeGreaterThan(0);
+        expect(dates.filter((date) => date.text?.endsWith("2025"))).toHaveLength(dates.length);
+        expect(dates.filter((date) => date.overflow > 0)).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   test("a message an organization's rule blocked says so and offers no attachment to open", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&quarantined=1`);
     try {

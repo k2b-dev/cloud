@@ -102,6 +102,31 @@ test("at 1440 px the list takes the reader's empty place and its rows stand on o
   });
 });
 
+// The time column keeps its 64 px for "09:42" and grows to a longer time, such as a date of another year: its text
+// stands whole inside the row, never under the row's end (#6215).
+test("at 1440 px a long time in the wide form stands whole inside its row", async () => {
+  await withPage(1440, async (page) => {
+    const before = await measure(page);
+    const ends = await page.evaluate(() => {
+      const row = document.querySelector<HTMLElement>(".k2-list > .k2-row")!;
+      const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
+      time.textContent = "28. Sept. 2025";
+      const text = document.createRange();
+      text.selectNodeContents(time);
+      const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+      return {
+        text: Math.round(text.getBoundingClientRect().right),
+        time: Math.round(time.getBoundingClientRect().right),
+        end: Math.round(end),
+      };
+    });
+    expect(ends.text).toBeLessThanOrEqual(ends.time);
+    expect(ends.time).toBeLessThanOrEqual(ends.end);
+    // the row keeps its one line of 44 px
+    expect((await measure(page)).heights).toEqual(before.heights);
+  });
+});
+
 test("on the phone the list is the page as before: rows of 72 px, nothing of the wide form", async () => {
   await withPage(390, async (page) => {
     const phone = await measure(page);
