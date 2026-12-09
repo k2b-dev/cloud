@@ -10,6 +10,12 @@ reason, it is only dimmed), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
 
+`Action pressed` carries a toggle's state through its button, including
+`Section.actions` and icon-only actions. `Menu pressed` (also `Action` with
+`items`) shows whether the setting its menu changes is on: it keeps
+`aria-pressed` independently of `aria-expanded`. Leave it out for ordinary
+menus. As with `Button pressed`, it is not for links or primary actions.
+
 `Action busy` uses the shared Button's busy state for Notice actions and
 primary, Row actions, Empty actions, StatusRow deeds, `Section.actions`,
 `Group.actions`, `Group.menu` and other actions rendered as buttons. Keep the label and icon unchanged while it runs: the

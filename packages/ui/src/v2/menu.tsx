@@ -241,6 +241,8 @@ export type TriggerProps = {
 );
 
 export type MenuProps = TriggerProps & {
+  /** Whether the setting this menu changes is on. Independent of whether its popup is open, as `Button pressed`. */
+  pressed?: boolean;
   /** The entries: items, sections under a heading, and `"separator"` between groups. */
   items: readonly MenuEntry[];
   /**
@@ -916,6 +918,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
           if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={disabled()}
+        aria-pressed={props.pressed}
         onKeyDown={byKeys}
         onClick={(event: MouseEvent) => {
           // keepFocus: a click of the pointer opens it without moving the focus into it; keys open it as any menu's

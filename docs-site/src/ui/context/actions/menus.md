@@ -1,5 +1,11 @@
 # Dropdown and ContextMenu
 
+For `@k2b/ui/v2`, `Menu pressed` reflects whether the setting its menu changes
+is on (`true`) or off (`false`). It uses the same pressed colour as `Button`.
+The popup's open state remains `aria-expanded`; opening or closing it does
+not change `aria-pressed`. Omit `pressed` for an ordinary menu of actions.
+An `Action` with `items` forwards `pressed` to its menu trigger too.
+
 `Dropdown` opens actions from a visible trigger. `ContextMenu` opens the same item model at the pointer position on right-click or beside its trigger from the keyboard. The parent supplies actions, links, and state changes.
 
 ## Use menus
