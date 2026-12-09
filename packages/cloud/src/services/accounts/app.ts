@@ -1,3 +1,4 @@
+import { SQL } from "bun";
 import { accountCategory } from "../../contracts/account-categories";
 import type { PersonAvatar } from "../../contracts/avatar";
 import type { Administrators, GroupDirectoryPage } from "../../contracts/group-directory";
@@ -66,7 +67,7 @@ import type { AccountsNotificationSender } from "./notification-sender";
 import { listAdministrators, listPeople, type PeopleQuery, peopleOverview } from "./people";
 import { loadPersonRecord } from "./person-record";
 import { PosixError } from "./posix";
-import { accountRequestsEnabled } from "./request-policy";
+import { accountRequestsEnabled, accountRequestsOpen } from "./request-policy";
 import * as users from "./users";
 
 type CreateUserInput =
@@ -1545,7 +1546,7 @@ export const accountsAppService = {
   },
 
   accountRequest: {
-    isEnabled: accountRequestsEnabled,
+    isEnabled: accountRequestsOpen,
     list: async (config: {
       access: { userId: string; isAdmin: boolean };
       pagination?: PageParams;
@@ -1679,24 +1680,12 @@ export const accountsAppService = {
 
       try {
         // A request asks for a directory account: once an application owns the directory source, Core cannot decide it.
-        // The shared source lock waits for a running takeover and lasts until commit, so none lands after it.
-        const rows = await sql.begin(async (tx): Promise<DbRow[] | null> => {
-          const [fence] = await tx<{ owned: boolean }[]>`SELECT auth.account_source_owned(${DIRECTORY_SOURCE}) AS owned`;
-          if (fence?.owned) return null;
-          return tx`
-            INSERT INTO auth.account_requests (id, user_id, phone, comment, accepted_agb)
-            VALUES (gen_random_uuid(), ${config.user.id}, ${config.data.phone ?? null}, ${config.data.comment ?? null}, ${config.data.acceptedAgb})
-            RETURNING id
-          `;
-        });
-        if (rows === null)
-          return audit.recordResult({
-            action: "accounts.request.create",
-            actor: auditActor(actor),
-            target: { type: "account_request", label: config.user.mail },
-            result: fail({ code: ACCOUNT_SOURCE_OWNED.code, message: ACCOUNT_SOURCE_OWNED.error, status: ACCOUNT_SOURCE_OWNED.status }),
-          });
-
+        // The insert's trigger takes the source's lock shared, so it waits for a running takeover and fails after it.
+        const rows: DbRow[] = await sql`
+          INSERT INTO auth.account_requests (id, user_id, phone, comment, accepted_agb)
+          VALUES (gen_random_uuid(), ${config.user.id}, ${config.data.phone ?? null}, ${config.data.comment ?? null}, ${config.data.acceptedAgb})
+          RETURNING id
+        `;
         const requestId = rows[0]!.id as string;
         const result = ok({
           id: requestId,
@@ -1710,6 +1699,17 @@ export const accountsAppService = {
           result,
         });
       } catch (error) {
+        if (error instanceof SQL.PostgresError && error.constraint === "account_source_owned")
+          return audit.recordResult({
+            action: "accounts.request.create",
+            actor: auditActor(actor),
+            target: { type: "account_request", label: config.user.mail },
+            result: fail({
+              code: ACCOUNT_SOURCE_OWNED.code,
+              message: "FreeIPA accounts are no longer requested here: an application now manages them.",
+              status: ACCOUNT_SOURCE_OWNED.status,
+            }),
+          });
         // Belt-and-suspenders: the partial unique index
         // uq_account_requests_one_pending_per_user closes the race between the
         // check above and the insert under concurrent submissions.

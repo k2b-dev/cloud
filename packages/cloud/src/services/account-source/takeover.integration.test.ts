@@ -20,7 +20,7 @@ import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverSize } from "./t
 type Snapshot = { accounts: SourceAccount[]; groups: SourceGroup[]; memberships: SourceMembership[] };
 
 /** Statements of one attempt: pinned, so a change that adds per-row work shows here first (#6063). */
-const STATEMENTS = { base: 169, perAccount: 16, firstGroup: 6, perGroup: 6 };
+const STATEMENTS = { base: 170, perAccount: 16, firstGroup: 6, perGroup: 6 };
 
 /** The tables Core's code policy and access reads join; their statistics decide the plans of a check. */
 const membershipTables = ["auth.users", "auth.groups", "auth.user_groups_v2", "auth.ipa_user_effective_groups"];
@@ -336,7 +336,12 @@ suiteFor("database", "valkey")("account source takeover", () => {
         }
         await Bun.sleep(500);
       });
-      expect(statements.filter((statement) => statement.includes("auth.sources"))).toEqual([]);
+      // Neither the check nor its transaction starts once the answer is out.
+      expect(
+        statements.filter(
+          (statement) => statement.includes("auth.sources") || statement.includes("statement_timeout") || /^BEGIN/i.test(statement),
+        ),
+      ).toEqual([]);
     } finally {
       await meter.close();
     }
@@ -694,6 +699,11 @@ suiteFor("database", "valkey")("account source takeover", () => {
     await sending;
     expect(sent).toMatchObject({ ok: false, error: { code: "ACCOUNT_SOURCE_OWNED", status: 409 } });
     expect(await requests()).toBe(0);
+    // A writer that does not ask first, such as an older Core release, cannot add one either.
+    await expect(
+      sql`INSERT INTO auth.account_requests (user_id, accepted_agb) SELECT id, true FROM auth.users WHERE uid = 'applicant'`.execute(),
+    ).rejects.toMatchObject({ constraint: "account_source_owned" });
+    expect(await requests()).toBe(0);
     await switchSourceOwner("freeipa", false);
     expect(await request()).toMatchObject({ ok: true });
   }, 60_000);
@@ -718,33 +728,34 @@ suiteFor("database", "valkey")("account source takeover", () => {
     expect(await requests()).toBe(1);
   }, 60_000);
 
-  test("Core accepts an account request only as a FreeIPA account, whoever owns the source", async () => {
+  test("an account request cannot be completed as a local account, whoever owns the source; it stays open", async () => {
     const request = await requestsOpen();
     const sent = await request();
     if (!sent.ok) throw new Error(`request refused: ${sent.error.code}`);
     const delivered = { id: "fixture", status: "queued" as const };
     const sender = { sendFreeIpaWelcome: async () => delivered, sendLocalWelcome: async () => delivered };
     const actor = { userId: administrator, uid: "root", roles: ["admin"], provider: "local" };
-    // The applicant's own guest account holds the email, so a local account for the request cannot be created.
-    const asLocal = () =>
+    const asLocal = (email: string) =>
       accountsAppService.user.create({
         actor,
         processedBy: administrator,
         notificationSender: sender,
-        data: {
-          provider: "local",
-          profile: "user",
-          email: "applicant@example.test",
-          givenname: "Ada",
-          sn: "Applicant",
-          requestId: sent.data.id,
-        },
+        data: { provider: "local", profile: "user", email, givenname: "Ada", sn: "Applicant", requestId: sent.data.id },
       });
-    const refused = { ok: false, error: { code: "CONFLICT", status: 409 } };
-    expect(await asLocal()).toMatchObject(refused);
+    // The applicant's own guest account holds the email; another email does not match the request.
+    const taken = { ok: false, error: { code: "CONFLICT", status: 409 } };
+    const unmatched = { ok: false, error: { status: 400 } };
+    expect(await asLocal("applicant@example.test")).toMatchObject(taken);
+    expect(await asLocal("free@example.test")).toMatchObject(unmatched);
     await switchSourceOwner("freeipa", true);
-    expect(await asLocal()).toMatchObject(refused);
+    expect(await asLocal("applicant@example.test")).toMatchObject(taken);
+    expect(await asLocal("free@example.test")).toMatchObject(unmatched);
     expect(await sql<{ status: string }[]>`SELECT status FROM auth.account_requests`).toEqual([{ status: "pending" }]);
+    expect(await sql<{ hit: number }[]>`SELECT 1 AS hit FROM auth.users WHERE lower(mail) = 'free@example.test'`).toEqual([]);
+    // The profile offers no new request while the application owns the source.
+    expect(await accountsAppService.accountRequest.isEnabled()).toBe(false);
+    await switchSourceOwner("freeipa", false);
+    expect(await accountsAppService.accountRequest.isEnabled()).toBe(true);
   });
 
   test("statements of an attempt grow by a fixed count per account and per group", async () => {

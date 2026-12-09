@@ -1082,7 +1082,7 @@ export const accountSource = {
         // Without a lock, from waiting for a connection through its end within a source call's budget: the size, open
         // account requests and the ticket decide before the attempt waits for anyone. A check that runs out of the budget
         // gives up its connection wait or is cancelled, so nothing of it runs on after the answer. The attempt checks
-        // everything again under its locks.
+        // the source, the ticket and the snapshot again under its locks; the destruction limits stay as read here.
         const checked = await callDeadline.run(performance.now() + SOURCE_CALL_BUDGET_MS, () =>
           begin(async (tx) => {
             await tx`SET TRANSACTION READ ONLY`;
@@ -1091,8 +1091,13 @@ export const accountSource = {
             const preview = await previewSnapshot(tx, source, request);
             if (preview.takeover.budgetMs > preview.takeover.maxBudgetMs) throw tooLarge(preview.takeover);
             if (preview.pendingRequests) throw pendingRequests(preview.pendingRequests);
-            const [ticket] = await tx`SELECT 1 FROM auth.source_switch_tickets t WHERE ${ticketValidSql(source, ticketId)}`;
-            if (!ticket)
+            // Owner and ticket in one statement: a takeover with the same ticket that committed meanwhile is done, not
+            // a ticket that became invalid.
+            const [final] = await tx<{ owned: boolean; ticket: boolean }[]>`SELECT s.app_owned AS owned,
+                EXISTS (SELECT 1 FROM auth.source_switch_tickets t WHERE ${ticketValidSql(source, ticketId)}) AS ticket
+              FROM auth.sources s WHERE s.id = ${source}`;
+            if (final?.owned) return null;
+            if (!final?.ticket)
               throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, expired, or its administrator changed.", 403);
             return { size: preview.takeover, limits: await destructionLimitsIn(tx, source) };
           }),
