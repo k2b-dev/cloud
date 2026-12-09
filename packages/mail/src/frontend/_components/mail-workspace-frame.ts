@@ -68,6 +68,7 @@ export const composeMailListSnapshot = (frame: MailWorkspaceFrame, list: Mailbox
   query: list.query,
   search: list.search,
   listItems: list.listItems,
+  listPeople: list.listPeople,
   listCursor: list.listCursor,
   nextListCursor: list.nextListCursor,
   listError: list.listError,

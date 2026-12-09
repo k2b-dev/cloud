@@ -591,6 +591,8 @@ export function mailboxData(url: URL, stored?: Partial<MailWorkspacePreference>,
     search,
     selectedConversationId,
     selectedMessageId: url.searchParams.get("message"),
+    // the shell's fixture names its people through `assignableUsers`
+    listPeople: {},
     listItems:
       scheduledMode || draftsMode || url.searchParams.get("view") === "events" || url.searchParams.get("inbox") === "empty"
         ? []
@@ -789,6 +791,7 @@ export function mailboxList(url: URL, largeMailbox = false): MailboxListView {
     query,
     search,
     listItems,
+    listPeople: {},
     listCursor,
     nextListCursor,
     listError,
@@ -817,6 +820,7 @@ export function mailboxList(url: URL, largeMailbox = false): MailboxListView {
     query,
     search,
     listItems,
+    listPeople: {},
     listCursor,
     nextListCursor,
     listError,

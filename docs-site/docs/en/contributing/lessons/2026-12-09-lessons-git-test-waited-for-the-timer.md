@@ -1,0 +1,6 @@
+### A git step in a test ended only when the test timeout fired
+
+- **What happened:** The docs-site test "independent Git additions merge cleanly …" failed a pull request's gate after 5167 ms with `fatal: not a git repository`. In 34 green CI runs it took 90–560 ms (median 134 ms).
+- **Root cause:** The `git commit` step through `Bun.$` ended only when the 5 s test timeout fired, within milliseconds of it. That suggests the event loop noticed git's exit only when the timer woke it; a slow runner does not explain it. A longer timeout would only have waited longer. Then `afterEach` removed the fixture while the timed-out test ran on, so the next `git merge` reported a missing repository instead of the timeout.
+- **Error class:** A test that awaits a subprocess through the event loop, and a cleanup hook that removes a fixture while a timed-out test still uses it.
+- **Guard:** The test runs git through `Bun.spawnSync`, which waits for git itself, and `afterEach` awaits the running test before it removes the fixture. With a 5.2 s pause before the merge, the test on `main` failed with the timeout and an unhandled git error; with the fix it fails with the timeout alone. The 5 s default stays: it is about nine times the highest green CI time.

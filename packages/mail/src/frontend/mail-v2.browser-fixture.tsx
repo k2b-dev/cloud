@@ -580,12 +580,19 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
         ? []
         : // `?q=`: the server's hits, as its search finds the words in a subject or preview (any case)
           searched(items, url.searchParams.get("q")),
+    // as the server: the page names the people its rows are assigned to (#6133)
+    listPeople: Object.fromEntries(
+      people
+        .filter((person) => items.some((item) => item.assigneeUserIds.includes(person.id)))
+        .map((person) => [person.id, { displayName: person.displayName }]),
+    ),
     nextListCursor: null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
     // as Mail's page: only a page that opens no mail brings the year of mail
     receivedPerDay: url.searchParams.has("conversation") ? null : mailV2ReceivedPerDay(url, now),
-    assignableUsers: people,
+    // as the server: the mailbox's assignable people come with an open conversation only (`loadSelectionDetail`)
+    assignableUsers: open ? people : [],
     localTags: Object.values(tags),
     selectedSubject: open ? rows[0]![1] : data.selectedSubject,
     detailMessages: open

@@ -1442,6 +1442,37 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 30_000);
 
+  test(`[${calendarDaysGroups.undoMore}] Alt+Shift+Down makes the focused entry a slot longer with the same change and Undo`, async () => {
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const before = await box(page, call);
+      const patches = () => writes.filter((write) => write.method === "PATCH" && write.path === "/api/spaces/Space1/items/Call09");
+
+      await page.locator(call).focus();
+      await withRefreshedCalendar(page, () => page.keyboard.press("Alt+Shift+ArrowDown"));
+      expect(await eventually(() => patches()[0]?.body)).toEqual({
+        startsAt: at("10-09", "10:30"),
+        endsAt: at("10-09", "11:30"),
+        allDay: false,
+      });
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll("[aria-live]")].some((region) =>
+          region.textContent?.includes("„Lieferantencall Spedition Nord“ jetzt 10:30–11:30"),
+        ),
+      );
+      await page.locator(".k2-toast", { hasText: "Dauer von Lieferantencall Spedition Nord geändert" }).waitFor();
+      expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.moveEntry)).toBe("Call09");
+
+      await withRefreshedCalendar(page, () => page.keyboard.press("Control+z"));
+      expect(patches()[1]!.body).toEqual({ startsAt: at("10-09", "10:30"), endsAt: at("10-09", "11:15"), allDay: false });
+      expect(await box(page, call)).toEqual(before);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
   test(`[${calendarDaysGroups.undoMore}] a moved deadline's Undo gives it its time back and leaves it a deadline`, async () => {
     const page = await open(desktop);
     try {
