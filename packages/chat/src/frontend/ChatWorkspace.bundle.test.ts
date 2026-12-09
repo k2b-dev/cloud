@@ -81,12 +81,33 @@ const STATIC_BUDGET = 1280 * 1024;
 // A pane with its own head carries that head's deeds at the way back's end on the phone (`Pane backActions`): measured
 // 08.12.2026 (Bun 1.4.4) on the test VM on main d1bf5eff02, the page 1,699,400 and the panel 1,695,445 bytes; with the
 // change 1,699,609 and 1,695,654 (+209 each). The budget takes that share.
+// A record's deeds stand with their words under its facts (`RecordHead deeds`, with their copies for a head in its one
+// line): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 5f8bf2a2e1, the page 1,699,544 and the panel 1,695,589
+// bytes; with the change 1,700,041 and 1,696,086 (+497 each). The budget takes that share.
 // A virtual list seen anew under another name starts at its top, also with rows it shares with the list before or while
 // out of sight, and a restore keeps the offset it set (virtual.ts): measured 09.12.2026 (Bun 1.4.4) on the test VM with
-// virtual.ts of main 37a33cde41, the page 1,699,544 and the panel 1,695,589 bytes; with the change 1,699,710 and
-// 1,695,755 (+166 each). The budget takes that share.
+// virtual.ts of main af6411ee17, the page 1,700,041 and the panel 1,696,086 bytes; with the change 1,700,207 and
+// 1,696,252 (+166 each). The budget takes that share.
 const V2_STATIC_BUDGET =
-  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737 + 808 + 3_716 + 209 + 166;
+  1640 * 1024 +
+  Math.ceil(1_813 * 1.1) +
+  5_518 +
+  1_313 +
+  857 +
+  1_563 +
+  317 +
+  167 +
+  891 +
+  207 +
+  1_142 +
+  635 +
+  350 +
+  737 +
+  808 +
+  3_716 +
+  209 +
+  497 +
+  166;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
