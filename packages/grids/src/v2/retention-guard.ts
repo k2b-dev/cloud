@@ -20,8 +20,8 @@ export const retentionBackupHoldGuard: PurgeGuard = async (target, { tx, caller 
   if (target.kind !== "base" || (target.operation !== "backup_restore" && target.operation !== "backup_cleanup")) return unavailable();
   if (target.operation === "backup_restore" && !caller) return unavailable();
   const [state] = await tx<{ base_held: boolean; table_held: boolean }[]>`SELECT
-    EXISTS (SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id IS NULL) AS base_held,
-    EXISTS (SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id IS NOT NULL) AS table_held`;
+    EXISTS (SELECT 1 FROM grids.preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id IS NULL) AS base_held,
+    EXISTS (SELECT 1 FROM grids.preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id IS NOT NULL) AS table_held`;
   if (!state) return unavailable();
   const held = () =>
     fail({ code: "PURGE_HELD", message: "A preservation hold prevents restoring this base or removing its backups.", status: 409 });
@@ -40,7 +40,7 @@ export const retentionBackupHoldGuard: PurgeGuard = async (target, { tx, caller 
         if (!tables.complete) return unavailable();
         const ids = tables.entries.map((table) => table.id);
         const [match] = await tx<{ held: boolean }[]>`SELECT EXISTS (
-          SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id=ANY(${ids}::uuid[])
+          SELECT 1 FROM grids.preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id=ANY(${ids}::uuid[])
         ) AS held`;
         if (!match) return unavailable();
         if (match.held) return held();
@@ -63,8 +63,8 @@ export const retentionBasePurgeGuard: PurgeGuard = async (target, { tx, caller }
   if (target.kind !== "base" || !("deletion" in target) || !caller || !Stamp.safeParse(target.deletion.deletedAt).success)
     return unavailable();
   const [state] = await tx<{ held: boolean; policies: boolean }[]>`SELECT
-    EXISTS (SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL) AS held,
-    EXISTS (SELECT 1 FROM grids.v2_retention_policies WHERE base_id=${target.baseId}::uuid) AS policies`;
+    EXISTS (SELECT 1 FROM grids.preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL) AS held,
+    EXISTS (SELECT 1 FROM grids.retention_policies WHERE base_id=${target.baseId}::uuid) AS policies`;
   if (!state) return unavailable();
   if (state.held) return fail({ code: "PURGE_HELD", message: "A preservation hold prevents permanently deleting this base.", status: 409 });
   if (!state.policies) return ok();
@@ -82,7 +82,7 @@ export const retentionBasePurgeGuard: PurgeGuard = async (target, { tx, caller }
           const ids = tables.entries.map((table) => table.id.toLowerCase());
           const [page] = await tx<{ disabled: boolean; longest: number | null }[]>`SELECT
             coalesce(bool_or(minimum_days IS NULL), false) AS disabled, max(minimum_days) AS longest
-            FROM grids.v2_retention_policies WHERE base_id=${target.baseId}::uuid AND table_id=ANY(${ids}::uuid[])`;
+            FROM grids.retention_policies WHERE base_id=${target.baseId}::uuid AND table_id=ANY(${ids}::uuid[])`;
           if (!page) return unavailable();
           if (page.disabled)
             return fail({
@@ -111,7 +111,7 @@ export async function retentionSchemaHoldGuard(target: SchemaContentTarget, { tx
   if (!caller) return unavailable();
   const tables = target.tables.map((table) => table.tableId);
   const [state] = await tx<{ held: boolean }[]>`SELECT EXISTS (
-    SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL
+    SELECT 1 FROM grids.preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL
       AND (table_id IS NULL OR table_id=ANY(${tables}::uuid[]))
   ) AS held`;
   if (!state) return unavailable();
@@ -130,10 +130,10 @@ export const retentionPurgeGuard: PurgeGuard = async (target, { tx, caller }) =>
   if (target.kind !== "record" || !caller || !Stamp.safeParse(target.deletion.deletedAt).success) return unavailable();
   const [state] = await tx<{ minimum_days: number | null; held: boolean }[]>`
     SELECT p.minimum_days, EXISTS (
-      SELECT 1 FROM grids.v2_preservation_holds h WHERE h.base_id=${target.baseId}::uuid
+      SELECT 1 FROM grids.preservation_holds h WHERE h.base_id=${target.baseId}::uuid
         AND h.released_at IS NULL AND (h.table_id IS NULL OR h.table_id=${target.tableId}::uuid)
     ) AS held FROM (SELECT 1) AS one
-    LEFT JOIN grids.v2_retention_policies p ON p.base_id=${target.baseId}::uuid AND p.table_id=${target.tableId}::uuid`;
+    LEFT JOIN grids.retention_policies p ON p.base_id=${target.baseId}::uuid AND p.table_id=${target.tableId}::uuid`;
   if (!state) return unavailable();
   if (state.held)
     return fail({ code: "PURGE_HELD", message: "A preservation hold prevents removing this draft from the trash.", status: 409 });

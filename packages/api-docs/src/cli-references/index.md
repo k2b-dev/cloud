@@ -54,7 +54,7 @@ Search covers operation ids, summaries, descriptions, methods, paths, tags, and 
 ## Inspect one operation
 
 ```bash
-cld api-docs show grids GET /api/grids/v2/bases/{id}/tables/{table}/records/{record}/history
+cld api-docs show grids GET /api/grids/bases/{id}/tables/{table}/records/{record}/history
 cld api-docs show grids GET /v2/bases/{id} --json
 ```
 

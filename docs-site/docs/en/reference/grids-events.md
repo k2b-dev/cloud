@@ -12,16 +12,16 @@ updated: 2026-12-08
 
 Grids publishes an app event for every committed change to a record and for
 whole-base changes. Every event names the base as both `subject` and `place`:
-`{ "type": "grids.v2_base", "id": "<base UUID>" }`. Events contain no field
+`{ "type": "grids.base", "id": "<base UUID>" }`. Events contain no field
 values; read current content through an authorized Grids request.
 
 | Full event type | Version | When it is published | `data` |
 | --- | --- | --- | --- |
-| `grids.v2_record.saved` | 1 | A record was created or changed, or came back from the trash. | `table`, `record`, `revision`, `created`, `change`, optional `action` |
-| `grids.v2_record.finalized` | 1 | A record became final. It follows the saved event of the same change. | `table`, `record`, `revision`, `change` |
-| `grids.v2_record.deleted` | 1 | A record was deleted, moved to the trash or removed from it. | `table`, `record`, `change`, optional `action` |
-| `grids.v2_base.restored` | 1 | A backup became the current state of the base. Reload the base. | `version` |
-| `grids.v2_base.trash_changed` | 1 | The whole base entered or left the trash, or its removal started or completed. | `action` (`trash`, `restore`, `purge_started`, `purge`), `deletionId` |
+| `grids.record.saved` | 1 | A record was created or changed, or came back from the trash. | `table`, `record`, `revision`, `created`, `change`, optional `action` |
+| `grids.record.finalized` | 1 | A record became final. It follows the saved event of the same change. | `table`, `record`, `revision`, `change` |
+| `grids.record.deleted` | 1 | A record was deleted, moved to the trash or removed from it. | `table`, `record`, `change`, optional `action` |
+| `grids.base.restored` | 1 | A backup became the current state of the base. Reload the base. | `version` |
+| `grids.base.trash_changed` | 1 | The whole base entered or left the trash, or its removal started or completed. | `action` (`trash`, `restore`, `purge_started`, `purge`), `deletionId` |
 
 `table` is the table's name and `record` its record ID. `change` increases per
 base, also across restores. `action` on a record event names the trash
@@ -49,7 +49,7 @@ An event reports a change; by the time a subscriber reads the record, later
 changes may have committed.
 
 Before a restore switches the base, Grids delivers every pending change of the
-state it replaces. The `grids.v2_base.restored` event follows those changes,
+state it replaces. The `grids.base.restored` event follows those changes,
 and writes to the restored base follow the event.
 
 Cloud delivers these events only to subscriptions with current read access to

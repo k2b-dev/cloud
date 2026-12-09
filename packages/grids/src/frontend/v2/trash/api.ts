@@ -3,7 +3,7 @@ import { z } from "zod";
 import type v2TrashApi from "../../../api/v2-trash";
 import { baseTrashView, recordTrashView, type TrashEntry, type TrashTable } from "./model";
 
-const client = hc<typeof v2TrashApi>("/api/grids/v2/trash");
+const client = hc<typeof v2TrashApi>("/api/grids/trash");
 export class TrashError extends Error {
   constructor(
     readonly code: string,

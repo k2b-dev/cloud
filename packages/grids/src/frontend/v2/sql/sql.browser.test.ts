@@ -42,13 +42,13 @@ type Call = { method: string; path: string; query: string; body: unknown };
  */
 const serve = async (tab: Page, slow?: Promise<void>) => {
   const calls: Call[] = [];
-  await tab.route(`${origin}/api/grids/v2/bases/**`, async (route) => {
+  await tab.route(`${origin}/api/grids/bases/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const body = request.postData() ? (request.postDataJSON() as Record<string, unknown>) : null;
     calls.push({
       method: request.method(),
-      path: url.pathname.replace(`/api/grids/v2/bases/${WERKSTATT_BASE.id}/sql`, ""),
+      path: url.pathname.replace(`/api/grids/bases/${WERKSTATT_BASE.id}/sql`, ""),
       query: url.search,
       body,
     });
