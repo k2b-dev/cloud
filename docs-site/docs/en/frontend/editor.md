@@ -222,9 +222,9 @@ application supplies every part and puts its editor in `children`. It imports
   Editable text and controls take their own clicks.
 - At rest, without `children`, a composer shows its head, the room it will
   write in, the signature and the foot, so starting moves nothing. With
-  `rest="line"` it rests as one line instead: `head`, the placeholder and
-  `headEnd`. In a band the line is 54 px high and the placeholder has the
-  band's text size. The placeholder takes the free room of the line, and a
+  `rest="line"` it rests as one line instead: `head`, the hint text
+  (`placeholder`) and `headEnd`. In a band the line is 54 px high and the hint
+  text has the band's text size. The hint text takes the free room of the line, and a
   click or Enter on it calls `onStart`. The fields, the signature, the tools and
   the actions wait. Mail's reply rests this way, with "Reply all" and
   "Forward" in `headEnd`. Once writing starts, the application drops `rest`,
