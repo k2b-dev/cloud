@@ -450,9 +450,12 @@ seconds), and Core's FreeIPA sign-ins can answer `503` once.
 1. Upgrade every instance of Core and of each application to this release
    first. An instance of an earlier release does not know that the
    application owns the accounts and can still write them after the
-   takeover. `docker compose ps --format '{{.Service}} {{.Image}}'` must
-   show the same image tag for every service, or use the same check in
-   your orchestrator.
+   takeover. In `docker compose ps --format '{{.Service}} {{.Image}}'`,
+   every Cloud image must show this release's tag: Core, the gateway and
+   each application, whose images are named `ghcr.io/k2b-dev/cloud-…`
+   unless you mirror them. PostgreSQL, NATS, Valkey, Filegate and other
+   infrastructure keep their own images. In another orchestrator, check
+   the same.
 2. Run Core's FreeIPA sync and let directory changes in progress finish.
    `cld admin accounts sources operations freeipa` must list no claims.
    Accept or deny Core's open account requests: once FreeIPA owns the
