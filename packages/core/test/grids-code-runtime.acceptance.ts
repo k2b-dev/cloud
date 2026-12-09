@@ -372,7 +372,7 @@ suiteFor(
         idleTimeout: 0,
         fetch: (request) =>
           // Fail only the page's record reads; owner-title reads must still allow the runner lease.
-          gridsUnavailable && new URL(request.url).pathname.startsWith("/api/_internal/capabilities/v1/queries/v2.record")
+          gridsUnavailable && new URL(request.url).pathname.startsWith("/api/_internal/capabilities/v1/queries/record")
             ? Response.json({ code: "fixture_unavailable", message: "Internal fixture failure" }, { status: 503 })
             : grids.provider.fetch!(request),
       });
@@ -436,7 +436,7 @@ suiteFor(
         scenario = await grids.createScenario(user.id);
         phase = "create owned Code";
         const created = await codeAuthoringServices.init(
-          { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario.baseId } } },
+          { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.base", id: scenario.baseId } } },
           context,
         );
         const codeId = created.config.codeId;
@@ -482,7 +482,7 @@ suiteFor(
         };
         phase = "no implicit target grant";
         await activate({
-          "code.ts": `import { app, owner } from "@sdk"; app.get("/invoices/:record", async c => c.json(await owner.v2.record.read({ table: "invoice", record: c.req.param("record") }))); export default app;`,
+          "code.ts": `import { app, owner } from "@sdk"; app.get("/invoices/:record", async c => c.json(await owner.record.read({ table: "invoice", record: c.req.param("record") }))); export default app;`,
         });
         await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
         phase = "direct Code grant";
@@ -585,7 +585,7 @@ suiteFor(
               entry: "code.ts",
               baseVersionId,
               files: {
-                "code.ts": `import { app, owner } from "@sdk"; app.post("/invoices/:record", async c => c.json(await owner.v2.record.finalize({ table: "invoice", record: c.req.param("record"), revision: 0, idempotencyKey: "forbidden" }))); export default app;`,
+                "code.ts": `import { app, owner } from "@sdk"; app.post("/invoices/:record", async c => c.json(await owner.record.finalize({ table: "invoice", record: c.req.param("record"), revision: 0, idempotencyKey: "forbidden" }))); export default app;`,
               },
             },
             context,
@@ -612,7 +612,7 @@ suiteFor(
           phase = `invoice template Code, examples=${examples}`;
           const template = await grids.createTemplateScenario(user.id, examples);
           try {
-            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const input = { ...template.source, owner: { type: "grids.base", id: template.baseId }, title: template.name };
             await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
             await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
             const signed = await signSessionToken({
@@ -833,7 +833,7 @@ suiteFor(
           phase = `inventory template Code, examples=${examples}`;
           const template = await grids.createInventoryTemplateScenario(user.id, visitors[0]!.id, examples);
           try {
-            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const input = { ...template.source, owner: { type: "grids.base", id: template.baseId }, title: template.name };
             const signed = await signSessionToken({
               userId: user.id,
               sid: sessionId,
@@ -1110,7 +1110,7 @@ suiteFor(
           phase = `receipt template examples=${examples}`;
           const template = await grids.createTemplateScenario(user.id, examples, "belege");
           try {
-            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const input = { ...template.source, owner: { type: "grids.base", id: template.baseId }, title: template.name };
             const signed = await signSessionToken({
               userId: user.id,
               sid: sessionId,
@@ -1385,7 +1385,7 @@ suiteFor(
           await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${other!.id}::uuid,${group!.id}::uuid)`;
           const template = await grids.createBookingTemplateScenario(user.id, other!.id, examples);
           try {
-            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const input = { ...template.source, owner: { type: "grids.base", id: template.baseId }, title: template.name };
             const signed = await signSessionToken({
               userId: user.id,
               sid: sessionId,
@@ -1648,7 +1648,7 @@ suiteFor(
           phase = `Gantt template examples=${examples}`;
           const template = await grids.createGanttTemplateScenario(user.id, examples);
           try {
-            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const input = { ...template.source, owner: { type: "grids.base", id: template.baseId }, title: template.name };
             const signed = await signSessionToken({
               userId: user.id,
               sid: sessionId,
@@ -1698,7 +1698,7 @@ suiteFor(
                 .filter((entry) => entry.route)
                 .map((entry) => ({ title: entry.title, method: entry.route?.method, audience: entry.route?.audience })),
             ).toEqual([{ title: examples ? "Projektplan" : "Project timeline", method: "GET", audience: undefined }]);
-            expect(manifest.permissions.every((permission) => permission.operation === "grids.v2.records.list")).toBe(true);
+            expect(manifest.permissions.every((permission) => permission.operation === "grids.records.list")).toBe(true);
             const invoke = async (query = "", groups = [group!.id]) =>
               requestCodeRoute({
                 codeId: installed.codeId,
@@ -1733,7 +1733,7 @@ suiteFor(
               expect(ready.body).toContain("Noch ohne Termine");
               expect(ready.body).not.toContain("Aufgabe im anderen Projekt");
               expect(ready.body.match(/class="gantt-bar"/g)).toHaveLength(3);
-              expect(ready.reads.filter((read) => read.kind === "query")).toEqual([{ kind: "query", capability: "grids.v2.records.list" }]);
+              expect(ready.reads.filter((read) => read.kind === "query")).toEqual([{ kind: "query", capability: "grids.records.list" }]);
             }
             await template.insert("abhaengigkeiten", { vorgaenger: Number(seeded.first), nachfolger: Number(seeded.second) });
             const withDependencies = await invoke("?project=" + seeded.project);
@@ -1800,7 +1800,7 @@ suiteFor(
           phase = `CRM template examples=${examples}`;
           const template = await grids.createCrmTemplateScenario(user.id, examples);
           try {
-            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const input = { ...template.source, owner: { type: "grids.base", id: template.baseId }, title: template.name };
             const signed = await signSessionToken({
               userId: user.id,
               sid: sessionId,
@@ -1850,7 +1850,7 @@ suiteFor(
                 .filter((entry) => entry.route)
                 .map((entry) => ({ title: entry.title, method: entry.route?.method, audience: entry.route?.audience })),
             ).toEqual([{ title: examples ? "Pipeline-Bericht" : "Pipeline report", method: "GET", audience: undefined }]);
-            expect(manifest.permissions.every((permission) => permission.operation === "grids.v2.records.list")).toBe(true);
+            expect(manifest.permissions.every((permission) => permission.operation === "grids.records.list")).toBe(true);
             const invoke = async (query = "", groups = [group!.id]) =>
               requestCodeRoute({
                 codeId: installed.codeId,

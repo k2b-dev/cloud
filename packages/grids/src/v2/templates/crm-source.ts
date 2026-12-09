@@ -107,7 +107,7 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
   const offset = Number(c.req.query("offset") ?? "0");
   const phase = c.req.query("phase") ?? "";
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000 || (phase !== "" && !phases.includes(phase))) return c.html(html\`<title>\${t.title}</title><main class="page narrow"><h1>\${t.title}</h1><p class="notice" role="alert">\${t.invalid}</p><a class="btn" href="/">\${t.back}</a></main>\`,400);
-  const { data: deals } = await owner.v2.records.list({ table: "deals", filters: phase ? [{ field: "phase", in: [phase] }] : [], sort: { field: "abschluss", direction: "asc" }, limit: 50, offset });
+  const { data: deals } = await owner.records.list({ table: "deals", filters: phase ? [{ field: "phase", in: [phase] }] : [], sort: { field: "abschluss", direction: "asc" }, limit: 50, offset });
   const sum = (rows: typeof deals.rows, field: string) => rows.reduce((total,row) => total + cents(row[field]),0n);
   const link = (at: number) => "/?" + new URLSearchParams({ phase, offset: String(at) });
   const results = offset > 0 || deals.rows.length < deals.matching

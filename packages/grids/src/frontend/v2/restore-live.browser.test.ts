@@ -36,21 +36,19 @@ const liveSocket = () => {
           if (subscriptions.length > 1) resumed.resolve();
         });
       }),
-    restore: () =>
-      socket.send(JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "v2.base.restored", version: 99 } })),
+    restore: () => socket.send(JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "base.restored", version: 99 } })),
     record: () => {
       socket.send(
         JSON.stringify({
           t: "event",
           id,
           cursor: String(++cursor),
-          data: { type: "v2.record.saved", table: "kunden", record: 1, revision: 1 },
+          data: { type: "record.saved", table: "kunden", record: 1, revision: 1 },
         }),
       );
       return String(cursor);
     },
-    schema: () =>
-      socket.send(JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "v2.schema.changed", version: 99 } })),
+    schema: () => socket.send(JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "schema.changed", version: 99 } })),
     disconnect: () => socket.close(),
     refuse: () => socket.close({ code: 1008, reason: "access_denied" }),
     resync: () => socket.send(JSON.stringify({ t: "resync", id, cursor: String(++cursor) })),
@@ -70,7 +68,7 @@ describe("Grids v2 restore live data", () => {
     const address = `/app/grids/${WERKSTATT_BASE.id}?live=1`;
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+      await tab.route(`${origin}/api/grids/bases/**`, (route) => {
         reads++;
         return route.fulfill({
           json: {
@@ -83,7 +81,7 @@ describe("Grids v2 restore live data", () => {
     });
     try {
       await live.ready;
-      expect(live.subscriptions[0]).toMatchObject({ channel: "v2", scope: { base: WERKSTATT_BASE.id }, after: "0" });
+      expect(live.subscriptions[0]).toMatchObject({ channel: "base", scope: { base: WERKSTATT_BASE.id }, after: "0" });
       await markDocument(tab);
       live.restore();
       const row = tab
@@ -111,7 +109,7 @@ describe("Grids v2 restore live data", () => {
     const address = `/app/grids/${WERKSTATT_BASE.id}/einstellungen?live=1`;
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) =>
+      await tab.route(`${origin}/api/grids/bases/**`, (route) =>
         route.fulfill({
           json: { ...WERKSTATT_BASE, name: ++reads === 1 ? "Schema base" : "Restored base", tables: [WERKSTATT_BASE.tables[0]] },
         }),
@@ -223,7 +221,7 @@ describe("Grids v2 restore live data", () => {
     const address = "/app/grids/werkstatt/kunden/konfiguration?field=name&live=1";
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+      await tab.route(`${origin}/api/grids/bases/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path.endsWith("/fields/preview")) return route.fulfill({ json: { issues: [], preview } });
         reads++;
@@ -259,7 +257,7 @@ describe("Grids v2 restore live data", () => {
     const address = `/app/grids/${WERKSTATT_BASE.id}?live=1`;
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+      await tab.route(`${origin}/api/grids/bases/**`, (route) => {
         reads++;
         return route.fulfill({ json: WERKSTATT_BASE });
       });
@@ -275,7 +273,7 @@ describe("Grids v2 restore live data", () => {
       await tab.getByRole("button", { name: "Wieder verfolgen" }).click();
       await live.resumed;
       // not the page's cursor: the record event was applied, so the replay starts after it
-      expect(live.subscriptions[1]).toMatchObject({ channel: "v2", scope: { base: WERKSTATT_BASE.id }, after: cursor });
+      expect(live.subscriptions[1]).toMatchObject({ channel: "base", scope: { base: WERKSTATT_BASE.id }, after: cursor });
       await notice.waitFor({ state: "detached" });
       await settled(tab);
       expect(reads).toBe(0);
@@ -315,7 +313,7 @@ describe("Grids v2 restore live data", () => {
     const address = "/app/grids/werkstatt/kunden/konfiguration?field=name&live=1";
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
-      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) =>
+      await tab.route(`${origin}/api/grids/bases/**`, (route) =>
         route.fulfill({
           json: new URL(route.request().url()).pathname.endsWith("/tables/kunden") ? restored : { ...WERKSTATT_BASE, id: "werkstatt" },
         }),

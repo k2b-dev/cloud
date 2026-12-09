@@ -64,7 +64,7 @@ export const installPurgeGuard = (guard?: PurgeGuard): void => {
   purgeGuard = guard;
 };
 
-/** Call only while holding the same v2_bases row lock that every Hold mutation acquires. */
+/** Call only while holding the same bases row lock that every Hold mutation acquires. */
 export async function checkPurge(target: TrashTarget, tx: SQL, caller?: BaseCaller): Promise<Result<void>> {
   try {
     if (target.kind === "schema") {

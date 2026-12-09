@@ -18,7 +18,7 @@ export const editBaseAccess = async (input: {
   const id = input.base.id;
   const level = (permission: string): BaseLevel => (permission === "admin" || permission === "write" ? permission : "read");
   await openAccessDialog({
-    target: { type: "grids.v2_base", id },
+    target: { type: "grids.base", id },
     resourceName: input.base.name,
     ...(input.entries ? { initialEntries: input.entries } : { loadEntries: () => basesApi.access(id, input.words) }),
     pendingEntries: input.pending,

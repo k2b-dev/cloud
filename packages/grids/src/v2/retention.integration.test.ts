@@ -327,7 +327,7 @@ describe("Grids v2 retention foundations", () => {
       const extra = await opened.data.store.duplicate("held-cleanup");
       const host = new PlatformHost(async () => 64 * 1024 * 1024);
       const copies = await host.copies(id);
-      const [directory] = await sql`SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`;
+      const [directory] = await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`;
       const held = { ...holdInput(), scope: scope.type === "base" ? scope : { ...scope, tableId: identity(id, "entry") } };
       expect((await createHold(id, held, caller)).ok).toBe(true);
       expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({
@@ -337,7 +337,7 @@ describe("Grids v2 retention foundations", () => {
       // Background cleanup has no request caller, and still checks Holds.
       await cleanBaseBackups(id);
       expect(await host.copies(id)).toEqual(copies);
-      expect((await sql`SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`)[0]).toEqual(directory);
+      expect((await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`)[0]).toEqual(directory);
       expect(await extra.query("SELECT body, note FROM entry")).toEqual([
         { body: "Preserved after the backup", note: "This field is absent from the backup" },
       ]);
@@ -431,7 +431,7 @@ describe("Grids v2 retention foundations", () => {
       try {
         await inspecting.promise;
         await sql.begin(async (tx) => {
-          expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
+          expect(await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
         });
       } finally {
         finishInspection.resolve();
@@ -532,7 +532,7 @@ describe("Grids v2 retention foundations", () => {
       while (!completed) {
         end.throwIfAborted();
         const [wait] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
-          SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%v2_bases%FOR UPDATE%'
+          SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%grids.bases%FOR UPDATE%'
         ) AS waiting`;
         if (wait?.waiting) break;
         await Bun.sleep(20);
@@ -560,7 +560,7 @@ describe("Grids v2 retention foundations", () => {
     const host = new PlatformHost(async () => 64 * 1024 * 1024);
     const copies = await host.copies(id);
     const [before] = await sql<{ generation: number; object: string | null }[]>`
-      SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`;
+      SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`;
     if (!before) throw new Error("Missing fixture base");
     const checked: { pid: number; locked: boolean }[] = [];
     installPurgeGuard(async (target, context) => {
@@ -568,7 +568,7 @@ describe("Grids v2 retention foundations", () => {
         // A waiter alone would still pass if the guard moved before FOR UPDATE or used another connection.
         // Pin the guard's own transaction, then identify the Hold writer blocked by that same backend below.
         const [lock] = await context.tx<{ pid: number; locked: boolean }[]>`SELECT pg_backend_pid() AS pid, EXISTS (
-          SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation='grids.v2_bases'::regclass
+          SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND relation='grids.bases'::regclass
             AND mode='RowShareLock' AND granted
         ) AS locked`;
         if (lock) checked.push(lock);
@@ -604,7 +604,7 @@ describe("Grids v2 retention foundations", () => {
         end.throwIfAborted();
         const [state] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
           SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock'
-            AND ${checked[0]!.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE '%v2_bases%FOR UPDATE%'
+            AND ${checked[0]!.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE '%grids.bases%FOR UPDATE%'
         ) AS waiting`;
         waiting = state?.waiting === true;
         if (!waiting) await Bun.sleep(20);
@@ -627,14 +627,14 @@ describe("Grids v2 retention foundations", () => {
     expect(restoredCopies).toEqual(expect.arrayContaining(copies));
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toEqual(restoredCopies);
-    const [after] = await sql`SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    const [after] = await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`;
     expect(after?.generation).toBe(before.generation + 1);
     expect(after?.object).not.toBe(before.object ?? id);
     expect(await restoreBackup(id, { version: 4, before: 4 }, caller)).toMatchObject({
       ok: false,
       error: { code: "PURGE_HELD", status: 409 },
     });
-    expect((await sql`SELECT generation, object FROM grids.v2_bases WHERE id=${id}::uuid`)[0]).toEqual(after);
+    expect((await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`)[0]).toEqual(after);
     expect(await host.copies(id)).toEqual(restoredCopies);
   });
 
@@ -739,7 +739,7 @@ describe("Grids v2 retention foundations", () => {
   retentionTest("an inventory that fails or is incomplete refuses with 503 and starts no purge", async () => {
     installRetentionGuards();
     const started = async (id: string) =>
-      (await sql<{ started: Date | null }[]>`SELECT purge_started_at AS started FROM grids.v2_bases WHERE id=${id}::uuid`)[0]?.started;
+      (await sql<{ started: Date | null }[]>`SELECT purge_started_at AS started FROM grids.bases WHERE id=${id}::uuid`)[0]?.started;
     try {
       const id = await fixture();
       expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
@@ -804,7 +804,7 @@ describe("Grids v2 retention foundations", () => {
     const meter = await meterSql();
     try {
       await sql.begin(async (tx) => {
-        await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+        await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
         const statements = await meter.during(async () => {
           expect(await retentionBasePurgeGuard(target, { tx, caller })).toMatchObject({
             ok: false,
@@ -827,7 +827,7 @@ describe("Grids v2 retention foundations", () => {
       const meter = await meterSql();
       try {
         await sql.begin(async (tx) => {
-          await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+          await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
           const target = {
             kind: "base" as const,
             baseId: id,
@@ -860,7 +860,7 @@ describe("Grids v2 retention foundations", () => {
     const meter = await meterSql();
     try {
       await sql.begin(async (tx) => {
-        await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+        await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
         const statements = await meter.during(async () => {
           expect(
             await retentionBackupHoldGuard(
@@ -890,14 +890,14 @@ describe("Grids v2 retention foundations", () => {
     const added = await changeFields(id, "entry", { version: 2, fields: [body, note] }, caller);
     if (!added.ok) throw new Error(added.error.message);
     let version = added.data.schemaVersion;
-    const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+    const router = new Hono().route("/api/grids/bases", v2BasesApi);
     installPurgeGuard();
     installRecordPurgeGuard(retentionPurgeGuard);
     installSchemaHoldGuard(retentionSchemaHoldGuard);
     try {
       await withPersonalApiKey(anna.id, async (headers) => {
         const removeField = () =>
-          router.request(`/api/grids/v2/bases/${id}/tables/entry/fields`, {
+          router.request(`/api/grids/bases/${id}/tables/entry/fields`, {
             method: "PUT",
             headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
             body: JSON.stringify({ version, fields: [body] }),
@@ -960,10 +960,10 @@ describe("Grids v2 retention foundations", () => {
     if (!child.ok) throw new Error(child.error.message);
     const opened = await openBase(id, caller, "admin");
     if (!opened.ok) throw new Error(opened.error.message);
-    const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+    const router = new Hono().route("/api/grids/bases", v2BasesApi);
     await withPersonalApiKey(anna.id, async (headers) => {
       const retarget = () =>
-        router.request(`/api/grids/v2/bases/${id}/tables/entry/fields`, {
+        router.request(`/api/grids/bases/${id}/tables/entry/fields`, {
           method: "PUT",
           headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
           body: JSON.stringify({ version: added.data.schemaVersion, fields: [body, { ...parent, table: "third" }] }),
@@ -999,7 +999,7 @@ describe("Grids v2 retention foundations", () => {
   const recordHoldGuard = () =>
     installPurgeGuard(async (target, { tx }) => {
       if (target.kind !== "record") return ok();
-      const [held] = await tx`SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid
+      const [held] = await tx`SELECT 1 FROM grids.preservation_holds WHERE base_id=${target.baseId}::uuid
       AND released_at IS NULL AND (table_id IS NULL OR table_id=${target.tableId}::uuid) LIMIT 1`;
       return held ? fail({ code: "PURGE_HELD", message: "Held.", status: 409 }) : ok();
     });
@@ -1027,10 +1027,10 @@ describe("Grids v2 retention foundations", () => {
     userId: string,
     run: (request: (path: string, method?: string, body?: unknown) => Promise<Response>) => Promise<void>,
   ) => {
-    const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+    const router = new Hono().route("/api/grids/bases", v2BasesApi);
     await withPersonalApiKey(userId, (headers) =>
       run(async (path, method = "GET", body) =>
-        router.request(`/api/grids/v2/bases${path}`, {
+        router.request(`/api/grids/bases${path}`, {
           method,
           headers: { ...headers, "x-forwarded-for": uniqueCallerAddress(), "content-type": "application/json" },
           body: body === undefined ? undefined : JSON.stringify(body),
@@ -1072,7 +1072,7 @@ describe("Grids v2 retention foundations", () => {
           }),
         ]);
         await sql.begin(async (tx) => {
-          expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
+          expect(await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
         });
       } finally {
         resume.resolve();
@@ -1140,7 +1140,7 @@ describe("Grids v2 retention foundations", () => {
         expect((await request(path)).status).toBe(404);
         expect((await request(path, "PUT", input)).status).toBe(404);
       });
-      expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.policy.set'`).toHaveLength(3);
+      expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.retention.policy.set'`).toHaveLength(3);
     },
   );
 
@@ -1173,7 +1173,7 @@ describe("Grids v2 retention foundations", () => {
         expect((await request(`${path}/holds`, "POST", hold)).status).toBe(200);
       }
       // Same timestamp exercises the UUID tie-break; table filtering precedes LIMIT and includes the base hold.
-      await sql`UPDATE grids.v2_preservation_holds SET created_at='2026-01-01T12:00:00.123456Z'::timestamptz
+      await sql`UPDATE grids.preservation_holds SET created_at='2026-01-01T12:00:00.123456Z'::timestamptz
         WHERE base_id=${id}::uuid`;
       const filter = `tableId=${identity(id, "entry")}&limit=1`;
       const first = await request(`${path}/holds?${filter}`);
@@ -1231,8 +1231,8 @@ describe("Grids v2 retention foundations", () => {
         ).status,
       ).toBe(404);
     });
-    expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.hold.create'`).toHaveLength(3);
-    expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.hold.release'`).toHaveLength(1);
+    expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.retention.hold.create'`).toHaveLength(3);
+    expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.retention.hold.release'`).toHaveLength(1);
   });
 
   retentionTest("a granted non-owner manager can change holds and destroy, while a deleted base exposes no retention routes", async () => {
@@ -1352,7 +1352,7 @@ describe("Grids v2 retention foundations", () => {
         expect((await request(`${path}?after=invalid`)).status).toBe(400);
         const other = await fixture();
         expect((await request(`/${other}/retention/records?after=${a.next}`)).status).toBe(400);
-        await sql`UPDATE grids.v2_bases SET generation=generation+1 WHERE id=${id}::uuid`;
+        await sql`UPDATE grids.bases SET generation=generation+1 WHERE id=${id}::uuid`;
         expect((await request(`${path}?after=${a.next}`)).status).toBe(409);
       });
       const meter = await meterSql();
@@ -1430,7 +1430,7 @@ describe("Grids v2 retention foundations", () => {
           ok: true,
           data: { entries: [{ result: { ok: false, error: { status: 503 } } }] },
         });
-        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(0);
+        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`).toHaveLength(0);
         const recent = await deletedDraft(id);
         const saved = await getTrashedRecord(id, "entry", recent, caller);
         if (!saved.ok) throw new Error(saved.error.message);
@@ -1453,9 +1453,9 @@ describe("Grids v2 retention foundations", () => {
             entries: [{ result: { ok: true } }, { result: { ok: false, error: { code: "RETENTION_PENDING", status: 409 } } }],
           });
         }
-        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(1);
+        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`).toHaveLength(1);
         const [purged] = await sql<{ actor_uid: string; metadata: Record<string, unknown> }[]>`SELECT actor_uid,metadata
-          FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`;
+          FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`;
         expect(purged!.actor_uid).toBe(`service_account:${purged!.metadata.serviceAccountId}`);
         expect(purged!.metadata).toMatchObject({
           tableId: identity(id, "entry"),
@@ -1488,7 +1488,7 @@ describe("Grids v2 retention foundations", () => {
         const original = audit.record;
         let attempted = 0;
         const writing = spyOn(audit, "record").mockImplementation(async (...args) => {
-          if (args[0].action === "grids.v2_record.purge" && ++attempted === 2) throw new Error("audit unavailable");
+          if (args[0].action === "grids.record.purge" && ++attempted === 2) throw new Error("audit unavailable");
           return original(...args);
         });
         const warning = spyOn(console, "warn").mockImplementation(() => {});
@@ -1508,8 +1508,8 @@ describe("Grids v2 retention foundations", () => {
             "Reviewed destruction failed; no later item was started",
             expect.objectContaining({ baseId: id, recordId: selected.items[1]!.recordId, name: "Error", message: "audit unavailable" }),
           ]);
-          expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(1);
-          expect(await sql`SELECT row_id FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(1);
+          expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`).toHaveLength(1);
+          expect(await sql`SELECT row_id FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(1);
         } finally {
           writing.mockRestore();
           warning.mockRestore();
@@ -1519,7 +1519,7 @@ describe("Grids v2 retention foundations", () => {
         expect(await retry.json()).toMatchObject({
           entries: [{ result: { ok: true } }, { result: { ok: true } }, { result: { ok: true } }],
         });
-        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(3);
+        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`).toHaveLength(3);
       });
     } finally {
       setSystemTime();
@@ -1529,7 +1529,7 @@ describe("Grids v2 retention foundations", () => {
     let blocked = false;
     for (let turn = 0; turn < 100 && !blocked; turn++) {
       const [state] = await sql`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-        AND wait_event_type='Lock' AND query LIKE '%v2_bases%FOR UPDATE%') AS blocked`;
+        AND wait_event_type='Lock' AND query LIKE '%grids.bases%FOR UPDATE%') AS blocked`;
       blocked = state!.blocked;
       if (!blocked) await Bun.sleep(20);
     }
@@ -1542,9 +1542,9 @@ describe("Grids v2 retention foundations", () => {
     try {
       const id = await fixture();
       const record = await deletedDraft(id);
-      const router = new Hono().route("/api/grids/v2/trash", v2TrashApi);
+      const router = new Hono().route("/api/grids/trash", v2TrashApi);
       await withPersonalApiKey(anna.id, async (headers) => {
-        const path = `/api/grids/v2/trash/bases/${id}/tables/entry/records/${record}`;
+        const path = `/api/grids/trash/bases/${id}/tables/entry/records/${record}`;
         const request = (method: "GET" | "DELETE") =>
           router.request(`${path}${method === "DELETE" ? "?revision=1" : ""}`, {
             method,
@@ -1599,7 +1599,7 @@ describe("Grids v2 retention foundations", () => {
         ok: false,
         error: { code: "RETENTION_PENDING" },
       });
-      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
       setSystemTime(new Date("2026-01-31T12:00:00Z"));
       expect((await purgeRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
       expect(await getTrashedRecord(id, "entry", record, caller)).toMatchObject({ ok: false, error: { status: 404 } });
@@ -1635,7 +1635,7 @@ describe("Grids v2 retention foundations", () => {
         const meter = await meterSql();
         try {
           await sql.begin(async (tx) => {
-            await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+            await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
             const target = {
               kind: "record" as const,
               baseId: id,
@@ -1682,12 +1682,12 @@ describe("Grids v2 retention foundations", () => {
       const original = audit.record;
       const writing = spyOn(audit, "record").mockImplementation(async (...args) => {
         await original(...args);
-        if (args[0].action !== "grids.v2_record.purge" || args[0].outcome !== "allowed") return;
+        if (args[0].action !== "grids.record.purge" || args[0].outcome !== "allowed") return;
         // Normal Hold admission rejects pending intents. Seed one behind phase one's lock to test the defensive recheck.
         holding = sql.begin(async (tx) => {
-          await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
-          expect(await tx`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid AND completed_at IS NULL`).toHaveLength(1);
-          await tx`INSERT INTO grids.v2_preservation_holds(id,base_id,reason,created_by)
+          await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
+          expect(await tx`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid AND completed_at IS NULL`).toHaveLength(1);
+          await tx`INSERT INTO grids.preservation_holds(id,base_id,reason,created_by)
             VALUES(${hold.id}::uuid,${id}::uuid,${hold.reason},${`account:${anna.id}`})`;
         });
         await waitForBaseLock();
@@ -1696,10 +1696,10 @@ describe("Grids v2 retention foundations", () => {
         const result = await purgeRecord(id, "entry", record, { revision: 1 }, caller);
         await holding;
         expect(result).toMatchObject({ ok: false, error: { code: "PURGE_HELD", status: 409 } });
-        expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
         expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
         const events = await sql`SELECT outcome,reason,error_code,error_message,actor_user_id,actor_uid,metadata
-          FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`;
+          FROM audit.events WHERE target_id=${id} AND action='grids.record.purge' ORDER BY id`;
         expect(events).toHaveLength(2);
         expect(events[0]).toMatchObject({ outcome: "allowed" });
         if (result.ok) throw new Error("Expected the preservation hold to refuse removal");
@@ -1716,7 +1716,7 @@ describe("Grids v2 retention foundations", () => {
           ok: false,
           error: { code: "PURGE_HELD" },
         });
-        expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(2);
+        expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`).toHaveLength(2);
         expect((await restoreRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
       } finally {
         writing.mockRestore();
@@ -1749,15 +1749,15 @@ describe("Grids v2 retention foundations", () => {
         expect((await setPolicy(id, "entry", { revision: 1, minimumDays: 10 }, caller)).ok).toBe(true);
         const originalAudit = audit.record;
         const denialAudit = spyOn(audit, "record").mockImplementation(async (...args) => {
-          if (args[0].action === "grids.v2_record.purge" && args[0].outcome === "denied")
+          if (args[0].action === "grids.record.purge" && args[0].outcome === "denied")
             throw new GridsDbError("Audit offline", "unavailable");
           return originalAudit(...args);
         });
         try {
           expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({ ok: false, error: { status: 503 } });
-          expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(1);
+          expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(1);
           expect(
-            await sql<{ outcome: string }[]>`SELECT outcome FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`,
+            await sql<{ outcome: string }[]>`SELECT outcome FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`,
           ).toEqual([{ outcome: "allowed" }]);
         } finally {
           denialAudit.mockRestore();
@@ -1766,10 +1766,10 @@ describe("Grids v2 retention foundations", () => {
           ok: false,
           error: { code: "RETENTION_PENDING" },
         });
-        expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
         expect(
           await sql<{ outcome: string; error_code: string | null }[]>`SELECT outcome,error_code
-            FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`,
+            FROM audit.events WHERE target_id=${id} AND action='grids.record.purge' ORDER BY id`,
         ).toEqual([
           { outcome: "allowed", error_code: null },
           { outcome: "denied", error_code: "RETENTION_PENDING" },
@@ -1794,10 +1794,10 @@ describe("Grids v2 retention foundations", () => {
           error: { code: "RETENTION_POLICY_REQUIRED" },
         });
         expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
-        expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
         expect(
           await sql<{ outcome: string; error_code: string | null }[]>`SELECT outcome,error_code
-            FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`,
+            FROM audit.events WHERE target_id=${id} AND action='grids.record.purge' ORDER BY id`,
         ).toEqual([
           { outcome: "allowed", error_code: null },
           { outcome: "denied", error_code: "RETENTION_PENDING" },
@@ -1807,7 +1807,7 @@ describe("Grids v2 retention foundations", () => {
         expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
         expect((await restoreRecord(id, "entry", record, { revision: 3 }, caller)).ok).toBe(true);
         await sql.begin(async (tx) => {
-          await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+          await tx`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
           const target = { kind: "base" as const, baseId: id, contents: async () => ({ entries: [], next: null }) };
           const deletion = { deletionId: testUuid(), deletedAt: "2026-01-01T12:00:00.000Z", deletedBy: `account:${anna.id}` };
           expect(await retentionPurgeGuard({ ...target, deletion }, { tx, caller })).toMatchObject({
@@ -1835,7 +1835,7 @@ describe("Grids v2 retention foundations", () => {
     const release = Promise.withResolvers<void>();
     const original = audit.record;
     const writing = spyOn(audit, "record").mockImplementation(async (...args) => {
-      if (args[0].action === "grids.v2_retention.hold.create") {
+      if (args[0].action === "grids.retention.hold.create") {
         entered.resolve();
         await release.promise;
       }
@@ -1850,7 +1850,7 @@ describe("Grids v2 retention foundations", () => {
       release.resolve();
       expect((await holding).ok).toBe(true);
       expect(await purging).toMatchObject({ ok: false, error: { code: "PURGE_HELD" } });
-      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
       expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
     } finally {
       release.resolve();
@@ -1885,8 +1885,8 @@ describe("Grids v2 retention foundations", () => {
       expect(
         await createHold(id, { ...holdInput(), scope: { type: "table", table: "entry", tableId: identity(id, "entry") } }, caller),
       ).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
-      expect(await sql`SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid`).toHaveLength(0);
-      expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.hold.create'`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM grids.preservation_holds WHERE base_id=${id}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.retention.hold.create'`).toHaveLength(0);
       expect(
         (await createHold(id, { ...holdInput(), scope: { type: "table", table: "other", tableId: identity(id, "other") } }, caller)).ok,
       ).toBe(true);
@@ -1903,7 +1903,7 @@ describe("Grids v2 retention foundations", () => {
       expect(history.ok && history.data.entries.some((event) => event.before?.body === "Preserved audit contents")).toBe(true);
       expect((await createHold(id, input, caller)).ok).toBe(true);
       expect((await createHold(id, input, caller)).ok).toBe(true);
-      expect(await sql`SELECT 1 FROM grids.v2_preservation_holds WHERE id=${input.id}::uuid`).toHaveLength(1);
+      expect(await sql`SELECT 1 FROM grids.preservation_holds WHERE id=${input.id}::uuid`).toHaveLength(1);
     } finally {
       installPurgeGuard();
     }
@@ -2032,12 +2032,12 @@ describe("Grids v2 retention foundations", () => {
       );
       const held = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId } };
       expect((await createHold(id, held, caller)).ok).toBe(true);
-      const [before] = await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`;
+      const [before] = await sql`SELECT generation,object FROM grids.bases WHERE id=${id}::uuid`;
       expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
         ok: false,
         error: { status: 409, code: "PURGE_HELD" },
       });
-      expect((await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`)[0]).toEqual(before);
+      expect((await sql`SELECT generation,object FROM grids.bases WHERE id=${id}::uuid`)[0]).toEqual(before);
       expect(await activeTableIdentity(opened.data.store, "entry")).toBe(tableId);
       expect(await listHolds(id, { tableId }, caller)).toMatchObject({ ok: true, data: { entries: [{ id: held.id }] } });
       expect((await releaseHold(id, held.id, { reason: "Release before legacy restore" }, caller)).ok).toBe(true);
@@ -2049,15 +2049,15 @@ describe("Grids v2 retention foundations", () => {
     const id = await fixture();
     const tableId = identity(id, "entry");
     expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
-    const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+    const router = new Hono().route("/api/grids/bases", v2BasesApi);
     const host = new PlatformHost(async () => GRIDS_RSQL_BUDGETS.resultBytes * 64);
     const copies = await host.copies(id);
-    const [before] = await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    const [before] = await sql`SELECT generation,object FROM grids.bases WHERE id=${id}::uuid`;
     installRecordPurgeGuard(retentionPurgeGuard);
     try {
       await withPersonalApiKey(anna.id, async (headers) => {
         const restore = () =>
-          router.request(`/api/grids/v2/bases/${id}/restore`, {
+          router.request(`/api/grids/bases/${id}/restore`, {
             method: "POST",
             headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
             body: JSON.stringify({ version: 3, before: 3 }),
@@ -2070,7 +2070,7 @@ describe("Grids v2 retention foundations", () => {
           const refused = await restore();
           expect(refused.status).toBe(409);
           expect(await refused.json()).toMatchObject({ code: "PURGE_HELD" });
-          expect((await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`)[0]).toEqual(before);
+          expect((await sql`SELECT generation,object FROM grids.bases WHERE id=${id}::uuid`)[0]).toEqual(before);
           expect(await host.copies(id)).toEqual(copies);
           expect((await releaseHold(id, held.data.id, { reason: "Release before restoring" }, caller)).ok).toBe(true);
         }
@@ -2189,14 +2189,12 @@ describe("Grids v2 retention foundations", () => {
     expect(all.ok && all.data.entries).toHaveLength(1);
     const [events] = await sql<
       { n: number }[]
-    >`SELECT count(*)::int AS n FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.v2_retention.hold.%'`;
+    >`SELECT count(*)::int AS n FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.retention.hold.%'`;
     expect(events?.n).toBe(2);
     // No broker is bound in this suite: the domain commits with durable, content-free invalidations pending.
     const pending = await sql<{ payload: unknown }[]>`SELECT payload FROM events.outbox WHERE app_id='grids' AND kind='live'
-      AND ordering_key=${`v2base:${id}`} AND payload->'d'->>'type'='v2.retention.changed'`;
-    expect(pending).toEqual(
-      Array.from({ length: 2 }, () => ({ payload: { v: 1, k: `v2base:${id}`, d: { type: "v2.retention.changed" } } })),
-    );
+      AND ordering_key=${`base:${id}`} AND payload->'d'->>'type'='retention.changed'`;
+    expect(pending).toEqual(Array.from({ length: 2 }, () => ({ payload: { v: 1, k: `base:${id}`, d: { type: "retention.changed" } } })));
     const withExpiry = { ...holdInput(), expiresAt: "2027-01-01T00:00:00Z" };
     expect(await createHold(id, withExpiry, caller)).toMatchObject({ ok: false, error: { status: 400 } });
     expect(await createHold(id, { ...holdInput(), reason: "  " }, caller)).toMatchObject({ ok: false, error: { status: 400 } });
@@ -2211,7 +2209,7 @@ describe("Grids v2 retention foundations", () => {
     const ordered = [...identities.get(id)!.entries()].sort((a, b) => a[1].localeCompare(b[1]));
     expect(first.data.entries.map((p) => p.tableId)).toEqual(ordered.slice(0, 2).map(([, tableId]) => tableId));
     // Removing the cursor's row does not make the next page depend on its continued existence.
-    await sql`DELETE FROM grids.v2_retention_policies WHERE base_id=${id}::uuid AND table_id=${first.data.entries[1]!.tableId}::uuid`;
+    await sql`DELETE FROM grids.retention_policies WHERE base_id=${id}::uuid AND table_id=${first.data.entries[1]!.tableId}::uuid`;
     expect(await listRetentionPolicies(id, { after: first.data.next, limit: 2 }, caller)).toMatchObject({
       ok: true,
       data: { entries: [{ tableId: ordered[2]![1] }], next: null },
@@ -2252,7 +2250,7 @@ describe("Grids v2 retention foundations", () => {
     for (const [index, holdId] of ids.entries()) {
       expect((await createHold(id, { ...holdInput(), id: holdId }, caller)).ok).toBe(true);
       const stamp = index === 0 ? "2026-01-01T00:00:00.000001Z" : "2026-01-01T00:00:00.000002Z";
-      await sql`UPDATE grids.v2_preservation_holds SET created_at=${stamp}::timestamptz WHERE id=${holdId}::uuid`;
+      await sql`UPDATE grids.preservation_holds SET created_at=${stamp}::timestamptz WHERE id=${holdId}::uuid`;
     }
     const first = await listHolds(id, { limit: 1 }, caller);
     if (!first.ok || !first.data.next) throw new Error("Missing chronological hold cursor");
@@ -2266,11 +2264,11 @@ describe("Grids v2 retention foundations", () => {
     const all = await listHolds(id, { status: "all" }, caller);
     expect(all.ok && all.data.entries.map((hold) => hold.id)).toEqual([ids[0]!, ids[2]!, ids[1]!]);
     const indexes = await sql<{ indexname: string; indexdef: string }[]>`SELECT indexname,indexdef FROM pg_indexes
-      WHERE schemaname='grids' AND tablename='v2_preservation_holds' AND indexname<>'v2_preservation_holds_pkey' ORDER BY indexname`;
-    expect(indexes.map((index) => index.indexname)).toEqual(["v2_holds_active_created", "v2_holds_active_scope", "v2_holds_created"]);
+      WHERE schemaname='grids' AND tablename='preservation_holds' AND indexname<>'preservation_holds_pkey' ORDER BY indexname`;
+    expect(indexes.map((index) => index.indexname)).toEqual(["holds_active_created", "holds_active_scope", "holds_created"]);
     expect(
       indexes
-        .filter((index) => index.indexname !== "v2_holds_active_scope")
+        .filter((index) => index.indexname !== "holds_active_scope")
         .every((index) => index.indexdef.includes("(base_id, created_at, id)")),
     ).toBe(true);
     expect(indexes[1]?.indexdef).toContain("(base_id, table_id)");
@@ -2300,14 +2298,14 @@ describe("Grids v2 retention foundations", () => {
       held = true;
       const [backend] = await holder<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       if (!backend) throw new Error("Missing lock holder");
-      await holder`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      await holder`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
       waiting = setRetentionPolicy(id, "entry", { tableId, revision: 0, minimumDays: 30 }, caller);
       const deadline = AbortSignal.timeout(20_000);
       while (true) {
         deadline.throwIfAborted();
         await holder`SELECT pg_stat_clear_snapshot()`;
         const [state] = await holder<{ blocked: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-          WHERE ${backend.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT id FROM grids.v2_bases%') AS blocked`;
+          WHERE ${backend.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT id FROM grids.bases%') AS blocked`;
         if (state?.blocked) break;
         await Bun.sleep(10);
       }
@@ -2347,19 +2345,19 @@ describe("Grids v2 retention foundations", () => {
       held = true;
       const [backend] = await holder<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       if (!backend) throw new Error("Missing lock holder");
-      await holder`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      await holder`SELECT id FROM grids.bases WHERE id=${id}::uuid FOR UPDATE`;
       waiting = setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, callerOf(ben));
       const deadline = AbortSignal.timeout(20_000);
       while (true) {
         deadline.throwIfAborted();
         const [state] = await sql<{ blocked: boolean }[]>`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
-          WHERE ${backend.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT id FROM grids.v2_bases%') AS blocked`;
+          WHERE ${backend.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT id FROM grids.bases%') AS blocked`;
         if (state?.blocked) break;
         await Bun.sleep(10);
       }
       // Simulate the access change that already owns this base lock, then let the queued writer recheck it.
       await holder`UPDATE auth.access SET permission='read' WHERE user_id=${ben.id}::uuid
-        AND id IN (SELECT access_id FROM grids.v2_base_access WHERE base_id=${id}::uuid)`;
+        AND id IN (SELECT access_id FROM grids.base_access WHERE base_id=${id}::uuid)`;
       await holder`COMMIT`;
       held = false;
       expect(await waiting).toMatchObject({ ok: false, error: { status: 403 } });
@@ -2384,7 +2382,7 @@ describe("Grids v2 retention foundations", () => {
     expect(await listHolds(id, { status: "all" }, caller)).toMatchObject({ ok: true, data: { entries: [] } });
     const [events] = await sql<
       { n: number }[]
-    >`SELECT count(*)::int AS n FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.v2_retention.%'`;
+    >`SELECT count(*)::int AS n FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.retention.%'`;
     expect(events?.n).toBe(0);
   });
 
@@ -2414,7 +2412,7 @@ describe("Grids v2 retention foundations", () => {
     expect(held).toMatchObject({ ok: true, data: { createdBy: `service_account:${accountId}` } });
     const [event] = await sql<
       { actor_uid: string; actor_user_id: string; metadata: Record<string, unknown> }[]
-    >`SELECT actor_uid,actor_user_id,metadata FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.hold.create'`;
+    >`SELECT actor_uid,actor_user_id,metadata FROM audit.events WHERE target_id=${id} AND action='grids.retention.hold.create'`;
     expect(event).toMatchObject({
       actor_uid: `service_account:${accountId}`,
       actor_user_id: ben.id,
@@ -2458,10 +2456,10 @@ describe("Grids v2 retention foundations", () => {
       ...account,
       kind: "resource_bound",
       appId: "grids",
-      resourceType: "v2_base",
+      resourceType: "base",
       resourceId: testUuid(),
     });
-    await sql`UPDATE auth.service_accounts SET kind='resource_bound',app_id='grids',resource_type='v2_base',resource_id=${boundAccount.resourceId}
+    await sql`UPDATE auth.service_accounts SET kind='resource_bound',app_id='grids',resource_type='base',resource_id=${boundAccount.resourceId}
       WHERE id=${accountId}::uuid`;
     const bound: BaseCaller = {
       ...scoped,
@@ -2480,10 +2478,10 @@ describe("Grids v2 retention foundations", () => {
     await defineRetentionSchema(sql);
     await expect(
       sql.begin(async (tx) => {
-        await tx`DELETE FROM grids.v2_bases WHERE id=${id}::uuid`;
+        await tx`DELETE FROM grids.bases WHERE id=${id}::uuid`;
         const [row] = await tx<
           { reason: string; release_reason: string; created_by: string }[]
-        >`SELECT reason,release_reason,created_by FROM grids.v2_preservation_holds WHERE id=${input.id}::uuid`;
+        >`SELECT reason,release_reason,created_by FROM grids.preservation_holds WHERE id=${input.id}::uuid`;
         expect(row).toMatchObject({ reason: input.reason, release_reason: "Keep the release history", created_by: `account:${anna.id}` });
         throw new Error("rollback-fixture");
       }),

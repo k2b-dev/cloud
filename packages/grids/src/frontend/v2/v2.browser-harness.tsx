@@ -31,7 +31,7 @@ import FieldsScreen from "./config/FieldsScreen";
 import { apiFieldsStore } from "./config/fields-store";
 import RulesScreen, { type RulesScreenProps } from "./config/RulesScreen";
 import { v2Messages } from "./messages";
-import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
+import { BASE_SETTINGS_TABS, GRIDS_BASE } from "./paths";
 import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
 import SqlConsole from "./sql/SqlConsole";
 import TableScreen, { type TableScreenProps } from "./table/TableScreen";
@@ -51,7 +51,7 @@ const automationBases = params.has("duplicate-base")
   : SWITCHER;
 // what the server page reads from its query, as it reads it
 const query = Object.fromEntries(params);
-const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
+const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_BASE.length + 1).split("/");
 const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 // `?viele`: the base with more tables and longer changes than a screen holds
 const stored = found && params.has("viele") ? crowded(found) : found;
@@ -75,7 +75,7 @@ const view =
     : undefined;
 // the import the address names, read as the server page reads it (the test answers the transfers API)
 const transfer: Transfer | undefined = query.import
-  ? await fetch(`/api/grids/v2/transfers/${query.import}`).then((response) => (response.ok ? response.json() : undefined))
+  ? await fetch(`/api/grids/transfers/${query.import}`).then((response) => (response.ok ? response.json() : undefined))
   : undefined;
 const importing = transfer && { transfer, name: query.name, file: query.file };
 
