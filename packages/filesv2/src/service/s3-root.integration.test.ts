@@ -227,6 +227,52 @@ suite("Files S3 root against Postgres and S3", () => {
     expect(await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE object_key IN (${kept}, ${gone!.object_key})`).toHaveLength(0);
   });
 
+  test("a folder removed while a file below it is published takes that file along: no entry outlives its parent", async () => {
+    await root.mkdir("projects");
+    await root.mkdir("projects/2026");
+    const until = async (probe: () => Promise<boolean>) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        if (await probe()) return;
+        await Bun.sleep(25);
+      }
+      throw new Error("The expected lock wait did not happen.");
+    };
+    let publish: Promise<unknown> | undefined;
+    let remove: Promise<unknown> | undefined;
+    // A second connection holds the revision table: the publish stops after it locked its folders and wrote its entry.
+    await sql.begin(async (tx) => {
+      const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx`LOCK TABLE filesv2.s3_revisions IN EXCLUSIVE MODE`;
+      publish = root.publish("projects/2026/report.pdf", {
+        revisionId: crypto.randomUUID(),
+        objectKey: `objects/${crypto.randomUUID()}`,
+        size: 1,
+        sha256: "sha256:00",
+      });
+      let writer = 0;
+      await until(async () => {
+        const [row] = await sql<{ pid: number }[]>`
+          SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`;
+        writer = row?.pid ?? 0;
+        return writer !== 0;
+      });
+      remove = root.remove("projects", true);
+      // The removal waits too, for the writer's folder locks or for the table.
+      await until(async () => {
+        const [row] = await sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE pid <> ${writer}::int AND pg_blocking_pids(pid) && ARRAY[${writer}::int, ${holder!.pid}::int]`;
+        return row!.n > 0;
+      });
+    });
+    await Promise.all([publish, remove]);
+    const orphans = await sql<{ path: string }[]>`
+      SELECT e.path FROM filesv2.s3_entries e WHERE e.root = ${root.name} AND e.parent <> ''
+        AND NOT EXISTS (SELECT 1 FROM filesv2.s3_entries p WHERE p.root = e.root AND p.path = e.parent)`;
+    expect(orphans).toEqual([]);
+    expect((await root.list("")).items).toEqual([]);
+  });
+
   test("a failed delete stays queued with its error and a later retry", async () => {
     await sql`INSERT INTO filesv2.s3_object_deletions (object_key, due_at) VALUES ('objects/unreachable', now() - interval '1 second')`;
     const result = await sweepObjectDeletions(
