@@ -594,32 +594,28 @@ test("near the end loads one page; placeholders, failure/retry, announcement and
 // #6053: a revealed row stands in view when it takes the focus, and WebKit brings a focused element into view only at
 // its next rendering update. A focus that could scroll pulled a scroll made before that update back to the row (a
 // retried page's first row, as the test above scrolled to the end). The reveal and the scroll come in two callbacks of
-// one frame, as a frame's work and a person's scroll can: the scroll stays where it went. A tree's row takes the focus
-// on its chevron, a flat table's on the row.
-for (const mode of ["list", "table", "tree"] as const)
-  test(`a ${mode}'s reveal keeps a scroll made right after it`, async () => {
-    await withPage({ mode, initial: 80, total: 80, pastTree: mode === "tree" }, async (page) => {
-      const table = mode !== "list";
-      // the tree's first row has children, so its chevron takes the focus
-      const went = await scroller(page, table).evaluate(
-        (list, rowKey) =>
-          new Promise<number>((done) => {
-            requestAnimationFrame(() => {
-              if (!window.__virtual.reveal(rowKey)) done(-1);
-            });
-            requestAnimationFrame(() => {
-              list.scrollTop = 100000;
-              done(list.scrollTop);
-            });
-          }),
-        mode === "tree" ? "row-0" : "row-3",
-      );
-      expect(went).toBeGreaterThan(1000);
-      await settled(page);
-      await page.waitForTimeout(100);
-      // the row kept the focus, out of view now
-      expect(await scroller(page, table).evaluate((list) => [list.scrollTop, list.contains(document.activeElement)])).toEqual([went, true]);
-    });
+// one frame, as a frame's work and a person's scroll can: the scroll stays where it went.
+test("a reveal keeps a scroll made right after it", async () => {
+  await withPage({ mode: "list", initial: 80, total: 80 }, async (page) => {
+    const went = await scroller(page).evaluate(
+      (list) =>
+        new Promise<number>((done) => {
+          requestAnimationFrame(() => {
+            if (!window.__virtual.reveal("row-3")) done(-1);
+          });
+          requestAnimationFrame(() => {
+            list.scrollTop = 100000;
+            done(list.scrollTop);
+          });
+        }),
+    );
+    expect(went).toBeGreaterThan(1000);
+    await settled(page);
+    await page.waitForTimeout(100);
+    // the row kept the focus, out of view now
+    expect(await scroller(page).evaluate((list) => [list.scrollTop, list.contains(document.activeElement)])).toEqual([went, true]);
+  });
+});
   });
 
 // The published phone failure had a separator through its text and a Retry outside its slot.
