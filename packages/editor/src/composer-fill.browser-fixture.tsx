@@ -1,10 +1,11 @@
-import { Button, Text } from "@k2b/ui/v2";
+import { Button, SplitButton, Text } from "@k2b/ui/v2";
 import { For } from "solid-js";
 import { render } from "solid-js/web";
 import { Composer } from "./Composer";
 
 // A new message's window as Mail fills it (cloud-dev/m-mail-v2, "Neue Nachricht"): the rows Von, An and Betreff above
-// a text longer than the window, tools and Send in the foot. The window is a fixed box of 640 × 560 px.
+// a text longer than the window, tools and Send in the foot, "Später senden" in Send's menu. The window is a fixed box
+// of 640 × 560 px.
 
 declare global {
   interface Window {
@@ -49,9 +50,12 @@ render(
         ]}
         tools={<Button variant="ghost" icon="paperclip" label="Anhängen" />}
         actions={
-          <Button variant="primary" icon="send">
-            Senden
-          </Button>
+          <SplitButton
+            variant="primary"
+            label="Weitere Sendeoptionen"
+            action={{ label: "Senden", icon: "send" }}
+            items={[{ title: "Später senden", items: [{ label: "Morgen früh" }] }]}
+          />
         }
       >
         <div id="text" contentEditable>

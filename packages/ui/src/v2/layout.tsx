@@ -26,6 +26,7 @@ import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
+import { BarFold } from "./bar-fold-context";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { ActionButton, ButtonPart, CopyButton } from "./button";
 import {
@@ -44,7 +45,7 @@ import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { MediaMark } from "./media-mark";
-import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
@@ -1451,15 +1452,29 @@ export const Bar = (props: BarProps) => {
   createRenderEffect(() =>
     headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : headBlock.quiet() ? "line" : ""),
   );
+  // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
+  let ends: HTMLDivElement | undefined;
+  let ownFold: HTMLSpanElement | undefined;
+  const own = () => (
+    <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+      <BarFold.Provider value={undefined}>
+        <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
+      </BarFold.Provider>
+    </span>
+  );
+  // a closing × of the end sets the "…" right before itself (`Button closes`): "…", then ×
+  const [closes, setCloses] = createSignal(0);
+  const beforeClose = () => {
+    setCloses((count) => count + 1);
+    onCleanup(() => setCloses((count) => count - 1));
+    return own();
+  };
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
-  const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
+  const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded, beforeClose }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
   // a head without an end is measured as one with an empty end: the least of the toolbar in its row (quiet or a
   // selection) and the quiet toolbar's steps, its last ones into a "…" of its own (bar-fold.ts)
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
-  // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
-  let ends: HTMLDivElement | undefined;
-  let ownFold: HTMLSpanElement | undefined;
   // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
   onMount(() => {
     if (!bar) return;
@@ -1517,11 +1532,7 @@ export const Bar = (props: BarProps) => {
       <Show when={folds()}>
         <div ref={ends} class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
           {end()}
-          <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
-            <BarFold.Provider value={undefined}>
-              <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
-            </BarFold.Provider>
-          </span>
+          <Show when={closes() === 0}>{own()}</Show>
         </div>
       </Show>
     </div>

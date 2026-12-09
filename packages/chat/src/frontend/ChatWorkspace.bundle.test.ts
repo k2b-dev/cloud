@@ -84,6 +84,10 @@ const STATIC_BUDGET = 1280 * 1024;
 // A record's deeds stand with their words under its facts (`RecordHead deeds`, with their copies for a head in its one
 // line): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 5f8bf2a2e1, the page 1,699,544 and the panel 1,695,589
 // bytes; with the change 1,700,041 and 1,696,086 (+497 each). The budget takes that share.
+// A head's own "…" stands right before its closing × (a `Button closes` without words sets it before itself):
+// measured 09.12.2026 (Bun 1.4.4) on the test VM on main af6411ee17, the page 1,700,041 and the panel 1,696,086 bytes;
+// with the change, its fold context in a module of its own, 1,700,418 and 1,696,463 (+377 each). The budget takes that
+// share.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -102,7 +106,8 @@ const V2_STATIC_BUDGET =
   808 +
   3_716 +
   209 +
-  497;
+  497 +
+  377;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
