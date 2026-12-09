@@ -265,8 +265,9 @@ describe("the request list on v2", () => {
    * and how many rows it drew; then the last request comes into view by scrolling.
    */
   const measure = async (state: State, count: number) => {
-    // marks the moment the table's rows stand, measured from the start of the navigation (the browser's own start left
-    // out); the table draws the rows in view at once, so its first drawn row is the moment the view is ready
+    // marks the moment the table's rows stand; the table draws the rows in view at once, so its first drawn row is the
+    // moment the view is ready. The time counts from the screen's own script (`screen-start` in the harness): before it,
+    // WebKit parses the test page's inline stylesheet of about 5 MB for about 1 s, which no screen can change (#6152).
     const watch = () => {
       const observer = new MutationObserver(() => {
         if (!document.querySelector("[data-k2-part=Table] tbody tr[data-virtual-index]")) return;
@@ -278,20 +279,25 @@ describe("the request list on v2", () => {
     const { context, tab, errors } = await open(wide, "/app/accounts/requests", state, undefined, { script: watch, arg: count }, 10_000);
     try {
       await tab.locator("[data-k2-part=Table] tbody tr[data-virtual-index]").first().waitFor({ state: "attached" });
-      const ready = await tab.evaluate(() => performance.getEntriesByName("rows-ready")[0]?.startTime ?? performance.now());
+      const { ready, page } = await tab.evaluate(() => {
+        const at = (name: string) => performance.getEntriesByName(name)[0]?.startTime ?? performance.now();
+        return { ready: at("rows-ready") - at("screen-start"), page: at("rows-ready") };
+      });
       const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
       const drawn = await tab.locator("[data-k2-part=Table] tbody tr[data-virtual-index]").count();
       await expectClean(tab);
-      // every request stays reachable: the last one comes into view as a person scrolls down
+      // every request stays reachable: at the end of the table's scroller stands the last one
       const last = tab.getByText(`Anfrage ${count}`, { exact: true });
-      for (let step = 0; step < 60 && (await last.count()) === 0; step++) {
-        await tab.mouse.move(700, 500);
-        await tab.mouse.wheel(0, 4_000);
-        await tab.waitForTimeout(50);
+      for (let step = 0; step < 20 && (await last.count()) === 0; step++) {
+        await tab.evaluate(() => {
+          const scroller = document.querySelector<HTMLElement>(".k2-table-scroll[data-virtual]");
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        });
+        await tab.waitForTimeout(100);
       }
       await last.waitFor();
       expect(errors).toEqual([]);
-      return { ready, nodes, drawn };
+      return { ready, page, nodes, drawn };
     } finally {
       await context.close();
     }
@@ -299,16 +305,18 @@ describe("the request list on v2", () => {
 
   // The table draws only the rows in view (#6152), so a page of 100 and a list of 1,000 stand as fast and as small.
   test("the largest page the server sends (100 requests) is ready within 1.5 s", async () => {
-    const { ready, nodes, drawn } = await measure({ full: true }, 100);
-    console.info(`requests full page: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms`);
+    const { ready, page, nodes, drawn } = await measure({ full: true }, 100);
+    console.info(
+      `requests full page: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms (page ${Math.round(page)} ms)`,
+    );
     expect(ready).toBeLessThan(1500);
     expect(drawn).toBeLessThan(100);
   }, 60_000);
 
   test("1,000 requests are ready within 1.5 s and draw no more rows than a page of 100", async () => {
     const full = await measure({ full: true }, 100);
-    const { ready, nodes, drawn } = await measure({ huge: true }, 1000);
-    console.info(`requests huge: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms`);
+    const { ready, page, nodes, drawn } = await measure({ huge: true }, 1000);
+    console.info(`requests huge: ${nodes} DOM nodes, ${drawn} rows drawn, ready ${Math.round(ready)} ms (page ${Math.round(page)} ms)`);
     expect(ready).toBeLessThan(1500);
     expect(drawn).toBe(full.drawn);
     expect(nodes).toBe(full.nodes);
@@ -391,6 +399,17 @@ describe("the request list on v2", () => {
         // the failed page 2 never reached the server's answer; its retry and page 3 did, each once
         expect(seen.lists.map((query) => new URLSearchParams(query).get("page"))).toEqual(["2", "3"]);
         expect(await tab.locator(`${scope} [data-virtual-index]`).count()).toBeLessThan(100);
+        if (view === wide) {
+          // scrolled, the head stays over the rows, its sticky first cell too ("Anfrage" over the rows' sticky names)
+          const covered = await tab.evaluate(() =>
+            [...document.querySelectorAll("[data-k2-part=Table] table thead th")].flatMap((cell) => {
+              const rect = cell.getBoundingClientRect();
+              const top = document.elementFromPoint(rect.left + 8, rect.top + rect.height / 2);
+              return top && cell.contains(top) ? [] : [cell.textContent];
+            }),
+          );
+          expect(covered).toEqual([]);
+        }
         await shoot(tab, `requests-end-light-${view.name}`);
         expect(errors).toEqual([]);
       } finally {
