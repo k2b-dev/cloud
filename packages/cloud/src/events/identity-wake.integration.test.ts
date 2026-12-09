@@ -3,10 +3,12 @@ import type { SQL } from "bun";
 import { Hono } from "hono";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
+import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
 import { getProcessNats } from "../_internal/process-sync";
 import { pgOutboxKey, workWakeSubject } from "../_internal/work-wake";
 import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
+import { accountSource } from "../services/account-source";
 import { withAccountAdminTransaction, withAdminTransaction } from "../services/accounts/admin-guard";
 import * as groups from "../services/accounts/groups";
 import { pwaDevices } from "../services/pwa-devices";
@@ -71,6 +73,13 @@ suiteFor(
     expect(await wakesOf(() => withAccountAdminTransaction(id, { action: "test.identity_wake" }, failing))).toBe(0);
   });
 
+  test("an account change that retries in the administrator lock order wakes once", async () => {
+    const id = await user();
+    await sql`UPDATE auth.users SET is_admin = true WHERE id = ${id}::uuid`;
+    const rename = (tx: SQL) => tx`UPDATE auth.users SET display_name = 'Wake Admin' WHERE id = ${id}::uuid`;
+    expect(await wakesOf(() => withAccountAdminTransaction(id, { action: "test.identity_wake" }, rename))).toBe(1);
+  });
+
   test("signing out everywhere and signing out one session wake", async () => {
     const id = await user();
     const app = new Hono().post("/login", async (c) => c.text(await session.create(c, id, { method: "password", notify: null })));
@@ -79,6 +88,12 @@ suiteFor(
     const token = await response.text();
     expect(await wakesOf(() => session.revoke(token))).toBe(1);
     expect(await wakesOf(() => session.revokeAllForUser(id))).toBe(1);
+  });
+
+  test("signing out the other sign-ins wakes, an unknown account does not", async () => {
+    const id = await user();
+    expect(await wakesOf(() => session.endOtherSignIns(id, { reason: "sign_out_others" }))).toBe(1);
+    expect(await wakesOf(() => session.endOtherSignIns(crypto.randomUUID(), { reason: "sign_out_others" }))).toBe(0);
   });
 
   test("a group membership change wakes, a refused one does not", async () => {
@@ -100,5 +115,28 @@ suiteFor(
     expect(await wakesOf(() => pwaDevices.revoke({ userId: id }, own))).toBe(1);
     expect(await wakesOf(() => pwaDevices.revokeUserDevice({ userId: id, admin: true }, id, other))).toBe(1);
     expect(await wakesOf(() => pwaDevices.revokeUserDevice({ userId: id, admin: true }, id, crypto.randomUUID()))).toBe(0);
+  });
+
+  test("a directory source that ends sessions or removes an account wakes, an unknown account does not", async () => {
+    const [ended, removed] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of [ended, removed]) {
+      users.add(id);
+      await sql`INSERT INTO auth.users (id, uid, provider, source, external_id, profile)
+        VALUES (${id}::uuid, ${`wake-${id}`}, 'ipa', 'freeipa', ${`e-${id}`}, 'user')`;
+    }
+    const [source] = await sql<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = 'freeipa'`;
+    const host = getProcessApplicationId();
+    await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+    clearProcessApplicationId();
+    bindProcessApplicationId("freeipa", ["accounts:source"]);
+    try {
+      expect(await wakesOf(() => accountSource.endSessions({ externalId: `e-${ended}` }))).toBe(1);
+      expect(await wakesOf(() => accountSource.remove({ externalId: `e-${removed}`, purge: false }))).toBe(1);
+      expect(await wakesOf(() => accountSource.endSessions({ externalId: "e-unknown" }))).toBe(0);
+    } finally {
+      clearProcessApplicationId();
+      if (host) bindProcessApplicationId(host);
+      await sql`UPDATE auth.sources SET app_owned = ${source!.app_owned} WHERE id = 'freeipa'`;
+    }
   });
 });

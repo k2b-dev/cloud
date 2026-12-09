@@ -622,6 +622,7 @@ const endOtherSignIns = async (
       }
       throw error;
     }
+    wakeIdentityAccessChanged();
     if (!family) return { kept: null };
     try {
       const token = await signFamily(family);
