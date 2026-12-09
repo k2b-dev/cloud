@@ -43,7 +43,7 @@ test("message-draft discovery uses the request authority and keeps its credentia
     routes: [],
     baseUrl: "http://test.invalid",
     access: { kind: "signedIn" },
-    capabilities: { protocolVersion: 2, manifestHash: "fixture" },
+    capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
   };
   const spies = [
     spyOn(registry, "listApps").mockImplementation(async () => [app]),
