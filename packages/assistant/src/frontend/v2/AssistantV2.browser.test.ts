@@ -820,6 +820,19 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
     // All chats: one page of the person's history, searched and filtered as the server does it.
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
+      // The worst Project's 500 chats, 20 to a page after the server's first one: each page its own chats.
+      const projectId = url.searchParams.get("projectId");
+      if (projectId && scene.state === "worst") {
+        const page = Number(url.searchParams.get("page") ?? "1");
+        const items = Array.from({ length: 20 }, (_, index) => ({
+          ...conversations[index % conversations.length]!,
+          id: `Pc${page}x${index}`,
+          shortId: `Pc${page}x${index}`,
+          title: `Projektchat ${(page - 1) * 20 + index + 1}`,
+          projectId,
+        }));
+        return route.fulfill({ json: { items, total: 500, page, perPage: 20, hasNext: page < 25 } });
+      }
       const q = url.searchParams.get("q")?.toLocaleLowerCase();
       const archivedView = url.searchParams.get("archived") === "true";
       const history =
@@ -2784,6 +2797,69 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: a Project's chats load at the list's end in the port's row, and a failed page says so there with its retry`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj09", { state: "worst", open: false });
+      try {
+        const list = page.locator(".gp-chats");
+        await list.locator("[data-virtual-index]").first().waitFor();
+        // The port's row: 46 px and its line; where the Project is at most 600 px wide, the description stacks (50 px).
+        const stacked = await page.locator(".gp").evaluate((gp) => gp.getBoundingClientRect().width <= 600);
+        const row = stacked ? 51 : 47;
+        // Bring the list's end into view until the second server page's last chat stands in it.
+        const readTo = async (title: string) => {
+          for (let step = 0; step < 40 && (await list.getByRole("link", { name: title, exact: true }).count()) === 0; step++) {
+            await list.evaluate((element) => {
+              const items = element.querySelectorAll("[data-virtual-index]");
+              (element.querySelector(".k2-virtual-end") ?? items[items.length - 1])?.scrollIntoView({ block: "end" });
+            });
+            await page.waitForTimeout(100);
+          }
+        };
+        await readTo("Projektchat 40");
+        expect(await list.getByRole("link", { name: "Projektchat 40", exact: true }).count()).toBe(1);
+        const shape = await list.evaluate((element) => {
+          const items = [...element.querySelectorAll<HTMLElement>(".k2-virtual-item")];
+          return {
+            items: items.length,
+            loaded: Number(items[0]?.getAttribute("aria-setsize") ?? 0),
+            slots: [...new Set(items.map((item) => item.getBoundingClientRect().height))],
+            rows: [...new Set(items.map((item) => item.querySelector(".gp-r")!.getBoundingClientRect().height))],
+          };
+        });
+        // More pages follow, so the list's size is unknown; it draws only the rows near the view, not all it loaded.
+        expect(shape.loaded).toBe(-1);
+        expect(shape.items).toBeLessThan(60);
+        expect(shape.slots).toEqual([row]);
+        expect(shape.rows).toEqual([row]);
+        // No button grows the list.
+        expect(await page.getByRole("button", { name: /Weitere Chats laden/ }).count()).toBe(0);
+
+        // The fourth page fails: the list's end says so with its retry; the retry brings the page.
+        let fail = true;
+        await page.route("**/api/ai/conversations/page?*", (route) => {
+          const url = new URL(route.request().url());
+          if (fail && url.searchParams.get("page") === "4") return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+          return route.fallback();
+        });
+        await readTo("Projektchat 60");
+        const failed = list.locator('.k2-virtual-end [data-k2-part="Failed"]');
+        for (let step = 0; step < 40 && (await failed.count()) === 0; step++) {
+          await list.evaluate((element) => element.querySelector(".k2-virtual-end")?.scrollIntoView({ block: "end" }));
+          await page.waitForTimeout(100);
+        }
+        await failed.waitFor();
+        fail = false;
+        await failed.getByRole("button").click();
+        await readTo("Projektchat 80");
+        expect(await list.getByRole("link", { name: "Projektchat 80", exact: true }).count()).toBe(1);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
 
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
