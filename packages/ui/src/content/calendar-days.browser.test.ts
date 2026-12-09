@@ -1337,7 +1337,7 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour / 2, { steps: 4 });
       await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour, { steps: 4 });
       await page.locator(".k2b-calendar-days[data-copying]").waitFor();
-      expect(await page.locator(".k2b-calendar-ghost__time").textContent()).toStartWith("Copy · ");
+      expect(await page.locator(".k2b-calendar-ghost__title").textContent()).toBe("Copy · Supplier call");
       expect(await call.getAttribute("data-moving")).toBeNull();
       await page.mouse.up();
       await page.keyboard.up("Alt");

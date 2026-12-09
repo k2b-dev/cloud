@@ -341,7 +341,14 @@ beforeAll(async () => {
         return Response.json({
           ...trayTask(item[1]!, shown?.title ?? item[1]!),
           ...(shown
-            ? { startsAt: shown.startsAt, endsAt: shown.endsAt, allDay: shown.allDay, deadline: shown.deadline, location: shown.location }
+            ? {
+                startsAt: shown.startsAt,
+                endsAt: shown.endsAt,
+                allDay: shown.allDay,
+                deadline: shown.deadline,
+                location: shown.location,
+                tags: shown.tags,
+              }
             : {}),
           claim: claimedNow.has(item[1]!) ? claimOf("Jonas Weber") : null,
         });
@@ -366,6 +373,25 @@ beforeAll(async () => {
           if (shown) Object.assign(shown, patch);
           else if (waiting) data.items.push({ ...base, id, title: waiting.title, deadline: waiting.deadline, ...patch });
           return Response.json({ ...trayTask(id, id), ...patch });
+        }
+        if (request.method === "POST" && url.pathname === "/api/spaces/Space1/items" && data) {
+          // As the server stores it: a created entry with a time is in the next read of its range, with its tags.
+          const created = body as Partial<CalendarItem> & { tagIds?: string[] };
+          const id = `New${String(data.items.filter((entry) => entry.id.startsWith("New")).length + 1).padStart(3, "0")}`;
+          if (created.startsAt || created.deadline)
+            data.items.push({
+              ...base,
+              id,
+              title: created.title ?? "Neu",
+              columnId: created.columnId ?? base.columnId,
+              startsAt: created.startsAt ?? null,
+              endsAt: created.endsAt ?? null,
+              allDay: created.allDay ?? false,
+              deadline: created.deadline ?? null,
+              location: created.location ?? null,
+              tags: tags.filter((tag) => created.tagIds?.includes(tag.id)),
+            });
+          return Response.json(trayTask(id, created.title ?? "Neu"));
         }
         return Response.json(trayTask("New001", (body as { title?: string } | null)?.title ?? "Neu"));
       }
@@ -1332,10 +1358,54 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         startsAt: at("10-09", "11:30"),
         endsAt: at("10-09", "12:15"),
         allDay: false,
+        tagIds: [einkauf.id],
       });
       expect(writes.filter((write) => write.method === "PATCH")).toEqual([]);
       await page.locator(".k2-toast", { hasText: "Lieferantencall Spedition Nord kopiert" }).waitFor();
       expect(await box(page, call)).toEqual(before);
+      // the read after the write shows the copy an hour below the original, beside it in the same day
+      const copy = `${band("New001")} .k2b-calendar-event`;
+      await page.locator(copy).waitFor();
+      expect(await page.locator(copy).textContent()).toContain("Lieferantencall Spedition Nord");
+      const placed = await box(page, copy);
+      expect(placed.x).toBe(before.x);
+      expect(Math.abs(placed.y - before.y - hour)).toBeLessThanOrEqual(1);
+      expect(Math.abs(placed.height - before.height)).toBeLessThanOrEqual(1);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.copy}] at 390 the ghost of a copied 45-minute entry says "Kopie" in the line it always shows`, async () => {
+    const page = await open({ width: 390, height: 844, touch: false });
+    try {
+      const call = `${band("Call09")} .k2b-calendar-event`;
+      const from = await box(page, call);
+      const hour = await hourHeight(page);
+      const x = from.x + Math.min(from.width / 2, 40);
+      const y = from.y + from.height / 2;
+      await page.keyboard.down("Alt");
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + hour / 2, { steps: 4 });
+      await page.mouse.move(x, y + hour, { steps: 4 });
+      const title = page.locator(".k2b-calendar-ghost__title");
+      await title.waitFor();
+      expect(await title.textContent()).toBe("Kopie · Lieferantencall Spedition Nord");
+      // the mark's line lies inside the ghost, and the mark itself is drawn: nothing cuts it
+      const seen = await title.evaluate((element) => {
+        const line = element.getBoundingClientRect();
+        const ghost = element.closest(".k2b-calendar-ghost")!.getBoundingClientRect();
+        const range = document.createRange();
+        range.setStart(element.firstChild!, 0);
+        range.setEnd(element.firstChild!, "Kopie".length);
+        const mark = range.getBoundingClientRect();
+        return {
+          inside: line.top >= ghost.top && line.bottom <= ghost.bottom + 0.5 && line.left >= ghost.left,
+          mark: mark.width > 0 && mark.right <= line.right && mark.bottom <= ghost.bottom + 0.5,
+        };
+      });
+      expect(seen).toEqual({ inside: true, mark: true });
     } finally {
       await page.context().close();
     }

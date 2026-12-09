@@ -473,13 +473,13 @@ export const createTimeView = (props: TimeViewProps) => {
         const when = marker
           ? messages().calendarDue({ time: clock(next.start) })
           : `${clock(next.start)}–${clock(next.end)} · ${duration(next.end - next.start)}`;
-        const time = copy ? `${messages().calendarCopy} · ${when}` : when;
         setGhost({
           key: next.key,
           start: next.start,
           end: marker ? next.start + 20 : next.end,
-          title: event.title,
-          time: clash ? `${time} · ${messages().calendarOverlaps({ title: clash.title })}` : time,
+          // the copy mark leads the title, the one line a short ghost always shows
+          title: copy ? `${messages().calendarCopy} · ${event.title}` : event.title,
+          time: clash ? `${when} · ${messages().calendarOverlaps({ title: clash.title })}` : when,
           colorHex: eventAccent(event),
           warn: Boolean(clash),
           fit: fit ? { fits: fit.fits, text: fit.text } : undefined,

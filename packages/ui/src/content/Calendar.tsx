@@ -3446,11 +3446,12 @@ const TimeGridView = (props: {
                           style={{ top: `${layout.top}%`, height: `${layout.height}%` }}
                         >
                           <div class="k2b-calendar-preview__content">
-                            <Show when={event.title}>
-                              <div class="k2b-calendar-preview__title">{event.title}</div>
+                            <Show when={event.title || timePreview()?.copy}>
+                              <div class="k2b-calendar-preview__title">
+                                {timePreview()?.copy ? `${calendarMessages().calendarCopy} · ${event.title}` : event.title}
+                              </div>
                             </Show>
                             <div class="k2b-calendar-preview__label">
-                              {timePreview()?.copy ? `${calendarMessages().calendarCopy} · ` : ""}
                               {formatTime(event.startDate, dateConfig())} - {formatTime(event.endDate, dateConfig())}
                             </div>
                           </div>
