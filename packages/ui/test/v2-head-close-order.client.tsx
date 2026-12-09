@@ -1,5 +1,5 @@
 import { render } from "solid-js/web";
-import { Bar, Button, Pane, RecordHead, Section, Workspace } from "../src/v2";
+import { Bar, Button, Pane, RecordHead, Section, Text, Workspace } from "../src/v2";
 
 // A head whose deeds fold beside its closing × (src/v2/head-close-order.browser.test.ts): `__closeOrder` picks a
 // record's head with a name long enough to fold its deeds, or a head bar whose end has no room for its deeds.
@@ -33,7 +33,7 @@ render(
         label="Freigabe"
         head={
           window.__closeOrder === "bar" ? (
-            <Bar start={<span>{LONG}</span>} end={deeds()} />
+            <Bar start={<Text type="body">{LONG}</Text>} end={deeds()} />
           ) : (
             <RecordHead mark={{ icon: "link", color: "#2563eb" }} name={LONG} meta="Download-Link" actions={deeds()} />
           )

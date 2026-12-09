@@ -140,7 +140,8 @@ type ButtonBase = {
   danger?: boolean;
   /**
    * The close x of a detail's head. On the phone the detail is a page with its way back (`Pane back`) above it, which
-   * stands for the x there, so the head lets it go: the detail has one way back.
+   * stands for the x there, so the head lets it go: the detail has one way back. The head's own "…" stands right
+   * before it.
    */
   closes?: boolean;
   /**
