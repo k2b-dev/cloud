@@ -93,6 +93,8 @@ const startIdleListener = (options: {
   permitTransport?: Mutex;
   permits?: Parameters<typeof runImapPushBinding>[1]["permits"];
   updateHealth?: (patch: { state: string; error?: unknown }) => Promise<void>;
+  /** The plan the database holds now; the listener started with `plan`. */
+  currentPlan?: () => ImapPushBindingPlan;
 }) => {
   const controller = new AbortController();
   const listening = Promise.withResolvers<void>();
@@ -112,7 +114,7 @@ const startIdleListener = (options: {
       listPlans: async () => [plan],
       loadPlan: async () => {
         events.planLoads += 1;
-        return plan;
+        return options.currentPlan?.() ?? plan;
       },
       claimGeneration: async () => 1,
       updateHealth: async (_bindingId, _generation, patch) => {
@@ -976,6 +978,43 @@ describe("IMAP push lease renewal", () => {
 
       listener.controller.abort(new Error("test shutdown"));
       expect(await listener.task).toEqual({ error: null });
+    }));
+
+  test("a plan that changed reaches the listener within one scan interval: then no more syncs, and it stops (#3742)", () =>
+    withFakeTimers(async () => {
+      let current = plan;
+      const listener = startIdleListener({ leader: new FakeMutex(), currentPlan: () => current });
+      await listener.listening;
+      await settle();
+      const hint: ConnectorChangeHint = { type: "folder_changed", cause: "exists", folderPath: "INBOX", uid: null, modseq: null };
+      // one flush: until its folder sync is queued
+      const flushed = async (): Promise<void> => {
+        const syncs = listener.events.folderSyncs;
+        listener.deliver(hint);
+        for (let turn = 0; turn < 20 && listener.events.folderSyncs === syncs; turn += 1) await settle();
+      };
+      await flushed();
+      const verified = listener.events.planLoads;
+
+      // the plan changes after the listener checked it: within the interval its hints still queue the folder's sync
+      current = { ...plan, secretRevision: plan.secretRevision + 1 };
+      const syncs = listener.events.folderSyncs;
+      await flushed();
+      expect(listener.events.folderSyncs).toBe(syncs + 1);
+      expect(listener.events.planLoads).toBe(verified);
+
+      // after the interval the next flush reads the plan, sees the change, queues nothing and stops the listener
+      await advance(15_000);
+      const before = listener.events.folderSyncs;
+      listener.deliver(hint);
+      await settle();
+      expect(listener.events.planLoads).toBeGreaterThan(verified);
+      expect(await listener.task).toEqual({ error: null });
+      expect(listener.events.folderSyncs).toBe(before);
+      expect(listener.events.health).toContainEqual(
+        expect.objectContaining({ state: "reconnecting", error: expect.objectContaining({ code: "IMAP_PUSH_PLAN_CHANGED" }) }),
+      );
+      expect(listener.events.health.at(-1)).toMatchObject({ state: "stopped" });
     }));
 
   test("keeps the listener up through one renewal the lease store did not answer", () =>

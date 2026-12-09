@@ -775,14 +775,16 @@ export const runImapPushBinding = async (
     const state = activeHealthState;
     const mode = activeMode;
     if (lastHealth?.state === state && lastHealth.mode === mode && performance.now() - lastHealth.at < HEALTH_HEARTBEAT_MS) return;
+    // taken when the write starts, so a hint that comes while it runs waits for the next one; a failed write keeps it
     const hint = hintSinceHealth;
+    hintSinceHealth = false;
     healthWrite = dependencies
       .updateHealth(initialPlan.bindingId, generation, { state, mode, ...(hint ? { hint } : {}) })
       .then(() => {
         lastHealth = { state, mode, at: performance.now() };
-        if (hint) hintSinceHealth = false;
       })
       .catch((error) => {
+        if (hint) hintSinceHealth = true;
         log.warn("IMAP push listener health could not be recorded", { bindingId: initialPlan.bindingId, error: errorDetail(error) });
       })
       .finally(() => {
