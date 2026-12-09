@@ -12,6 +12,7 @@
   accounts of a resource in `services/service-accounts.ts`, ending an API key in
   `services/service-account-credentials.ts`, a group change by a managing service account in
   `services/accounts/machine-group-management.ts`, and withdrawing a signing key in `services/identity/key-ring.ts`.
-  When a caller passes its own open transaction, the caller wakes after its commit; the automatic key rotation of
-  running apps keeps the safety scan. `packages/cloud/src/events/identity-wake.integration.test.ts` counts the wakes
-  for each of these writers and fails without them.
+  An API key ended inside a caller's transaction does not wake: those are app workload keys and an unused key, and
+  workload keys work only at Core's own authority routes, which hold no live channel.
+  `packages/cloud/src/events/identity-wake.integration.test.ts` counts the wakes for each of these writers and fails
+  without them.

@@ -845,7 +845,9 @@ export const revoke = async (params: RevokeCredentialInput, options: { db?: SQL 
     }
     return run(db);
   };
-  // A caller's transaction commits later; its owner wakes after that commit.
+  // Only app workload keys end inside a caller's transaction (their rotation and release, and a pulse source's unused
+  // key). Request authentication accepts workload keys only at Core's own authority routes, which hold no live
+  // channel, so these do not wake.
   if (options.db) return revokeWithWorkload(options.db);
   const revoked = await sql.begin(revokeWithWorkload);
   if (revoked.ok) wakeIdentityAccessChanged();

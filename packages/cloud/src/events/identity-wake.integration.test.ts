@@ -175,7 +175,7 @@ suiteFor(
     expect(await wakesOf(() => serviceAccounts.deleteForResource(resource))).toBe(0);
   });
 
-  test("revoking an API key wakes once it commits, a caller's open transaction leaves the wake to its owner", async () => {
+  test("ending an API key wakes once it commits, one ended inside a caller's transaction does not", async () => {
     const account = await machine();
     const system = { service: "identity-wake-test", reason: "example" };
     const [first, second] = [await apiKey(account.id), await apiKey(account.id)];
