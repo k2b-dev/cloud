@@ -1869,6 +1869,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   items={activityRows()}
                   rowKey={(entry) => (entry === "created" ? "created" : entry.id)}
                   lines={2}
+                  loadingShape={{ lead: "avatar", time: true }}
                   label={t().activity}
                   paging={activityExpanded() ? activityPaging : undefined}
                   row={(entry) => (

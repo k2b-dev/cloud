@@ -213,11 +213,23 @@ for (const width of [1440, 390]) {
         firstLineWidths: [...element.querySelectorAll('.k2-virtual-end [data-k2-part="Loading"] .k2-row-l1 .k2-skel')].map(
           (line) => line.getBoundingClientRect().width,
         ),
+        // the shape of a real row (#5101): the avatar in its place, the title where a real title starts
+        shape: [".k2-virtual-item > .k2-row", '.k2-virtual-end [data-k2-part="Loading"] .k2-row'].map((selector) => {
+          const row = element.querySelector(selector);
+          const lead = row?.querySelector(".k2-row-lead")?.getBoundingClientRect();
+          return {
+            avatar: row?.hasAttribute("data-avatar") === true || row?.querySelector(".k2-row-lead .k2-av") !== null,
+            lead: lead && { left: lead.left, width: lead.width, height: lead.height },
+            title: row?.querySelector(".k2-row-title")?.getBoundingClientRect().left,
+          };
+        }),
       }));
       for (const barWidth of geometry.firstLineWidths) expect(barWidth).toBeGreaterThan(0);
       expect(geometry.rows.length).toBeGreaterThan(0);
       expect(geometry.loading.length).toBeGreaterThan(0);
       expect(geometry.loading.every((height) => height === geometry.rows[0])).toBe(true);
+      expect(geometry.shape[1]).toEqual(geometry.shape[0]);
+      expect(geometry.shape[1]?.avatar).toBe(true);
       expect(await activity.getByRole("button", { name: /^Ältere/ }).count()).toBe(0);
       release();
       await activity.locator(".k2-virtual-end").waitFor({ state: "detached" });

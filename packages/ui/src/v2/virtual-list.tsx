@@ -14,7 +14,7 @@ import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { LoadingRows, LoadingStatus } from "./states";
+import { type LoadingProps, LoadingRows, LoadingStatus } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
 /**
@@ -66,6 +66,12 @@ export type VirtualListProps<T> = VirtualOptions &
      * generic loading rows of `lines`.
      */
     loadingRow?: () => JSX.Element;
+    /**
+     * What the `Row`s hold besides their `lines`, as `Loading` takes it (`lead`, `time`, `action`, `end`, `marks`), so
+     * the generic loading rows at the end have the shape of the rows to come: `{ lead: "avatar", time: true }` for rows
+     * of a person with a time. Leave it out with `loadingRow`.
+     */
+    loadingShape?: Pick<LoadingProps, "lead" | "time" | "action" | "end" | "marks">;
     /**
      * The fixed height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
      * height of their own (a screen ported from its mockup); not an estimate. The window, a restored place and the end
@@ -403,7 +409,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           <Show
             when={paging.failed()}
             fallback={
-              <Show when={props.loadingRow} fallback={<LoadingRows rows={3} lines={props.lines ?? 1} />}>
+              <Show when={props.loadingRow} fallback={<LoadingRows {...props.loadingShape} rows={3} lines={props.lines ?? 1} />}>
                 {(loadingRow) => (
                   <>
                     <LoadingStatus />

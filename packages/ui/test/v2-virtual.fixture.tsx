@@ -37,6 +37,8 @@ export type VirtualScene = {
   noKey?: boolean;
   /** A list draws its rows in its own markup, 57 px each (`rowHeight`), and its loading rows in their shape (`loadingRow`). */
   own?: boolean;
+  /** Each `Row` is a person with a time, and the list gives its loading rows that shape (`loadingShape`). */
+  people?: boolean;
   /**
    * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
@@ -298,6 +300,8 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     const made = () => (
       <Row
         lines={props.lines === 2 ? [row().name, props.showIndex ? `Place ${index()}` : "Second line"] : [row().name]}
+        avatar={props.people ? { name: row().name } : undefined}
+        time={props.people ? "12:00" : undefined}
         onOpen={() => {}}
         end={props.menus ? <Menu label={`${row().name} actions`} items={[{ label: "Rename", onClick: () => undefined }]} /> : undefined}
         select={
@@ -383,6 +387,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             {...render}
             rowHeight={props.own ? 57 : undefined}
             loadingRow={props.own ? () => ownRow() : undefined}
+            loadingShape={props.people ? { lead: "avatar", time: true } : undefined}
             ref={(handle) => {
               rowsHandle = handle;
             }}
