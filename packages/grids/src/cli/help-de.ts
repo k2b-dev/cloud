@@ -1,7 +1,7 @@
 /** German help text for `cld grids`, keyed by the English text. `cli.test.ts` requires an entry for every help string. */
 export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
-  "Work with the records of Grids bases through the Grids HTTP API.":
-    "Mit den Datensätzen von Grids-Basen über die Grids-HTTP-API arbeiten.",
+  "Work with the records of Grids bases and who may open them through the Grids HTTP API.":
+    "Mit den Datensätzen von Grids-Basen und damit, wer sie öffnen darf, über die Grids-HTTP-API arbeiten.",
   "Read, create, change, and finalise records of Grids tables": "Datensätze von Grids-Tabellen lesen, anlegen, ändern und finalisieren",
   "List records of a Grids table": "Datensätze einer Grids-Tabelle auflisten",
   "One page of records, newest first unless --sort says otherwise. --json returns every field, the people named and the counts.":
@@ -37,4 +37,35 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
     "Eine Seite des Verlaufs des Datensatzes, auch nach dem Löschen. --json liefert die gespeicherten Werte vor und nach jeder Änderung.",
   "Writes per page": "Änderungen pro Seite",
   "Cursor from the previous page: writes older than this one": "Cursor der vorigen Seite: Änderungen, die älter sind als diese",
+  "List, grant, change, and revoke who may open a Grids base": "Auflisten, vergeben, ändern und entziehen, wer eine Grids-Base öffnen darf",
+  "List direct base grants": "Direkte Zugriffe auf die Base auflisten",
+  "Shows the same direct access entries as the Cloud PermissionEditor. Inherited/effective access is intentionally not expanded here.":
+    "Zeigt dieselben direkten Zugriffseinträge wie der Berechtigungsdialog von Cloud. Geerbter oder wirksamer Zugriff wird hier bewusst nicht aufgelöst.",
+  "Also show grants of API keys.": "Auch Zugriffe von API-Schlüsseln anzeigen.",
+  "Grant direct base access": "Direkten Zugriff auf die Base vergeben",
+  "Creates a new direct grant. If the principal already has a direct grant, use `access set` to update it idempotently.":
+    "Legt einen neuen direkten Zugriff an. Hat der Prinzipal schon einen direkten Zugriff, ändert `access set` ihn idempotent.",
+  "User id, uid, email, or exact display name": "Benutzer-ID, UID, E-Mail oder exakter Anzeigename",
+  "Group id, exact identifier or display label": "Gruppen-ID, exakter Bezeichner oder Anzeigename",
+  "Service account ID, exact agent name, or Code handle in this target":
+    "ID des Dienstkontos, exakter Agentenname oder Code-Handle in diesem Ziel",
+  "Signed-in users, including guests": "Angemeldete Benutzer, auch Gäste",
+  "Permission to grant. Allowed: read, write, admin": "Zu vergebendes Recht. Erlaubt: read, write, admin",
+  "Create or update direct base access": "Direkten Zugriff auf die Base anlegen oder ändern",
+  "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one.":
+    "Idempotenter Befehl für Agenten: Mit --access-id ändert er diesen Eintrag; sonst löst er den Prinzipal auf, ändert dessen direkten Zugriff oder legt einen an.",
+  "Access entry id from `access list`": "ID des Zugriffseintrags aus `access list`",
+  "Permission to set. Allowed: read, write, admin": "Zu setzendes Recht. Erlaubt: read, write, admin",
+  "Revoke direct base access": "Direkten Zugriff auf die Base entziehen",
+  "Deletes one direct grant. Pass --access-id from `access list`, or pass exactly one principal flag to resolve the matching direct grant.":
+    "Löscht einen direkten Zugriff. --access-id aus `access list` übergeben oder genau ein Prinzipal-Flag, das den passenden direkten Zugriff findet.",
+  "Confirm access revocation": "Entzug des Zugriffs bestätigen",
+  "Search principals for access grants": "Prinzipale für Zugriffe suchen",
+  "Uses the same `/api/accounts/entities` principal search endpoint as the Cloud PermissionEditor.":
+    "Nutzt dieselbe Prinzipalsuche `/api/accounts/entities` wie der Berechtigungsdialog von Cloud.",
+  "Search text; exact names are safest for grant/set commands.": "Suchtext; exakte Namen sind für grant und set am sichersten.",
+  "Comma-separated principal kinds. Allowed: user, group, service_account":
+    "Kommagetrennte Prinzipalarten. Erlaubt: user, group, service_account",
+  "Page number": "Seitennummer",
+  "Items per page": "Einträge pro Seite",
 };
