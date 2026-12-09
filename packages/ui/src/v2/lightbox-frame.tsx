@@ -365,7 +365,12 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             <span>{meta()}</span>
           </Show>
         </p>
-        <div class="k2-lightbox-actions k2-floatbar k2-floatbar-plain" role="group" aria-label={t().actions}>
+        <div
+          class="k2-lightbox-actions k2-floatbar k2-floatbar-plain"
+          data-k2-part="Lightbox.Actions"
+          role="group"
+          aria-label={t().actions}
+        >
           <Show when={item()?.open}>
             {(open) => (
               <Button variant="primary" icon="external-link" onClick={() => open().onOpen()}>
@@ -402,7 +407,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       </div>
       {/* The pill keeps its place for every file, so nothing moves; files without zoom or pages leave it hidden. */}
       <div class="k2-lightbox-bar" style={{ visibility: zoomable(kind()) || pages() > 1 ? "visible" : "hidden" }}>
-        <div class="k2-lightbox-tools k2-floatbar k2-floatbar-plain" role="group" aria-label={t().view}>
+        <div class="k2-lightbox-tools k2-floatbar k2-floatbar-plain" data-k2-part="Lightbox.Tools" role="group" aria-label={t().view}>
           <Button
             variant="ghost"
             icon="minus"
@@ -427,7 +432,13 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         </div>
       </div>
       <Show when={props.items.length > 1}>
-        <div ref={strip} class="k2-lightbox-strip k2-floatbar k2-floatbar-plain" role="group" aria-label={t().files}>
+        <div
+          ref={strip}
+          class="k2-lightbox-strip k2-floatbar k2-floatbar-plain"
+          data-k2-part="Lightbox.Strip"
+          role="group"
+          aria-label={t().files}
+        >
           <For each={props.items}>
             {(entry, position) => (
               <button
