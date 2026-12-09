@@ -1916,8 +1916,11 @@ describe("Assistant on v2", () => {
           ),
           loading: [...element.querySelectorAll("tr.cp-loading")].map((row) => row.getBoundingClientRect().height),
         }));
-        // the last of them is the table's last row, without the line under it, as a last Code row would be
-        expect(heights.loading).toEqual([heights.code, heights.code, heights.code - 0.5]);
+        // the last of them is the table's last row, without the line under it, as a last Code row would be: Chromium
+        // takes that half line off the row, WebKit keeps the row's height
+        expect(heights.loading.slice(0, 2)).toEqual([heights.code, heights.code]);
+        expect(heights.code - heights.loading[2]!).toBeGreaterThanOrEqual(0);
+        expect(heights.code - heights.loading[2]!).toBeLessThanOrEqual(0.5);
         release();
         // The last page came: the places' Code follows the own Code, and nothing more is asked for.
         await table.locator("tr.cp-grp").nth(1).waitFor();
