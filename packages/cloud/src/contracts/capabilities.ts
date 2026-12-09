@@ -357,6 +357,12 @@ export type CapabilityQueryDefinition<
    * Fields are required without defaults, except widget settings, which must be optional or have a default.
    */
   inputRefs?: Readonly<Record<string, string>>;
+  /**
+   * Meaning revision of this local ID, starting at 2. Raise it only when the ID is reused with a new meaning, never
+   * for compatible changes. Before the app serves a raised revision, Cloud pauses every active mandate that names
+   * this operation, and a person resumes it to approve the new meaning. A revision never goes down.
+   */
+  revision?: number;
   appOnly?: never;
   app?: CapabilityAppHandler<Input, Data>;
   title: string;
@@ -385,6 +391,12 @@ export type CapabilityActionDefinition<
   code?: false;
   /** This Action cannot execute under any background mandate. */
   unattended?: false;
+  /**
+   * Meaning revision of this local ID, starting at 2. Raise it only when the ID is reused with a new meaning, never
+   * for compatible changes. Before the app serves a raised revision, Cloud pauses every active mandate that names
+   * this operation, and a person resumes it to approve the new meaning. A revision never goes down.
+   */
+  revision?: number;
   appOnly?: never;
   app?: CapabilityAppHandler<Input, Data>;
   title: string;
@@ -533,6 +545,9 @@ export const CapabilityAppCallersSchema = z
   .min(1)
   .max(16);
 
+/** An operation's meaning revision; 1 is implicit, so a declared revision starts at 2. */
+export const CapabilityRevisionSchema = z.number().int().min(2).max(1000);
+
 const CapabilityOperationManifestBaseSchema = z
   .object({
     localId: CapabilityLocalIdSchema,
@@ -546,6 +561,8 @@ const CapabilityOperationManifestBaseSchema = z
     appPermission: PlatformPermissionSchema.optional(),
     // Only these applications may call with app authority; nobody else may call at all.
     appCallers: CapabilityAppCallersSchema.optional(),
+    /** Absent means 1. A higher revision marks a new meaning of this local ID; see the definition's `revision`. */
+    revision: CapabilityRevisionSchema.optional(),
     schemaHash: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();

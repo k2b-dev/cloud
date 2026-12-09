@@ -29,7 +29,9 @@ export async function migrateS3Store() {
     media_type text,
     created_at timestamptz NOT NULL DEFAULT now(),
     pinned boolean NOT NULL DEFAULT false,
-    metadata jsonb
+    metadata jsonb,
+    -- Set when a newer revision replaced this one: it is then a version of the file, as Filegate keeps them.
+    retired_at timestamptz
   )`.simple();
   await createIndexes(sql, "filesv2.s3_revisions", [
     { name: "filesv2_s3_revisions_entry", definition: "(entry_id, created_at DESC, id DESC)" },

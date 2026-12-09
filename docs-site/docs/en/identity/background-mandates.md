@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Background authority mandates
@@ -361,6 +361,11 @@ Pause the mandate when the workload pauses. Revoke it when the workload is
 deleted or permanently disabled. Revocation blocks new issuance immediately;
 an invocation already admitted can remain valid for at most 32 seconds: its
 nominal 30-second lifetime plus the dedicated two-second clock tolerance.
+
+Cloud also pauses a mandate when an application gives a local ID it names a
+[new meaning](/en/docs/platform/capabilities#reuse-a-local-id-with-a-new-meaning).
+Treat that pause like one a person made: stop the work and show that the
+mandate needs to be resumed.
 
 Keep the capability's existing idempotency and approval rules. A mandate does
 not make an unsafe retry safe. If a non-idempotent Action loses its response,

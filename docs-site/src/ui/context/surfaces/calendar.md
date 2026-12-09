@@ -421,7 +421,9 @@ and the visible hours.
   text cut by its letters with "…"; when the time finds no line below such a
   title, it stands beside it as far as there is room. The time is its start, "–end" and what is
   left of a running entry, each whole: a narrow band shows the start alone and
-  never cuts a time inside its digits.
+  never cuts a time inside its digits. The ghost of an entry that is drawn or
+  dragged chooses its form by its drawn height as a band does, so an entry
+  keeps its form while it is dragged, and its time is never cut.
 - **Checkboxes.** An event with `checked` shows a small ring in its edge color
   in the line of its title, outlined while open and filled with a check once
   done; it never lies on the entry's edge, and checking it moves nothing. On a
