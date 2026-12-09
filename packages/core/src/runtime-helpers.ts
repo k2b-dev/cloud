@@ -63,6 +63,7 @@ import { migrateAccountSourceGroups } from "./migrate/core/account-source-groups
 import { migrateAccountSourceIsolation } from "./migrate/core/account-source-isolation";
 import { migrateAccountSourceMemberships } from "./migrate/core/account-source-memberships";
 import { migrateAccountSourceOperations } from "./migrate/core/account-source-operations";
+import { migrateAccountSourceRequests } from "./migrate/core/account-source-requests";
 import { migrateAccountSourceReservations } from "./migrate/core/account-source-reservations";
 import { migrateAccountSourceSwitch } from "./migrate/core/account-source-switch";
 import { migrateAccountSourceSwitchTickets } from "./migrate/core/account-source-switch-tickets";
@@ -206,6 +207,7 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "account-source-switch", run: migrateAccountSourceSwitch },
     { name: "account-source-operations", run: migrateAccountSourceOperations },
     { name: "account-source-switch-tickets", run: migrateAccountSourceSwitchTickets },
+    { name: "account-source-requests", run: migrateAccountSourceRequests },
     { name: "storage-buckets", run: migrateStorageBuckets },
     { name: "app-domains", run: migrateAppDomains },
     { name: "outgoing-mail", run: migrateOutgoingMail },

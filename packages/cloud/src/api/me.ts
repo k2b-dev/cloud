@@ -1099,7 +1099,10 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "FreeIPA is disabled"),
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(ErrorResponseSchema, "Only local accounts can request FreeIPA access"),
-        409: jsonResponse(ErrorResponseSchema, "Pending request already exists"),
+        409: jsonResponse(
+          ErrorResponseSchema,
+          "A pending request already exists (`CONFLICT`), or an application now manages FreeIPA accounts and Core takes no requests (`ACCOUNT_SOURCE_OWNED`)",
+        ),
       },
     }),
     v("json", CreateAccountRequestSchema),

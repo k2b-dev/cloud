@@ -58,7 +58,12 @@ export const useFreeIpaRequest = (props: { givenname: string; sn: string; displa
           },
           { init: { signal: abortSignal } },
         );
-        if (!res.ok) throw new Error(t().requestSubmitFailed);
+        if (!res.ok) {
+          // Once an application manages FreeIPA accounts, Core takes no requests; say so instead of a general failure.
+          const body: unknown = await res.json().catch(() => null);
+          const owned = typeof body === "object" && body !== null && "code" in body && body.code === "ACCOUNT_SOURCE_OWNED";
+          throw new Error(owned ? t().requestSourceOwned : t().requestSubmitFailed);
+        }
         setOpen(false);
         setSubmitted(true);
       } catch (cause) {

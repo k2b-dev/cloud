@@ -1,21 +1,6 @@
 import AdminWorkspace from "@k2b/cloud/ssr/AdminWorkspace";
 import { mutation, query } from "@k2b/stdlib/solid";
-import {
-  Bar,
-  Button,
-  Dialog,
-  Facts,
-  Failed,
-  Field,
-  Input,
-  type NavProps,
-  Notice,
-  Pane,
-  Table,
-  Text,
-  useLocale,
-  useToast,
-} from "@k2b/ui/v2";
+import { Button, Dialog, Facts, Failed, Field, Input, type NavProps, Notice, Pane, Table, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { AccountRequest } from "../../backend/requests";
@@ -231,18 +216,13 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
     getNextCursor: (page) => page.next,
   });
   onCleanup(pages.abort);
-  // a failed read is tried again the way it was made: the whole list again, or the next page
-  const [lastRead, setLastRead] = createSignal<"refresh" | "more">("more");
-  const refresh = () => {
-    setLastRead("refresh");
-    void pages.refresh();
-  };
-  // the next page waits while the whole list is read again: the query drops that call, so it may not count as the last read
-  const reading = () => pages.loading() || pages.refreshing();
-  const more = () => {
-    if (reading()) return;
-    setLastRead("more");
-    void pages.loadMore();
+  // a failed read of the whole list stands above it and is tried again as one; the table loads the next page near the
+  // list's end and tries a failed one again itself
+  const [refreshFailed, setRefreshFailed] = createSignal(false);
+  const refresh = async () => {
+    setRefreshFailed(false);
+    await pages.refresh();
+    setRefreshFailed(pages.error() !== null);
   };
   // a decided request leaves the list at once; the next read confirms it
   const [decided, setDecided] = createSignal<ReadonlySet<string>>(new Set());
@@ -270,7 +250,7 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
             <Failed
               text={t().loadFailed}
               onRetry={() => {
-                if (retried()) refresh();
+                if (retried()) void refresh();
                 else setRetried(true);
               }}
             />
@@ -281,6 +261,7 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
             rows={rows()}
             rowKey={(row) => row.id}
             loading={pages.loading()}
+            paging={pages}
             open={(row) => ({ onOpen: () => setOpen(row) })}
             empty={{ icon: "user-plus", text: t().empty }}
             // on the phone the email is always the second line; a state other than waiting stands before it
@@ -321,25 +302,12 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
               },
             ]}
           />
-          <Show when={pages.error()}>
+          <Show when={refreshFailed() && pages.error()}>
             {(error) => (
-              <Notice
-                tone="bad"
-                icon="alert-circle"
-                primary={{ label: t().retry, onClick: () => (lastRead() === "refresh" ? refresh() : more()) }}
-              >
+              <Notice tone="bad" icon="alert-circle" primary={{ label: t().retry, onClick: () => void refresh() }}>
                 {error().message}
               </Notice>
             )}
-          </Show>
-          <Show when={pages.hasMore() && !pages.error()}>
-            <Bar
-              end={
-                <Button icon="chevrons-down" busy={pages.loadingMore()} disabled={reading()} onClick={more}>
-                  {t().loadMore}
-                </Button>
-              }
-            />
           </Show>
         </Show>
       </Pane>
@@ -353,7 +321,7 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
               if (!message) return;
               setDecided(new Set([...decided(), request.id]));
               toast(message, { status: "ok" });
-              refresh();
+              void refresh();
             }}
           />
         )}

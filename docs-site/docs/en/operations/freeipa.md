@@ -451,8 +451,12 @@ seconds), and Core's FreeIPA sign-ins can answer `503` once.
    `cld admin accounts sources operations freeipa` must list no claims.
    Accept or deny Core's open account requests: once FreeIPA owns the
    accounts, Core cannot decide them, so the takeover refuses while any are
-   open. Accepting a request as a local account stays possible afterwards,
-   because a local account does not depend on the source.
+   open. Core accepts a request only as a FreeIPA account. A request sent
+   after the preview's check but before the attempt takes its lock is
+   stored as usual, and the attempt then refuses with `pending_requests`.
+   A request sent during the attempt waits for it. From the moment the
+   takeover commits, Core refuses new requests with `ACCOUNT_SOURCE_OWNED`,
+   and the profile no longer offers them.
 2. Run `cld freeipa source preview`. It names the accounts and groups the
    takeover writes, and the time one attempt needs against the 30 seconds it
    may take. Each account and each group counts: about 1,100 accounts fit
