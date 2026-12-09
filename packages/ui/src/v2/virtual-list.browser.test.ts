@@ -591,6 +591,26 @@ test("near the end loads one page; placeholders, failure/retry, announcement and
   });
 });
 
+// #6053: a revealed row stands in view when it takes the focus, and WebKit brings a focused element into view only at
+// its next rendering update. A focus that could scroll pulled a scroll made right after it back to the row (a retried
+// page's first row, as the test above scrolled to the end). The scroll stays where it went.
+for (const mode of ["list", "table"] as const)
+  test(`a ${mode}'s reveal keeps a scroll made right after it`, async () => {
+    await withPage({ mode, initial: 80, total: 80 }, async (page) => {
+      const table = mode === "table";
+      const went = await scroller(page, table).evaluate((list) => {
+        if (!window.__virtual.reveal("row-3")) return -1;
+        list.scrollTop = 100000;
+        return list.scrollTop;
+      });
+      expect(went).toBeGreaterThan(1000);
+      await settled(page);
+      await page.waitForTimeout(100);
+      // the row kept the focus, out of view now
+      expect(await scroller(page, table).evaluate((list) => [list.scrollTop, list.contains(document.activeElement)])).toEqual([went, true]);
+    });
+  });
+
 // The published phone failure had a separator through its text and a Retry outside its slot.
 for (const mode of ["list", "table", "tree"] as const)
   for (const [width, touch] of [
