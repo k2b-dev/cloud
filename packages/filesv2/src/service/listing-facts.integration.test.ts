@@ -272,7 +272,7 @@ suite("Files listing facts in one batched page read", () => {
           expect(result.items.every((item) => item.facts?.author?.name === "Live Bob")).toBe(true);
         });
         expect(statements).toEqual([
-          "SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists",
+          "SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists, ARRAY(SELECT o.kind || ':' || o.identity_id FROM filesv2",
           "SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number:",
           "SELECT * FROM filesv2.operations WHERE root=$1 AND source=$2 AND state='pending'",
           "WITH page AS ( SELECT * FROM unnest( $1 ::text[], $2 ::text[], $3 ::text[], $4 ::boolean[] ) AS entry(path,target,item_i",
