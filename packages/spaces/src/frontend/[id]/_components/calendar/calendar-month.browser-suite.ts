@@ -11,6 +11,7 @@ import type { CalendarItem, SpaceColumn, SpaceTag } from "@/contracts";
 import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
 import { parseCalendarRoute } from "./filter";
+import { planFirstPicture } from "./first-picture";
 import { CALENDAR_MAX_DAYS, calendarWindow } from "./range";
 
 // Selection, ranges, menus, bars, and overflow are layout and pointer questions, so the calendar route renders on the
@@ -141,11 +142,13 @@ const sample: CalendarItem[] = [
 const dateConfigFor = (locale: "en" | "de") => ({ locale, timeZone, weekStartsOn: 1 as const });
 const monthHref = (date = "2026-10-09", view = "month") => `/app/spaces/Space1?view=calendar&cv=${view}&cd=${date}`;
 
-const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) => {
+const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[], firstPicture = false) => {
   setSystemTime(NOW);
   try {
     const dateConfig = dateConfigFor(locale);
     const route = parseCalendarRoute(new URL(href, "http://spaces.local"), dateConfig);
+    // As the page's server cuts it (#4487): only the days the view shows, and of a crowded day what it can draw.
+    const picture = firstPicture ? planFirstPicture(items, route.view, new Date(route.date), dateConfig) : null;
     return renderToString(() =>
       createComponent(CalendarFixture, {
         locale,
@@ -157,7 +160,8 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
         initialState: {
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
-          items,
+          items: picture ? picture.items : items,
+          ...(picture ? { firstPicture: picture.omittedByDay ? { omittedByDay: picture.omittedByDay } : {} } : {}),
           tray: null,
         },
         selectedItemId: "",
@@ -174,10 +178,12 @@ const serverBody = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
 let css = "";
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
-type Case = { locale: "en" | "de"; items: CalendarItem[] };
+type Case = { locale: "en" | "de"; items: CalendarItem[]; firstPicture?: boolean };
 const cases = new Map<string, Case>();
 const viewRequests: string[] = [];
 const blockRequests: URL[] = [];
+/** The blocks the server answered, after their gate. */
+let blockServed = 0;
 let blockGate: (() => Promise<void>) | null = null;
 /** While set, the server cannot read a week: it answers as an unavailable upstream does. */
 let weekUnavailable = false;
@@ -208,6 +214,7 @@ beforeAll(async () => {
         if (url.searchParams.has("from")) {
           blockRequests.push(url);
           await blockGate?.();
+          blockServed += 1;
         }
         const route = parseCalendarRoute(new URL(href, "http://spaces.local"), dateConfigFor(data.locale));
         const range = calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfigFor(data.locale));
@@ -232,7 +239,7 @@ beforeAll(async () => {
         return Response.json({ ...base, id: patch[1], ...body });
       }
       if (url.pathname !== "/app/spaces/Space1") return new Response("Not found", { status: 404 });
-      return new Response(pageHtml(data.locale, `${url.pathname}${url.search}`, data.items), {
+      return new Response(pageHtml(data.locale, `${url.pathname}${url.search}`, data.items, data.firstPicture), {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     },
@@ -245,12 +252,12 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-const pageHtml = (locale: "en" | "de", href: string, items: CalendarItem[]) =>
+const pageHtml = (locale: "en" | "de", href: string, items: CalendarItem[], firstPicture?: boolean) =>
   `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
   `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The workspace main area: a padded flex column the route fills.
-  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(locale, href, items)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(locale, href, items, firstPicture)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
@@ -260,11 +267,11 @@ let caseCounter = 0;
 
 const open = async (
   view: View,
-  options: { locale?: "en" | "de"; href?: string; items?: CalendarItem[]; scale?: number } = {},
+  options: { locale?: "en" | "de"; href?: string; items?: CalendarItem[]; scale?: number; firstPicture?: boolean } = {},
 ): Promise<Page> => {
   const id = `case${++caseCounter}`;
   const locale = options.locale ?? "en";
-  cases.set(id, { locale, items: options.items ?? sample });
+  cases.set(id, { locale, items: options.items ?? sample, firstPicture: options.firstPicture });
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     isMobile: view.touch && browserName === "chromium",
@@ -1354,6 +1361,103 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(await focusedDay(page)).toBe("INPUT");
     } finally {
       await page.context().close();
+    }
+  }, 60_000);
+
+  // #4487: the page's first HTML carries only the days the month shows, and of a crowded day only what its cell can draw
+  // at any height; the browser loads the window's other entries once it took over, and nothing on screen moves.
+  test("desktop: a first picture counts a crowded day's left-out entries in +N, lists the whole day, and fills the window without moving the grid", async () => {
+    const busy = Array.from({ length: 24 }, (_, index) =>
+      event(`Busy${String(index).padStart(2, "0")}`, `Booth shift ${index + 1}`, 21, "08:00", "09:00"),
+    );
+    let release: () => void = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    blockRequests.length = 0;
+    blockGate = () => gate;
+    const count = '[data-k2-part="FilterBar"] [data-slot="end"] > span:first-child';
+    const page = await open(desktop, { items: [...sample, ...busy], firstPicture: true });
+    try {
+      // the browser asks for the whole window at once, before anyone scrolls
+      await waitFor(() => blockRequests.length > 0, "the window behind the first picture");
+      expect(blockRequests[0]!.searchParams.get("includeTray")).toBe("false");
+      const first = await dayOverflow(page, "2026-10-21");
+      expect(first.drawn).toBeGreaterThan(0);
+      expect(first.drawn + first.more).toBe(busy.length);
+      const shape = await gridShape(page);
+      const shownCount = await page.locator(count).innerText();
+      await shoot(page, "first-picture-1440");
+      // "+N" lists the whole day once the window is in
+      await page.locator(`${day("2026-10-21")} .k2b-calendar-month__more:visible`).click();
+      await page.locator(openPopover).waitFor();
+      release();
+      // every shift and the trip that runs over the day
+      await page.waitForFunction(
+        (total) => document.querySelectorAll(".k2b-calendar-popover:popover-open [data-calendar-event]").length === total,
+        busy.length + 1,
+      );
+      expect(
+        await page
+          .locator(`${openPopover} [data-calendar-event]`)
+          .evaluateAll((elements) => elements.filter((element) => element.getAttribute("data-space-item-id")?.startsWith("Busy")).length),
+      ).toBe(busy.length);
+      await page.keyboard.press("Escape");
+      await settled(page);
+      expect(await dayOverflow(page, "2026-10-21")).toEqual(first);
+      expect(await gridShape(page)).toEqual(shape);
+      expect(await page.locator(count).innerText()).toBe(shownCount);
+      expect(blockRequests).toHaveLength(1);
+      // the whole window draws what the first picture drew: what the month showed before #4487
+      await shoot(page, "first-picture-1440-whole");
+    } finally {
+      blockGate = null;
+      release();
+      await page.context().close();
+    }
+  }, 60_000);
+
+  test("phone at 390px: the day view's first picture carries its whole day, and the month's agenda lists its days whole", async () => {
+    const busy = Array.from({ length: 12 }, (_, index) =>
+      event(`Lane${String(index).padStart(2, "0")}`, `Interview ${index + 1}`, 9, "11:00", "12:00"),
+    );
+    const hold = () => {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((done) => {
+        release = done;
+      });
+      blockRequests.length = 0;
+      blockServed = 0;
+      blockGate = () => gate;
+      return () => release();
+    };
+    let release = hold();
+    const dayPage = await open(phone, { items: [...sample, ...busy], firstPicture: true, href: monthHref("2026-10-09", "day") });
+    try {
+      await waitFor(() => blockRequests.length > 0, "the window behind the first picture");
+      // the day counts no left-out entry: a cut would narrow the lanes once the window is in
+      expect(await dayPage.locator("[data-day-overflow]").count()).toBe(0);
+      const before = await box(dayPage, '[data-space-item-id="Lane01"]');
+      await shoot(dayPage, "first-picture-390-day");
+      release();
+      await waitFor(() => blockServed > 0, "the window");
+      await settled(dayPage);
+      expect(await box(dayPage, '[data-space-item-id="Lane01"]')).toEqual(before);
+    } finally {
+      release();
+      await dayPage.context().close();
+    }
+    // the month on the phone lists the chosen day to its week's end: every entry of those days is in the first HTML
+    release = hold();
+    const monthPage = await open(phone, { items: [...sample, ...busy], firstPicture: true });
+    try {
+      await waitFor(() => blockRequests.length > 0, "the window behind the first picture");
+      expect(await monthPage.locator(".sp-cal-phone a.xp-t", { hasText: "Interview" }).count()).toBe(busy.length);
+      await shoot(monthPage, "first-picture-390-month");
+    } finally {
+      blockGate = null;
+      release();
+      await monthPage.context().close();
     }
   }, 60_000);
 
