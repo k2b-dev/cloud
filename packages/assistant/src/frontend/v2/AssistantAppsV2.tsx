@@ -109,13 +109,14 @@ export default function AssistantAppsV2(
   };
 
   const when = (iso: string) => dayOrTime(iso, t(), locale(), props.timeZone, o.now());
+  // A date stays on one line; words in its place ("Letzter Lauf unbekannt") wrap in the column.
   const last = (item: CodeOverviewItem) => {
     const run = item.extras?.runs?.[0] ?? item.lastRun;
-    if (run === undefined) return t().codeRunUnknown;
-    if (!run) return t().appsNoRun;
-    return when(run.endedAt ?? run.createdAt);
+    if (run === undefined) return { text: t().codeRunUnknown, words: true };
+    if (!run) return { text: t().appsNoRun, words: true };
+    return { text: when(run.endedAt ?? run.createdAt) };
   };
-  const managedLastRun = (row: ManagedCodeRow) => (row.lastRunAt ? when(row.lastRunAt) : t().appsNoRun);
+  const managedLastRun = (row: ManagedCodeRow) => (row.lastRunAt ? { text: when(row.lastRunAt) } : { text: t().appsNoRun, words: true });
   const pages = (item: CodeOverviewItem) =>
     (item.automations ?? [])
       .filter((automation) => automation.kind === "route" && automation.title)
@@ -471,7 +472,8 @@ function CodeRow(props: {
   mark: JSX.Element;
   meta: string;
   state: { tone: Tone; word: string; why: string | null };
-  last: string;
+  /** The last run: a date, or `words` that say there is none or it is unknown. */
+  last: { text: string; words?: boolean };
   stats: CodeListStats | undefined;
   pages: JSX.Element;
   waitingVersion?: number | null;
@@ -506,7 +508,7 @@ function CodeRow(props: {
             <div class="cp-l2 cp-desk">{props.meta}</div>
             <div class="cp-l2 cp-ph" data-waiting={props.waitingVersion ? "" : undefined}>
               {state()}
-              <span class="cp-muted"> · {props.last}</span>
+              <span class="cp-muted"> · {props.last.text}</span>
             </div>
           </div>
         </div>
@@ -515,7 +517,7 @@ function CodeRow(props: {
         {state()}
         <Show when={props.state.why}>{(why) => <div class="cp-l2 cp-why">{why()}</div>}</Show>
       </td>
-      <td class="cp-hp">{props.last}</td>
+      <td class={props.last.words ? "cp-hp cp-last" : "cp-hp"}>{props.last.text}</td>
       <td class="cp-hp">
         <Show when={props.stats?.days} fallback={<span class="cp-muted">–</span>}>
           {(days) => <Spark days={days()} label={v2().codeRunsLabel} runs={v2().codeRuns} failures={v2().codeRunFailures} />}

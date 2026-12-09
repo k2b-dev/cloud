@@ -1706,6 +1706,59 @@ describe("Assistant on v2", () => {
             await context.close();
           }
         }, 60_000);
+  // Every cell of the Code list keeps its words in its own column: "Letzter Lauf unbekannt" ran into the runs' bars
+  // beside it at 1440 (also on main before #6158); a long cell wraps in its column, as the state's reason does.
+  for (const view of [wide, narrow])
+    test(`${view.name}: no cell of the Code list reaches into the next column, the worst list included`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, state: "worst" });
+      try {
+        await page.locator(".cp-clist td", { hasText: "Letzter Lauf unbekannt" }).first().waitFor();
+        await settled(page);
+        // what a cell shows: its words and marks, each cut where a part inside the cell clips it ("…"), never the
+        // words a clipped part hides
+        const spills = await page.locator(".cp-clist").evaluate((table) => {
+          const shown = (node: Node, cell: HTMLElement, rect: DOMRect) => {
+            let right = rect.right;
+            let left = rect.left;
+            for (let at = node.parentElement; at && at !== cell.parentElement; at = at.parentElement) {
+              if (getComputedStyle(at).overflowX === "visible") continue;
+              const clip = at.getBoundingClientRect();
+              right = Math.min(right, clip.right);
+              left = Math.max(left, clip.left);
+            }
+            return { left, right };
+          };
+          return [...table.querySelectorAll<HTMLTableCellElement>("tbody td")]
+            .filter((cell) => cell.getClientRects().length > 0)
+            .flatMap((cell) => {
+              const box = cell.getBoundingClientRect();
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+              const out: string[] = [];
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const leaf = node.nodeType === Node.TEXT_NODE ? node.textContent?.trim() : (node as Element).children.length === 0;
+                if (!leaf) continue;
+                let rect: DOMRect;
+                if (node.nodeType === Node.TEXT_NODE) {
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  rect = range.getBoundingClientRect();
+                } else rect = (node as Element).getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) continue;
+                const { left, right } = shown(node, cell, rect);
+                if (right > box.right + 0.5 || left < box.left - 0.5)
+                  out.push(
+                    `${(node.textContent ?? (node as Element).className).trim().slice(0, 40)}: ${Math.round(left)}–${Math.round(right)} in ${Math.round(box.left)}–${Math.round(box.right)}`,
+                  );
+              }
+              return out;
+            });
+        });
+        expect(spills).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   // An automation that needs a chat offers its way out in its row: reachable by keyboard, named by its action and its
   // automation, and inside the row at every width. (Held by the v1 page's surface test until that page went.)
   for (const view of [wide, phone])

@@ -1968,6 +1968,11 @@ a.cp-rrow:hover {
 .cp-clist .cp-pages {
   white-space: normal;
 }
+/* the last run in its column: words in place of a date, such as "Letzter Lauf unbekannt", wrap there instead of running
+   into the runs' bars beside them */
+.cp-clist .cp-last {
+  white-space: normal;
+}
 .cp-pages {
   overflow-wrap: anywhere;
 }
@@ -1980,15 +1985,19 @@ a.cp-rrow:hover {
   white-space: normal;
 }
 /* runs of 30 days: one bar per day, failed red, a day without runs a hairline */
+/* 30 bars of 3 px (119 px); in a narrower column the bars narrow, down to 1 px, and stay in their column */
 .cp-spark {
   display: inline-flex;
   align-items: flex-end;
   gap: 1px;
+  width: 100%;
+  max-width: 119px;
   height: 14px;
   vertical-align: -1px;
 }
 .cp-spark i {
-  width: 3px;
+  flex: 0 1 3px;
+  min-width: 1px;
   border-radius: 1px;
   background: var(--k2-n400);
 }
