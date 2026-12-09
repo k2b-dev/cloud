@@ -92,6 +92,12 @@ for (const [width, rows] of [
   test(`${width}: six columns ${rows ? "take the rows" : "stay a table"}, nothing scrolls sideways, and hydration moves nothing`, async () => {
     await withPage(width, async (page) => {
       const first = await read(page);
+      // the server's first picture, taken before the checks, so a failing run keeps it too
+      if (shots) {
+        const directory = join(shots, browserName);
+        mkdirSync(directory, { recursive: true });
+        await page.screenshot({ path: join(directory, `table-fit-${width}.png`) });
+      }
       // the pane fills the window but its edge line: about 768 px, still less than the 864 px of the columns
       if (width === 768) expect(first.paneWidth).toBeGreaterThan(760);
       expect({ tableShown: first.tableShown, phoneShown: first.phoneShown }).toEqual({ tableShown: !rows, phoneShown: rows });
@@ -102,11 +108,6 @@ for (const [width, rows] of [
 
       await hydrate(page);
       expect(await read(page)).toEqual(first);
-      if (shots) {
-        const directory = join(shots, browserName);
-        mkdirSync(directory, { recursive: true });
-        await page.screenshot({ path: join(directory, `table-fit-${width}.png`) });
-      }
     });
   });
 
