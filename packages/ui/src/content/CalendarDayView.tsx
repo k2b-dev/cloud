@@ -596,6 +596,7 @@ export const CalendarDayView = (props: TimeViewProps) => {
       <p class="k2b-calendar-sr" id={helpId}>
         {view.messages().calendarDayKeyboardHelp}
         <Show when={props.owner.onEventDrop}> {view.messages().calendarMoveKeyboardHelp}</Show>
+        <Show when={props.owner.onEventResize}> {view.messages().calendarResizeKeyboardHelp}</Show>
       </p>
       <TimeQuickCreate view={view} />
     </div>

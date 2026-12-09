@@ -93,6 +93,8 @@ const calendarMessages = i18n.define({
       calendarDayKeyboardHelp: "Tab moves through the events and free time of each day. Enter opens or creates, Space checks off.",
       calendarMoveKeyboardHelp: "Alt and an arrow key move an event: up and down by 15 minutes, left and right by a day.",
       calendarMovedTo: ({ title, when }: { title: string; when: string }) => `${title} moved to ${when}`,
+      calendarResizeKeyboardHelp: "Alt+Shift with up or down moves the end of an event by 15 minutes.",
+      calendarResizedTo: ({ title, when }: { title: string; when: string }) => `${title} now ${when}`,
       calendarShortcuts: "Keyboard shortcuts",
       calendarShortcutsNote: "Shortcuts work anywhere on this page, except while you type in a text field or a dialog is open.",
       calendarCommandToday: "Today",
@@ -196,6 +198,8 @@ const calendarMessages = i18n.define({
       calendarMoveKeyboardHelp:
         "Alt und eine Pfeiltaste verschieben einen Termin: hoch und runter um 15 Minuten, links und rechts um einen Tag.",
       calendarMovedTo: ({ title, when }) => `„${title}“ verschoben auf ${when}`,
+      calendarResizeKeyboardHelp: "Alt+Umschalt mit hoch oder runter verschiebt das Ende eines Termins um 15 Minuten.",
+      calendarResizedTo: ({ title, when }) => `„${title}“ jetzt ${when}`,
       calendarShortcuts: "Tastenkürzel",
       calendarShortcutsNote: "Kürzel wirken überall auf dieser Seite, nur nicht beim Tippen in einem Eingabefeld oder bei offenem Dialog.",
       calendarCommandToday: "Heute",
