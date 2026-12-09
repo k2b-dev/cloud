@@ -1259,7 +1259,12 @@ screens. Compact buttons keep 28 px.
   its room, so nothing under the field moves; marks the control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
-  keeps its height), one control as child. Place fields directly in a
+  keeps its height), `source` (where a value of a form filled for the person
+  comes from: `ai` tints the control violet and ends the label line in the AI
+  sign, which assistive technology reads with the name; `needs` gives the
+  control an amber edge, wins over `ai`, and its `hint` says what to check;
+  `confirmed` looks plain; an error and the focus keep their own edge), one
+  control as child. Place fields directly in a
   `Band`, or in a titled `Section` for a detail form; a short form directly
   in a pane's column keeps 12 px before each field as well, so a hint never
   sits on the next label. `Field.Row`

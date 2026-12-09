@@ -7561,6 +7561,28 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* A value read by AI (`source="ai"`): its sign ends the label line, after "optional", and its control has a violet tint.
+   A value the person must look at (`needs`): an amber edge with a ring, also on an open box of a choice, and its
+   hint in the text colour. An error, the focus and a locked control keep their own look. */
+.k2-ui .k2-field-label > .k2-icon {
+  flex: none;
+  margin-left: auto;
+  font-size: 14px;
+}
+.k2-ui .k2-field-label > .k2-field-optional + .k2-icon {
+  margin-left: 0;
+}
+.k2-ui .k2-field[data-src="ai"] .k2-input:not([data-invalid], [data-disabled], :focus-within) {
+  background: var(--k2-ai-tint);
+  border-color: color-mix(in srgb, var(--k2-ai) 22%, var(--k2-surface));
+}
+.k2-ui .k2-field[data-src="needs"] :is(.k2-input:not([data-invalid], [data-disabled], :focus-within), :is(.k2-check, .k2-radio):not([data-checked])) {
+  border-color: var(--k2-warn-dot);
+  box-shadow: 0 0 0 3px var(--k2-warn-tint);
+}
+.k2-ui .k2-field[data-src="needs"] > .k2-field-message:not([data-error]) {
+  color: var(--k2-text-2);
+}
 /* a field's one deed stands at the end of its label line, in the line's 20 px: the field keeps its height with it */
 .k2-ui .k2-field[data-action] {
   grid-template-columns: minmax(0, 1fr) auto;
