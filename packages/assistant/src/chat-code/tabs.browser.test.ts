@@ -103,9 +103,9 @@ const VIEW = {
 };
 const openPage = async (width = 1440, path = "/") => {
   const page = await browser.newPage({
-    viewport: { width, height: width < 768 ? 780 : 900 },
-    isMobile: width < 768,
-    hasTouch: width < 768,
+    viewport: { width, height: width < 1024 ? 780 : 900 },
+    isMobile: width < 1024,
+    hasTouch: width < 1024,
   });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);

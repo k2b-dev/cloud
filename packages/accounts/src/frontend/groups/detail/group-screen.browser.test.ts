@@ -132,7 +132,7 @@ const htmlPage = (state: string) =>
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}</style></head>` +
   `<body class="k2b-ui" style="${shellStyle}"><div class="cloud-app-canvas flex" data-layout-authenticated="true" data-layout-full-page="true">` +
-  `<aside class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex"><div class="layout-rail-logo flex h-[2.875rem] shrink-0 items-center justify-center"><i class="ti ti-cloud text-xl" aria-hidden="true"></i></div>` +
+  `<aside class="layout-rail w-14 shrink-0 flex-col max-lg:hidden lg:flex"><div class="layout-rail-logo flex h-[2.875rem] shrink-0 items-center justify-center"><i class="ti ti-cloud text-xl" aria-hidden="true"></i></div>` +
   `<div class="flex w-full flex-col items-center gap-1">${rail}</div></aside>` +
   `<div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col"><main class="layout-content-main k2-ui flex min-h-0 min-w-0 flex-1" data-k2-host-navigation id="root"></main></div>` +
   `</div><script src="/harness.js"></script></body></html>`;

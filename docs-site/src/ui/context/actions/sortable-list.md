@@ -85,7 +85,7 @@ const move = (id: string, index: number, move: SortableMove) => {
   `onMove`, as long as the row is still where that move put it; after a
   further move it does nothing. The list shows no toast; the host shows one
   with "Undo" and the card's title, and replaces it on the next move.
-- **Phone.** Below 768 px, rows of a `group` do not drag and their grips are
+- **Phone.** Below 1024 px, rows of a `group` do not drag and their grips are
   not drawn. Offer `useSortableMoveMenu(group)` in the card's menu: it
   returns a "Move to" section with one entry per other column, or
   `undefined`. After a move, focus follows the row to its new column.

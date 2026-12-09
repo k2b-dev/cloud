@@ -48,12 +48,12 @@ when the page has one:
 ### Sidebar on wide screens
 
 Pass `MobileShell.Sidebar` as `sidebar` to lead to the same destinations as
-the tab bar, and more, on a wide screen. From 48 rem (768 px) of window width
+the tab bar, and more, on a wide screen. From 64 rem (1024 px) of window width
 the sidebar stands at the start edge, 15 rem wide, and the footer goes; below
 it the sidebar is not shown. The server renders both, and the window width
 alone decides, so rotating an iPad or changing Split View rebuilds nothing:
 text, focus, selection, and scroll position stay. The width decides, not the
-device: an iPad in Split View narrower than 48 rem shows the tab bar.
+device: an iPad in Split View narrower than 64 rem shows the tab bar.
 
 ```tsx
 <MobileShell

@@ -26,7 +26,7 @@ afterAll(async () => {
 
 type Case = Window["__k2NoticeCase"];
 const withPage = async (width: number, run: (page: Page) => Promise<void>, which?: Case, warnings: string[] = []) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
@@ -94,7 +94,7 @@ for (const width of [1440, 390])
       const lines = [...new Set(found.deeds.map((deed) => deed.top))];
       for (const top of lines)
         expect(Math.min(...found.deeds.filter((deed) => deed.top === top).map((deed) => deed.left))).toBe(found.wordsLeft);
-      if (width < 768) {
+      if (width < 1024) {
         // two to a line, the lines one gap apart
         expect(lines.length).toBe(2);
         expect(found.deeds.filter((deed) => deed.top === lines[0]).length).toBe(2);

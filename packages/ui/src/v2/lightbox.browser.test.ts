@@ -176,7 +176,7 @@ describe("v2 Lightbox", () => {
 
   for (const width of [1440, 390])
     test(`${width}: a picture opens with its name, commands, zoom and film strip; the arrows and the strip step`, async () => {
-      const phone = width < 768;
+      const phone = width < 1024;
       const page = await load({ width, phone });
       try {
         await page.locator(".k2-lightbox-image").waitFor();
@@ -220,7 +220,7 @@ describe("v2 Lightbox", () => {
 
   for (const width of [1440, 390])
     test(`${width}: the item's commands do their deed, with their words or from the "…" menu`, async () => {
-      const phone = width < 768;
+      const phone = width < 1024;
       const page = await load({ width, phone });
       try {
         await page.locator(".k2-lightbox-image").waitFor();
@@ -245,7 +245,7 @@ describe("v2 Lightbox", () => {
 
   for (const width of [1440, 390])
     test(`${width}: on a page with v2.css alone a PDF draws its pages below the head, with its text, and zooms`, async () => {
-      const page = await load({ width, phone: width < 768, search: "?index=1" });
+      const page = await load({ width, phone: width < 1024, search: "?index=1" });
       try {
         const first = page.locator('.k2-lightbox-pdf-page[data-pdf-page="0"]');
         await first.locator("img").waitFor();
@@ -279,7 +279,7 @@ describe("v2 Lightbox", () => {
 
   for (const width of [1440, 390])
     test(`${width}: on a page with v2.css alone a text file shows its icon, facts and Download`, async () => {
-      const page = await load({ width, phone: width < 768, search: "?index=2&renderers" });
+      const page = await load({ width, phone: width < 1024, search: "?index=2&renderers" });
       try {
         const notice = page.locator(".k2-lightbox-notice");
         await notice.waitFor();
@@ -319,7 +319,7 @@ describe("v2 Lightbox", () => {
 
   for (const width of [1440, 390]) {
     test(`${width}: a PDF that cannot load says so with Try again and Download, hides zoom meanwhile, and Try again draws its pages`, async () => {
-      const page = await load({ width, phone: width < 768, search: "?index=1", failPdf: { count: 1 } });
+      const page = await load({ width, phone: width < 1024, search: "?index=1", failPdf: { count: 1 } });
       try {
         const notice = page.locator('.k2-lightbox-notice[role="alert"]');
         const bar = page.locator(".k2-lightbox-bar");
@@ -344,7 +344,7 @@ describe("v2 Lightbox", () => {
     });
 
     test(`${width}: with the full stylesheet of @k2b/ui a Markdown file shows its text in the text view of @k2b/ui`, async () => {
-      const page = await load({ width, phone: width < 768, full: true, search: "?index=2&renderers" });
+      const page = await load({ width, phone: width < 1024, full: true, search: "?index=2&renderers" });
       try {
         await page.waitForFunction(() => document.querySelector(".k2-lightbox-text")?.textContent?.includes("The roof is done."));
         expect(await name(page)).toBe("Meeting notes");

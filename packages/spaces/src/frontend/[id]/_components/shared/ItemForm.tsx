@@ -147,7 +147,7 @@ export default function ItemForm(props: ItemFormProps) {
   onCleanup(() => estimateRequest?.abort());
   let estimateInput: HTMLInputElement | HTMLTextAreaElement | undefined;
   // A new item starts with typing its title, as before. k2b-ui gap: a v2 dialog takes no first focus of its own
-  // choosing (it focuses its first control, here the kind); from 768 px the title takes the focus once the dialog has
+  // choosing (it focuses its first control, here the kind); from 1024 px the title takes the focus once the dialog has
   // placed its own. On the phone the dialog keeps the keyboard closed, as v2 does everywhere.
   let titleInput: HTMLInputElement | HTMLTextAreaElement | undefined;
   onMount(() => {

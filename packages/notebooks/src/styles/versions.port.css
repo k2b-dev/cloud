@@ -251,7 +251,7 @@
   border-radius: var(--k2-r-mark);
 }
 /* the phone: the list is the page under a smaller head, which counts the versions in its meta line instead of facts */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .nb-vhead {
     padding: 14px var(--k2-edge);
   }

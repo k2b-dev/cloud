@@ -24,27 +24,27 @@ const declarations = (selector: string, media?: string): Map<string, string> => 
 };
 
 const scope = declarations(".k2-ui");
-const phone = declarations(".k2-ui", "not all and (min-width: 768px)");
+const phone = declarations(".k2-ui", "not all and (min-width: 1024px)");
 
 test("the type roles in v2.css are the roles in tokens.ts", () => {
   for (const [role, { size, lineHeight, weight }] of Object.entries(typeRoles))
     expect(scope.get(`--k2-t-${role}`)).toBe(`${weight} ${size}px/${lineHeight}px var(--k2-font)`);
 });
 
-test("the phone is one query, `not all and (min-width: 768px)`, so a fractional width at zoom has no gap", () => {
-  // `max-width: 767px` leaves 767.5 px between the phone and the wide screen: rules of both sides would miss it
+test("the phone is one query, `not all and (min-width: 1024px)`, so a fractional width at zoom has no gap", () => {
+  // `max-width: 1023px` leaves 1023.5 px between the phone and the wide screen: rules of both sides would miss it
   const media: string[] = [];
   root.walkAtRules("media", (rule) => {
     media.push(rule.params);
   });
-  // A host's bar (Cloud's phone bar) shows under 48rem, which a browser font other than 16 px moves away from 768px.
+  // A host's bar (Cloud's phone bar) shows under 64rem, which a browser font other than 16 px moves away from 1024px.
   // The rules that hand a part to that bar, or keep it where no such bar shows, use its edge: a query and its complement.
-  const edges = ["not all and (min-width: 768px)", "not all and (min-width: 48rem)", "(min-width: 48rem)"];
+  const edges = ["not all and (min-width: 1024px)", "not all and (min-width: 64rem)", "(min-width: 64rem)"];
   expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => edges.includes(params)));
   expect(media.filter((params) => /max-width/.test(params))).toEqual([]);
 });
 
-test("the text edge is 20 px, 16 px below 768 px, and 24 px further in after an icon", () => {
+test("the text edge is 20 px, 16 px below 1024 px, and 24 px further in after an icon", () => {
   expect(scope.get("--k2-edge")).toBe(`${textEdge.wide}px`);
   expect(phone.get("--k2-edge")).toBe(`${textEdge.phone}px`);
   expect(scope.get("--k2-edge-icon")).toBe(`calc(var(--k2-edge) + ${textEdge.afterIcon}px)`);

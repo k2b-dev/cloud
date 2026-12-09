@@ -106,14 +106,14 @@ const page = (state: State) =>
  */
 const RAIL = ["home", "mail", "layout-kanban", "folders", "table", "notebook", "users-group", "settings"];
 const shellFrame = (content: string) =>
-  `<div class="cloud-app-canvas relative flex w-full min-h-dvh md:h-dvh md:overflow-hidden" data-layout-authenticated data-layout-full-page="true" style="${ACCOUNTS_CANVAS}">` +
-  `<aside class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex" aria-label="Apps">` +
+  `<div class="cloud-app-canvas relative flex w-full min-h-dvh lg:h-dvh lg:overflow-hidden" data-layout-authenticated data-layout-full-page="true" style="${ACCOUNTS_CANVAS}">` +
+  `<aside class="layout-rail w-14 shrink-0 flex-col max-lg:hidden lg:flex" aria-label="Apps">` +
   `<div class="layout-rail-logo flex h-[2.875rem] shrink-0 items-center justify-center"><span class="rail-item"><i class="ti ti-cloud text-xl"></i></span></div>` +
   `<nav class="layout-rail-navigation flex min-h-0 flex-1 flex-col items-center gap-1">${RAIL.map(
     (icon) => `<span class="rail-item${icon === "users-group" ? " rail-item-active" : ""}"><i class="ti ti-${icon} text-xl"></i></span>`,
   ).join("")}</nav></aside>` +
   `<div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col" data-cloud-app-area>` +
-  `<header class="layout-header paper min-h-[2.875rem] shrink-0 items-center max-md:px-2 max-md:py-1.5 md:px-3 md:py-2 max-md:flex md:hidden" style="box-shadow:var(--ui-shadow-surface)"><span class="layout-header-title truncate font-semibold">Zugänge</span></header>` +
+  `<header class="layout-header paper min-h-[2.875rem] shrink-0 items-center max-lg:px-2 max-lg:py-1.5 lg:px-3 lg:py-2 max-lg:flex lg:hidden" style="box-shadow:var(--ui-shadow-surface)"><span class="layout-header-title truncate font-semibold">Zugänge</span></header>` +
   `<main class="layout-content-main min-h-0 min-w-0 flex-1 flex flex-col k2-ui" data-k2-host-navigation>${content}</main></div></div>`;
 
 type Seen = { pages: string[]; lists: string[]; denied: { id: string; body: unknown }[] };

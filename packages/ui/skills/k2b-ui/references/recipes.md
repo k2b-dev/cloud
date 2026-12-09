@@ -57,7 +57,7 @@ and a status `Bar` with `Inline` chips.
 - What is open comes from the address. Without an open entry the detail is
   not rendered (`undefined`, never `false`), and `detailEmpty` holds its
   place, so nothing moves when it opens.
-- On a tablet the sidebar becomes a drawer behind a button in the head; on
+- In a narrow window the sidebar becomes a drawer behind a button in the head; on
   the phone the open entry is the page and `back` is its one way back.
 - States: `closed`, `empty`, `loading`, `failed`.
 
@@ -231,9 +231,9 @@ phone's window. The head's "Abbrechen" and "Speichern" are
 `footPhoneOnly` and `footFixed`.
 
 - Each width shows the action once: the head's buttons give way under
-  768 px, the foot is not drawn from 768 px on. The stylesheet chooses,
+  1024 px, the foot is not drawn from 1024 px on. The stylesheet chooses,
   so the server's picture is the live one and nothing moves across
-  768 px.
+  1024 px.
 - Use it where the page's main action belongs at the top of a wide
   screen; a form whose buttons end it on every width takes a plain
   `foot` (`form.tsx`).
@@ -270,7 +270,7 @@ this reads as rows.
   on its first line.
 - **The editor follows its column, not the window.** The switch to floors
   follows from the sum of its own columns' least widths (`width`; here 636 px
-  with grip and menu); an editor of fewer columns switches later. Below 768 px
+  with grip and menu); an editor of fewer columns switches later. Below 1024 px
   the type is 16 px and the widths grow by 16/14, so every such column has
   floors: the text over the whole width, the other fields under it with their
   labels. Here two floors down to 464 px, below that without the grip and

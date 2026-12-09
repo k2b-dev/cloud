@@ -234,7 +234,7 @@
 .spaces-calendar-agenda__row[data-cancelled="true"] .spaces-calendar-agenda__title { text-decoration: line-through; }
 .spaces-calendar-agenda__meta { overflow: hidden; margin-top: .0625rem; color: var(--ui-text-dimmed); font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
 .spaces-calendar-agenda__none { margin: 0; padding: .75rem .5rem; color: var(--ui-text-dimmed); font-size: .78125rem; }
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .spaces-calendar-agenda { padding: 0 .75rem 5.5rem; }
   .spaces-calendar-agenda__day { grid-template-columns: 1fr; gap: .125rem; padding: .875rem 0 .125rem; }
   .spaces-calendar-agenda__day h3 { display: flex; align-items: baseline; gap: .5rem; padding: 0 .5rem; }

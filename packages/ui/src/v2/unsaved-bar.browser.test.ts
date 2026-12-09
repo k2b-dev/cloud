@@ -33,7 +33,7 @@ afterAll(async () => {
 });
 
 const open = async (width: number, run: (page: Page) => Promise<void>, script?: string) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
@@ -425,14 +425,14 @@ for (const width of [1440, 390])
       // cut in its place: the words are wider than the room they have
       expect(await reason.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
       expect(await bar(page).locator(".k2-unsaved-text").getAttribute("title")).toBeNull();
-      if (width < 768) await reason.tap();
+      if (width < 1024) await reason.tap();
       else await reason.click();
       const panel = page.locator(".k2-pop");
       await panel.waitFor();
       await settled(page);
       if (shots) await page.screenshot({ path: `${shots}/unsaved-reason-${width}-open.png` });
       expect(await panel.innerText()).toBe("Nicht gespeichert: Verbindung unterbrochen.");
-      expect(await panel.getAttribute("data-presentation")).toBe(width < 768 ? "sheet" : "popover");
+      expect(await panel.getAttribute("data-presentation")).toBe(width < 1024 ? "sheet" : "popover");
       // the whole words stand in the window
       const box = (await panel.boundingBox())!;
       expect(box.x >= 0 && box.x + box.width <= width).toBe(true);
@@ -456,7 +456,7 @@ for (const width of [1440, 390])
         };
       });
       expect(frame.edge).toBe(16);
-      if (width < 768) expect(frame).toEqual({ edge: 16, above: 24, below: 24, coversBar: true });
+      if (width < 1024) expect(frame).toEqual({ edge: 16, above: 24, below: 24, coversBar: true });
       expect(await buttonBoxes(page)).toEqual(failed);
       await page.keyboard.press("Escape");
       await panel.waitFor({ state: "detached" });

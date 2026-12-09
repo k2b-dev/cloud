@@ -97,7 +97,7 @@
   outline-offset: 2px;
 }
 /* A failed load needs its words more than the formats: on a phone they leave the bar to them. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-mdfield[data-state="failed"] .k2-mdfield-formats {
     display: none;
   }
@@ -232,7 +232,7 @@
 
 /* On the phone the text is 16 px, as every field's there (a phone zooms into a field with smaller type): read, in the
    textarea and in the editor alike, so nothing moves when the editor comes. The lines keep 22 px, so does the frame. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-mdfield .k2-mdfield-source,
   .k2-mdfield .k2-mdfield-read > :is(.k2-prose, .k2-mdfield-empty),
   .k2-mdfield .k2-mdfield-edit .k2b-ste-host .cm-editor,

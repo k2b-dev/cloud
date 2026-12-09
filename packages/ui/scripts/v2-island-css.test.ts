@@ -90,7 +90,7 @@ describe("transparentIslands", () => {
   });
 
   test("a rule without a relation, an at-rule and keyframes stay as written", () => {
-    const css = "@media (width < 768px){.k2-ui .a{x:1}}@keyframes k{from{x:0}to{x:1}}";
+    const css = "@media (width < 1024px){.k2-ui .a{x:1}}@keyframes k{from{x:0}to{x:1}}";
     expect(transparentIslands(css)).toBe(css);
   });
 

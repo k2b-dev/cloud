@@ -1055,7 +1055,7 @@ export const StatusRow = (incoming: StatusRowProps) => {
   const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
   const [phone, setPhone] = createSignal(false);
   onMount(() => {
-    const query = matchMedia("not all and (min-width: 768px)");
+    const query = matchMedia("not all and (min-width: 1024px)");
     const follow = () => setPhone(query.matches);
     follow();
     query.addEventListener("change", follow);

@@ -44,7 +44,7 @@
   background: var(--k2-line);
 }
 /* the phone's filter row holds the order: the head keeps only the tabs and the settings */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .gv-tool {
     display: none;
   }

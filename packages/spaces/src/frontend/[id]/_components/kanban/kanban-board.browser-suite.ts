@@ -1715,7 +1715,7 @@ describePart("head", "Spaces Kanban board in a browser", () => {
           }
           // From 768 px Reset follows the statements; below, the bar's sheet button holds them and Reset.
           const reset =
-            width < 768
+            width < 1024
               ? bar
                   .locator("button:visible")
                   .filter({ hasText: /^\s*Filter\s*\d+\s*$/ })

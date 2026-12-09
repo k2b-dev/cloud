@@ -102,7 +102,7 @@ const centered = (box: DOMRectJSON, width: number, height: number) => {
 
 describe("adaptive bottom sheet", () => {
   for (const view of views) {
-    const phone = view.viewport.width < 768;
+    const phone = view.viewport.width < 1024;
     const label = `${view.viewport.width}x${view.viewport.height}`;
     test(`geometry, handle tab order, corners and closing footer at ${label}`, () =>
       withPage(view, async (page) => {

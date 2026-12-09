@@ -120,16 +120,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Control: pressed switch between a block's preview and its source.",
   },
   {
-    file: "packages/cloud/src/styles/global.css",
-    subject: ".dark .cloud-app-canvas { --cloud-shell-selected }",
-    reason: "Shell frame: owned by shell-soft-white-canvas.",
-  },
-  {
-    file: "packages/cloud/src/styles/global.css",
-    subject: ".dark .cloud-app-canvas[data-layout-authenticated] > .layout-rail { box-shadow }",
-    reason: "Shell frame: owned by shell-soft-white-canvas.",
-  },
-  {
     file: "packages/core/src/pages/me/notification-ui.ts",
     subject: 'return { label: t.sending, class: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" };',
     reason: "Status: notification is sending.",

@@ -273,7 +273,7 @@ describe("OAuth authorization pages in a browser", () => {
             });
             expect(column.primary, name).toEqual([column.left, column.right]);
             // the Empfang column: a share's 480 px, centred; on the phone its 16 px edges
-            if (width >= 768) {
+            if (width >= 1024) {
               expect(column.right - column.left, name).toBe(480);
               expect(Math.abs(column.left - (column.view - column.right)), name).toBeLessThanOrEqual(1);
             } else expect([column.left, column.view - column.right], name).toEqual([16, 16]);
@@ -303,7 +303,7 @@ describe("OAuth authorization pages in a browser", () => {
             };
           });
           const name = `${state} at ${width} px`;
-          if (width >= 768) {
+          if (width >= 1024) {
             expect(page.right - page.left, name).toBeLessThanOrEqual(560);
             // centred: as much room on the left as on the right
             expect(Math.abs(page.left - (page.view - page.right)), name).toBeLessThanOrEqual(1);

@@ -69,7 +69,7 @@ const layoutProblems = async (page: Page) =>
 
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
-const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
+const open = async (path: string, width = 1440, height = width < 1024 ? 844 : 900): Promise<Page> => {
   const page = await mailV2Page(browser, server, { viewport: { width, height } });
   errorsOf.set(page, pageErrors(page));
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
@@ -1850,7 +1850,7 @@ describe("Mail on the v2", () => {
         // no row of its own: the facts are where it stands, who has it, what is linked and the tags
         expect(await head.locator(".k2-ohead-fact > dt").allTextContents()).not.toContain("Liest mit");
         await beat();
-        expect(await size()).toEqual({ ...alone, reading: width < 768 ? null : "Ada Renz liest mit" });
+        expect(await size()).toEqual({ ...alone, reading: width < 1024 ? null : "Ada Renz liest mit" });
         others = [];
         await beat();
         expect(await size()).toEqual(alone);
@@ -2094,7 +2094,7 @@ describe("Mail on the v2", () => {
             },
           }),
         );
-        const phone = width < 768;
+        const phone = width < 1024;
         if (phone) {
           await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
           const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
@@ -2708,7 +2708,7 @@ describe("Mail on the v2", () => {
           sideways: 0,
           title: 1,
           meta: 1,
-          factRows: width < 768 ? 1 : Math.min(measured.factRows, 2),
+          factRows: width < 1024 ? 1 : Math.min(measured.factRows, 2),
           factsInside: true,
           files: Array.from({ length: 12 }, () => true),
           recipients: [true, true, true],
@@ -2730,7 +2730,7 @@ describe("Mail on the v2", () => {
   for (const width of [1440, 390]) {
     test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
       const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-      const page = await mailV2Page(browser, server, { viewport: { width, height: width < 768 ? 844 : 900 } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height: width < 1024 ? 844 : 900 } });
       const errors = pageErrors(page);
       try {
         await page.addInitScript((entries) => {
@@ -2857,7 +2857,7 @@ describe("Mail on the v2", () => {
           under: "1px",
           tint: true,
           ink: true,
-          replyUnder: width < 768 ? null : 0,
+          replyUnder: width < 1024 ? null : 0,
         });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
@@ -2874,7 +2874,7 @@ describe("Mail on the v2", () => {
       const shots = process.env.MAIL_V2_SCREENSHOTS;
       try {
         await answerReplyApi(page);
-        const phone = width < 768;
+        const phone = width < 1024;
         if (phone) {
           // A phone's keyboard (iOS) shrinks only the visual viewport; this page's stands in for it, so the test can
           // open a keyboard of a given height (`keyboard(px)`) before the reply's band starts watching it.
