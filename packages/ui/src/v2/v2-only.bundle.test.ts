@@ -197,7 +197,7 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // 875285e978: 67 897 bytes, with it 67 920 (23 more); the reserve stays.
 // A menu at a field's end (a search's filter) keeps that field open while it is open (`data-held`, #6134): the menu marks
 // the field it stands in, so a head's search on the phone no longer folds and takes the menu's sheet with it. Measured
-// 09.12.2026 on main MAINSHA: MAINLEAN bytes, with it BRANCHLEAN (LEANDELTA more); the reserve stays.
+// 09.12.2026 on main 3e519a9b4a: 67 920 bytes, with it 67 978 (58 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
