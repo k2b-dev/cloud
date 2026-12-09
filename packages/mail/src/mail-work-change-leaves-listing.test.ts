@@ -5,7 +5,7 @@ import { mailWorkChangeLeavesListing } from "./folder-display-rules";
 const done = { workStatus: "done", snoozed: false } as const;
 const reopened = { workStatus: "open", snoozed: false } as const;
 const later = (workStatus: "needs_action" | "waiting") => ({ workStatus, snoozed: true });
-const listing = (activeView: ConversationView | null, openOnly = false) => ({ activeView, openOnly });
+const listing = (activeView: ConversationView | null, openOnly = false, search = false) => ({ activeView, openOnly, search });
 
 // The same rule as the server's list: a row the change takes out leaves at once, before the server answers (#3730).
 describe("a work change takes a row out of the list it no longer belongs to", () => {
@@ -24,7 +24,10 @@ describe("a work change takes a row out of the list it no longer belongs to", ()
     ["reopened in All mail", listing(null, true), reopened, false],
     ["Later in Later's view", listing("snoozed"), later("needs_action"), false],
     ["Done in Kept, whose rule is not the work", listing("kept"), done, false],
-  ] as const)("%s → %p", (_name, scope, next, expected) => {
+    ["Done in a search inside Needs action: the search replaces the view", listing("needs_action", false, true), done, false],
+    ["reopened in a search inside Done", listing("done", false, true), reopened, false],
+    ["Done in a search that shows open work", listing(null, true, true), done, true],
+  ] as const)("%s", (_name, scope, next, expected) => {
     expect(mailWorkChangeLeavesListing(scope, next)).toBe(expected);
   });
 });

@@ -2930,7 +2930,11 @@ export function createMailboxController(props: MailboxControllerProps) {
    */
   const leaveForWorkChange = (changes: ReadonlyMap<string, { workStatus: ConversationWorkStatus | "open"; snoozed: boolean }>) => {
     const owner = Symbol("mail-work-change");
-    const listing = { activeView: data.activeView, openOnly: data.listOpenOnly };
+    const listing = {
+      activeView: data.activeView,
+      openOnly: data.listOpenOnly,
+      search: !!data.query || data.search.expression !== null,
+    };
     const scope = mailListScope(requestPath());
     const rows = selectableRows();
     const added = rows.flatMap((item, index): MailListRemoval[] => {
@@ -2963,6 +2967,15 @@ export function createMailboxController(props: MailboxControllerProps) {
       const focused = rows.find((item) => dom.entry(item)?.contains(document.activeElement));
       batch(() => {
         setRemovals((current) => [...current, ...added]);
+        setConversationSelection((current) =>
+          pruneMailConversationSelection(
+            current,
+            new Set(
+              rows.filter((item) => !keys.has(mailListRowKey(item))).flatMap((item) => (item.conversationId ? [item.conversationId] : [])),
+            ),
+          ),
+        );
+        if (conversationSelection().ids.size === 0) setSelectionMode(false);
         if (focused && keys.has(mailListRowKey(focused)))
           focusConversation(
             findMailFocusAfterRemoval({

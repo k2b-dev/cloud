@@ -150,14 +150,15 @@ export const mailListingOpenOnly = (scope: {
  * Whether a conversation leaves a listing once its work changes, as far as the change decides it: the open-work rule
  * (`openOnly`, from the server's `mailListingOpenOnly`) and the work views' status conditions
  * (`conversationViewCondition`). `open` is a reopened conversation whose new status the server picks; it never decides
- * a view that tells needing action from waiting. A change that does not decide keeps the row until the server's list.
+ * a view that tells needing action from waiting. A search replaces the view's condition on the server, so with a
+ * search only the open-work rule decides. A change that does not decide keeps the row until the server's list.
  */
 export const mailWorkChangeLeavesListing = (
-  listing: { activeView: ConversationView | null; openOnly: boolean },
+  listing: { activeView: ConversationView | null; openOnly: boolean; search: boolean },
   next: { workStatus: ConversationWorkStatus | "open"; snoozed: boolean },
 ): boolean => {
   const done = next.workStatus === "done";
-  switch (listing.activeView) {
+  switch (listing.search ? null : listing.activeView) {
     case null:
       return listing.openOnly && (done || next.snoozed);
     case "needs_action":
