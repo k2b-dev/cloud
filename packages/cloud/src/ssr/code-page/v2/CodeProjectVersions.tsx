@@ -1,6 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { VirtualList } from "@k2b/ui/v2";
-import { batch, createSignal, For, Show } from "solid-js";
+import { Bar, Canvas, Pane, Text, VirtualList } from "@k2b/ui/v2";
+import { batch, createSignal, For, type JSX, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
 import { type CodePageData, type CodePageReady, type CodePageVersion, coreQuery, VersionListSchema } from "../data";
@@ -24,13 +24,20 @@ const toneOf = (tone: ReturnType<typeof versionStatus>["tone"]) =>
   tone === "ok" ? "ok" : tone === "warn" || tone === "ai" ? "warn" : tone === "danger" ? "bad" : "none";
 
 /**
- * All versions under the files' bar, in the frame of Runs (mockup code-ueberall v4, the files' versions list
+ * All versions in two panes (mockup code-ueberall v4, the files' versions list
  * `.vers .vr` and Rights' flat approval): every version a row on the left (dot, number, state; who and when below),
  * the chosen one on the right with the decision while it waits, what changes, what Gustav wrote and the examples. The
  * choice lives in the address (`&version=`), and without one the page chooses the waiting, running or newest version.
- * On the phone a chosen version is a page of its own; its way back is the host pane's (`codeProjectPane`).
+ * On the phone a chosen version is a page of its own; its way back is the host pane's (`codeProjectPane`). `head` is
+ * the head of the versions' pane. The shared split owns its line and both pane heads start directly below the tabs.
  */
-export function CodeProjectVersions(props: { data: CodePageData; state: CodePageReady; text: CodeProjectText; onActivate: () => void }) {
+export function CodeProjectVersions(props: {
+  data: CodePageData;
+  state: CodePageReady;
+  text: CodeProjectText;
+  head?: JSX.Element;
+  onActivate: () => void;
+}) {
   const v = props.text.v;
   const t = props.text.t;
   const [older, setOlder] = createSignal<CodePageVersion[]>([]);
@@ -39,6 +46,7 @@ export function CodeProjectVersions(props: { data: CodePageData; state: CodePage
   const [failed, setFailed] = createSignal(false);
   const all = () => [...props.state.versions, ...older()];
   const selected = () => props.state.diff?.version ?? null;
+  const title = () => (selected() ? t().versionLine({ version: selected()!.number }) : t().pickVersion);
   const words = (): CodeVersionReadModel | null => {
     const version = selected();
     if (!version) return null;
@@ -89,71 +97,80 @@ export function CodeProjectVersions(props: { data: CodePageData; state: CodePage
       fallback={<Empty icon="alert-triangle" tone="bad" title={t().versionsFailed} text={t().loadKeeps} retry={retry()} />}
     >
       <div class="cp-runs cp-vers">
-        <div class="cp-split">
-          <div class="cp-rlist">
-            <div class="cp-rscroll">
-              {/* A history has no end the page knows of: only the rows in view are drawn, and the older versions load
+        <Pane>
+          <Pane.Split>
+            <Pane label={v().versionsAll} width={{ fixed: 360 }} head={props.head ? <Bar start={props.head} /> : undefined}>
+              <Canvas label={v().versionsAll} height="fill">
+                {/* A history has no end the page knows of: only the rows in view are drawn, and the older versions load
                   before the list's end comes into view; a page that fails says so there, with its retry. */}
-              <div class="cp-vlist">
-                <VirtualList
-                  label={v().versionsAll}
-                  items={all()}
-                  rowKey={(version) => version.id}
-                  rowHeight={VERSION_ROW}
-                  restoreKey={`code-versions:${props.state.code.id}`}
-                  paging={paging}
-                  row={(version) => (
-                    <a
-                      class="cp-vrow"
-                      href={withQuery(props.data.href, { tab: "versions", version: version().id })}
-                      aria-current={version().id === selected()?.id ? "true" : undefined}
-                    >
-                      <span class="cp-dot" data-tone={toneOf(status(version()).tone)} aria-hidden="true" />
-                      <span class="cp-vt">
-                        <b>{t().versionLine({ version: version().number })}</b>
-                        <span class="cp-vst" data-tone={toneOf(status(version()).tone)}>
-                          {" · "}
-                          {status(version()).label}
+                <div class="cp-rscroll cp-vlist">
+                  <VirtualList
+                    label={v().versionsAll}
+                    items={all()}
+                    rowKey={(version) => version.id}
+                    rowHeight={VERSION_ROW}
+                    restoreKey={`code-versions:${props.state.code.id}`}
+                    paging={paging}
+                    row={(version) => (
+                      <a
+                        class="cp-vrow"
+                        href={withQuery(props.data.href, { tab: "versions", version: version().id })}
+                        aria-current={version().id === selected()?.id ? "true" : undefined}
+                      >
+                        <span class="cp-dot" data-tone={toneOf(status(version()).tone)} aria-hidden="true" />
+                        <span class="cp-vt">
+                          <b>{t().versionLine({ version: version().number })}</b>
+                          <span class="cp-vst" data-tone={toneOf(status(version()).tone)}>
+                            {" · "}
+                            {status(version()).label}
+                          </span>
                         </span>
-                      </span>
-                      <span class="cp-vm">{meta(version())}</span>
-                    </a>
-                  )}
-                />
-              </div>
-            </div>
-            {/* Only editors may read the source (F30), so only they get the way to it. */}
-            <Show when={props.state.permission === "editor"}>
-              <p class="cp-vhint">
-                {v().versionsPullHint} <code>cld code pull</code>
-              </p>
-            </Show>
-          </div>
-          <div class="cp-rdet">
-            <Show
-              when={selected() && words() ? { version: selected()!, words: words()! } : null}
-              fallback={
-                <Show
-                  when={props.state.selectionFailed || selected()}
-                  fallback={<Empty icon="list-search" title={t().pickVersion} text={null} />}
-                >
-                  <Empty icon="alert-triangle" tone="bad" title={t().versionLoadFailed} text={t().selectionKeeps} retry={retry()} />
-                </Show>
-              }
+                        <span class="cp-vm">{meta(version())}</span>
+                      </a>
+                    )}
+                  />
+                </div>
+              </Canvas>
+              {/* Only editors may read the source (F30), so only they get the way to it. */}
+              <Show when={props.state.permission === "editor"}>
+                <Text type="meta" muted>
+                  {v().versionsPullHint} <Text mono>cld code pull</Text>
+                </Text>
+              </Show>
+            </Pane>
+            <Pane
+              detail
+              detailDefault={!props.state.versionSelected}
+              label={title()}
+              head={selected() ? <Bar start={<Text type="lead">{title()}</Text>} /> : undefined}
             >
-              {(chosen) => (
-                <VersionDetail
-                  data={props.data}
-                  state={props.state}
-                  version={chosen().version}
-                  words={chosen().words}
-                  text={props.text}
-                  onActivate={props.onActivate}
-                />
-              )}
-            </Show>
-          </div>
-        </div>
+              <Canvas label={title()}>
+                <Show
+                  when={selected() && words() ? { version: selected()!, words: words()! } : null}
+                  fallback={
+                    <Show
+                      when={props.state.selectionFailed || selected()}
+                      fallback={<Empty icon="list-search" title={t().pickVersion} text={null} />}
+                    >
+                      <Empty icon="alert-triangle" tone="bad" title={t().versionLoadFailed} text={t().selectionKeeps} retry={retry()} />
+                    </Show>
+                  }
+                >
+                  {(chosen) => (
+                    <VersionDetail
+                      data={props.data}
+                      state={props.state}
+                      version={chosen().version}
+                      words={chosen().words}
+                      text={props.text}
+                      onActivate={props.onActivate}
+                    />
+                  )}
+                </Show>
+              </Canvas>
+            </Pane>
+          </Pane.Split>
+        </Pane>
       </div>
     </Show>
   );
@@ -181,10 +198,7 @@ function VersionDetail(props: {
   const first = () => changes().state === "first";
   return (
     <>
-      <section class="cp-ds" aria-labelledby="cp-version-title">
-        <div class="cp-dtop">
-          <h2 id="cp-version-title">{t().versionLine({ version: props.version.number })}</h2>
-        </div>
+      <section class="cp-ds">
         <p class="cp-dfacts">
           <span class="cp-state" data-tone={toneOf(status().tone)}>
             {status().label}

@@ -522,14 +522,17 @@ describe("Files: all versions in the switcher", () => {
   const versionRows = (markup: string) =>
     [...markup.matchAll(/<a class="cp-vrow"[^>]*>(.*?)<\/a>/g)].map((match) => words(match[1]!).trim());
 
-  test("?tab=versions opens all versions under the files' bar, with the way back to the running version's files", () => {
+  test("?tab=versions opens all versions with their switcher as the head of their column, with the way back to the running version's files", () => {
     const markup = html({ data: ready({}, { tab: "versions" }) });
     expect(markup).toContain('class="cp-fileview cp-versions"');
-    expect(words(markup.slice(markup.indexOf('class="cp-fbar"')))).toContain("Alle Versionen");
+    expect(markup).not.toContain('class="cp-fbar"');
+    expect(words(markup.slice(markup.indexOf('aria-label="Alle Versionen"'), markup.indexOf('class="cp-rscroll cp-vlist"')))).toContain(
+      "Alle Versionen",
+    );
     expect(markup).toContain('class="cp-runs cp-vers"');
   });
 
-  test("every version is a flat row with its state word; without a chosen version the detail asks for one", () => {
+  test("every version is a flat row with its state word; without a chosen version the default detail asks for one", () => {
     const markup = html({ data: codePageFixture("versions-list") });
     const rows = versionRows(markup);
     expect(rows.map((row) => row.split(" ").slice(0, 2).join(" "))).toEqual([
@@ -543,6 +546,7 @@ describe("Files: all versions in the switcher", () => {
     expect(rows[1]).toContain("Eingeschaltet");
     expect(markup).not.toContain('aria-current="true"');
     expect(words(versionsPart(markup))).toContain("Wähle eine Version.");
+    expect(versionsPart(markup)).toContain('data-detail-default=""');
     expect(markup).not.toContain("data-step=");
     // No v1 boxes: no islands, no master-detail of the old page.
     expect(versionsPart(markup)).not.toContain("cloud-code__island");
@@ -554,7 +558,8 @@ describe("Files: all versions in the switcher", () => {
     const part = versionsPart(markup);
     expect(markup).toContain('data-step="version"');
     expect(part).toMatch(/<a class="cp-vrow"[^>]*aria-current="true"[^>]*>.*?Version 5/);
-    expect(part).toContain('<h2 id="cp-version-title">Version 5</h2>');
+    expect(part).toContain('aria-label="Version 5"');
+    expect(part).toContain('data-slot="head"');
     // Rights' flat approval (one shared part): a sentence and the page's blue primary, no approval box, no plum, no
     // second difference and no "See changes" that would lead here.
     expect(part).not.toContain("cloud-approval-slot");
@@ -586,7 +591,7 @@ describe("Files: all versions in the switcher", () => {
   test("a version that does not wait says what changed as signed rows, the unchanged rest folded into one line", () => {
     const markup = html({ data: codePageFixture("versions-active") });
     const part = versionsPart(markup);
-    expect(part).toContain('<h2 id="cp-version-title">Version 4</h2>');
+    expect(part).toContain('aria-label="Version 4"');
     expect(part).not.toContain("cp-vapp");
     expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
     expect(part).toMatch(/<li><span class="cp-pm" data-kind="(add|remove)" aria-hidden="true">[+−]<\/span>/);
@@ -614,8 +619,9 @@ describe("Files: all versions in the switcher", () => {
   test("a reader who follows an old versions link gets the versions without the files' switcher and the pull hint", () => {
     const markup = html({ data: ready({ permission: "reader" }, { tab: "versions" }) });
     expect(markup).toContain('class="cp-runs cp-vers"');
-    expect(markup).not.toContain('class="cp-fbar"');
-    expect(markup).not.toContain('class="cp-vhint"');
+    const listHead = markup.slice(markup.indexOf('aria-label="Alle Versionen"'), markup.indexOf('class="cp-rscroll cp-vlist"'));
+    expect(listHead).not.toContain('data-slot="head"');
+    expect(markup).not.toContain("cld code pull");
   });
 
   test("versions that cannot load say so, and a chosen one that cannot load keeps the list; both offer to try again", () => {

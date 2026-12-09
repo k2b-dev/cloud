@@ -2127,7 +2127,7 @@ describe("Assistant on v2", () => {
       await settled(page);
       await shoot(page, "390-code-run");
       await pane.locator(".cp-head").waitFor({ state: "hidden" });
-      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+      await pane.locator('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]').waitFor({ state: "hidden" });
       // The run's own screen: its automation as the heading; its one way back, to the runs, in the shell's bar.
       await pane.locator(".cp-rdet h2").waitFor();
       await page.locator('[data-k2-part="Back"]').getByText("Läufe").waitFor();
@@ -2331,7 +2331,7 @@ describe("Assistant on v2", () => {
       await pane.locator(".cp-rr").first().click();
       await page.waitForURL(/[?&]run=/);
       await pane.locator(".cp-rdet h2").waitFor();
-      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+      await pane.locator('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]').waitFor({ state: "hidden" });
       await page.locator('[data-k2-part="Back"]').getByRole("link", { name: "Läufe" }).click();
       await page.waitForURL((url) => !url.searchParams.has("run"));
       await pane.locator(".cp-rr").first().waitFor();
@@ -2505,7 +2505,7 @@ describe("Assistant on v2", () => {
   for (const view of [wide, phone])
     test(`${view.name}: a long version history scrolls to its oldest version, Versions is not cut off like Files`, async () => {
       // The phone shows the list as its first step; the wide view the list beside the chosen version.
-      const state = view === phone ? "versions-list" : "versions-long";
+      const state = "versions-long";
       const { context, page, errors, unanswered } = await open(
         view,
         `/app/assistant/code/c_woche1?tab=versions&state=${state}&versions=40`,
@@ -2533,6 +2533,64 @@ describe("Assistant on v2", () => {
         });
         expect(reachable).toBe(true);
         await shoot(page, `${view.name}-code-versions-long`);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: the versions switcher heads only its list and the detail head and divider meet the tabs`, async () => {
+      const state = view === phone ? "versions-list" : "versions-long";
+      const { context, page, errors, unanswered } = await open(
+        view,
+        `/app/assistant/code/c_woche1?tab=versions&state=${state}&versions=40`,
+        { open: false },
+      );
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        await pane.locator(".cp-vrow").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-code-versions-head`);
+        const boxes = await pane.locator(".cp").evaluate((cp) => {
+          const box = (element: Element | null | undefined) => {
+            if (!element) return null;
+            const { top, right, bottom, left, height } = element.getBoundingClientRect();
+            return { top, right, bottom, left, height };
+          };
+          const list = cp.querySelector('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]');
+          const detail = cp.querySelector('.cp-vers [data-k2-part="Pane"][data-detail]');
+          const select = list?.querySelector('[data-slot="head"] button');
+          return {
+            tabs: box(cp.querySelector(".cp-tabs")),
+            list: box(list),
+            select: box(select),
+            rows: box(list?.querySelector('[data-k2-part="Canvas"]')),
+            divider: box(list?.nextElementSibling),
+            detail: box(detail),
+            head: box(detail?.querySelector(':scope > [data-slot="head"] > [data-k2-part="Bar"]')),
+          };
+        });
+        const { tabs, list, select, rows, divider, detail, head } = boxes;
+        expect(list && select && rows).toBeTruthy();
+        expect(select!.left).toBeGreaterThanOrEqual(list!.left);
+        expect(select!.right).toBeLessThanOrEqual(list!.right);
+        expect(select!.top).toBeGreaterThanOrEqual(list!.top);
+        expect(select!.bottom).toBeLessThanOrEqual(rows!.top);
+        if (view === wide) {
+          expect(tabs && divider && detail && head).toBeTruthy();
+          // Both edges belong to the same horizontal line; a negative gap must fail too.
+          expect(Math.abs(divider!.top - tabs!.bottom)).toBeLessThanOrEqual(1);
+          expect(divider!.height).toBeGreaterThan(0);
+          expect(Math.abs(divider!.right - detail!.left)).toBeLessThanOrEqual(1);
+          expect(head!.top).toBe(detail!.top);
+          expect(head!.top).toBe(divider!.top);
+        } else {
+          expect(select!.height).toBeGreaterThan(0);
+          expect(rows!.height).toBeGreaterThan(0);
+          expect(detail!.height).toBe(0);
+        }
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
@@ -2848,16 +2906,17 @@ describe("Assistant on v2", () => {
             expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
           }
           if (tab === "versions") {
-            // All versions live under the files' bar in the frame of Runs: a flat list and the chosen version (the
-            // waiting one until the address names another), each scrolling in itself; no v1 islands, no approval box.
-            await pane.locator(".cp-versions .cp-fbar").getByText("Alle Versionen").waitFor();
+            // All versions live in the frame of Runs, their switcher the head of their column: a flat list and the chosen
+            // version (the waiting one until the address names another), each scrolling in itself; no v1 islands, no
+            // approval box.
+            await pane.locator(".cp-versions [aria-label='Alle Versionen'] > [data-slot='head']").getByText("Alle Versionen").waitFor();
             expect(await pane.locator(".cp-vrow").count()).toBeGreaterThan(0);
             expect(await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1)).toBe(true);
             expect(await pane.locator(".cp-vers .cloud-code__island").count()).toBe(0);
             expect(await pane.locator(".cp-vers .cloud-approval-slot").count()).toBe(0);
             if (view === phone) {
               // The phone shows the list alone; a tapped version is its own page with "‹ Alle Versionen" in the bar.
-              await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+              await pane.locator(".cp-vers [data-detail]").waitFor({ state: "hidden" });
               // The detail is not shown, so the head keeps its "Review approval".
               await pane.locator('.cp-head [data-k2b-primary="blue"] a').waitFor();
               expect(await layoutProblems(page)).toEqual([]);
@@ -2871,9 +2930,9 @@ describe("Assistant on v2", () => {
               expect((await back.textContent())?.trim()).toBe("Alle Versionen");
               expect(await back.getByRole("link").getAttribute("href")).toBe("/app/assistant/code/c_woche1?tab=versions");
               await pane.locator(".cp-head").waitFor({ state: "hidden" });
-              await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+              await pane.locator('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]').waitFor({ state: "hidden" });
             }
-            await pane.locator("#cp-version-title").waitFor();
+            await pane.locator('.cp-vers [data-detail] > [data-slot="head"]').getByText("Version 5", { exact: true }).waitFor();
             // The waiting version decides flat under its head: one visible blue primary on the page.
             await pane.locator(".cp-vapp").getByRole("button", { name: "Version 5 einschalten" }).waitFor();
             const blue = await pane

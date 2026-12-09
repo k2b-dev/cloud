@@ -174,6 +174,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   render the detail only while the address names an entry. On the phone
   the detail is the page, and the title in its head is never cut: beside the
   actions the head keeps it takes a second line.
+- `detailDefault` (with `detail`): a default preview beside the list on wide screens; on the phone it stays hidden until an explicit selection removes the flag.
 - `back` (an `Action` with `href`: the list's address without the open
   entry, such as "Posteingang"): the way back on the phone, one bar above
   the detail (the part `Back`). Mark the head's close × `closes`: with

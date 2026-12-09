@@ -14519,15 +14519,15 @@
     flex: none;
     overflow: visible;
   }
-  .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
+  .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]:not([data-detail-default])) > [data-slot="top"] {
     display: none;
   }
   /* ... and while a detail is the page, its own column scrolls again, as without a top: its way back stays, and its
      head scrolls away with that column (`Pane headScrolls` watches it) */
-  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) {
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]:not([data-detail-default])) {
     overflow: hidden;
   }
-  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) > .k2-split {
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]:not([data-detail-default])) > .k2-split {
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden auto;
@@ -14555,22 +14555,24 @@
   }
   /* the place of a detail that is not open: the list is the page (with no line after it) */
   /* one primitive: Pane.Split puts a seam after every pane */
+  .k2-ui .k2-pane[data-detail-default],
+  .k2-ui .k2-split > .k2-seam:has(+ .k2-pane[data-detail-default]),
   .k2-ui .k2-split > [data-detail-empty],
   .k2-ui .k2-split > .k2-seam:has(+ .k2-pane:where([data-detail-empty])) {
     display: none;
   }
-  .k2-ui .k2-split:not(:has(> .k2-pane[data-detail]:not([data-phone="sheet"]))) > .k2-pane > .k2-scroll {
+  .k2-ui .k2-split:not(:has(> .k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"]))) > .k2-pane > .k2-scroll {
     -webkit-mask-image: none;
     mask-image: none;
     animation: none;
   }
   /* a detail that is there (a mail that is open) is the page; the list is the page while no detail is there */
-  .k2-ui .k2-split > .k2-pane[data-detail] {
+  .k2-ui .k2-split > .k2-pane[data-detail]:not([data-detail-default]) {
     flex: 1;
     min-height: 0;
     overflow: hidden;
   }
-  .k2-ui .k2-split > .k2-pane[data-detail] > .k2-scroll {
+  .k2-ui .k2-split > .k2-pane[data-detail]:not([data-detail-default]) > .k2-scroll {
     overflow-y: auto;
   }
   /* a pane whose drawing is the whole pane (a board, a calendar) is the page too: it takes the height that is left, so
@@ -14589,7 +14591,7 @@
     contain: size;
     min-height: 240px;
   }
-  .k2-ui .k2-split:has(> .k2-pane[data-detail]:not([data-phone="sheet"])) > :is(.k2-pane:not([data-detail]), .k2-seam) {
+  .k2-ui .k2-split:has(> .k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"])) > :is(.k2-pane:not([data-detail]), .k2-seam) {
     display: none;
   }
   /* A detail with `phone="sheet"` stands over what it belongs to as a sheet instead (Notebooks' details, mockup B): the
@@ -14656,21 +14658,21 @@
   /* a detail with its way back has one way back: its head's close x (`Button closes`) leaves the head here; a sheet
      keeps its x and the workspace's head behind it, as its way back gives way instead. A detail whose head is its tabs
      carries its name and its x in its status row: that x gives way too */
-  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes],
-  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="status"] > .k2-bar > .k2-bar-end > [data-closes],
-  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > .k2-scroll > [data-slot="status"] > .k2-bar > .k2-bar-end > [data-closes],
-  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes],
-  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes] {
+  .k2-ui .k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="status"] > .k2-bar > .k2-bar-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"]):has(> .k2-pane-back) > .k2-scroll > [data-slot="status"] > .k2-bar > .k2-bar-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"]):has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes] {
     display: none;
   }
   /* while a detail with its way back is the page, the head of the workspace (its views) gives way: the way back is
      the one thing above the detail, and the platform may show it in its own bar ([data-k2-part="Back"]) */
-  .k2-ui .k2-ws-main:has(.k2-pane[data-detail]:not([data-phone="sheet"]) > .k2-pane-back) > [data-slot="head"] {
+  .k2-ui .k2-ws-main:has(.k2-pane[data-detail]:not([data-detail-default]):not([data-phone="sheet"]) > .k2-pane-back) > [data-slot="head"] {
     display: none;
   }
   /* the open entry is a page of its own here: its head is 52 px for one line of title, as everywhere on the phone */
-  .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar,
-  .k2-ui .k2-split > .k2-pane[data-detail] > [data-slot="head"] > .k2-bar {
+  .k2-ui .k2-pane[data-detail]:not([data-detail-default]) > [data-slot="head"] > .k2-bar,
+  .k2-ui .k2-split > .k2-pane[data-detail]:not([data-detail-default]) > [data-slot="head"] > .k2-bar {
     min-height: var(--k2-h-status);
   }
   /* one pane at a time: a pane's tabs keep their own 44 px, with no list beside them to meet */
@@ -14689,7 +14691,7 @@
      the form's last part is the column's last, and its line gives way to the seam as well */
   .k2-ui
     .k2-split
-    > .k2-pane:not(:nth-last-child(1 of .k2-pane)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
+    > .k2-pane:not(:nth-last-child(1 of .k2-pane)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))
     > .k2-scroll
     > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
     border-bottom: 0;
@@ -15031,25 +15033,25 @@
      mark is in the server's markup, so the first picture is the live one. A marked foot counts only while its pane
      shows: not under a hidden element, not in a column that gives way to an open detail of its split
      (`data-detail-open`, Pane.Split) and not in a task for a wide screen. So each rule below reads
-       [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)
+       [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)
      The fixed foot is the bottom layer of the stack: its bar and line 64 + 1 px above the safe area, so what floats
      stands 8 px above it (the stack starts 16 px up: 65 + 8 - 16); an UnsavedBar of the same pane stands on it (44 + 8
      px more; the mark is `unsaved` then). It holds the page's main action, so the floating main action gives way, and
      with it its room. `--k2-foot-room` is what the page keeps free under its end for them: 24 px, the bar, its line
      and the safe area. */
-  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) {
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     --k2-stack-bar: calc(64px + 1px + 8px - 16px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
-  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) {
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     --k2-stack-bar: calc(64px + 1px + 8px + 44px + 8px - 16px);
     --k2-foot-room: calc(24px + 44px + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
-  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) > .k2-fab {
+  .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) > .k2-fab {
     display: none;
   }
-  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on], .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))) {
+  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on], .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))) {
     --k2-stack-fab: calc(48px + 8px);
   }
   .k2-ui .k2-ws > .k2-fab {
@@ -15077,7 +15079,7 @@
      sheet, which holds it on its own bottom): the surface under it and one line above. The page keeps
      `--k2-foot-room` free under its end (below), and a field that takes the focus scrolls above the foot. No column
      around it fades its end, which would wash the buttons out until the end. */
-  .k2-ui .k2-pane > .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *) {
+  .k2-ui .k2-pane > .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *) {
     position: fixed;
     left: 0;
     right: 0;
@@ -15087,23 +15089,23 @@
     border-top: var(--k2-hairline);
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  .k2-ui .k2-pane > .k2-scroll:has([data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) {
+  .k2-ui .k2-pane > .k2-scroll:has([data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     -webkit-mask-image: none;
     mask-image: none;
     animation: none;
   }
   /* whatever scrolls the page: the main column itself (with a `top`), a split in it, or a column */
-  .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)),
-  .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) :is(.k2-ws-main > .k2-split, .k2-pane > .k2-scroll) {
+  .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)),
+  .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) :is(.k2-ws-main > .k2-split, .k2-pane > .k2-scroll) {
     scroll-padding-bottom: var(--k2-foot-room, 0px);
   }
   /* An UnsavedBar in the pane of the fixed foot does not dock in the pane's room under the column, which would lift it
      off the foot: it stands fixed 8 px above the foot, across the window 12 px from its edges, and the page's room
      under its end holds it too. */
-  .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)):has(> .k2-scroll > .k2-unsaved) {
+  .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(> .k2-scroll > .k2-unsaved) {
     padding-bottom: 0;
   }
-  .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)) > .k2-scroll > .k2-unsaved {
+  .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) > .k2-scroll > .k2-unsaved {
     position: fixed;
     left: 12px;
     right: 12px;
@@ -15118,9 +15120,9 @@
      the empty place of a detail is not there, and beside an open detail (`data-detail-open`) the phone shows only the
      detail, so the columns before and after it do not count. A sheet that holds the fixed foot scrolls on its own and
      ends in one too, wherever it stands. */
-  .k2-ui .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))) > .k2-ws-main > .k2-pane > .k2-scroll::after,
+  .k2-ui .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))) > .k2-ws-main > .k2-pane > .k2-scroll::after,
   .k2-ui
-    .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)))
+    .k2-ws:is(:has(> .k2-fab), :has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)))
     > .k2-ws-main
     > .k2-split
     > .k2-pane:not(
@@ -15130,7 +15132,7 @@
       :has(~ .k2-pane:not([data-detail-empty], [hidden], .k2-split[data-detail-open] > :not([data-detail])))
     )
     > .k2-scroll::after,
-  .k2-ui .k2-pane[data-phone="sheet"] > .k2-scroll:has(> [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))::after {
+  .k2-ui .k2-pane[data-phone="sheet"] > .k2-scroll:has(> [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))::after {
     content: "";
     flex: none;
     height: var(--k2-foot-room, 80px);
