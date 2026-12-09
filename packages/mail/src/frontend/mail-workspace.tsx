@@ -121,7 +121,7 @@ import { emptyMailSelection, mailRowOlderThanDetail, pickMailSelection } from ".
 import { readMailSenderPreference, selectComposeSenderIdentity, writeMailSenderPreference } from "./_components/mail-sender-preference";
 import { mailSidebarMessages } from "./_components/mail-sidebar-messages";
 import type { MailUserPreferences } from "./_components/mail-user-preferences";
-import { mailboxCurrentTab, mailboxViewTabs } from "./_components/mail-view-tabs";
+import { mailboxCurrentTab, mailboxEventsEntry, mailboxViewTabs } from "./_components/mail-view-tabs";
 import {
   decideMailAutoReadIntent,
   type MailWorkspaceActionOptions,
@@ -3140,18 +3140,22 @@ export function createMailboxController(props: MailboxControllerProps) {
       assignedOnly: assignedOnly(),
       labels: {
         all: sidebarText().allConversations,
-        events: eventsText().events,
         needs_action: sidebarText().needsAction,
         mine: sidebarText().assignedToMe,
-        waiting: sidebarText().waitingForReply,
+        waiting: sidebarText().waiting,
         unassigned: sidebarText().unassigned,
         snoozed: sidebarText().snoozed,
         done: sidebarText().done,
-        recently_active: sidebarText().recentActivity,
-        kept: sidebarText().kept,
       },
-      eventsBadge: eventsDiscovered ? undefined : eventsText().eventsNew,
       formatCount: (count) => count.toLocaleString(locale()),
+    }),
+  );
+  const eventsEntry = createMemo(() =>
+    mailboxEventsEntry({
+      mailboxId: data.mailbox.id,
+      assignedOnly: assignedOnly(),
+      label: eventsText().events,
+      badge: eventsDiscovered ? undefined : eventsText().eventsNew,
     }),
   );
   const eventsFeed = createMailEventsFeed({
@@ -3352,6 +3356,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     updateListMode,
     userPreferences,
     viewTabs,
+    eventsEntry,
     workspaceQuery,
   };
 }

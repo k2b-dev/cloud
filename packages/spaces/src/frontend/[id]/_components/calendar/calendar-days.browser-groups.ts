@@ -15,4 +15,5 @@ export const calendarDaysGroups = {
   commands: "commands",
   accessibility: "accessibility",
   titleColors: "title colors",
+  titleColorsMonth: "month title colors",
 } as const;

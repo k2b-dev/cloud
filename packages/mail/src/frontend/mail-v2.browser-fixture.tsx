@@ -281,6 +281,12 @@ const answerWithDelivery = (url: URL, now: number): MailWorkspaceMessage[] => {
 };
 
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
+/** The rows a search finds: each word of it in the subject or the preview, in any case. */
+const searched = (rows: MailListItem[], query: string | null): MailListItem[] => {
+  const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return rows;
+  return rows.filter((row) => words.every((word) => `${row.subject} ${row.preview ?? ""}`.toLowerCase().includes(word)));
+};
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
 /** `?inbox=empty` without a folder or in the inbox: nothing waits there, so nothing counts unread or waiting either. */
 const emptyInbox = (url: URL) => url.searchParams.get("inbox") === "empty" && (url.searchParams.get("folder") ?? "Inbox1") === "Inbox1";
@@ -572,7 +578,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       data.scheduledMode ||
       data.eventsMode
         ? []
-        : items,
+        : // `?q=`: the server's hits, as its search finds the words in a subject or preview (any case)
+          searched(items, url.searchParams.get("q")),
     // as the server: the page names the people its rows are assigned to (#6133)
     listPeople: Object.fromEntries(
       people

@@ -1364,4 +1364,53 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       await page.close();
     }
   }, 30_000);
+
+  // #6157: the ghost of a dragged entry takes its form by the height it is drawn, by the band's rule: a 45-minute entry is
+  // 42 px high in a wide day and 36 px on a phone, so its title and time stand whole in it, beside each other where the
+  // band shows them so, and never cut through at its foot (the form by minutes put two lines into 36 px and 42 px). The
+  // page inherits the line height of Cloud's pages (1.5, Tailwind's base), with which the two lines took 43.5 px.
+  for (const width of [390, 1440])
+    test(`at ${width} px the ghost of a dragged 45-minute entry shows its title and its time whole`, async () => {
+      // The fixture's "Supplier call" lasts 45 minutes (10:30–11:15).
+      const page = await open({ viewport: { width, height: 2400 } }, { movable: true });
+      try {
+        await page.addStyleTag({ content: "html { line-height: 1.5; }" });
+        await settled(page);
+        const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" });
+        const hour = await page.locator('[data-calendar-body="2026-10-09"]').evaluate((body) => {
+          const lines = body.closest("[data-calendar-group]")!.querySelectorAll<HTMLElement>(".k2b-calendar-days__hour");
+          return lines[1]!.getBoundingClientRect().top - lines[0]!.getBoundingClientRect().top;
+        });
+        // the band shows its time beside its title (`data-meta="inline"`, on a phone `data-meta-phone`)
+        const bandBeside = await call.evaluate((event, phone) => {
+          const band = event.closest(".k2b-calendar-band")!;
+          return band.getAttribute(phone ? "data-meta-phone" : "data-meta") === "inline";
+        }, width < 640);
+        const box = (await call.boundingBox())!;
+        await page.mouse.move(box.x + 20, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour / 2, { steps: 4 });
+        await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour, { steps: 4 });
+        await page.locator(".k2b-calendar-ghost[data-live]").waitFor();
+        await settled(page);
+        const ghost = await page.locator(".k2b-calendar-ghost[data-live]").evaluate((ghost) => {
+          const outer = ghost.getBoundingClientRect();
+          const whole = (selector: string) => {
+            const part = ghost.querySelector(selector)!.getBoundingClientRect();
+            return part.height >= 10 && part.top >= outer.top - 0.5 && part.bottom <= outer.bottom + 0.5;
+          };
+          const title = ghost.querySelector(".k2b-calendar-ghost__title")!.getBoundingClientRect();
+          const time = ghost.querySelector(".k2b-calendar-ghost__time")!.getBoundingClientRect();
+          return {
+            title: whole(".k2b-calendar-ghost__title"),
+            time: whole(".k2b-calendar-ghost__time"),
+            beside: time.top < title.bottom - 1,
+          };
+        });
+        await page.mouse.up();
+        expect([width, ghost]).toEqual([width, { title: true, time: true, beside: bandBeside }]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
 });
