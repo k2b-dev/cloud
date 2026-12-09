@@ -13,6 +13,7 @@ import { discardConversationSummaries } from "./conversation-summary-lifecycle";
 import { isUnsentOutboundMessage } from "./conversation-timeline";
 import { deriveConversationWorkState, isAutomaticSubmission } from "./conversation-work-state";
 import { databaseErrorCode, databaseErrorConstraint } from "./database-errors";
+import { mailLimitFailure } from "./limit-errors";
 import { type MailActivityChange, mailLive } from "./live";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { MAIL_NOTIFICATION_DEFINITION_IDS } from "./notification-targets";
@@ -402,8 +403,7 @@ export const mergeConversations = async (params: {
         WHERE conversation_id IN (SELECT value::uuid FROM jsonb_array_elements_text(${conversationIds}::jsonb))
         GROUP BY principal_id ORDER BY MIN(assigned_at), principal_id
       `;
-      if (assignees.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-        return fail(err.badInput(`A conversation can have at most ${MAIL_CONVERSATION_ASSIGNEE_LIMIT} assignees`));
+      if (assignees.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT) return fail(mailLimitFailure("assignees", MAIL_CONVERSATION_ASSIGNEE_LIMIT));
       const notificationsAvailable = await lockConversationNotificationDeliveries({ db: tx, conversationIds });
       if (!notificationsAvailable.ok) return notificationsAvailable;
 

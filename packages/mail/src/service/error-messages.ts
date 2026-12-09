@@ -3,6 +3,7 @@ import { DRAFT_LEASE_ERROR_CODES } from "../contracts";
 import { draftAdoptionMessages } from "../draft-adoption-messages";
 import { mailErrorMessages } from "../mail-error-messages";
 import { localizedComposeRenderMessage } from "./compose-render-errors";
+import { localizedMailLimitMessage } from "./limit-errors";
 import { localizedMailboxLogoMessage } from "./mailbox-logo-errors";
 import { localizedProviderConnectionMessage } from "./provider-connection-errors";
 
@@ -115,6 +116,8 @@ export const localizeMailError = <T extends HumanFacingError>(error: T, locale?:
   if (renderMessage) return { ...error, message: renderMessage };
   const connectionMessage = localizedProviderConnectionMessage(error, locale ?? "en");
   if (connectionMessage) return { ...error, message: connectionMessage };
+  const limitMessage = localizedMailLimitMessage(error, locale ?? "en");
+  if (limitMessage) return { ...error, message: limitMessage };
   const normalizedLocale = locale?.toLowerCase();
   if (normalizedLocale !== "de" && !normalizedLocale?.startsWith("de-")) return error;
   if (error.code === "NOT_FOUND" && error.message === "Mailbox not found")

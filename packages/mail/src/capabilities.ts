@@ -114,6 +114,7 @@ import * as reviewReaders from "./service/capability-review-readers";
 import { previewMailCodeMessage, resolveMailCodeEvent, selectMailCodeMessages } from "./service/code-messages";
 import { keepError } from "./service/conversation-keep-rules";
 import { localizedRejection, localizeMailError } from "./service/error-messages";
+import { mailLimitFailure } from "./service/limit-errors";
 import { isTerminalHydrationFailure } from "./service/message-hydration";
 import { waitForMessageHydration } from "./service/message-readiness";
 import type { ConversationSummary, MessageSummary } from "./service/messages";
@@ -519,7 +520,7 @@ const paginateSortedList = <Source, Data>(params: {
   while (count > 1 && Buffer.byteLength(JSON.stringify(envelope(count))) > CAPABILITY_MAX_RESULT_BYTES - 1024) count--;
   const result = envelope(count);
   if (Buffer.byteLength(JSON.stringify(result)) > CAPABILITY_MAX_RESULT_BYTES - 1024)
-    return fail(err.badInput("Result exceeds the response limit; narrow the query"));
+    return fail(mailLimitFailure("resultSize", CAPABILITY_MAX_RESULT_BYTES - 1024));
   return ok(result);
 };
 
@@ -2241,7 +2242,7 @@ const queryDefinitions = {
       if (!parent) return fail(err.notFound("Attachment"));
       const opened = await messages.openAttachment({ context: requestContext(context), ...parent, attachmentId: attachmentId.data });
       if (!opened.ok) return opened;
-      if (opened.data.total > MAX_DRAFT_ATTACHMENT_BYTES) return fail(err.badInput("Attachment exceeds the 100 MiB file limit"));
+      if (opened.data.total > MAX_DRAFT_ATTACHMENT_BYTES) return fail(mailLimitFailure("attachmentSize", MAX_DRAFT_ATTACHMENT_BYTES));
       const file = CapabilityFileMetadataSchema.parse({
         ...(opened.data.filename ? { name: truncateText(opened.data.filename, 255).text } : {}),
         mediaType: /^[\x20-\x7e]{1,255}$/.test(opened.data.contentType) ? opened.data.contentType : "application/octet-stream",
@@ -3553,7 +3554,7 @@ const actionDefinitions = {
       if (!sourceMessage.ok) return sourceMessage;
       if (!signature.ok) return signature;
       const totalBytes = input.attachments.reduce((sum, attachment) => sum + Buffer.byteLength(attachment.base64, "base64"), 0);
-      if (totalBytes > 105 * 1024) return fail(err.badInput("Inline attachments exceed the 105 KiB capability limit"));
+      if (totalBytes > 105 * 1024) return fail(mailLimitFailure("inlineAttachmentsSize", 105 * 1024));
       const draftContent = {
         senderIdentityId: senderIdentity.data,
         signatureTemplateId: signature.data,
@@ -3927,7 +3928,7 @@ const actionDefinitions = {
       );
     },
     run: async (input: z.output<typeof c.DraftAttachmentImportInputSchema>, context: CapabilityExecutionContext) => {
-      if (input.file.size > MAX_DRAFT_ATTACHMENT_BYTES) return fail(err.badInput("Draft attachments cannot exceed 100 MiB"));
+      if (input.file.size > MAX_DRAFT_ATTACHMENT_BYTES) return fail(mailLimitFailure("draftAttachmentSize", MAX_DRAFT_ATTACHMENT_BYTES));
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
       const scope = await resolveDraftScope(target.data, input.draftId, context);
@@ -4033,7 +4034,7 @@ const actionDefinitions = {
       const mailboxId = target.data;
       const t = mailCapabilityMessages(context.locale);
       const bytes = Buffer.from(input.attachment.base64, "base64");
-      if (bytes.byteLength > 105 * 1024) return fail(err.badInput("Inline attachment exceeds the 105 KiB capability limit"));
+      if (bytes.byteLength > 105 * 1024) return fail(mailLimitFailure("inlineAttachmentSize", 105 * 1024));
       const scope = await resolveDraftScope(mailboxId, input.draftId, context);
       if (!scope.ok) return scope;
       const result = await draftUploads.uploadDraftAttachmentStream({

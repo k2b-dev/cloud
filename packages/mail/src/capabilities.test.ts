@@ -3981,7 +3981,10 @@ describe("mail capabilities", () => {
     });
     const body = spyOn(messages, "createAttachmentStream");
     const result = await mailCapabilities.queries["attachment.content.read"].run({ id: attachmentId }, context);
-    expect(result).toMatchObject({ ok: false, error: { code: "BAD_INPUT" } });
+    expect(result).toMatchObject({ ok: false, error: { code: "BAD_INPUT", message: "Attachment exceeds the 100 MiB file limit" } });
+    // the rejection carries its reason and limit, so a German caller reads the limit in German
+    const german = await mailCapabilities.queries["attachment.content.read"].run({ id: attachmentId }, { ...context, locale: "de" });
+    expect(german).toMatchObject({ ok: false, error: { code: "BAD_INPUT", message: "Ein Anhang darf höchstens 100 MiB groß sein." } });
     expect(body).not.toHaveBeenCalled();
   });
   test("keeps the canonical attachment reader metadata-only", async () => {
