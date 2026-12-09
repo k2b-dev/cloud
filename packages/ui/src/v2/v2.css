@@ -1300,6 +1300,13 @@
 .k2-ui .k2-bar[data-status-row] {
   height: var(--k2-h-status);
 }
+/* with chips, the height is a least height: in a narrow row the chips that do not fit beside the lead take a line of
+   their own (see the lead below 600 px), and the row grows by it; one line stands as before. The chips weigh nothing
+   (`:where`): a place that gives the row a height of its own, such as the band beside tabs, still outweighs this. */
+.k2-ui .k2-bar[data-status-row]:where(:has(> .k2-bar-start > .k2-status-marks)) {
+  height: auto;
+  min-height: var(--k2-h-status);
+}
 /* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
    the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only that bar
    joins the table: a preceding FilterBar keeps its own line and wrapping height. */
@@ -1372,6 +1379,10 @@
   height: calc(var(--k2-h-status) - 8px);
   padding-bottom: 8px;
 }
+.k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-bar[data-status-row]:where(:has(> .k2-bar-start > .k2-status-marks)) {
+  height: auto;
+  min-height: calc(var(--k2-h-status) - 8px);
+}
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-fbar {
   padding-top: 0;
 }
@@ -1392,6 +1403,10 @@
   margin-inline-end: 0;
   height: auto;
   padding-block: 6px;
+}
+/* in the head's one row a status row has no row of its own to grow by: its chips give way, also below 600 px */
+.k2-ui [data-slot="head"]:is([data-block="row"], [data-block="line"]) > .k2-bar > [data-slot="status"] > .k2-bar[data-status-row] {
+  container-name: k2-status;
 }
 /* In one row the toolbar shares the room with the head's end: the fold measures it whole, as it does the start, so the
    end's buttons fold before the toolbar gives way (`bar-fold.ts`). */
@@ -1417,6 +1432,9 @@
     padding-block: 6px;
     height: auto;
   }
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar[data-status-row] {
+    container-name: k2-status;
+  }
   .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring]:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     width: max-content;
   }
@@ -1424,6 +1442,8 @@
   .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))):has(> .k2-bar-start > .k2-tabs-nav, > .k2-bar-start > .k2-inline > .k2-tabs-nav) > [data-slot="status"] > .k2-bar {
     align-self: end;
     height: 40px;
+    /* not the least height of a status row with chips: the band is the row's height */
+    min-height: 0;
     padding-block: 0;
   }
   /* its words on the tabs' baseline, as the end's (the strut, above): a lead of 18 px (also as a link) and a selection's
@@ -4365,6 +4385,14 @@
 .k2-ui .k2-virtual-end {
   flex: none;
 }
+/* In a table a person's face stands in its cell at its own 20 px, the name 8 px after it: a loading row at the table's
+   end (`loadingShape`) takes that place, not the 32 px lead of a list's row. */
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row[data-avatar] {
+  column-gap: 8px;
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row[data-avatar] > .k2-row-lead {
+  width: auto;
+}
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -4787,7 +4815,10 @@
 .k2-ui .k2-table[data-grid] tr:last-child td {
   border-bottom: var(--k2-table-end, var(--k2-hairline));
 }
-.k2-ui .k2-table[data-grid] :is(th, td)[data-sticky] {
+/* two selectors, not `:is(th, td)`: a build for older browsers adds `:-webkit-any(th, td)`, which weighs a class in
+   Chromium and so outranks `th[data-sticky]` below: the head's sticky cell then fell under the rows' sticky cells */
+.k2-ui .k2-table[data-grid] th[data-sticky],
+.k2-ui .k2-table[data-grid] td[data-sticky] {
   position: sticky;
   left: var(--k2-sticky-left, 0px);
   z-index: 1;
@@ -9499,9 +9530,10 @@
 }
 /* The bar measures its own column, not the window. Where the words do not fit, the actions keep only their symbols
    (below 600 px), then the way out keeps only its × (below 400 px); the words stay the buttons' names. The × of the
-   way out shows only then. */
+   way out shows only then. A row of its own is also `k2-status-own`: in the head's one row (see the head above) it is
+   only `k2-status`, so its chips never take a line there (see the chips below 600 px). */
 .k2-ui .k2-bar[data-status-row] {
-  container: k2-status / inline-size;
+  container: k2-status k2-status-own / inline-size;
 }
 .k2-ui .k2-bar[data-selecting] .k2-status-clear > .k2-btn[data-variant="text"] > .k2-icon {
   display: none;
@@ -9714,11 +9746,42 @@
 /* A narrow row (below 600 px, where the controls fold: the phone, a list beside its detail): the lead comes first. It
    takes its whole width where the row holds it, and the figures take what it leaves, whole figure by whole figure. A
    share kept for the figures would stand empty where its first figure is wider than the share, and cut the lead for
-   nothing ("25.000 Automatio…" beside no figure at 390 px). Only a lead longer than the row is cut, at the row's end;
-   beside chips it starts from about a word and the chips keep their width, as in a wider row (see the chips above). */
+   nothing ("25.000 Automatio…" beside no figure at 390 px). Only a lead longer than the row is cut, at the row's end.
+   Beside chips the lead stays whole too: chips that do not fit beside it go to a line of their own under it, with the
+   figures after them, so a count in the lead is never cut for a chip ("1.204 wart…" beside "1180 warten über eine
+   Woche", #6164); chips that do not fit beside one another there take further lines, so none gives way. The row grows
+   by those lines (its height is a least height where it carries chips, see above); the start's 4 px above and below
+   keep one line where it stood. Only a row of its own grows (`k2-status-own`): in the head's one row, whose height is
+   the head's, the chips give way as in a wider row. */
 @container k2-status (max-width: 599px) {
   .k2-ui .k2-bar-start > .k2-status-lead {
     flex-grow: 10000000;
+  }
+}
+@container k2-status-own (max-width: 599px) {
+  .k2-ui .k2-bar[data-status-row] > .k2-bar-start:has(> .k2-status-marks) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+  /* the lead takes its own width (its basis; it grows no further, so no room opens between it and its chips) and is cut
+     only where that is longer than the row */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks) > .k2-status-lead {
+    flex: 0 1 auto;
+  }
+  /* the place of the loading mark (16 px and the gap) stays on the lead's line, so a lead as long as the row leaves it
+     there and the next line starts on the lead's edge */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks):has(> .k2-status-busy) > .k2-status-lead {
+    max-width: calc(100% - 24px);
+  }
+  .k2-ui .k2-bar-start > .k2-status-marks {
+    height: auto;
+    row-gap: 4px;
+  }
+  /* figures that start a line stand on the lead's edge, not 8 px in: the gap of their empty first item is taken back
+     (after a chip on the same line, the start's gap parts them) */
+  .k2-ui .k2-bar-start:has(> .k2-status-marks) > .k2-status-facts {
+    margin-inline-start: -8px;
   }
 }
 .k2-ui .k2-bar[data-status-row] > .k2-bar-end {
@@ -15145,18 +15208,19 @@
    of a VirtualList of two or three lines lead with a face of 32 px, a person's and a thing's alike, so every name
    starts on one edge and the row keeps its 52 or 72 px on the phone and in a narrow panel (Chat mockup v7). A list of
    things alone keeps its marks above, and a list with a row of one line keeps the person among things at the marks'
-   size: in one list a mark and a person are always the same size. */
+   size: in one list a mark and a person are always the same size. The loading rows at the end of a table's phone
+   form keep the 20 px face of its rows (`.k2-table-phone .k2-row[data-avatar]`), so they have their shape. */
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="2"] {
   min-height: var(--k2-h-row2);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="3"] {
   min-height: var(--k2-h-row3);
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
   width: var(--k2-flush-lead, 32px);
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-virtual-end .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
   width: var(--k2-flush-lead, 32px);
   height: var(--k2-flush-lead, 32px);

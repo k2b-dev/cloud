@@ -999,9 +999,11 @@ export type StatusRowProps = {
   shortcuts?: readonly StatusShortcut[];
   /**
    * Tinted chips that belong to the statement, such as an exception: `<Chip status="bad">1 ohne Zugriff</Chip>`
-   * (rule 2). They stand after the lead, keep their width while the lead is cut with "…", stay on the phone, and give
-   * way whole, the later ones first, only where about a word of the lead would no longer fit beside them. A chip that
-   * must never leave belongs in `lead` itself. Chips only, no buttons or links: a chip that gave way is out of sight
+   * (rule 2). They stand after the lead. In a row of 600 px and more they keep their width while the lead is cut with
+   * "…", and give way whole, the later ones first, only where about a word of the lead would no longer fit beside them.
+   * In a narrower row (the phone, a list beside its detail) the lead stays whole, cut only where it is longer than the
+   * row: the chips that do not fit beside it take a line of their own under it, and the row grows by that line. A chip
+   * that must never leave belongs in `lead` itself. Chips only, no buttons or links: a chip that gave way is out of sight
    * but still in the page, so a control there would still take the focus. `cond && <Chip …/>` is fine: a place that
    * holds only `false`, `null` or `undefined` draws nothing.
    */
