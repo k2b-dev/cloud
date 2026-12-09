@@ -447,7 +447,13 @@ a maintenance window: during each attempt, administrator sign-ins and
 administrator changes wait for up to the attempt's budget (at most 30
 seconds), and Core's FreeIPA sign-ins can answer `503` once.
 
-1. Run Core's FreeIPA sync and let directory changes in progress finish.
+1. Upgrade every instance of Core and of each application to this release
+   first. An instance of an earlier release does not know that the
+   application owns the accounts and can still write them after the
+   takeover. `docker compose ps --format '{{.Service}} {{.Image}}'` must
+   show the same image tag for every service, or use the same check in
+   your orchestrator.
+2. Run Core's FreeIPA sync and let directory changes in progress finish.
    `cld admin accounts sources operations freeipa` must list no claims.
    Accept or deny Core's open account requests: once FreeIPA owns the
    accounts, Core cannot decide them, so the takeover refuses while any are
@@ -457,7 +463,7 @@ seconds), and Core's FreeIPA sign-ins can answer `503` once.
    A request sent during the attempt waits for it. From the moment the
    takeover commits, Core refuses new requests with `ACCOUNT_SOURCE_OWNED`,
    and the profile no longer offers them.
-2. Run `cld freeipa source preview`. It names the accounts and groups the
+3. Run `cld freeipa source preview`. It names the accounts and groups the
    takeover writes, and the time one attempt needs against the 30 seconds it
    may take. Each account and each group counts: about 1,100 accounts fit
    without groups, about 400 with 1,000 groups. A larger directory cannot be
@@ -467,13 +473,13 @@ seconds), and Core's FreeIPA sign-ins can answer `503` once.
    accounts that become guests. Access and administrator changes must be
    zero; run Core's sync again if they are not. The preview also names
    Core's open account requests, which must be zero.
-3. Open the confirmation link the preview printed, as an administrator in the
+4. Open the confirmation link the preview printed, as an administrator in the
    browser. Compare the fingerprint with the preview's and confirm. Core
    shows the ticket once; it lasts 15 minutes. Confirming again, also after
    reloading the page, issues a new ticket and makes the earlier one invalid.
-4. Run `cld freeipa source switch --yes --stdin` and paste the ticket, or pass
+5. Run `cld freeipa source switch --yes --stdin` and paste the ticket, or pass
    it with `--ticket-file`. Never pass it as a value on the command line.
-5. Follow it with `cld freeipa source switch status <id>` until it reports
+6. Follow it with `cld freeipa source switch status <id>` until it reports
    `switched` or a reason.
 
 The run tries at most three times when another write held a lock or an
