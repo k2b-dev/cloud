@@ -12844,9 +12844,11 @@
 }
 /* Popover: a panel of 280 px; inside, the text edge of a group (16 px), and the primitives own their spacing. It is at
    most as high as the room on the side it opens on (`--available-height` of its placement), so its end stays in view and
-   a long content scrolls inside it. */
+   a long content scrolls inside it. Its words wrap, also where it opens from a place that keeps its words on one
+   line (a floating bar), whose DOM it stands in. */
 .k2-ui .k2-pop {
   --k2-edge: 16px;
+  white-space: normal;
   width: 280px;
   max-width: calc(100vw - 16px);
   max-height: min(calc(100dvh - 16px), var(--available-height, 100dvh));
@@ -12858,7 +12860,8 @@
   outline: none;
 }
 /* On the phone the panel is a sheet, as a dialog is: the whole width at the bottom, its top corners round, as high as
-   its content up to most of the screen; a swipe down closes it. */
+   its content up to most of the screen; a swipe down closes it. As a dialog's sheet it carries the grip that says so,
+   and 24 px above and below its content, so a sheet of one line is no sliver over the page's own floating bar. */
 .k2-ui .k2-pop[data-presentation="sheet"] {
   position: fixed;
   inset: auto 0 0;
@@ -12868,8 +12871,20 @@
   max-width: none;
   max-height: calc(100dvh - 48px);
   border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0;
-  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  padding-top: 24px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
   box-shadow: var(--k2-float-large);
+}
+/* the grip of a dialog's sheet; a calendar's sheet (below) keeps its own tight frame */
+.k2-ui .k2-pop[data-presentation="sheet"]:not(.k2-dpop)::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n300);
 }
 /* a panel of swatches only (ColorInput custom={false}) is as wide as its row of swatches on its text edge, at least the
    panel's 280 px and at most the screen; its title wraps in that width and never widens it */
@@ -13267,16 +13282,43 @@
 }
 /* A failure's reason is longer than the count and would widen the centred bar and move both buttons, Verwerfen under
    the pointer that pressed Speichern (#6199). It takes the count's room instead, out of the flow, and keeps its "…"
-   there; the bar keeps the width the count gave it, its words stand whole in the alert and the hint. */
+   there; the bar keeps the width the count gave it, its words stand whole in the alert and in a panel behind them. */
 .k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text > :is(b, .k2-unsaved-more) {
   visibility: hidden;
 }
+/* The cut reason opens it whole (a panel, on the phone a sheet): plain words without a frame, with a dotted line under
+   them that says there is more, and a press area 8 px taller above and below than the words, within the bar. Under a
+   failure the hidden count needs no clip, so the press area may reach past the words' line. */
+.k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text {
+  overflow: visible;
+}
 .k2-ui .k2-unsaved-why {
   position: absolute;
-  inset: 0;
+  inset: -8px 0;
+  display: flex;
+}
+.k2-ui .k2-unsaved-reason {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--k2-bar-quiet);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.k2-ui .k2-unsaved-reason:focus-visible {
+  outline: 2px solid var(--k2-bar-ink);
+  outline-offset: -2px;
 }
 /* its buttons in the small control height, as in the mockup: the bar stays one slim line */
 .k2-ui .k2-unsaved > .k2-btn {
