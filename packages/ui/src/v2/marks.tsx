@@ -378,7 +378,7 @@ export const Spark = (props: SparkProps) => {
 
 export type ChipProps = {
   children: JSX.Element;
-  /** A symbol before the word. */
+  /** A symbol before the word. With a `status` it takes the place of the state's dot, in the state's colour. */
   icon?: string;
 } & (
   | {
@@ -504,7 +504,8 @@ export const Chip = (props: ChipProps) => {
       data-pressed={props.pressed ? "" : undefined}
       style={custom({ "--k2-c": "color" in props ? props.color : undefined })}
     >
-      <Show when={props.status}>{(status) => <span class="k2-dot" data-status={status()} />}</Show>
+      {/* a symbol says the state in its place: one mark before the word, never a dot beside a symbol */}
+      <Show when={!props.icon && props.status}>{(status) => <span class="k2-dot" data-status={status()} />}</Show>
       <Show when={"dot" in props && props.dot}>
         <span class="k2-dot" data-status="app" />
       </Show>
