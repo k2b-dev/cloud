@@ -221,12 +221,21 @@ describe("the head's bar stays one box with the toolbar in it", () => {
       });
     });
 
+  // the narrow room: 768 px of a desktop window of 1024 px, a column beside the page (the panel) takes the rest
   test('a long path folds into "…" where the pane is narrow and unfolds when the room comes back', async () => {
-    await withPage(768, "longPath", true, async (page) => {
+    await withPage(1024, "longPath", true, async (page) => {
+      const beside = (px: number) =>
+        page.evaluate((px) => {
+          document.getElementById("root")!.style.right = `${px}px`;
+        }, px);
+      await beside(256);
+      await page.waitForFunction((path) => document.querySelector(path)?.getAttribute("data-fold") !== "0", path);
+      await settled(page);
       const fold = () => page.locator(path).getAttribute("data-fold");
       expect(await fold()).not.toBe("0");
       expect(await page.locator(path).getByRole("button", { name: "Weitere Orte" }).isVisible()).toBe(true);
       // in one row the start's column is as wide as what it holds: the path asks for its whole width, not its folded one
+      await beside(0);
       await page.setViewportSize({ width: 1920, height: 800 });
       await page.waitForFunction((path) => document.querySelector(path)?.getAttribute("data-fold") === "0", path);
       await settled(page);
@@ -234,7 +243,8 @@ describe("the head's bar stays one box with the toolbar in it", () => {
       for (const name of ["Alle Ablagen", "Werkstatt", "Lager Nord", "Angebote", "Kunden 2027", "Ausschreibung"])
         expect(await page.locator(path).getByRole("link", { name }).isVisible()).toBe(true);
       // and folds again when the room goes
-      await page.setViewportSize({ width: 768, height: 800 });
+      await page.setViewportSize({ width: 1024, height: 800 });
+      await beside(256);
       await page.waitForFunction((path) => document.querySelector(path)?.getAttribute("data-fold") !== "0", path);
       expect(await fold()).not.toBe("0");
     });

@@ -10,7 +10,7 @@ import { measureV2Layout } from "./testing";
 // A foot for the phone only (`Pane footPhoneOnly`) on the skill's recipe form-head-action.tsx, in Chromium and WebKit:
 // on a wide screen "Speichern" stands in the head (`Button wideOnly`) and the foot is not drawn, so the workspace keeps
 // no room or stack for it; on the phone the foot stands fixed at the bottom and the head's buttons give way. Each width
-// shows the action once, also right after the window crosses 768 px, because the stylesheet alone chooses.
+// shows the action once, also right after the window crosses 1024 px, because the stylesheet alone chooses.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 /** `CLOUD_PANE_FOOT_SHOTS=<dir>` also saves light pictures of the recipe at 1440 and 390 px. */
@@ -113,13 +113,13 @@ test("on the phone the action stands in the fixed foot and the head's buttons gi
   });
 });
 
-test("across 768 px both ways each width shows the action once, from the first picture on", async () => {
+test("across 1024 px both ways each width shows the action once, from the first picture on", async () => {
   await open(1440, async (page) => {
     // the server's mark that the foot may stand fixed holds at every width, so the phone needs nothing but the stylesheet
     expect((await read(page)).marked).toBe(true);
     for (const [width, place, position] of [
-      [767, "foot", "fixed"],
-      [768, "head", "static"],
+      [1023, "foot", "fixed"],
+      [1024, "head", "static"],
       [390, "foot", "fixed"],
       [1440, "head", "static"],
     ] as const) {

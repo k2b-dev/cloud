@@ -1038,16 +1038,17 @@ test("beside the phone a file's thumbnail is 32 again", async () => {
 });
 
 // the deeds bar of the open file in the flow of its column: its end on a line of its own where it has no room, never
-// under its deeds, every deed whole, inside its pane and in sight of the window
+// under its deeds, every deed whole, inside its pane and in sight of the room the page has in the window
 const flowBar = (page: Page) =>
   page.evaluate(() => {
+    const room = document.getElementById("root")!.getBoundingClientRect().right;
     const bar = document.querySelector(".k2-pane[data-detail] .k2-scroll > .k2-bar")!;
     const end = bar.querySelector(".k2-bar-end")!.getBoundingClientRect();
     const deeds = [...bar.querySelectorAll(".k2-bar-start .k2-btn")].map((button) => button.getBoundingClientRect());
     const pane = bar.closest(".k2-pane")!.getBoundingClientRect();
     return {
       apart: deeds.every((deed) => end.left >= deed.right || end.top >= deed.bottom || end.bottom <= deed.top),
-      inside: [end, ...deeds].every((box) => box.right <= Math.min(pane.right, innerWidth) + 0.5),
+      inside: [end, ...deeds].every((box) => box.right <= Math.min(pane.right, room) + 0.5),
       whole: [...bar.querySelectorAll<HTMLElement>(".k2-bar-start .k2-btn")].every(
         (button) => button.scrollWidth <= button.clientWidth + 1,
       ),
@@ -1067,15 +1068,20 @@ for (const width of [1440, 1024, 390])
     );
   });
 
-// At 800 px the detail column itself reaches past the window (#4521): the bar keeps its deeds apart and whole, but its
-// end is out of sight. Turn this into a plain test when #4521 is fixed.
-test.failing("a bar in the flow of a column stays in sight of an 800 px window (Files, #4521)", async () => {
+// In 800 px of a desktop window (a column beside the page, the panel, takes the rest of 1024 px) the detail column
+// itself reaches past the page's room (#4521): the bar keeps its deeds apart and whole, but its end is out of sight. Turn
+// this into a plain test when #4521 is fixed.
+test.failing("a bar in the flow of a column stays in sight of 800 px of a desktop window (Files, #4521)", async () => {
   await withPage(
     "list",
     async (page) => {
+      await page.evaluate(() => {
+        document.getElementById("root")!.style.right = "224px";
+      });
+      await settled(page);
       expect({ width: 800, ...(await flowBar(page)) }).toEqual({ width: 800, apart: true, inside: true, whole: true });
     },
-    800,
+    1024,
   );
 });
 

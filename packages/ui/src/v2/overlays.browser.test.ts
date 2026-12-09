@@ -196,9 +196,9 @@ test("dialog with more content than fits: it scrolls, and a line shows only at t
 });
 
 // A narrow window without touch (a small desktop window) keeps the dialog form, 16 px from the window's edges.
-// One line for the phone: where v2 lays out the phone (below 768 px), the dialog is a sheet, with or without touch (an
-// iPad mini upright, a phone across); from 768 px on it is the dialog in the middle.
-for (const width of [767, 768])
+// One line for the phone: where v2 lays out the phone (below 1024 px), the dialog is a sheet, with or without touch (an
+// iPad upright, a phone across); from 1024 px on it is the dialog in the middle.
+for (const width of [1023, 1024])
   test(`a window of ${width} px without touch: ${width < 1024 ? "the sheet of the phone" : "the dialog in the middle"}`, async () => {
     await withPage(
       async (page) => {
@@ -216,9 +216,9 @@ for (const width of [767, 768])
 /** `CLOUD_DIALOG_FOOT_SHOTS=<dir>` also saves a light picture of the dialog's foot at each width. */
 const footShots = process.env.CLOUD_DIALOG_FOOT_SHOTS;
 // The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking the
-// room the others leave, so the buttons fill the foot between its edges. From 768 px on they stand at the end in
+// room the others leave, so the buttons fill the foot between its edges. From 1024 px on they stand at the end in
 // their own width.
-for (const width of [390, 768])
+for (const width of [390, 1024])
   test(`a dialog's foot in a window of ${width} px: ${width < 1024 ? "48 px buttons, the main one takes the rest" : "its buttons at the end"}`, async () => {
     await withPage(
       async (page) => {
@@ -244,7 +244,7 @@ for (const width of [390, 768])
 
 // A dialog that holds a list or a table, such as all chats of the assistant mockup, is 720 px wide; the phone's sheet
 // stays the whole width.
-for (const width of [1440, 768, 767])
+for (const width of [1440, 1024, 1023])
   test(`a wide dialog in a window of ${width} px: ${width < 1024 ? "the same sheet of the phone" : "720 px in the middle"}`, async () => {
     await withPage(
       async (page) => {
@@ -265,8 +265,8 @@ for (const [width, height, expected] of [
   [1440, 900, [1120, 720]],
   [1920, 1080, [1120, 720]],
   [1024, 700, [960, 636]],
-  [768, 900, [704, 720]],
-  [767, 900, [767, 852]],
+  [1024, 900, [960, 720]],
+  [1023, 900, [1023, 852]],
 ] as const)
   test(`a stage dialog in a window of ${width} × ${height} px is ${expected.join(" × ")} px`, async () => {
     await withPage(
