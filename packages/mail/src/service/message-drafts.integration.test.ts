@@ -123,4 +123,25 @@ suite("Mail as a message-draft provider", () => {
     );
     expect(unverified.ok).toBe(false);
   });
+
+  test("a person without access to the mailbox cannot draft from its sender", async () => {
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, mail)
+      VALUES (${`message-drafts-${newShortId()}`}, 'local', 'user', 'Eve', 'eve@example.test') RETURNING id`;
+    try {
+      const user = await accounts.users.get({ id: person!.id });
+      if (!user) throw new Error("Missing test user");
+      const stranger: CapabilityExecutionContext = {
+        ...context(crypto.randomUUID()),
+        actor: { kind: "user", user },
+        accessSubject: { type: "user", userId: person!.id },
+        user,
+      };
+      const listed = unwrap(await senders.run(senders.input.parse({}), stranger));
+      expect(listed.data.some((sender) => sender.account.id === mailboxShortId)).toBe(false);
+      const reviewed = await create.review(draftInput("Stranger"), stranger);
+      expect(reviewed.ok).toBe(false);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id = ${person!.id}::uuid`;
+    }
+  });
 });

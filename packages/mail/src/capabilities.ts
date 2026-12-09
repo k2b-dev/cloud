@@ -6026,6 +6026,8 @@ const messageDraftActions = {
     title: "Create message draft",
     description:
       "Create an idempotent plain-text mail draft from a sender returned by message-draft.senders, with at most one small attachment. Nothing is sent; the draft opens for editing. Mail's part of Cloud's message drafts role.",
+    // Resource Code uses draft.create, whose mailbox target Cloud checks.
+    code: false,
     input: MessageDraftCreateInputSchema,
     data: MessageDraftCreateDataSchema,
     destructive: false,

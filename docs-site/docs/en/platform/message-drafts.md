@@ -41,6 +41,9 @@ contracts, and `MESSAGE_DRAFT_FUNCTIONS` lists their names.
 - People call both under their own authority: the Query is not `appOnly`, and
   the Action has no `appCallers`.
 - The Action requires an idempotency key and is not destructive.
+- The Action names the account in its input, not as a target. Its review must
+  check that the caller may write in that account. Mail sets `code: false` on
+  it, so resource-owned Code keeps using Mail's targeted `draft.create`.
 
 Startup rejects an incompatible declaration. The registry ignores an
 incompatible live role and logs it once per manifest. The other capabilities of
