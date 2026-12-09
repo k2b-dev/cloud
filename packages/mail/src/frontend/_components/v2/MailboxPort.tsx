@@ -12,7 +12,13 @@ import { For, type JSX, Show } from "solid-js";
  * answer. The mockup's 14-day inbound spark is left out on purpose: it answers no question of the inbox. `figure` is
  * "–" while the counts are still cold, so the head keeps its height.
  */
-export function ListHero(props: { figure: string; title: string; line?: string | undefined }) {
+export function ListHero(props: {
+  figure: string;
+  title: string;
+  line?: string | undefined;
+  /** Quietly at the row's end, such as "heute 12 erledigt", its number strong (cloud-dev/mail-v3-study v3, V2). */
+  aside?: { before: string; value: string; after: string } | undefined;
+}) {
   return (
     <div class="mail-rp mhero">
       <span class="fig">{props.figure}</span>
@@ -26,6 +32,13 @@ export function ListHero(props: { figure: string; title: string; line?: string |
           )}
         </Show>
       </span>
+      <Show when={props.aside}>
+        {(aside) => (
+          <span class="aside">
+            {aside().before} <b>{aside().value}</b> {aside().after}
+          </span>
+        )}
+      </Show>
     </div>
   );
 }

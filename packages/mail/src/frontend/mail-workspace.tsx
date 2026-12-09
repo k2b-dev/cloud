@@ -193,8 +193,6 @@ export type MailWorkspaceProps = {
   calendarIntegrationAvailable: boolean;
   /** Live dictation is set up and allowed for this person; a draft's editor then offers Dictate. */
   liveDictation?: boolean;
-  /** The page shows the mails received per day (the v2 reader): a mailbox switch loads them for the new mailbox. */
-  loadsReceivedPerDay?: boolean;
   /** The mailboxes the sidebar lists, with this person's pins and hidden mailboxes. */
   sidebar: {
     mailboxes: MailSidebarMailbox[];
@@ -1807,14 +1805,18 @@ export function createMailboxController(props: MailboxControllerProps) {
     if (conversationSelection().ids.size === 0) setSelectionMode(false);
   };
 
-  /** The tab row's checkbox: selects the shown conversations up to the limit, or clears a selection. */
+  /**
+   * The selection's checkbox: selects the shown conversations up to the limit, or clears a selection that holds them
+   * all. A part selection grows to all, since the selection bar is where "select all" stands (mail v3, V2).
+   */
   const toggleAllConversations = () => {
     if (!canWrite()) return;
-    if (conversationSelection().ids.size > 0) {
+    const selection = selectAllMailConversations(orderedConversationIds());
+    const chosen = conversationSelection().ids;
+    if (chosen.size > 0 && [...selection.ids].every((id) => chosen.has(id))) {
       clearConversationSelection(false);
       return;
     }
-    const selection = selectAllMailConversations(orderedConversationIds());
     if (selection.ids.size === 0) return;
     setSelectionMode(true);
     setConversationSelection(selection);
@@ -3947,9 +3949,6 @@ export function createMailboxSessions(props: MailWorkspaceProps) {
           query: {
             href: `${url.pathname}${url.search}`,
             listMode: shown.handle.listMode(),
-            // the v2 reader shows the new mailbox's year of mail when the switch opens no mail
-            receivedPerDay:
-              props.loadsReceivedPerDay && !url.searchParams.has("conversation") && !url.searchParams.has("message") ? "load" : "keep",
           },
         },
         { init: { signal: request.signal } },
