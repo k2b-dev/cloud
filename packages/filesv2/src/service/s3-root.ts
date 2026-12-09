@@ -1,4 +1,5 @@
 import { ObjectWriteError, sql, storage } from "@k2b/cloud";
+import { env } from "@k2b/cloud/config";
 import { coreSettings } from "@k2b/cloud/services";
 import {
   type DirectoryOptions,
@@ -25,6 +26,16 @@ import {
   type WriteOptions,
 } from "@k2b/filegate";
 import { lockObjects, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
+import {
+  compareBytes,
+  compareRelevance,
+  hasExtension,
+  LOOSE_TIER,
+  NameQuery,
+  type Relevance,
+  relevance,
+  searchExtensions,
+} from "./s3-search";
 import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionLease, s3SessionSegments } from "./s3-sessions";
 
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
@@ -69,7 +80,13 @@ const TREE_COPY_ENTRIES = 100_000;
 /** The longest one tree copy may run, waits for locks included: the 10 minutes Files grants a Filegate tree operation. */
 const TREE_COPY_MS = 10 * 60 * 1000;
 /** Bounds of one client. Production uses the defaults; tests shrink them to reach a bound quickly. */
-export type S3Tuning = { treeCopyMs?: number };
+export type S3Tuning = {
+  treeCopyMs?: number;
+  /** Rows per search scan statement. */
+  searchBatch?: number;
+  /** Runs before each search scan statement after the first, inside the search's snapshot. */
+  beforeSearchBatch?: () => Promise<void>;
+};
 /** Runs before each statement of a step: a folder copy sets what is left of its time budget there. */
 type BeforeStatement = () => Promise<void>;
 const unbudgeted: BeforeStatement = async () => {};
@@ -231,6 +248,178 @@ const decodeCursor = (value: string, sort: SortKey): Cursor => {
 };
 
 /**
+ * Filegate's search bounds: a 10-second scan, the best 1000 relevance hits, two searches at a time per root. One S3 root
+ * holds every storage, so the two slots belong to each storage instead.
+ */
+const SEARCH_BUDGET_MS = 10_000;
+const SEARCH_TOP_K = 1000;
+const SEARCH_SLOTS = 2;
+const SEARCH_ADMISSION_MS = 200;
+const SEARCH_ENTRIES = { default: 100_000, max: 100_000 };
+/** Rows per scan statement: a subtree is read in path order, one bounded batch at a time, all in one snapshot. */
+const SEARCH_BATCH = 5000;
+
+type SearchOptions = {
+  limit: number;
+  maxEntries: number;
+  sort: "path" | "name" | "size" | "modified" | "relevance";
+  order: "asc" | "desc";
+  match: "exact" | "fuzzy";
+  in: "name" | "path";
+  type: "all" | "files" | "directories";
+  extensions: string[];
+  minSize?: number;
+  maxSize?: number;
+  modifiedAfter?: Date;
+  modifiedBefore?: Date;
+};
+
+function oneOf<const T extends string>(value: string | undefined, values: readonly T[], fallback: T): T {
+  if (value === undefined) return fallback;
+  const found = values.find((candidate) => candidate === value);
+  if (found === undefined) throw fail(400, "invalid_argument", "Invalid search option.");
+  return found;
+}
+function bounded(value: number | undefined, fallback: number, max: number, min = 1): number {
+  const result = value ?? fallback;
+  if (!Number.isSafeInteger(result) || result < min || result > max) throw fail(400, "invalid_argument", "Invalid search option.");
+  return result;
+}
+function instant(value: string | undefined): Date | undefined {
+  if (value === undefined) return undefined;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime()) || at.getUTCFullYear() < 0 || at.getUTCFullYear() > 9999)
+    throw fail(400, "invalid_argument", "Invalid search time.");
+  return at;
+}
+
+/** Filegate's search defaults and checks; relevance ignores the order. */
+function searchOptions(options: ListingOptions): SearchOptions {
+  const sort = oneOf(options.sort, ["path", "name", "size", "modified", "relevance"], "path");
+  const extensions = searchExtensions(options.ext);
+  if (!extensions) throw fail(400, "invalid_argument", "Invalid extension filter.");
+  const minSize = options.minSize === undefined ? undefined : bounded(options.minSize, 0, Number.MAX_SAFE_INTEGER, 0);
+  const maxSize = options.maxSize === undefined ? undefined : bounded(options.maxSize, 0, Number.MAX_SAFE_INTEGER, 0);
+  if (minSize !== undefined && maxSize !== undefined && minSize > maxSize) throw fail(400, "invalid_argument", "Invalid size filter.");
+  return {
+    limit: bounded(options.limit, LIST_LIMIT.default, LIST_LIMIT.max),
+    maxEntries: bounded(options.maxEntries, SEARCH_ENTRIES.default, SEARCH_ENTRIES.max),
+    sort,
+    order: sort === "relevance" ? "asc" : oneOf(options.order, ["asc", "desc"], "asc"),
+    match: oneOf(options.match, ["exact", "fuzzy"], "exact"),
+    in: oneOf(options.in, ["name", "path"], "name"),
+    type: oneOf(options.type, ["all", "files", "directories"], "all"),
+    extensions,
+    minSize,
+    maxSize,
+    modifiedAfter: instant(options.modifiedAfter),
+    modifiedBefore: instant(options.modifiedBefore),
+  };
+}
+
+/** A continuation: the query it belongs to, the hash of the selection it paged and the next offset. */
+type SearchCursor = { q: string; s: string; o: number };
+const encodeSearchCursor = (cursor: SearchCursor) => Buffer.from(JSON.stringify(cursor)).toString("base64url");
+function decodeSearchCursor(value: string): SearchCursor {
+  try {
+    if (value.length > 16_384) throw new Error("cursor");
+    const cursor = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Partial<SearchCursor>;
+    if (typeof cursor.q !== "string" || typeof cursor.s !== "string" || !Number.isSafeInteger(cursor.o) || cursor.o! < 0)
+      throw new Error("cursor");
+    return { q: cursor.q, s: cursor.s, o: cursor.o! };
+  } catch {
+    throw fail(409, "cursor_invalid", "Search cursor is invalid.");
+  }
+}
+
+/** Searches running per storage in this process; a third waits briefly, then gets Filegate's `429 search_busy`. */
+const searching = new Map<string, number>();
+/**
+ * Each search holds a pooled connection for its snapshot, up to its 10-second budget. All searches of this process
+ * together keep at most half of the process's pool (`CLOUD_DATABASE_POOL_MAX`), so writers keep the other half; beyond
+ * that a search waits briefly and then gets `429 search_busy` too, which Files retries and then reports as busy.
+ */
+let searchingInProcess = 0;
+const processSearchSlots = () => Math.max(1, Math.floor(env.CLOUD_DATABASE_POOL_MAX / 2));
+async function admitSearch(storage: string, signal?: AbortSignal): Promise<() => void> {
+  const deadline = Date.now() + SEARCH_ADMISSION_MS;
+  while ((searching.get(storage) ?? 0) >= SEARCH_SLOTS || searchingInProcess >= processSearchSlots()) {
+    signal?.throwIfAborted();
+    if (Date.now() >= deadline) throw fail(429, "search_busy", "Too many searches are running.");
+    await Bun.sleep(10);
+  }
+  searching.set(storage, (searching.get(storage) ?? 0) + 1);
+  searchingInProcess++;
+  return () => {
+    searchingInProcess--;
+    const running = (searching.get(storage) ?? 1) - 1;
+    if (running > 0) searching.set(storage, running);
+    else searching.delete(storage);
+  };
+}
+
+type SearchHit = { path: string; row: EntryRow; score: Relevance };
+/** The best K hits in O(K) memory: a heap whose root is the worst kept hit. */
+class TopHits {
+  readonly #heap: SearchHit[] = [];
+  constructor(readonly size: number) {}
+
+  /** False when keeping the hit would exceed `maxEntries` below K, which Filegate answers with 413. */
+  offer(hit: SearchHit, maxEntries: number): boolean {
+    const heap = this.#heap;
+    if (heap.length === this.size && compareRelevance(hit, heap[0]!) >= 0) return true;
+    if (heap.length < this.size && heap.length >= maxEntries) return false;
+    if (heap.length === this.size) {
+      heap[0] = hit;
+      this.#down(0);
+    } else {
+      heap.push(hit);
+      this.#up(heap.length - 1);
+    }
+    return true;
+  }
+
+  sorted(): SearchHit[] {
+    return [...this.#heap].sort(compareRelevance);
+  }
+
+  #up(index: number) {
+    const heap = this.#heap;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (compareRelevance(heap[index]!, heap[parent]!) <= 0) return;
+      [heap[index], heap[parent]] = [heap[parent]!, heap[index]!];
+      index = parent;
+    }
+  }
+
+  #down(index: number) {
+    const heap = this.#heap;
+    for (;;) {
+      let worst = index;
+      for (const child of [2 * index + 1, 2 * index + 2])
+        if (child < heap.length && compareRelevance(heap[child]!, heap[worst]!) > 0) worst = child;
+      if (worst === index) return;
+      [heap[index], heap[worst]] = [heap[worst]!, heap[index]!];
+      index = worst;
+    }
+  }
+}
+
+/** Filegate's listing order: the sort key, then the path, both in byte order. */
+function compareEntries(a: EntryRow, b: EntryRow, sort: SearchOptions["sort"]): number {
+  const key =
+    sort === "name"
+      ? compareBytes(nameOf(a.path), nameOf(b.path))
+      : sort === "size"
+        ? Math.sign(Number(a.size) - Number(b.size))
+        : sort === "modified"
+          ? Math.sign(a.modified.getTime() - b.modified.getTime())
+          : 0;
+  return key || compareBytes(a.path, b.path);
+}
+
+/**
  * The Filegate root operations Files uses, over Postgres rows and S3 objects. Same paths, nodes, pages and error
  * statuses as Filegate, so the Files service keeps one set of rules for both backends. One root name may serve several
  * Files storages under their own paths: like a Filegate root, `resolve(id)` answers any entry of the root, and the caller
@@ -359,6 +548,134 @@ export class S3RootClient {
           }
         : {}),
     };
+  }
+
+  /**
+   * Filegate's name search over this root's rows: the same options, tiers, ranking, highlights, totals and errors.
+   * Each page scans the subtree again; its cursor carries a hash of the whole selection, so a page whose selection
+   * changed answers `409 cursor_invalid` as a Filegate continuation does after a write.
+   *
+   * One root holds every storage, so a search needs a base folder and never runs over the whole root. `storage` is the
+   * path of the storage the base lies in; its two search slots are shared by every search in it.
+   */
+  async search(q: string, options: ListingOptions & { path: string; storage: string; signal?: AbortSignal }): Promise<Page> {
+    const base = checkedPath(options.path);
+    if (base === "") throw fail(400, "invalid_argument", "Search needs a base folder.");
+    const storage = checkedPath(options.storage, false);
+    if (base !== storage && !base.startsWith(`${storage}/`)) throw fail(400, "invalid_argument", "Search base lies outside its storage.");
+    const query = searchOptions(options);
+    let matcher: NameQuery;
+    try {
+      matcher = new NameQuery(q, { pathSearch: query.in === "path", fuzzy: query.match === "fuzzy", base });
+    } catch (error) {
+      if (error instanceof RangeError) throw fail(400, "invalid_argument", error.message);
+      throw error;
+    }
+    if (query.sort === "relevance" && matcher.tokens.length === 0) throw fail(400, "invalid_argument", "Relevance needs a query.");
+    const cursor = options.after === undefined ? undefined : decodeSearchCursor(options.after);
+    const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify([this.name, base, q, query])).digest("base64url");
+    if (cursor && cursor.q !== fingerprint) throw fail(409, "cursor_invalid", "Search cursor is invalid.");
+    const release = await admitSearch(`${this.name}\0${storage}`, options.signal);
+    const budget = AbortSignal.timeout(SEARCH_BUDGET_MS);
+    const signal = options.signal ? AbortSignal.any([options.signal, budget]) : budget;
+    try {
+      // One snapshot for the base and every batch: a folder moved meanwhile shows up once, where it was.
+      const selection = await sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (tx) => {
+        const [parent] = await tx<{ directory: boolean }[]>`
+          SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${base}`;
+        if (!parent) throw notFound();
+        if (!parent.directory) throw fail(400, "invalid_argument", "Search base is not a directory.");
+        return this.#select(tx, base, query, matcher, signal);
+      });
+      const hash = new Bun.CryptoHasher("sha256");
+      for (const row of selection.rows) hash.update(`${row.id}\0${row.path}\0`);
+      const selected = hash.digest("base64url");
+      const offset = cursor?.o ?? 0;
+      if (cursor && (cursor.s !== selected || offset > selection.rows.length))
+        throw fail(409, "cursor_invalid", "Search results changed; restart the search.");
+      const rows = selection.rows.slice(offset, offset + query.limit);
+      const end = offset + rows.length;
+      return {
+        items: rows.map((row) => node(this.name, row)),
+        ...(end < selection.rows.length ? { next: encodeSearchCursor({ q: fingerprint, s: selected, o: end }) } : {}),
+        total: selection.total,
+        truncated: selection.total > selection.rows.length,
+        ...(matcher.tokens.length > 0 ? { matches: rows.map((row) => matcher.highlights(matcher.subject(row.path))) } : {}),
+      };
+    } catch (error) {
+      if (budget.aborted && !options.signal?.aborted) throw fail(413, "limit_exceeded", "Search took longer than its budget.");
+      throw error;
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * The sorted selection: every match below the base that passes the filters. Once a word matches exactly or with a
+   * typo anywhere, loose hits leave the selection, as in Filegate; relevance keeps every tier and its best 1000 hits.
+   */
+  async #select(
+    tx: typeof sql,
+    base: string,
+    query: SearchOptions,
+    matcher: NameQuery,
+    signal: AbortSignal,
+  ): Promise<{ rows: EntryRow[]; total: number }> {
+    const relevant = query.sort === "relevance";
+    const hits = new TopHits(SEARCH_TOP_K);
+    let entries: EntryRow[] = [];
+    let total = 0;
+    let strong = false;
+    let looseOverflow = false;
+    // Descendants only, as one index range (a LIKE pattern would scan the whole root in a generic plan).
+    const scope = sql`AND path > ${`${base}/`} AND path < ${subtreeEnd(base)}`;
+    const files = query.extensions.length > 0 || query.minSize !== undefined || query.maxSize !== undefined;
+    const filters = sql`
+      ${query.type === "files" || files ? sql`AND NOT directory` : query.type === "directories" ? sql`AND directory` : sql``}
+      ${query.minSize === undefined ? sql`` : sql`AND size >= ${query.minSize}`}
+      ${query.maxSize === undefined ? sql`` : sql`AND size <= ${query.maxSize}`}
+      ${query.modifiedAfter === undefined ? sql`` : sql`AND modified >= ${query.modifiedAfter}`}
+      ${query.modifiedBefore === undefined ? sql`` : sql`AND modified < ${query.modifiedBefore}`}`;
+    const batch = this.tuning.searchBatch ?? SEARCH_BATCH;
+    for (let last: string | undefined; ; ) {
+      signal.throwIfAborted();
+      if (last !== undefined) await this.tuning.beforeSearchBatch?.();
+      const rows = await tx<EntryRow[]>`
+        SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
+        WHERE root = ${this.name} ${scope} ${filters} ${last === undefined ? sql`` : sql`AND path > ${last}`}
+        ORDER BY path LIMIT ${batch}`;
+      for (const row of rows) {
+        if (!hasExtension(row.path, query.extensions)) continue;
+        const found = matcher.match(matcher.subject(row.path));
+        if (!found) continue;
+        if (relevant) {
+          total++;
+          const hit = { path: row.path, row, score: relevance(row.path, found) };
+          if (!hits.offer(hit, query.maxEntries)) throw fail(413, "limit_exceeded", "Search matched more entries than allowed.");
+          continue;
+        }
+        if (found.tier === LOOSE_TIER && (strong || looseOverflow)) continue;
+        if (!strong && found.tier < LOOSE_TIER) {
+          strong = true;
+          entries = [];
+        }
+        if (entries.length >= query.maxEntries) {
+          if (strong) throw fail(413, "limit_exceeded", "Search matched more entries than allowed.");
+          // Loose hits are provisional: a later exact or typo hit drops them all, so the scan goes on.
+          looseOverflow = true;
+          entries = [];
+          continue;
+        }
+        entries.push(row);
+      }
+      if (rows.length < batch) break;
+      last = rows.at(-1)!.path;
+    }
+    if (relevant) return { rows: hits.sorted().map((hit) => hit.row), total };
+    if (looseOverflow && !strong) throw fail(413, "limit_exceeded", "Search matched more entries than allowed.");
+    const direction = query.order === "desc" ? -1 : 1;
+    entries.sort((a, b) => direction * compareEntries(a, b, query.sort));
+    return { rows: entries, total: entries.length };
   }
 
   async #current(path: string): Promise<{ entry: EntryRow; revision: RevisionRow }> {

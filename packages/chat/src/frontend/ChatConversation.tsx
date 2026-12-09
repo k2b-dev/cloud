@@ -1,6 +1,6 @@
 import { chooseFiles, SAVE_FILES_ICON, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
-import { type CloudResourceRef, CloudResourceRefSchema } from "@k2b/cloud/contracts/capabilities";
+import { type CloudResourceRef, CloudResourceRefSchema } from "@k2b/cloud/contracts/resource-reference";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import {

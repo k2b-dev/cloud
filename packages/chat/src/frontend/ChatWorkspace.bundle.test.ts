@@ -101,6 +101,9 @@ const STATIC_BUDGET = 1280 * 1024;
 // A capability manifest names an operation's meaning revision (#6139); Chat loads the manifest schemas with the
 // capability contracts (#6163): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 22ea77e8e7, the page 1,701,154
 // and the panel 1,696,922 bytes; with the change 1,701,207 and 1,696,975 (+53 each). The budget takes that share.
+// Chat calls capabilities through their light contracts and loads the manifest schemas only with the first catalog
+// (#6163): measured 09.12.2026 (Bun 1.4.4) on the test VM on main e00b54dd37, the page 1,701,207 and the panel 1,696,975
+// bytes; with the change 1,684,387 and 1,680,155 (-16,820 each). The budget gives that back.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -124,7 +127,8 @@ const V2_STATIC_BUDGET =
   296 +
   142 +
   56 +
-  53;
+  53 -
+  16_820;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
@@ -185,6 +189,7 @@ for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", 
         "live-dictation-browser",
         "browser/resource-picker",
         "yaml/",
+        "contracts/capabilities.ts",
       ])
         expect(inputs).not.toContain(module);
       // The panel and the Cloud app keep v1's frame and load none of @k2b/ui v2; only the full page's island draws v2.
