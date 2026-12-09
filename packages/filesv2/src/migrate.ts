@@ -9,6 +9,7 @@ import { migrateShareAccess } from "./data/share-access-migration";
 import { migrateSharing } from "./data/sharing-migration";
 import { migrateTemplates } from "./data/templates";
 import { migrateTrash } from "./migrate-trash";
+import { S3_ROOT } from "./service/s3-root";
 
 export async function migrate(): Promise<void> {
   await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
@@ -28,6 +29,11 @@ export async function migrate(): Promise<void> {
     UNIQUE(area,kind,identity_id)
   )`.simple();
   await sql`ALTER TABLE filesv2.bases ADD COLUMN IF NOT EXISTS lifecycle TEXT NOT NULL DEFAULT 'active'`.simple();
+  // Which backend holds a base, read from its root: every Filegate root keeps `filegate`, and only Cloud accounts' bases
+  // may live in S3. Derived, so it can never disagree with the root that routes each call.
+  await addColumns(sql, "filesv2.bases", {
+    backend: `TEXT GENERATED ALWAYS AS (CASE WHEN root = '${S3_ROOT}' THEN 's3' ELSE 'filegate' END) STORED CHECK (backend = 'filegate' OR area = 'cloud')`,
+  });
   await sql`CREATE TABLE IF NOT EXISTS filesv2.operations (
     id UUID PRIMARY KEY,
     area TEXT NOT NULL,

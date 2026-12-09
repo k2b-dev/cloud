@@ -124,6 +124,7 @@ import { createPdfOperation, FilesPdfError } from "./pdf";
 import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
+import { S3_ROOT } from "./s3-root";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
@@ -400,7 +401,7 @@ export function createFilesService(
       const account = await currentMachine(actor);
       if (filesScope(actor) === "none") throw new FilesError("forbidden", 403);
       const config = await readStep(budget, () => deps.readConfiguration());
-      const candidates = await grantedStorage(actor, config, lookupBaseIds);
+      const { candidates } = await grantedStorage(actor, config, lookupBaseIds);
       return {
         actor,
         machine: account,
@@ -450,15 +451,31 @@ export function createFilesService(
         );
     // Personal Linux groups are not offered as group areas; links that already name such a base keep working.
     const personalGroupIds = new Set(groups.filter((group) => group.personal).map((group) => group.id));
-    candidates.push(...(await grantedStorage(actor, config, lookupBaseIds)));
+    // A Cloud account's or group's base stays on the backend it has. The storage read names the actor's bases that live
+    // in S3, whose own root then routes every call.
+    const cloud = candidates.filter((item) => item.area === "cloud");
+    const granted = await grantedStorage(
+      actor,
+      config,
+      lookupBaseIds,
+      cloud.map((item) => item.identity_id),
+    );
+    for (const item of cloud) if (granted.s3.has(`${item.kind}:${item.identity_id}`)) item.root = S3_ROOT;
+    candidates.push(...granted.candidates);
     return { actor, self, config, unix, candidates, personalGroupIds, machine: null };
   }
-  async function grantedStorage(actor: RequestActor, config: Config, lookupBaseIds?: string[]): Promise<Candidate[]> {
-    if (config.unreadable || !config.cloud.enabled) return [];
+  /** Storage bases granted to the actor, and which of the actor's own Cloud bases live in S3, read together. */
+  async function grantedStorage(
+    actor: RequestActor,
+    config: Config,
+    lookupBaseIds?: string[],
+    ownIdentityIds: readonly string[] = [],
+  ): Promise<{ candidates: Candidate[]; s3: Set<string> }> {
+    if (config.unreadable || !config.cloud.enabled) return { candidates: [], s3: new Set() };
     if (lookupBaseIds) {
-      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return [];
-      const rows = await lookupStorageCandidates(actor, lookupBaseIds);
-      return rows
+      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return { candidates: [], s3: new Set() };
+      const { rows, s3 } = await lookupStorageCandidates(actor, lookupBaseIds, ownIdentityIds);
+      const candidates = rows
         .filter(
           (row) =>
             row.server_url === config.url &&
@@ -467,8 +484,9 @@ export function createFilesService(
             row.path === joinPath(config.cloud.prefix, config.cloud.homes, row.identity_name),
         )
         .map((row) => ({ ...row, name: row.identity_name, storage: row }));
+      return { candidates, s3 };
     }
-    const rows = await storageCandidates(actor);
+    const { rows, s3 } = await storageCandidates(actor, ownIdentityIds);
     const result: Candidate[] = [];
     for (const row of rows) {
       if ((await machineStorage.server(row.id)) !== config.url) continue;
@@ -480,7 +498,7 @@ export function createFilesService(
         continue;
       result.push({ ...row, name: row.identity_name, storage: row, owner: (await machineOwner(row.id))! });
     }
-    return result;
+    return { candidates: result, s3 };
   }
   function guardedRoot(
     root: FilesRoot,
@@ -2033,10 +2051,20 @@ export function createFilesService(
           if (issue !== "local_linux_disabled") continue;
         }
         try {
-          const root = deps.connect(state.config).root(state.config[area].root);
-          const info = await root.info();
+          // Bases of one area may live in its Filegate root or in S3; each root is asked once.
+          const roots = new Map<string, Promise<{ root: FilesRoot; info: RootInfo }>>();
+          const rootOf = (name: string) => {
+            let found = roots.get(name);
+            if (!found) {
+              const root = deps.connect(state.config).root(name);
+              found = root.info().then((info) => ({ root, info }));
+              roots.set(name, found);
+            }
+            return found;
+          };
           for (const item of items) {
             if (issue === "local_linux_disabled" && !item.storage) continue;
+            const { root, info } = await rootOf(item.root);
             let entry = await inspect(root, item, info, state.config.url, actor, false, call);
             if (!item.storage && entry.summary.status === "missing" && area === "cloud" && state.config.cloud.autoCreate) {
               await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
@@ -3239,7 +3267,7 @@ export function createFilesService(
       const actor = call.actor;
       const current = await located(actor, input.id, false);
       if (markdownRevision(current.node) !== input.revision) throw new FilesError("write_conflict", 409);
-      if (current.inspection.candidate.storage) return current.root.contentRaw(current.target, signal);
+      if (current.inspection.candidate.storage || current.root.s3) return current.root.contentRaw(current.target, signal);
       const lease = await current.root.directDownload(current.target, { expiresIn: 60 });
       return deps.connect(current.state.config).downloadRaw(lease, signal);
     },
@@ -3332,11 +3360,12 @@ export function createFilesService(
       const current = await authorized(actor, input.baseId, input.path, false);
       const name = current.relative.split("/").at(-1)!;
       if (!isPdfName(name)) throw new FilesError("not_pdf");
-      const response = current.inspection.candidate.storage
-        ? await current.root.contentRaw(current.target, signal)
-        : await deps
-            .connect(current.state.config)
-            .downloadRaw(await current.root.directDownload(current.target, { expiresIn: 60 }), signal);
+      const response =
+        current.inspection.candidate.storage || current.root.s3
+          ? await current.root.contentRaw(current.target, signal)
+          : await deps
+              .connect(current.state.config)
+              .downloadRaw(await current.root.directDownload(current.target, { expiresIn: 60 }), signal);
       return { name, length: response.headers.get("content-length"), body: await pdfBody(response) };
     },
     async saveConfiguration(call: UserFilesCall, input: ConfigurationInput) {

@@ -1,0 +1,240 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type ProcessSync, sql, startProcessSync, storage } from "@k2b/cloud";
+import { installLiveOutbox } from "@k2b/cloud/events/testing";
+import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { accountIdentities } from "@k2b/cloud/services";
+import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
+import { DirectSession } from "@k2b/filegate/utils";
+import { bindProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+
+import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { testActor, testCall } from "../../test/files-call";
+import { assertPrivateDatabase } from "../../test/private-database";
+import { bindings } from "../data/bases";
+import { migrate } from "../migrate";
+import { entryRefId } from "../resource-ref";
+import { createFilesService } from ".";
+import { readConfiguration, resetConfiguration, writeConfiguration } from "./configuration";
+import { connectFilegate } from "./filegate-facade";
+import { filePreviewSource, readFilePreview } from "./previews";
+import { S3_ROOT, S3RootClient } from "./s3-root";
+import { handleS3SessionRequest } from "./s3-sessions";
+
+/** The browser's requests, delivered to the session route as the gateway would. */
+const browser: typeof fetch = Object.assign(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    if (init?.body instanceof Blob) headers.set("content-length", String(init.body.size));
+    return handleS3SessionRequest(url.pathname.split("/").at(-1) ?? "", new Request(url, { ...init, headers }));
+  },
+  { preconnect: fetch.preconnect },
+);
+/** A Filegate server Files must not call for an S3 base: every request fails the test. */
+const filegateRequests: string[] = [];
+const filegate: typeof fetch = Object.assign(
+  async (input: RequestInfo | URL) => {
+    filegateRequests.push(String(input instanceof Request ? input.url : input));
+    return Response.json({ code: "unexpected", message: "Filegate was called for an S3 base." }, { status: 500 });
+  },
+  { preconnect: fetch.preconnect },
+);
+const configuration = {
+  activityRetentionDays: 365,
+  url: "http://filegate.example.org",
+  token: "test-token",
+  cloud: {
+    autoCreate: false,
+    autoArchive: true,
+    enabled: true,
+    root: "cloud",
+    prefix: "",
+    homes: "users",
+    groups: "groups",
+    archive: "archive",
+  },
+  freeipa: { autoCreate: false, enabled: false, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
+  collabora: { url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
+};
+const person = (name: string): RequestActor => {
+  if (testActor.kind !== "user") throw new Error("The test actor is a person.");
+  return { kind: "user", user: { ...testActor.user, id: crypto.randomUUID(), uid: name, displayName: name } };
+};
+const self = (actor: RequestActor) => {
+  if (actor.kind !== "user") throw new Error("Only people have a Cloud base here.");
+  return actor.user;
+};
+const service = createFilesService({
+  identities: {
+    ...accountIdentities,
+    async self(actor: RequestActor) {
+      const user = self(actor);
+      return {
+        user: { id: user.id, provider: "local" as const, username: user.uid, profile: "user" as const, posix: null },
+        availability: { localLinuxEnabled: true, freeipaEnabled: false },
+      };
+    },
+    async groups() {
+      return { items: [], nextCursor: null };
+    },
+  },
+  displayNames: resolveDisplayNames,
+  bindings,
+  readConfiguration,
+  writeConfiguration,
+  resetConfiguration,
+  publicOrigin: async () => "https://cloud.example.org",
+  userById: async () => null,
+  transfer: filegate,
+  connect: (config, signal) => connectFilegate(config, filegate, signal),
+});
+
+/** The statements of the bases list for a person with one S3 base, pinned: the backend rides in the storage read. */
+const BASES_STATEMENTS = 5;
+const suite = suiteFor("s3", "database", "valkey", "nats");
+suite("A Cloud base on S3, from upload to preview", () => {
+  let processSync: ProcessSync | undefined;
+  beforeAll(async () => {
+    await assertPrivateDatabase();
+    bindProcessApplicationId("filesv2");
+    processSync = await startProcessSync({ application: "filesv2" });
+    await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS settings.entries (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid)`.simple();
+    await installLiveOutbox(sql);
+    await migrateAudit();
+    // The account tables Files' schema refers to, as the platform keeps them.
+    await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
+    await sql`DO $$ BEGIN CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin'); EXCEPTION WHEN duplicate_object THEN NULL; END $$`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, group_id uuid, service_account_id uuid, authenticated_only boolean NOT NULL DEFAULT false, permission auth.permission_level NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
+    await migrate();
+    // Every S3 base of this file lives below one shared folder, as Cloud homes do.
+    await new S3RootClient(S3_ROOT).mkdir("users");
+  }, 30_000);
+  useTestSettings({
+    "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
+    "storage.region": process.env.CLOUD_TEST_S3_REGION,
+    "storage.bucket": process.env.CLOUD_TEST_S3_BUCKET,
+    "storage.access_key_id": process.env.CLOUD_TEST_S3_ACCESS_KEY_ID,
+    "storage.secret_access_key": process.env.CLOUD_TEST_S3_SECRET_ACCESS_KEY,
+    "storage.max_object_bytes": 32 * 1024 ** 2,
+    "storage.deleted_object_retention_days": 30,
+    "app.url": "https://cloud.example.org",
+    "filesv2.configuration": JSON.stringify(configuration),
+  });
+  afterAll(async () => {
+    const keys = await sql<{ object_key: string }[]>`
+      SELECT object_key FROM filesv2.s3_revisions UNION SELECT object_key FROM filesv2.s3_upload_sessions`;
+    await Promise.all(
+      keys.map(({ object_key }) =>
+        storage
+          .file(object_key)
+          .delete()
+          .catch(() => {}),
+      ),
+    );
+    await processSync?.stop();
+  });
+
+  /** A person whose Cloud base lives in S3: the bound row names the S3 root, and its folder exists there. */
+  const s3Person = async () => {
+    const actor = person(`s3-${crypto.randomUUID().slice(0, 8)}`);
+    const user = self(actor);
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${user.id},${user.uid},'local','user',false)`;
+    const root = new S3RootClient(S3_ROOT);
+    await root.mkdir(`users/${user.uid}`);
+    await sql`
+      INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
+      VALUES ('cloud', 'users', ${user.id}, ${user.uid}, ${S3_ROOT}, ${`users/${user.uid}`})`;
+    return { actor, baseId: `cloud:users:${user.id}` };
+  };
+  const upload = async (actor: RequestActor, baseId: string, path: string, body: Blob) => {
+    const opened = await service.upload(testCall(actor), {
+      baseId,
+      path,
+      size: body.size,
+      onConflict: "error",
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(new URL(opened.url!).pathname).toStartWith("/api/filesv2/s3-sessions/");
+    await new DirectSession(opened.url!, browser).upload(body);
+    return (await service.commitUpload(testCall(actor), { baseId, id: opened.id })).entry;
+  };
+
+  test("a bound base names its backend, and only a Cloud base may be in S3", async () => {
+    const { actor, baseId } = await s3Person();
+    const [row] = await sql<{ backend: string }[]>`
+      SELECT backend FROM filesv2.bases WHERE identity_id = ${self(actor).id}::uuid`;
+    expect(row).toEqual({ backend: "s3" });
+    expect((await service.bases(testCall(actor))).items).toMatchObject([{ id: baseId, status: "existing" }]);
+    await expect(
+      sql`INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
+        VALUES ('freeipa', 'users', ${crypto.randomUUID()}, 'nobody', ${S3_ROOT}, 'users/nobody')`.execute(),
+    ).rejects.toMatchObject({ errno: "23514" });
+  });
+
+  test("an upload lands in S3, and the preview, a capability read and the PDF viewer read its bytes from there", async () => {
+    filegateRequests.length = 0;
+    const { actor, baseId } = await s3Person();
+    const text = new Blob(["# Quarterly notes\n\nThe numbers are fictional.\n"], { type: "text/markdown" });
+    const notes = await upload(actor, baseId, "notes.md", text);
+    expect(notes).toMatchObject({ path: "notes.md", size: text.size });
+
+    const node = await new S3RootClient(S3_ROOT).stat(`users/${self(actor).uid}/notes.md`);
+    const source = filePreviewSource({ id: baseId, stableIds: true }, "notes.md", node);
+    expect(await (await readFilePreview(source, AbortSignal.timeout(10_000))).text()).toBe(await text.text());
+
+    const read = await service.capabilityDownload(
+      testCall(actor),
+      { id: entryRefId(baseId, "notes.md")!, revision: source.revision },
+      AbortSignal.timeout(10_000),
+    );
+    expect(await read.text()).toBe(await text.text());
+
+    const pdf = new Blob(["%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n"]);
+    await upload(actor, baseId, "report.pdf", pdf);
+    const inline = await service.inlinePdf(testCall(actor), { baseId, path: "report.pdf" }, AbortSignal.timeout(10_000));
+    expect(await new Response(inline.body).text()).toBe(await pdf.text());
+
+    expect(filegateRequests).toEqual([]);
+  });
+
+  test("a download is a short presigned GET for the file in the person's own base, and Filegate hears nothing of it", async () => {
+    filegateRequests.length = 0;
+    const alice = await s3Person();
+    const bob = await s3Person();
+    const own = new Blob(["Alice's fictional plan\n"]);
+    await upload(alice.actor, alice.baseId, "plan.txt", own);
+    await upload(bob.actor, bob.baseId, "plan.txt", new Blob(["Bob's fictional plan, which Alice never sees\n"]));
+
+    const before = Date.now();
+    const lease = await service.download(testCall(alice.actor), { baseId: alice.baseId, path: "plan.txt", intent: "download" });
+    const after = Date.now();
+    const url = new URL(lease.url);
+    expect(url.origin).toBe(new URL(process.env.CLOUD_TEST_S3_ENDPOINT!).origin);
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("60");
+    expect(Date.parse(lease.expires)).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000 + 60_000);
+    expect(Date.parse(lease.expires)).toBeLessThanOrEqual(after + 60_000);
+    expect(await (await fetch(url)).text()).toBe(await own.text());
+
+    // Another person's base is not Alice's to name, wherever it lives.
+    await expect(service.download(testCall(alice.actor), { baseId: bob.baseId, path: "plan.txt" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(filegateRequests).toEqual([]);
+  });
+
+  test("knowing that a base lives in S3 costs a request no statement of its own", async () => {
+    const { actor } = await s3Person();
+    await service.bases(testCall(actor));
+    const meter = await meterSql();
+    try {
+      // The context reads the person's S3 bases in the statement that reads the storage granted to them.
+      expect(await meter.during(() => service.bases(testCall(actor)))).toHaveLength(BASES_STATEMENTS);
+    } finally {
+      await meter.close();
+    }
+  });
+});
