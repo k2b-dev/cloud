@@ -4242,6 +4242,14 @@
   min-width: 0;
   height: var(--k2-virtual-row);
 }
+/* Rows of the app's own markup (`rowHeight`): the height is the slot's least, and the row fills it (a grid's one track
+   stretches to it). Where the row's own styles make it taller, as a port's container query does for a narrow screen, the
+   slot is as tall from the server's markup on, and the list measures it: nothing moves after hydration. */
+.k2-ui .k2-virtual[data-row-height] :is(.k2-virtual-item:not([data-group]), .k2-virtual-slot) {
+  display: grid;
+  height: auto;
+  min-height: var(--k2-virtual-row);
+}
 .k2-ui .k2-virtual-item > .k2-row {
   height: 100%;
   min-height: 0;
