@@ -841,13 +841,11 @@
   display: none;
 }
 /* no detail is open and its place goes to the column before it (`Workspace detailEmpty widen`): the column takes the free
-   width and keeps its own width (and its grip) for when a detail opens */
-@media (min-width: 768px) {
-  .k2-ui .k2-split[data-widen] > .k2-pane[data-width] {
-    flex: 1 1 auto;
-    width: auto;
-    max-width: none;
-  }
+   width and keeps its own width (and its grip) for when a detail opens; on the phone the panes stand as always (below) */
+.k2-ui .k2-split[data-widen] > .k2-pane[data-width] {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
 }
 .k2-ui .k2-pane > * {
   flex: none;
@@ -3493,8 +3491,9 @@
 }
 /* In a column that took the place of a detail not open (`Workspace detailEmpty widen`) a row of three lines stands on
    one line of 44 px, like a table: its lead, the title, line 2, line 3, the marks and the time side by side, each part
-   on a column of the same width in every row, so the parts stand under each other. Not on the phone. */
-@media (min-width: 768px) {
+   on a column of the same width in every row, so the parts stand under each other. Only where the main column has the
+   room of a table (its container, as the `narrow` width asks it); on the phone and in a narrow column three lines. */
+@container k2-host (width >= 768px) {
   /* the heights and faces of rows come from these values, also in the rules for lists of people */
   .k2-ui .k2-split[data-widen] > .k2-pane {
     --k2-h-row3: 44px;
@@ -13770,6 +13769,7 @@
   /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui .k2-split > .k2-pane,
   .k2-ui .k2-split > .k2-pane[data-width],
+  .k2-ui .k2-split[data-widen] > .k2-pane[data-width],
   .k2-ui .k2-split > .k2-seam + .k2-pane[data-width] {
     flex: none;
     width: auto;
