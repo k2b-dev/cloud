@@ -1,3 +1,4 @@
+import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
@@ -38,7 +39,7 @@ export async function mutateMachineGroupMember(params: {
   )
     return audit.recordResult({ action, target, metadata, requestId: params.requestId, result: denied() });
 
-  return sql.begin(async (db) => {
+  const outcome = await sql.begin(async (db) => {
     // Nesting owns the advisory lock before authorization takes any row lock.
     // addMember's reentrant acquisition then cannot reverse the lock order.
     if (params.operation === "add" && params.groupId) await localGroups.lockLocalGroupNesting(db);
@@ -95,4 +96,6 @@ export async function mutateMachineGroupMember(params: {
     );
     return result;
   });
+  if (outcome.ok) wakeIdentityAccessChanged();
+  return outcome;
 }
