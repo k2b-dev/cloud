@@ -860,6 +860,8 @@ type CalendarHeaderNav = {
   /** The commands of the shortcuts dialog; without them the header shows no shortcuts button. */
   commands: () => readonly CalendarCommand[];
   openShortcuts: () => void;
+  /** Opens Go to, where the year view's title leads. */
+  openGoTo: () => void;
   weekLabel: () => string | null;
 };
 
@@ -968,10 +970,12 @@ const CalendarHeader = <V extends string>(props: {
       );
     });
   });
+  // A click reads the day through this memo: reading the prop's getter there would make a memo outside an owner.
+  const focusDay = createMemo(() => props.focusDay);
   const goDate = (date: Date) => props.owner.onDateChange?.(date, props.view);
   const goView = (view: CalendarView | V) => {
     // Like the switcher's links, the other views open at the day selected in the month view.
-    const day = props.focusDay;
+    const day = focusDay();
     if (day && props.owner.onDateChange && view !== props.view) {
       openViewAt(props.owner, day, view);
       return;
@@ -982,6 +986,29 @@ const CalendarHeader = <V extends string>(props: {
     }
     const href = props.owner.getViewHref?.(view);
     if (href) window.location.href = href;
+  };
+  /**
+   * Where the title zooms out (#924): the day and the week to the month, the month to the year, each the next larger
+   * view the host offers, and the year to Go to. A custom view's title stays text.
+   */
+  const zoomTarget = (): "month" | "year" | "goto" | undefined => {
+    const larger: readonly ("month" | "year")[] | undefined =
+      props.view === "day" || props.view === "week"
+        ? ["month", "year"]
+        : props.view === "month" || props.view === "mobile-month"
+          ? ["year"]
+          : props.view === "year"
+            ? []
+            : undefined;
+    if (!larger) return undefined;
+    return larger.find((view) => !props.owner.views || props.owner.views.includes(view)) ?? "goto";
+  };
+  const zoomLabel = () => {
+    const target = zoomTarget();
+    if (!target) return undefined;
+    return target === "goto"
+      ? calendarMessages().calendarCommandGoToDescription
+      : calendarMessages().calendarCommandViewDescription({ view: props.labels[target] });
   };
   /**
    * A previous or next button. Its element stays while its target changes, such as with each step through the months,
@@ -1122,7 +1149,44 @@ const CalendarHeader = <V extends string>(props: {
         {navButton(previous, "ti-chevron-left", props.labels.previous, -1)}
         {navButton(next, "ti-chevron-right", props.labels.next, 1)}
         <div class="k2b-calendar-header__title">
-          <span>{title()}</span>
+          <span>
+            <Show when={zoomTarget()} fallback={title()}>
+              {(target) => {
+                const href = () => {
+                  const view = target();
+                  return view === "goto" ? undefined : props.owner.getDateHref?.(focusDay() ?? base(), view);
+                };
+                const link = () => Boolean(href() && (props.owner.onNavigateHref || props.owner.onNavigate || !props.owner.onDateChange));
+                return (
+                  <Show
+                    when={link()}
+                    fallback={
+                      <button
+                        type="button"
+                        class="k2b-calendar-header__zoom"
+                        title={zoomLabel()}
+                        onClick={() => {
+                          const view = target();
+                          if (view === "goto") props.nav.openGoTo();
+                          else goView(view);
+                        }}
+                      >
+                        {title()}
+                      </button>
+                    }
+                  >
+                    <CalendarNavigationLink
+                      owner={props.owner}
+                      href={href() ?? "#"}
+                      anchorProps={{ class: "k2b-calendar-header__zoom", title: zoomLabel() }}
+                    >
+                      {title()}
+                    </CalendarNavigationLink>
+                  </Show>
+                );
+              }}
+            </Show>
+          </span>
           {/* The widest title of the view reserves its width, so paging never moves what follows the title. */}
           <For each={titleWidths()}>
             {(candidate) => (
@@ -3975,6 +4039,7 @@ const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.El
     commands: () => (props.onCommandsChange ? allCommands() : []),
     // The arrow keys page like J and K, so the list names them beside those keys.
     openShortcuts: () => void openShortcuts(),
+    openGoTo,
     weekLabel: () =>
       view() === "week"
         ? calendarMessages().calendarWeekNumber({
