@@ -223,77 +223,90 @@ export default function FieldsScreen(props: FieldsScreenProps) {
       {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
       <Pane
         label={t().configTitle({ table: config().name })}
-        scrollKey="grids-config-felder"
         wideOnly={configOnPhone(locale(), base().id, config().id)}
-      >
-        <Canvas label={t().configTitle({ table: config().name })}>
-          <div class="gv-cfg" data-open={openField() ? "" : undefined}>
-            <ConfigHead
-              locale={locale()}
-              base={base()}
-              table={{
-                id: config().id,
-                name: config().name,
-                schemaVersion: version(),
-                changed: changed(),
-                records: config().records,
-                finalised: config().finalised,
-                size: config().size,
-                fields: fields().length,
-                rules: config().rules,
-              }}
-              tab="felder"
-              actions={
-                <>
-                  <Button icon="history" onClick={() => setShowVersions(true)}>
-                    {t().versions}
-                  </Button>
-                  <Menu variant="primary" icon="plus" items={typeEntries(add)}>
-                    {t().field}
-                  </Menu>
-                </>
-              }
-            />
-            <div class="gv-tset" data-open={openField() ? "" : undefined}>
-              <div class="gv-content">
-                <FieldList
-                  t={t()}
-                  fields={fields()}
-                  open={open()}
-                  href={href}
-                  onOpen={(field, event) => go(field, event)}
-                  over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
-                  sortable={(element, field) => {
-                    sortable.droppable(element, () => ({ id: field, meta: field }));
-                    sortable.draggable(element, () => ({
-                      id: field,
-                      meta: field,
-                      keyboard: true,
-                      focusable: false,
-                      handleSelector: ".gv-grip",
-                      touchAction: "none",
-                    }));
-                  }}
-                />
-              </div>
-              <Show when={openField()}>
-                {(field) => (
-                  <FieldEditor
-                    field={field()}
-                    tables={tables()}
-                    examples={config().examples}
-                    onChange={update}
-                    types={typeEntries}
-                    onChangeType={(type) => update(retyped(field(), type, tables()))}
-                    onDelete={() => void remove(field())}
-                    closeHref={href()}
-                    onClose={(event) => go(undefined, event)}
-                  />
-                )}
-              </Show>
+        head={
+          <Canvas label={t().configTitle({ table: config().name })}>
+            <div class="gv-cfg" data-open={openField() ? "" : undefined}>
+              <ConfigHead
+                locale={locale()}
+                base={base()}
+                table={{
+                  id: config().id,
+                  name: config().name,
+                  schemaVersion: version(),
+                  changed: changed(),
+                  records: config().records,
+                  finalised: config().finalised,
+                  size: config().size,
+                  fields: fields().length,
+                  rules: config().rules,
+                }}
+                tab="felder"
+                actions={
+                  <>
+                    <Button icon="history" onClick={() => setShowVersions(true)}>
+                      {t().versions}
+                    </Button>
+                    <Menu variant="primary" icon="plus" items={typeEntries(add)}>
+                      {t().field}
+                    </Menu>
+                  </>
+                }
+              />
             </div>
-          </div>
-        </Canvas>
+          </Canvas>
+        }
+      >
+        <Pane.Split>
+          <Pane label={t().fields} scrollKey="grids-config-felder">
+            <Canvas label={t().fields}>
+              <div class="gv-cfg" data-column="">
+                <div class="gv-content">
+                  <FieldList
+                    t={t()}
+                    fields={fields()}
+                    open={open()}
+                    href={href}
+                    onOpen={(field, event) => go(field, event)}
+                    over={sortable.activeId() === sortable.overId() ? undefined : (sortable.overId() ?? undefined)}
+                    sortable={(element, field) => {
+                      sortable.droppable(element, () => ({ id: field, meta: field }));
+                      sortable.draggable(element, () => ({
+                        id: field,
+                        meta: field,
+                        keyboard: true,
+                        focusable: false,
+                        handleSelector: ".gv-grip",
+                        touchAction: "none",
+                      }));
+                    }}
+                  />
+                </div>
+              </div>
+            </Canvas>
+          </Pane>
+          <Show when={openField()}>
+            {(field) => (
+              <Pane label={field().name} width={{ fixed: 380 }} scrollKey="grids-config-feld">
+                <Canvas label={field().name}>
+                  <div class="gv-cfg" data-column="">
+                    <FieldEditor
+                      field={field()}
+                      tables={tables()}
+                      examples={config().examples}
+                      onChange={update}
+                      types={typeEntries}
+                      onChangeType={(type) => update(retyped(field(), type, tables()))}
+                      onDelete={() => void remove(field())}
+                      closeHref={href()}
+                      onClose={(event) => go(undefined, event)}
+                    />
+                  </div>
+                </Canvas>
+              </Pane>
+            )}
+          </Show>
+        </Pane.Split>
         <Show when={pending()}>
           {(state) => (
             <SchemaChangeDialog

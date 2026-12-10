@@ -47,6 +47,26 @@ const places = (page: Page) =>
 
 const bars = ".k2-selbar[data-on], .k2-unsaved, .k2-actionbar, .k2-floatbar";
 
+test("a save bar shared by nested columns keeps the seam full height and the last row above the bar", async () => {
+  await withPage(1440, { bar: "unsaved", place: "nested" }, async (page) => {
+    await page.evaluate(() => window.__barShown(true));
+    await settled(page);
+    const geometry = await page.evaluate(() => {
+      const split = document.querySelector(".k2-split")!;
+      const list = split.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+      list.scrollTop = list.scrollHeight;
+      return {
+        seam: split.querySelector(".k2-seam")!.getBoundingClientRect().bottom,
+        workspace: split.closest(".k2-ws-main")!.getBoundingClientRect().bottom,
+        last: list.querySelector(".k2-row:last-child")!.getBoundingClientRect().bottom,
+        bar: document.querySelector(".k2-unsaved")!.getBoundingClientRect().top,
+      };
+    });
+    expect(geometry.seam).toBeCloseTo(geometry.workspace, 1);
+    expect(geometry.last).toBeLessThanOrEqual(geometry.bar);
+  });
+});
+
 for (const width of [1440, 390])
   for (const bar of ["selection", "unsaved", "action", "float"] as const)
     for (const place of ["pane", "split", "canvas"] as const)

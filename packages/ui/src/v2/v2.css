@@ -13322,6 +13322,18 @@
      safe area, whichever is more */
   padding-bottom: calc(var(--k2-h-control-small) + 16px + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
 }
+/* A bar for a whole split keeps its room inside each column. The structural seam still reaches the page's bottom. */
+@media (min-width: 1024px) {
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-split):has(> .k2-scroll > .k2-unsaved) {
+    padding-bottom: 0;
+  }
+  .k2-ui .k2-scroll:has(> .k2-unsaved) > .k2-split {
+    flex: 1 1 0;
+  }
+  .k2-ui .k2-scroll:has(> .k2-unsaved) > .k2-split > .k2-pane {
+    padding-bottom: calc(var(--k2-h-control-small) + 16px + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
+  }
+}
 .k2-ui .k2-scroll > .k2-unsaved {
   position: sticky;
   bottom: 22px;

@@ -8,7 +8,7 @@ import { ActionBar, Button, Canvas, List, Pane, Row, SelectionBar, UnsavedBar, W
 
 export type BarRoomScene = {
   bar: "selection" | "unsaved" | "action" | "float";
-  place: "pane" | "split" | "canvas";
+  place: "pane" | "split" | "canvas" | "nested";
 };
 
 declare global {
@@ -79,7 +79,17 @@ if (!root) throw new Error("bar-room: #root is missing");
 render(
   () => (
     <Workspace>
-      {scene.place === "split" ? (
+      {scene.place === "nested" ? (
+        <Pane label="Einstellungen">
+          <Pane.Split>
+            <Pane label="Einträge">{list()}</Pane>
+            <Pane label="Angaben" width={{ fixed: 380 }}>
+              <Row lines={["Angabe"]} />
+            </Pane>
+          </Pane.Split>
+          <Show when={shown()}>{bar()}</Show>
+        </Pane>
+      ) : scene.place === "split" ? (
         <Pane.Split>
           {main()}
           <Pane side label="Angaben">
