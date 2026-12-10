@@ -41,7 +41,7 @@ import {
   publishRestore,
   wakeChanges,
 } from "./change-delivery";
-import { checkDestructionRestore } from "./destruction-state";
+import { checkDestructionRestore, DestructionStateUnavailable } from "./destruction-state";
 import { gridsLive, gridsLiveKey } from "./live";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
@@ -1120,6 +1120,8 @@ export const restoreBackup = async (
     return restored;
   } catch (error) {
     if (attempt) await letGo(id, attempt, token);
+    if (error instanceof DestructionStateUnavailable)
+      return fail({ code: "DESTRUCTION_STATE_UNAVAILABLE", message: error.message, status: 503 });
     if (error instanceof GridsDbError) {
       log.warn("Backup restore failed", {
         baseId: id,

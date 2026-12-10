@@ -5,7 +5,7 @@ section: Operations
 order: 822
 description: Preserve deleted drafts and bases, and recover interrupted removals from trash.
 tags: [operations, grids, sqlite, retention]
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # Operate Grids v2 trash
@@ -144,6 +144,18 @@ unrelated copies. Cleanup does not advance past that batch while the Hold
 lasts. The `grids:v2-backup-cleanup` warning reports the base ID and refusal
 or failure code when cleanup is deferred. Holds now cover restore and backup
 cleanup; retention deadlines for backups follow separately.
+
+Backup restore also checks `grids.content_destructions` in PostgreSQL before
+touching the current file or a backup. A pending confirmation returns
+`RESTORE_DESTRUCTION_PENDING`; cancel it only if its destructive step never
+started. An unresolved result returns `RESTORE_DESTRUCTION_UNKNOWN`.
+Confirmed image destruction returns `RESTORE_CONTENT_DESTROYED` and blocks
+restoration of the whole base. No backup content is silently excluded or
+restored. An unavailable state read returns `DESTRUCTION_STATE_UNAVAILABLE`
+(503). Preserve this table with the application's PostgreSQL data: its
+records outlive base removal and cannot be reconstructed from a restorable
+SQLite file. The internal image entry requires this intent-first ordering;
+it is not exposed as a product command or background worker yet.
 
 Deferred cleanup warnings expose `backupCopies` and `backupCopiesComplete`,
 excluding the active object. This is one listing of at most 200 objects within

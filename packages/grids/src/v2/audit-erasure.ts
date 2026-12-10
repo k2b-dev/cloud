@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { lockAccessMutationAuthority } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
@@ -24,8 +24,8 @@ function refuse(code: string, message: string, status: 409 | 503 = 409): never {
 /**
  * Internal job seam, deliberately absent from routes, capabilities and CLI. The caller confirms exact image IDs,
  * incarnation and review head. This slice does not start jobs or claim completion across copies or storage.
- * Before invocation, a future job must commit its PG intent and platform audit; restore reconciliation must also
- * be installed. The in-file receipt is not an external destruction ledger and cannot replace that ordering.
+ * Invocation requires an exact external intent that was committed and marked started in separate transactions.
+ * The in-file receipt cannot replace that ordering or the external restore barrier.
  */
 export async function eraseConfirmedAuditImages(
   baseId: string,
@@ -52,7 +52,11 @@ export async function eraseConfirmedAuditImages(
       if (directory!.generation !== generation) return fail(err.conflict("The base changed. Review the images again."));
       const state = await auditDestructionState(tx, baseId, { ...parsed.data, generation }, actorIdOf(caller.actor));
       if (state !== "unknown" && state !== "destroyed")
-        return fail({ code: "DESTRUCTION_INTENT_REQUIRED", message: "Commit and start the exact destruction confirmation before removing audit images.", status: 409 });
+        return fail({
+          code: "DESTRUCTION_INTENT_REQUIRED",
+          message: "Commit and start the exact destruction confirmation before removing audit images.",
+          status: 409,
+        });
       const store = await host.open(directory!.object ?? baseId, budget);
       const now = new Date().toISOString();
       await eraseAuditImages(store, parsed.data, {
@@ -87,12 +91,16 @@ export async function eraseConfirmedAuditImages(
       if (state === "unknown") {
         await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp()
           WHERE base_id=${baseId}::uuid AND job_id=${parsed.data.jobId}::uuid AND state='unknown'`;
-        await audit.record({
-          action: "grids.content_destruction.images",
-          outcome: "allowed",
-          target: { type: "grids_v2_base", id: baseId },
-          metadata: { jobId: parsed.data.jobId, actor: actorIdOf(caller.actor), images: parsed.data.items.length },
-        }, tx);
+        await audit.record(
+          {
+            action: "grids.content_destruction.images",
+            outcome: "allowed",
+            actor: { userId: userFromActor(caller.actor)?.id },
+            target: { type: "grids_v2_base", id: baseId },
+            metadata: { jobId: parsed.data.jobId, actor: actorIdOf(caller.actor), images: parsed.data.items.length },
+          },
+          tx,
+        );
       }
       return ok();
     });
