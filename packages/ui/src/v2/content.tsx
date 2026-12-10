@@ -2485,7 +2485,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   });
   createEffect(() => {
     phoneWindow.indices();
-    untrack(measurePhoneDrawn);
+    // Keyed gaps and rows settle separately. Measure after the window restores its scroll offset,
+    // so WebKit cannot mistake a temporarily clamped offset for the actual viewport.
+    const frame = requestAnimationFrame(() => untrack(measurePhoneDrawn));
+    onCleanup(() => cancelAnimationFrame(frame));
   });
   // The app's way to a row by its key: into view first (in a window, from wherever it is), then the focus as a row that
   // stays takes it.
