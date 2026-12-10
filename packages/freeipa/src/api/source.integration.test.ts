@@ -157,6 +157,7 @@ suiteFor(
       const lists = await snapshots.readDirectoryLists(async (method) => {
         signal?.throwIfAborted();
         methods.push(method);
+        // fixed wait: Four delayed replies must exceed Bun's 10-second idle timeout to exercise the raised preview timeout.
         await Bun.sleep(3_250);
         signal?.throwIfAborted();
         return { id: 0, error: null, result: { result: [], truncated: false } };
