@@ -19,6 +19,8 @@ const allowed: Record<string, number> = {
   "content/markdown-info-blocks.ts": 7_200,
   "content/markdown-links.ts": 3_600,
   "content/markdown-reference-messages.ts": 700,
+  "inputs/input-messages.ts": 1_242, // Shared locale messages, measured in CI 10.12.2026
+  "inputs/money-text.ts": 452, // Shared exact-money text helpers, measured in CI 10.12.2026
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
@@ -214,38 +216,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A stacked context column opens as a drawer from its `Button opensSide` (#6194): the button marks itself, and the
 // workspace answers every such button with one listener (attach.tsx); the drawer loads with the live parts. Measured
 // 09.12.2026 on main c4810efd4b: 67 978 bytes, with it 68 033 (55 more); the reserve stays.
-const leanBudget =
-  Math.ceil(64_453 * 1.1) +
-  305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
-  1_601 +
-  683 +
-  457 +
-  56 +
-  827 +
-  500 +
-  Math.ceil(844 * 1.1) +
-  203 +
-  105 +
-  1_041 +
-  52 +
-  209 +
-  90 +
-  92 +
-  1_990 +
-  730 +
-  70 +
-  157 +
-  231 +
-  41 +
-  397 +
-  90 +
-  227 +
-  151 +
-  86 -
-  14_303 +
-  23 +
-  58 +
-  55;
+// CI 10.12.2026: the nav search shares Inputs exact-money commit and locale validation. No headroom.
+const leanBudget = 70_816;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

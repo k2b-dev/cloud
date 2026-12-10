@@ -41,6 +41,7 @@ for (const locale of ["de-DE", "en-US"])
           await page.setContent(
             `<!doctype html><html lang="${locale}"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
           );
+          await settled(page);
           const input = page.getByRole("textbox", { name: "Payment (EUR)", exact: true });
           const initial = locale === "de-DE" ? "1.234,56" : "1,234.56";
           expect(await input.inputValue()).toBe(initial);
