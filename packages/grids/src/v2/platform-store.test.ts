@@ -39,6 +39,32 @@ afterAll(async () => {
   await server?.stop(true);
 });
 
+test("removal accepts only an explicit absent namespace and keeps other failures retryable", async () => {
+  const host = new PlatformHost(async () => 1048576);
+  const handle = connectRsql(GRIDS_RSQL_BUDGETS);
+  const database = await handle.database("base");
+  const bound = spyOn(handle, "database");
+  try {
+    for (const [error, status] of [
+      ["namespace_not_found", 404],
+      ["namespace_not_found", 500],
+      ["not_found", 404],
+      ["table_not_found", 404],
+      ["database_busy", 503],
+    ] as const) {
+      bound.mockResolvedValue({
+        ...database,
+        remove: async () => ({ ok: false, status, headers: new Headers(), error: { error, message: "Storage response" } }),
+      });
+      const removal = host.remove("base", { backup: false });
+      if (error === "namespace_not_found" && status === 404) await expect(removal).resolves.toBeUndefined();
+      else await expect(removal).rejects.toMatchObject({ code: "unavailable" });
+    }
+  } finally {
+    bound.mockRestore();
+  }
+});
+
 test("erasure completion distinguishes absent targets, protection refusals and retryable failures", async () => {
   const host = new PlatformHost(async () => 1048576);
   for (const [upstream, status, code] of [
