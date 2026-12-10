@@ -472,8 +472,8 @@ export class PlatformHost implements Host {
             WHERE id > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)) AS pending`,
         }),
       );
-      if (!result.ok && result.status === 404) return true;
-      const rows = (unwrap(result, "unavailable") as { data: { pending: number; retired: number }[] }).data;
+      if (!result.ok && result.status === 404 && result.error.error === "namespace_not_found") return true;
+      const rows = (unwrap(present(result), "unavailable") as { data: { pending: number; retired: number }[] }).data;
       const row = rows[0];
       // A lower retired generation was drained in the transaction that switched the directory. Its cursor
       // acknowledgement may have been lost afterwards; that does not make the committed drain pending again.
@@ -523,7 +523,7 @@ export class PlatformHost implements Host {
     }
     const db = await this.database(id, opts.signal);
     const result = await transport(() => db.remove());
-    if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
+    if (!result.ok && !(result.status === 404 && result.error.error === "namespace_not_found")) unwrap(present(result), "unavailable");
   }
 
   /** One page of a committed base purge; the directory keeps its intent until every object has gone. */

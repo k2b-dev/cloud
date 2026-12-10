@@ -342,9 +342,17 @@ async function finishCancellation(id: string): Promise<void> {
       const results = interruptedResults(current.results).map((item) => {
         if (!("kind" in item) || item.state === "done") return item;
         const child = item.kind === "copy" ? item.jobId : item.selection.jobId;
-        return states.some((row) => row.job_id === child.toLowerCase() && ["unknown", "destroyed"].includes(row.state))
-          ? { ...item, state: "unknown" as const }
-          : item;
+        const state = states.find((row) => row.job_id === child.toLowerCase())?.state;
+        // Effects require a durable child intent. Missing or cancelled pending children prove no effect
+        // was admitted, even before the parent checkpoint. Superseded envelopes cannot execute anymore.
+        if (state === undefined || state === "cancelled") return { ...item, state: "pending" as const, error: null };
+        if (state === "superseded")
+          return {
+            ...item,
+            state: "failed" as const,
+            error: { code: "DESTRUCTION_SUPERSEDED", message: "The image selection was superseded. Review a new selection.", status: 409 },
+          };
+        return state === "unknown" || state === "destroyed" ? { ...item, state: "unknown" as const } : item;
       });
       await tx`UPDATE grids.destruction_jobs SET status='cancelled',results=${JSON.stringify(results)}::text::jsonb,
         error=NULL,updated_at=clock_timestamp() WHERE id=${id}::uuid AND status='cancelling' AND fence=${Number(current.fence)}`;

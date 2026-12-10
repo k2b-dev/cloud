@@ -396,7 +396,10 @@ or cancelling job is allowed per base.
 
 Read `GET …/retention/jobs/:jobId` for the durable result. Each item reports
 `pending`, `running`, `done`, `failed` or `unknown`, with an error when known.
-The job reports `done` only after every confirmed target has finished, including required storage completion and copy metadata archival. An archive page is progress, never completion.
+The job reports `done` only after every confirmed target has finished, including
+required storage completion and copy metadata archival. Copy completion requires
+confirmed physical namespace absence; a missing placement or endpoint does not
+prove deletion. An archive page is progress, never completion.
 A failure stops new steps and keeps completed items visible. `unknown` means
 a step might have committed; retry uses the exact purge intent to establish
 its outcome. Queue failure, cancellation or a later refusal keeps that
@@ -404,7 +407,9 @@ uncertainty visible until completion is proven. It does not prove that the
 selected content is still present.
 
 `POST …/retention/jobs/:jobId/cancel` stops new steps and fences older
-claims. An admitted step can finish before cancellation settles. Its result
+claims. Cancellation before content preparation or during metadata archival
+leaves the unstarted item `pending`, with no uncertainty. An admitted step can
+finish before cancellation settles. Its result
 can remain `unknown`; cancellation never reverses completed removal. If the
 worker proves it sent no external effect, its exact start claim cancels that
 confirmation and clears its restore barrier, even after cancellation. A newer

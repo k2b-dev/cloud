@@ -286,7 +286,7 @@ async function destroyCopy(
       // neither restore nor a later schema change can reuse this name for current content.
       effectAttempted = true;
       await storage.remove(target.object, { backup: false, signal });
-      if (await storage.exists(target.object, signal)) return fail(err.unavailable("The copy removal has not finished."));
+      if (!(await storage.absent(target.object, signal))) return fail(err.unavailable("The copy removal has not finished."));
       await completeCopy(tx, baseId, target, caller);
       return ok(true);
     });

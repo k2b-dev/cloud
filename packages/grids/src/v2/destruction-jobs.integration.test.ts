@@ -23,6 +23,7 @@ import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { cleanBaseBackups, createBase, deleteBase, openBase, restoreBackup } from "./bases";
+import * as contentDestruction from "./content-destruction";
 import { reconcileCopyDestruction, reviewAuditImages, reviewRetainedCopies } from "./content-destruction";
 import { DESTRUCTION_LEASE_MS, type DestructionInput, DestructionInputSchema, DestructionSchema } from "./destruction-contracts";
 import {
@@ -30,6 +31,7 @@ import {
   createDestruction,
   getDestruction,
   loadDestruction,
+  reconcileDestructionCopy,
   reconcileDestructions,
   retryDestruction,
   runDestruction,
@@ -344,6 +346,138 @@ describe("Grids durable destruction jobs", () => {
     expect(await finishSteps(selection.id, 2)).toMatchObject({ status: "done" });
   });
 
+  jobTest("cancellation after an archive commit resolves the unfinished worker checkpoint as not started", async () => {
+    const f = await fixture(1),
+      copy = await copyTarget(f);
+    setSystemTime(new Date("2026-12-12T12:00:00Z"));
+    const selection = { ...f.input, items: [copy] };
+    await createDestruction(f.id, selection, caller);
+    await runDestruction(selection.id, 1, context()); // intent
+    const destroy = contentDestruction.destroyContentTarget;
+    const checkpoint = spyOn(contentDestruction, "destroyContentTarget").mockImplementation(async (...args) => {
+      const result = await destroy(...args); // archive committed; parent is still running
+      expect(result).toMatchObject({ ok: true, data: false });
+      expect(await loadDestruction(selection.id)).toMatchObject({ results: [{ state: "running" }] });
+      expect(await cancelDestruction(f.id, selection.id, caller)).toMatchObject({
+        ok: true,
+        data: { status: "cancelled", items: [{ state: "pending", error: null }] },
+      });
+      return result;
+    });
+    try {
+      await runDestruction(selection.id, 1, context());
+    } finally {
+      checkpoint.mockRestore();
+    }
+    expect(await loadDestruction(selection.id)).toMatchObject({ status: "cancelled", results: [{ state: "pending", error: null }] });
+    expect([...(await sql`SELECT state,archived_through FROM grids.content_destructions WHERE base_id=${f.id}::uuid`)]).toMatchObject([
+      { state: "cancelled", archived_through: "2" },
+    ]);
+    expect(await sql.begin((tx) => checkDestructionRestore(f.id, tx))).toMatchObject({ ok: true });
+    expect(await new PlatformHost(async () => 1_048_576).absent(copy.object, AbortSignal.timeout(5000))).toBe(false);
+    expect((await retryDestruction(f.id, selection.id, caller)).ok).toBe(true);
+    expect(await finishSteps(selection.id, 2)).toMatchObject({ status: "done", results: [{ state: "done" }] });
+  });
+
+  jobTest("cancellation before content preparation proves neither copy nor audit-image effects started", async () => {
+    for (const kind of ["copy", "images"]) {
+      const f = await fixture(1);
+      const target = kind === "copy" ? await copyTarget(f) : await imageTarget(f);
+      const selection = { ...f.input, items: [target] };
+      setSystemTime(new Date("2026-12-12T12:00:00Z"));
+      await createDestruction(f.id, selection, caller);
+      const destroy = contentDestruction.destroyContentTarget;
+      const checkpoint = spyOn(contentDestruction, "destroyContentTarget").mockImplementation(async (...args) => {
+        expect(await cancelDestruction(f.id, selection.id, caller)).toMatchObject({
+          ok: true,
+          data: { status: "cancelled", items: [{ state: "pending", error: null }] },
+        });
+        return destroy(...args);
+      });
+      try {
+        await runDestruction(selection.id, 1, context());
+      } finally {
+        checkpoint.mockRestore();
+      }
+      expect(await loadDestruction(selection.id)).toMatchObject({ status: "cancelled", results: [{ state: "pending", error: null }] });
+      expect(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid`).toHaveLength(0);
+      expect(await sql.begin((tx) => checkDestructionRestore(f.id, tx))).toMatchObject({ ok: true });
+      expect(await f.base.store.query("SELECT id FROM grids_audit WHERE before IS NOT NULL OR after IS NOT NULL")).toHaveLength(2);
+      if (target.kind === "copy")
+        expect(await new PlatformHost(async () => 1_048_576).absent(target.object, AbortSignal.timeout(5000))).toBe(false);
+    }
+  });
+
+  jobTest("copy destruction refuses endpoint absence and requires physical absence before completion", async () => {
+    const upstream = new URL(requireInfraUrl("rsql"));
+    let response: "endpoint_missing" | "accepted_without_removal" | "normal" = "normal";
+    let removals = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        if (request.method === "DELETE" && response !== "normal") {
+          removals++;
+          return response === "endpoint_missing"
+            ? Response.json({ error: "not_found", message: "Endpoint not found" }, { status: 404 })
+            : new Response(null, { status: 204 });
+        }
+        return fetch(new Request(new URL(new URL(request.url).pathname, upstream), request));
+      },
+    });
+    const host = new PlatformHost(async () => 1_048_576);
+    const owned: string[] = [];
+    try {
+      await writeKey("rsql.url", server.url.toString());
+      await writeKey("rsql.allowed_targets", ["127.0.0.1"]);
+      await invalidateSettingsCache(["rsql.url", "rsql.allowed_targets"]);
+      for (const failure of ["endpoint_missing", "accepted_without_removal"] as const) {
+        const f = await fixture(1),
+          copy = await copyTarget(f);
+        owned.push(f.id);
+        setSystemTime(new Date("2026-12-12T12:00:00Z"));
+        const selection = { ...f.input, items: [copy] };
+        await createDestruction(f.id, selection, caller);
+        for (let step = 0; step < 3; step++) await runDestruction(selection.id, 1, context());
+        response = failure;
+        await runDestruction(selection.id, 1, context());
+        expect(await loadDestruction(selection.id)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
+        expect(await host.absent(copy.object, AbortSignal.timeout(5000))).toBe(false);
+        if (failure === "endpoint_missing") expect(await host.exists(copy.object)).toBe(true);
+        expect([...(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid`)]).toMatchObject([
+          { state: "unknown" },
+        ]);
+        expect(await cancelDestruction(f.id, selection.id, caller)).toMatchObject({
+          ok: true,
+          data: { status: "cancelled", items: [{ state: "unknown" }] },
+        });
+        expect(await reconcileDestructionCopy(f.id, selection.id, 0, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+        expect(await restoreBackup(f.id, { version: 2, before: 2 }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
+        });
+        response = "normal";
+        // A success response alone cannot settle the item; storage must actually finish the removal.
+        if (failure === "accepted_without_removal") await host.remove(copy.object, { backup: false });
+        expect((await retryDestruction(f.id, selection.id, caller)).ok).toBe(true);
+        expect(await finishSteps(selection.id, 2)).toMatchObject({ status: "done", results: [{ state: "done" }] });
+        expect(await host.absent(copy.object, AbortSignal.timeout(5000))).toBe(true);
+        expect(await host.exists(copy.object)).toBe(false);
+      }
+      expect(removals).toBe(2);
+    } finally {
+      response = "normal";
+      try {
+        for (const id of owned) await host.remove(id);
+      } finally {
+        await writeKey("rsql.url", upstream.toString().replace(/\/+$/, ""));
+        await writeKey("rsql.allowed_targets", [upstream.hostname]);
+        await invalidateSettingsCache(["rsql.url", "rsql.allowed_targets"]);
+        await server.stop(true);
+      }
+    }
+  });
+
   jobTest("a colliding child ID cannot borrow or cancel another principal's confirmation", async () => {
     for (const state of ["pending", "unknown"]) {
       const f = await fixture(1),
@@ -610,6 +744,10 @@ describe("Grids durable destruction jobs", () => {
     expect(await finishSteps(selection.id)).toMatchObject({
       status: "failed",
       results: [{ state: "failed", error: { code: "DESTRUCTION_SUPERSEDED" } }],
+    });
+    expect(await cancelDestruction(f.id, selection.id, caller)).toMatchObject({
+      ok: true,
+      data: { status: "cancelled", items: [{ state: "failed", error: { code: "DESTRUCTION_SUPERSEDED" } }] },
     });
   });
 

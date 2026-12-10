@@ -81,6 +81,23 @@ test("copy absence requires the authoritative namespace-not-found code", async (
   }
 });
 
+test("removal, base purge and restore cleanup refuse endpoint-level 404s", async () => {
+  const host = new PlatformHost(async () => 1_048_576);
+  reply = () =>
+    paths.at(-1) === "/v1/base%3Ag1.current/query"
+      ? Response.json({ data: [] })
+      : Response.json({ error: "not_found", message: "Endpoint not found" }, { status: 404 });
+  const objects = spyOn(connectRsql(GRIDS_RSQL_BUDGETS), "objects").mockResolvedValue([]);
+  try {
+    await expect(host.remove("base", { backup: false })).rejects.toMatchObject({ code: "unavailable" });
+    await expect(host.purgePage("base", AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "unavailable" });
+    const removable = await host.removable("base", { generation: 1, object: "base:g1.current" });
+    await expect(removable("base:g1.orphan")).rejects.toMatchObject({ code: "unavailable" });
+  } finally {
+    objects.mockRestore();
+  }
+});
+
 test("retained quota maps an abort between inventory pages to a retryable storage refusal", async () => {
   const controller = new AbortController();
   const host = new PlatformHost(

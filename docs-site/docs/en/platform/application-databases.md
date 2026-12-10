@@ -71,8 +71,9 @@ does not resolve that limit.
 Use `configure(bytes, timeoutMs, options?)` to enforce the current quota before execution.
 Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
-most five seconds. Removing an absent database returns RSQL's 404 result and
-also clears its placement; other failures retain placement for recovery.
+most five seconds. Removing an absent database returns RSQL's 404 result with
+`namespace_not_found` and also clears its placement. Other failures, including
+an endpoint-level 404, retain placement for recovery.
 
 For databases whose contents will be erased under a retention policy, pass
 `{ ftsSecureDelete: true }` as the third argument to `create(bytes, timeoutMs,
