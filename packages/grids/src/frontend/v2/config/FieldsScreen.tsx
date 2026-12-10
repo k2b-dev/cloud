@@ -248,7 +248,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                     <Button icon="history" onClick={() => setShowVersions(true)}>
                       {t().versions}
                     </Button>
-                    <Menu variant="primary" icon="plus" items={typeEntries(add)}>
+                    <Menu wideOnly variant="primary" icon="plus" items={typeEntries(add)}>
                       {t().field}
                     </Menu>
                   </>

@@ -108,6 +108,8 @@ A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) a
 
 `wideOnly` makes a pane a task for a computer, such as setting up a table: on the phone its content gives way under its head to one sentence beside a screen in the app's mark, or to a note with a `title`, the sentence and a way out (`action`, such as "Zur Tabelle") in the middle of the column. Server and phone draw the same, so nothing moves when the page comes alive.
 
+The pane keeps its head at narrow widths. Mark head actions that edit its hidden content `wideOnly` too (`Button` or `Menu`), so they disappear below 1024 px along with that content.
+
 <Props of="Pane" />
 
 ### Board

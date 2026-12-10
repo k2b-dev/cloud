@@ -148,6 +148,21 @@ test("opening and closing a field at 1024px preserves the workspace sidebar mode
   }
 });
 
+test("tablet configuration hides field creation with the editor and save controls", async () => {
+  const { context, tab, errors } = await openV2({ ...wide, width: 900 }, "/app/grids/werkstatt/rechnungen/konfiguration?field=positionen");
+  try {
+    await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
+    await tab.locator(".gv-editor").waitFor({ state: "hidden" });
+    await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).waitFor({ state: "hidden" });
+    await tab.getByRole("button", { name: "Feld", exact: true }).waitFor({ state: "hidden", timeout: 2000 });
+    await tab.setViewportSize({ width: 1440, height: wide.height });
+    await tab.getByRole("button", { name: "Feld", exact: true }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 15000);
+
 test("restore destruction barriers explain the durable result and keep the field draft", async () => {
   const config = TABLE_CONFIGS.kunden!;
   const stored: V2TableConfig = {
