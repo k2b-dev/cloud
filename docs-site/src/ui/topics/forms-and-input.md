@@ -121,6 +121,9 @@ Fields and choices in a `<fieldset disabled>` look disabled like fields that are
 
 <Props of="Input" />
 
+`Input format={{ currency: "EUR" }}` formats money using the inherited UI locale, including grouping and the currency’s fraction digits. Its `value` and `onCommit` are canonical major-unit strings (`"1234.56"`); blur or Enter applies a valid edit. `onInput` remains the typed local text. Name the currency in the label or `end`. Invalid text, excess precision and unsafe amounts stay visible and prevent native submission. The form sends canonical major units, including valid text submitted before blur. `amount` remains a size choice for the one main amount. Plain and multiline Inputs also support `onCommit` when focus leaves.
+
+
 ### Select
 
 One choice from many options, in a list that opens; with `multiple` several, shown as one line of words.
@@ -274,7 +277,3 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 ## Next
 
 [Actions and menus](/en/ui/v2/actions-and-menus)
-
-## Money text
-
-`Input format={{ currency: "EUR" }}` formats money using the inherited UI locale, including grouping and the currency’s fraction digits. Its `value` and `onCommit` are canonical major-unit strings (`"1234.56"`); blur or Enter applies a valid edit. `onInput` remains the typed local text. Name the currency in the label or `end`. Invalid text, excess precision and unsafe amounts stay visible and prevent native submission. The form sends canonical major units, including valid text submitted before blur. `amount` remains a size choice for the one main amount. Plain and multiline Inputs also support `onCommit` when focus leaves.
