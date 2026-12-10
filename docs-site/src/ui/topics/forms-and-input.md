@@ -12,7 +12,7 @@ Put `Field` and `Field.Row` directly in a `Section` when a detail form has a top
 
 ## A form on its own page
 
-When one `UnsavedBar` follows a `Pane.Split` in the same pane, the column dividers reach the bottom of the workspace. On a wide screen, each column keeps the space above the shared bar free so its last field remains visible.
+When a pane holds only a `Pane.Split` and its `UnsavedBar`, the column dividers reach the bottom of the workspace. On a wide screen, each column keeps the space above the shared bar free so its last field remains visible. If other content follows the split, the parent pane keeps the bar's clearance so the final controls remain visible.
 
 A new source with required fields, a range limit, an option and a switch. The server answered the last save with an error at the address and at the interval, and someone else changed the source meanwhile: the conflict is a `Notice` with a way out, and "Speichern" stays dimmed until it is solved. Switch the state: a fresh form, errors at their fields, and the save under way.
 

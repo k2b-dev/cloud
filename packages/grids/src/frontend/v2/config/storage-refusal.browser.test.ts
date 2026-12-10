@@ -59,8 +59,13 @@ test("storage refusals preserve the field draft and show the recovery action at 
       });
       try {
         if (view === wide) {
-          expect(await tab.locator(".gv-back").isVisible()).toBe(false);
-          expect(await tab.locator(".gv-ef").first().evaluate((element) => getComputedStyle(element).display)).toBe("grid");
+          await tab.locator(".gv-back").waitFor({ state: "hidden" });
+          expect(
+            await tab
+              .locator(".gv-ef")
+              .first()
+              .evaluate((element) => getComputedStyle(element).display),
+          ).toBe("grid");
           await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Kundenname");
           await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Vorschau" }).click();
           const dialog = tab.getByRole("dialog", { name: /Kundenname/ });
@@ -112,6 +117,31 @@ test("the shared field divider fills a short viewport and survives scrolling, cl
     await tab.locator('.gv-r-open[href$="field=positionen"]').click();
     await tab.locator(".gv-editor").waitFor();
     await bottom();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("opening and closing a field at 1024px preserves the workspace sidebar mode", async () => {
+  const { context, tab, errors } = await openV2({ ...wide, width: 1024 }, "/app/grids/werkstatt/rechnungen/konfiguration?field=positionen");
+  try {
+    const layout = () =>
+      tab.locator(".k2-ws-main").evaluate((main) => ({
+        left: main.getBoundingClientRect().left,
+        width: main.getBoundingClientRect().width,
+        drawer: getComputedStyle(main).getPropertyValue("--k2-ws-drawer").trim(),
+      }));
+    await settled(tab);
+    const opened = await layout();
+    await tab.getByRole("link", { name: "Schließen", exact: true }).click();
+    await tab.locator(".gv-editor").waitFor({ state: "hidden" });
+    await settled(tab);
+    expect(await layout()).toEqual(opened);
+    await tab.locator('.gv-r-open[href$="field=positionen"]').click();
+    await tab.locator(".gv-editor").waitFor();
+    await settled(tab);
+    expect(await layout()).toEqual(opened);
     expect(errors).toEqual([]);
   } finally {
     await context.close();

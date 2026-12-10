@@ -58,8 +58,8 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * draft differs from what is stored and renders nothing otherwise (also on the server). While it shows, the pane keeps
  * a room of its own at its bottom and its column ends above it, so the bar covers no field, scrolled or not, and
  * nothing moves when it comes. Put it last in the `Pane` of the form.
- * When that pane holds a `Pane.Split`, the columns keep this room inside their own scroll areas, and the seam
- * between them still reaches the bottom of the pane.
+ * When that pane holds only a `Pane.Split` and this bar, the columns keep this room inside their own scroll areas,
+ * and the seam between them still reaches the bottom of the pane.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar with the reason in the room of
  *   the count (cut there, whole in the alert, and a press or tap on it shows it whole): Speichern turns Erneut versuchen

@@ -189,6 +189,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
     <GridsV2Frame
       base={base()}
       current={config().id}
+      detail={380}
       live={
         props.liveCursor === undefined
           ? undefined
@@ -287,7 +288,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
           </Pane>
           <Show when={openField()}>
             {(field) => (
-              <Pane label={field().name} width={{ fixed: 380 }} scrollKey="grids-config-feld">
+              <Pane detail label={field().name} width={{ fixed: 380 }} scrollKey="grids-config-feld">
                 <Canvas label={field().name}>
                   <div class="gv-cfg" data-column="">
                     <FieldEditor
