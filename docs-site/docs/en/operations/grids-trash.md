@@ -207,14 +207,21 @@ confirmation cancellable; an interrupted or ambiguous removal stays locked.
 An authorized retry can confirm absence and record completion. Another
 current manager can also reconcile absence when the archive is complete,
 even if the original actor lost access. Presence alone proves no outcome.
-Namespace absence is checked at storage itself; a stale placement entry
-does not prevent recovery. While content destruction is unknown, new Holds
+Namespace absence is checked at storage itself; stale or missing placement
+does not prevent recovery of a fully archived confirmation. While content destruction is unknown, new Holds
 return `PURGE_IN_PROGRESS`; establish that outcome before requesting a Hold.
 Use `POST /api/grids/bases/:id/retention/jobs/:jobId/items/:index/reconcile`
 for the zero-based copy item in a failed or cancelled job. It checks current
 Manage, records absence evidence and clears any stale storage placement. It
 does not remove an existing copy. Other unfinished
 items remain unfinished; only completion of every item settles the whole job.
+
+For an audit-image item, the same endpoint checks the original confirmation's
+receipts and finishes required storage cleanup. Any current manager can do this
+after the confirming actor loses access. It never repeats image erasure. If
+storage is unavailable, the item stays unknown and new Holds remain blocked.
+Missing receipts do not permit completion. A superseded selection stays failed
+and needs a new review.
 
 Trash lifecycle markers contain only record identity, revision and deletion
 stamps; historical record images remain separately stored.

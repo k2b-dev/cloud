@@ -31,7 +31,7 @@ import {
   createDestruction,
   getDestruction,
   loadDestruction,
-  reconcileDestructionCopy,
+  reconcileDestructionItem,
   reconcileDestructions,
   retryDestruction,
   runDestruction,
@@ -451,14 +451,14 @@ describe("Grids durable destruction jobs", () => {
           ok: true,
           data: { status: "cancelled", items: [{ state: "unknown" }] },
         });
-        expect(await reconcileDestructionCopy(f.id, selection.id, 0, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+        expect(await reconcileDestructionItem(f.id, selection.id, 0, caller)).toMatchObject({ ok: false, error: { status: 409 } });
         expect(await restoreBackup(f.id, { version: 2, before: 2 }, caller)).toMatchObject({
           ok: false,
           error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
         });
         response = "normal";
-        // A success response alone cannot settle the item; storage must actually finish the removal.
-        if (failure === "accepted_without_removal") await host.remove(copy.object, { backup: false });
+        // Recovery must address the physical namespace even after the earlier answer removed its placement.
+        if (failure === "accepted_without_removal") expect(await host.exists(copy.object)).toBe(false);
         expect((await retryDestruction(f.id, selection.id, caller)).ok).toBe(true);
         expect(await finishSteps(selection.id, 2)).toMatchObject({ status: "done", results: [{ state: "done" }] });
         expect(await host.absent(copy.object, AbortSignal.timeout(5000))).toBe(true);
@@ -745,6 +745,14 @@ describe("Grids durable destruction jobs", () => {
       status: "failed",
       results: [{ state: "failed", error: { code: "DESTRUCTION_SUPERSEDED" } }],
     });
+    const reconciled = await retentionApi(caller).request(`/bases/${f.id}/retention/jobs/${selection.id}/items/0/reconcile`, {
+      method: "POST",
+    });
+    expect(reconciled.status).toBe(200);
+    expect(await reconciled.json()).toMatchObject({
+      status: "failed",
+      items: [{ state: "failed", error: { code: "DESTRUCTION_SUPERSEDED" } }],
+    });
     expect(await cancelDestruction(f.id, selection.id, caller)).toMatchObject({
       ok: true,
       data: { status: "cancelled", items: [{ state: "failed", error: { code: "DESTRUCTION_SUPERSEDED" } }] },
@@ -806,8 +814,104 @@ describe("Grids durable destruction jobs", () => {
       { expectVersion: 2, backupName: "metadata-only" },
     );
     await retryDestruction(f.id, selection.id, caller);
-    expect(await finishSteps(selection.id, 2)).toMatchObject({ status: "done" });
+    const unavailable = spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(
+      new GridsDbError("Storage is unavailable", "unavailable"),
+    );
+    try {
+      expect(await finishSteps(selection.id, 2)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
+    } finally {
+      unavailable.mockRestore();
+    }
+    expect([...(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid`)]).toMatchObject([
+      { state: "unknown" },
+    ]);
+    expect(await createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional preservation" }, caller)).toMatchObject({
+      ok: false,
+      error: { code: "PURGE_IN_PROGRESS" },
+    });
+    await retryDestruction(f.id, selection.id, caller);
+    expect(await finishSteps(selection.id, 3)).toMatchObject({ status: "done" });
     expect(await f.base.store.query("SELECT audit_id FROM grids_audit_erasures")).toHaveLength(2);
+  });
+
+  jobTest("another manager reconciles an audit-image job through the API only after receipt and storage completion", async () => {
+    const f = await fixture(1),
+      images = await imageTarget(f);
+    const selection = { ...f.input, items: [images] };
+    await createDestruction(f.id, selection, caller);
+    const lost = spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValueOnce(
+      new GridsDbError("Storage completion lost", "unavailable"),
+    );
+    try {
+      await runDestruction(selection.id, 1, context());
+    } finally {
+      lost.mockRestore();
+    }
+    expect(await loadDestruction(selection.id)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
+    const receipts = await f.base.store.query("SELECT * FROM grids_audit_erasures ORDER BY audit_id");
+    expect(receipts).toHaveLength(2);
+    await applySchema(
+      f.base,
+      { id: `account:${anna.id}` },
+      { version: 3, tables: f.base.schema.tables.map((table) => ({ ...table, label: "Renamed entries" })) },
+      { expectVersion: 2, backupName: "metadata-only" },
+    );
+    await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+    await sql`UPDATE auth.access SET permission='read' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${f.id}::uuid) AND user_id=${anna.id}::uuid`;
+    try {
+      const path = `/bases/${f.id}/retention/jobs/${selection.id}/items/0/reconcile`;
+      expect((await retentionApi(caller).request(path, { method: "POST" })).status).toBe(403);
+      expect((await retentionApi(other).request(`/bases/${f.id}/retention/jobs/${selection.id}/retry`, { method: "POST" })).status).toBe(
+        403,
+      );
+      const unavailable = spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(
+        new GridsDbError("Storage is unavailable", "unavailable"),
+      );
+      try {
+        const collision = { ...selection, id: testUuid() };
+        expect((await createDestruction(f.id, collision, other)).ok).toBe(true);
+        expect((await cancelDestruction(f.id, collision.id, other)).ok).toBe(true);
+        expect(
+          (await retentionApi(other).request(`/bases/${f.id}/retention/jobs/${collision.id}/items/0/reconcile`, { method: "POST" })).status,
+        ).toBe(409);
+        expect(unavailable).not.toHaveBeenCalled();
+        expect((await retentionApi(other).request(path, { method: "POST" })).status).toBe(503);
+        expect(unavailable).toHaveBeenCalledTimes(1);
+      } finally {
+        unavailable.mockRestore();
+      }
+      expect(await loadDestruction(selection.id)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
+      expect([...(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid`)]).toMatchObject([
+        { state: "unknown" },
+      ]);
+      expect(await createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional preservation" }, other)).toMatchObject({
+        ok: false,
+        error: { code: "PURGE_IN_PROGRESS" },
+      });
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          const response = await retentionApi(other).request(path, { method: "POST" });
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({ status: "done", items: [{ state: "done", error: null }] });
+        });
+        // Live access, exact confirmation, receipt completion and the final job update, including transactions.
+        expect(statements).toHaveLength(38);
+      } finally {
+        await meter.close();
+      }
+      expect(await f.base.store.query("SELECT * FROM grids_audit_erasures ORDER BY audit_id")).toEqual(receipts);
+      expect([...(await sql`SELECT state,resolved_by FROM grids.content_destructions WHERE base_id=${f.id}::uuid`)]).toMatchObject([
+        { state: "destroyed", resolved_by: `account:${ben.id}` },
+      ]);
+      expect(await restoreBackup(f.id, { version: 2, before: 2 }, other)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_CONTENT_DESTROYED" },
+      });
+      expect((await createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional preservation" }, other)).ok).toBe(true);
+    } finally {
+      await sql`UPDATE auth.access SET permission='admin' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${f.id}::uuid) AND user_id=${anna.id}::uuid`;
+    }
   });
 
   jobTest("copy admission refuses current, foreign and unattributed objects before external intent or deletion", async () => {

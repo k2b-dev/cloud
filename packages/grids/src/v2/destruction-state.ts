@@ -221,98 +221,117 @@ export function cancelPendingAuditDestruction(baseId: string, jobId: string, cal
 }
 
 /**
- * Read evidence, never repeat destruction. A current manager can record a completed step even after the
- * confirming actor loses access or a later schema version makes destructive replay impossible.
+ * Read evidence, never repeat logical destruction. A current manager can record a completed step even after
+ * the confirming actor loses access or a later schema version makes destructive replay impossible.
+ * Job completion additionally binds the exact confirmation and finishes storage before resolving unknown.
  */
-export async function reconcileAuditDestruction(baseId: string, jobId: string, caller: BaseCaller): Promise<Result<void>> {
+export async function reconcileAuditDestruction(
+  baseId: string,
+  jobId: string,
+  caller: BaseCaller,
+  completion?: { generation: number; selection: AuditErasureInput; confirmedBy: string; claim?: DestructionClaim },
+): Promise<Result<void>> {
   if (!z.uuid().safeParse(jobId).success) return fail(err.badInput("Invalid destruction job."));
   const budget = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
   const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")), budget);
   try {
-    return await mutate(baseId, caller, async (tx, generation, object) => {
-      const [row] = await tx<{ state: State; generation: number; selection: unknown; created_by: string }[]>`
+    return await mutate(
+      baseId,
+      caller,
+      async (tx, generation, object) => {
+        const [row] = await tx<{ state: State; generation: number; selection: unknown; created_by: string }[]>`
         SELECT state,generation,selection,created_by FROM grids.content_destructions
-        WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid`;
-      if (!row || row.state === "pending" || row.generation !== generation) return changed();
-      if (row.state !== "unknown") return ok();
-      const input = AuditErasureInputSchema.safeParse(row.selection);
-      if (!input.success || input.data.jobId.toLowerCase() !== jobId.toLowerCase()) return changed();
-      const selection = input.data;
-      const store = await host.open(object, budget);
-      const [head] = await store.query(`SELECT json_extract(value,'$.version') AS version,
+        WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid
+          AND (${completion === undefined} OR generation=${completion?.generation ?? 0}
+            AND created_by=${completion?.confirmedBy ?? ""} AND selection=${JSON.stringify(completion?.selection ?? null)}::text::jsonb)`;
+        if (!row || row.state === "pending" || row.generation !== generation) return changed();
+        if (row.state !== "unknown") {
+          if (completion && row.state === "destroyed") await host.finishErasure(object, budget);
+          return ok();
+        }
+        const input = AuditErasureInputSchema.safeParse(row.selection);
+        if (!input.success || input.data.jobId.toLowerCase() !== jobId.toLowerCase()) return changed();
+        const selection = input.data;
+        const store = await host.open(object, budget);
+        const [head] = await store.query(`SELECT json_extract(value,'$.version') AS version,
         (SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='grids_context_schema') AS version_guard,
         EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='grids_audit_erasures') AS receipts
         FROM grids_meta WHERE key='schema'`);
-      const receipts =
-        head?.receipts === 1
-          ? await store.query(
-              `SELECT e.*,CASE WHEN a.id IS NOT NULL AND (NOT e.erase_before OR a.before IS NULL)
+        const receipts =
+          head?.receipts === 1
+            ? await store.query(
+                `SELECT e.*,CASE WHEN a.id IS NOT NULL AND (NOT e.erase_before OR a.before IS NULL)
             AND (NOT e.erase_after OR a.after IS NULL) THEN 1 ELSE 0 END AS cleared
           FROM grids_audit_erasures e LEFT JOIN grids_audit a ON a.id=e.audit_id WHERE e.job_id=? LIMIT ?`,
-              [selection.jobId, selection.items.length + 1],
-            )
-          : [];
-      const evidence = z.array(AuditErasureReceiptSchema.extend({ cleared: z.literal(1) })).safeParse(receipts);
-      const complete =
-        evidence.success &&
-        evidence.data.length === selection.items.length &&
-        selection.items.every((item) =>
-          evidence.data.some(
-            (receipt) =>
-              receipt.job_id.toLowerCase() === selection.jobId.toLowerCase() &&
-              receipt.audit_id === item.auditId &&
-              receipt.table_id.toLowerCase() === item.tableId.toLowerCase() &&
-              receipt.actor === row.created_by &&
-              receipt.erase_before === Number(item.before) &&
-              receipt.erase_after === Number(item.after),
-          ),
-        );
-      // Schema versions only increase, including backup restore. The same SQLite write envelope checks the
-      // expected version atomically, so a newer schema plus no receipts proves the old step cannot have
-      // committed or commit later. An unsupported guard, binding mismatch, absent object or partial evidence
-      // proves nothing. Exact guard text deliberately fails closed; keep older-file compatibility tested.
-      const superseded =
-        receipts.length === 0 &&
-        head?.version_guard === schemaGuard() &&
-        Number.isSafeInteger(head.version) &&
-        Number(head.version) > selection.schemaVersion;
-      if (!complete && !superseded)
-        return fail({
-          code: "DESTRUCTION_UNRESOLVED",
-          message: "The destruction result cannot be established from its receipts. Backup restore remains blocked.",
-          status: 409,
-        });
-      const actor = actorIdOf(caller.actor);
-      if (complete && evidence.success) {
-        const at = evidence.data
-          .map((receipt) => receipt.at)
-          .sort()
-          .at(-1)!;
-        await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=${at}::timestamptz,
+                [selection.jobId, selection.items.length + 1],
+              )
+            : [];
+        const evidence = z.array(AuditErasureReceiptSchema.extend({ cleared: z.literal(1) })).safeParse(receipts);
+        const complete =
+          evidence.success &&
+          evidence.data.length === selection.items.length &&
+          selection.items.every((item) =>
+            evidence.data.some(
+              (receipt) =>
+                receipt.job_id.toLowerCase() === selection.jobId.toLowerCase() &&
+                receipt.audit_id === item.auditId &&
+                receipt.table_id.toLowerCase() === item.tableId.toLowerCase() &&
+                receipt.actor === row.created_by &&
+                receipt.erase_before === Number(item.before) &&
+                receipt.erase_after === Number(item.after),
+            ),
+          );
+        // Schema versions only increase, including backup restore. The same SQLite write envelope checks the
+        // expected version atomically, so a newer schema plus no receipts proves the old step cannot have
+        // committed or commit later. An unsupported guard, binding mismatch, absent object or partial evidence
+        // proves nothing. Exact guard text deliberately fails closed; keep older-file compatibility tested.
+        const superseded =
+          receipts.length === 0 &&
+          head?.version_guard === schemaGuard() &&
+          Number.isSafeInteger(head.version) &&
+          Number(head.version) > selection.schemaVersion;
+        if (!complete && !superseded)
+          return fail({
+            code: "DESTRUCTION_UNRESOLVED",
+            message: "The destruction result cannot be established from its receipts. Backup restore remains blocked.",
+            status: 409,
+          });
+        const actor = actorIdOf(caller.actor);
+        if (complete && evidence.success) {
+          // Job recovery requires physical completion before resolving unknown. A failed storage step
+          // leaves both the durable uncertainty and its Hold/restore barriers in place.
+          if (completion) await host.finishErasure(object, budget);
+          const at = evidence.data
+            .map((receipt) => receipt.at)
+            .sort()
+            .at(-1)!;
+          await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=${at}::timestamptz,
           resolved_by=${actor},updated_at=clock_timestamp() WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND state='unknown'`;
-      } else {
-        await tx`UPDATE grids.content_destructions SET state='superseded',superseded_version=${Number(head!.version)},
+        } else {
+          await tx`UPDATE grids.content_destructions SET state='superseded',superseded_version=${Number(head!.version)},
           resolved_by=${actor},updated_at=clock_timestamp() WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND state='unknown'`;
-      }
-      await audit.record(
-        {
-          action: complete ? "grids.content_destruction.images" : "grids.content_destruction.supersede",
-          outcome: "allowed",
-          actor: { userId: userFromActor(caller.actor)?.id },
-          target: { type: "grids_v2_base", id: baseId },
-          metadata: {
-            jobId,
-            actor,
-            confirmedBy: row.created_by,
-            images: selection.items.length,
-            reconciled: true,
-            ...(superseded && !complete ? { schemaVersion: Number(head!.version) } : {}),
+        }
+        await audit.record(
+          {
+            action: complete ? "grids.content_destruction.images" : "grids.content_destruction.supersede",
+            outcome: "allowed",
+            actor: { userId: userFromActor(caller.actor)?.id },
+            target: { type: "grids_v2_base", id: baseId },
+            metadata: {
+              jobId,
+              actor,
+              confirmedBy: row.created_by,
+              images: selection.items.length,
+              reconciled: true,
+              ...(superseded && !complete ? { schemaVersion: Number(head!.version) } : {}),
+            },
           },
-        },
-        tx,
-      );
-      return ok();
-    });
+          tx,
+        );
+        return ok();
+      },
+      completion?.claim,
+    );
   } catch (error) {
     if (error instanceof GridsDbError || budget.aborted)
       return fail(err.unavailable("The destruction evidence could not be checked. Backup restore remains blocked."));

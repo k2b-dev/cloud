@@ -180,8 +180,11 @@ async function destroyCopy(
       return ok(false);
     }
     if (intent && !["pending", "unknown"].includes(intent.state)) return changed();
-    const present = await storage.exists(target.object, signal);
-    if (intent?.state === "unknown" && intent.archive_complete && (await storage.absent(target.object, signal))) {
+    // A previous removal answer may have cleared placement while the namespace still exists.
+    // Only storage evidence decides recovery of an exact, fully archived unknown confirmation.
+    const recovering = intent?.state === "unknown" && intent.archive_complete;
+    const present = recovering ? !(await storage.absent(target.object, signal)) : await storage.exists(target.object, signal);
+    if (recovering && !present) {
       await storage.remove(target.object, { backup: false, signal });
       await completeCopy(tx, baseId, target, caller);
       return ok(true);
@@ -359,8 +362,14 @@ export async function destroyContentTarget(
   try {
     if (target.kind === "copy") return await destroyCopy(baseId, generation, target, caller, claim, budget);
     const input = { ...target.selection, generation };
-    // Receipt-only reconciliation survives schema drift and never repeats logical destruction.
-    const reconciled = await reconcileAuditDestruction(baseId, input.jobId, caller);
+    // Receipt reconciliation survives schema drift; its claim-bound storage completion must finish
+    // before resolving uncertainty, just as on the any-manager recovery path.
+    const reconciled = await reconcileAuditDestruction(baseId, input.jobId, caller, {
+      generation,
+      selection: target.selection,
+      confirmedBy: actorIdOf(caller.actor),
+      claim,
+    });
     if (!reconciled.ok && reconciled.error.status >= 500) return reconciled;
     const completed = await locked(baseId, caller, async (tx, base): Promise<Result<boolean>> => {
       if (base.generation !== generation) return changed();
@@ -374,8 +383,7 @@ export async function destroyContentTarget(
           status: 409,
         });
       if (state !== "destroyed") return ok(false);
-      // These images are already absent. Finish their storage cleanup without reapplying an obsolete schema envelope.
-      await host(budget).finishErasure(base.object, budget);
+      // Reconciliation has finished storage without reapplying an obsolete schema envelope.
       return ok(true);
     });
     if (!completed.ok || completed.data) return completed;

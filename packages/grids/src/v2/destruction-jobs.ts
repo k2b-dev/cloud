@@ -25,6 +25,7 @@ import {
   type DestructionInput,
   DestructionInputSchema,
 } from "./destruction-contracts";
+import { auditDestructionState, reconcileAuditDestruction } from "./destruction-state";
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { purgeRecord } from "./records";
@@ -190,8 +191,8 @@ export async function getDestruction(baseId: string, id: string, caller: BaseCal
   return row?.base_id === baseId.toLowerCase() ? ok(view(row)) : fail(err.notFound("Destruction job"));
 }
 
-/** Record absence evidence for one terminal copy item. A current manager resolves facts, never retries an effect. */
-export async function reconcileDestructionCopy(
+/** Recover a terminal content item from durable evidence; never repeat logical destruction. */
+export async function reconcileDestructionItem(
   baseId: string,
   id: string,
   index: number,
@@ -201,13 +202,25 @@ export async function reconcileDestructionCopy(
   const found = await getDestruction(baseId, id, caller);
   if (!found.ok) return found;
   if (!["failed", "cancelled", "done"].includes(found.data.status))
-    return fail(err.conflict("Stop the active job before reconciling its copy."));
+    return fail(err.conflict("Stop the active job before reconciling its content."));
   const item = found.data.items[index];
-  if (!item || !("kind" in item) || item.kind !== "copy") return fail(err.badInput("Select a retained-copy item."));
-  const target = { kind: item.kind, jobId: item.jobId, object: item.object, createdAt: item.createdAt };
+  if (!item || !("kind" in item)) return fail(err.badInput("Select a retained-copy or audit-image item."));
   const original = await loadDestruction(id);
   if (!original || original.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
-  const reconciled = await reconcileCopyDestruction(baseId, target, found.data.generation, caller, original.created_by);
+  const reconciled =
+    item.kind === "copy"
+      ? await reconcileCopyDestruction(
+          baseId,
+          { kind: item.kind, jobId: item.jobId, object: item.object, createdAt: item.createdAt },
+          found.data.generation,
+          caller,
+          original.created_by,
+        )
+      : await reconcileAuditDestruction(baseId, item.selection.jobId, caller, {
+          generation: found.data.generation,
+          selection: item.selection,
+          confirmedBy: original.created_by,
+        });
   if (!reconciled.ok) return reconciled;
   return managed(baseId, caller, async (tx, base) => {
     const row = await loadDestruction(id, tx);
@@ -215,12 +228,22 @@ export async function reconcileDestructionCopy(
     if (base.generation !== row.generation || !["failed", "cancelled", "done"].includes(row.status))
       return fail(err.conflict("The job changed. Read its current result."));
     if (row.results[index]!.state === "done") return ok(view(row));
+    const state =
+      item.kind === "audit_images"
+        ? await auditDestructionState(tx, baseId, { ...item.selection, generation: row.generation }, row.created_by)
+        : "destroyed";
+    if (state !== "destroyed" && state !== "superseded") return fail(err.conflict("The content result is still unresolved."));
+    const error =
+      state === "superseded"
+        ? { code: "DESTRUCTION_SUPERSEDED", message: "The image selection was superseded. Review a new selection.", status: 409 }
+        : null;
     const results = interruptedResults(row.results).map((current, position) =>
-      position === index ? { ...current, state: "done" as const, error: null } : current,
+      position === index ? { ...current, state: state === "destroyed" ? ("done" as const) : ("failed" as const), error } : current,
     );
     const complete = results.every((result) => result.state === "done");
     const [saved] = await tx<DestructionRow[]>`UPDATE grids.destruction_jobs SET results=${JSON.stringify(results)}::text::jsonb,
-      status=${complete ? "done" : row.status},error=${complete ? null : row.error},updated_at=clock_timestamp() WHERE id=${id}::uuid RETURNING *`;
+      status=${complete ? "done" : state === "superseded" ? "failed" : row.status},
+      error=${complete ? null : (error?.code ?? row.error)},updated_at=clock_timestamp() WHERE id=${id}::uuid RETURNING *`;
     await recordAudit(tx, baseId, id, caller, complete ? "complete" : "reconcile");
     return ok(view(saved!));
   });

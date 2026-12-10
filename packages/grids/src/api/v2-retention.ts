@@ -5,7 +5,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { reviewAuditImages, reviewRetainedCopies } from "../v2/content-destruction";
 import { DestructionInputSchema, DestructionSchema } from "../v2/destruction-contracts";
-import { cancelDestruction, createDestruction, getDestruction, reconcileDestructionCopy, retryDestruction } from "../v2/destruction-jobs";
+import { cancelDestruction, createDestruction, getDestruction, reconcileDestructionItem, retryDestruction } from "../v2/destruction-jobs";
 import { createHold, listHolds, readTableRetention, releaseHold, setRetentionPolicy } from "../v2/retention";
 import {
   DestroyRecordsInputSchema,
@@ -129,11 +129,14 @@ const v2RetentionApi = new Hono<AuthContext>()
   )
   .post(
     "/jobs/:jobId/items/:index/reconcile",
-    info("Resolve a terminal copy item from archived metadata and storage absence; performs no removal (Manage)", DestructionSchema),
+    info(
+      "Resolve a terminal content item from archive or receipts and required storage completion; no logical destruction (Manage)",
+      DestructionSchema,
+    ),
     v("param", Id.extend({ jobId: z.uuid(), index: z.coerce.number().int().min(0).max(19) })),
     async (c) => {
       const { id, jobId, index } = c.req.valid("param");
-      return respond(c, await reconcileDestructionCopy(id, jobId, index, caller(c)));
+      return respond(c, await reconcileDestructionItem(id, jobId, index, caller(c)));
     },
   )
   .post(

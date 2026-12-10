@@ -301,8 +301,10 @@ After the archive is complete, the same delivery commits an `unknown`
 result before requesting removal. It checks permission and guards again
 under the base lock. A refusal before this delivery sends any removal keeps
 a newly started confirmation pending and cancellable. A lost removal answer
-stays unknown and blocks restore. Retry confirms the absence of the exact
-obsolete copy before recording completion. A current manager can also
+stays unknown and blocks restore. Retry checks the exact obsolete copy at
+storage, even when it no longer appears in the inventory. If it is still
+present, retry rechecks authority, policies and Holds before repeating removal.
+It records completion only after confirmed absence. A current manager can also
 reconcile an unknown copy when its metadata archive is complete and storage
 confirms the copy is absent; the original actor need not retain access.
 A present copy alone cannot resolve an uncertain removal request.
@@ -311,6 +313,13 @@ For a failed or cancelled job, call
 copy item index. This Manage operation sends no removal request and updates
 the item only from confirmed absence evidence. The job becomes done only
 when every selected item is done. Active jobs must stop before reconciliation.
+
+The same endpoint accepts an audit-image item index. Any current manager can
+recover its matching receipts, even after the confirming actor loses access.
+It does not erase the images again. Required storage cleanup must finish before
+the item becomes done; a storage failure keeps the unknown result and its
+Hold and restore barriers. Missing or partial evidence remains unresolved.
+A proven superseded selection becomes a failed item requiring a new review.
 
 Automatic cleanup removes only provably unpublished working copies: a
 future schema attempt's backup or the next generation of an interrupted
