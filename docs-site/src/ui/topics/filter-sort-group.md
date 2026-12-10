@@ -81,7 +81,8 @@ same as in the full bar.
 For a search-led list, pass an `Input` in `search`, and field keys in `fields`
 for buttons that stay present even before a value is chosen. A choice reads
 "Kind: Invoice" and opens the same field editor as a statement. Unlisted active
-fields remain statements. `quick` remains visible, including while filters fold.
+fields remain statements. The filter button always opens the full sheet, also
+when the worded buttons fit. `quick` remains visible, including while filters fold.
 
 The search takes the remaining width with a preferred 420 px. Below 1024 px,
 or before the field buttons would take that room, those buttons fold into the

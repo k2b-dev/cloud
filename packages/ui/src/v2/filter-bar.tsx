@@ -565,9 +565,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   });
   // Nothing set (no statement, no draft): the bar is the filter button in its pane's head and gives up its own row
   // there (Valentin 28.11.: "+ Filter" in the head until a filter is set); with the first statement it takes its row.
-  const quiet = () => props.search === undefined && !props.fields?.length && shown().length === 0;
-  const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
   const search = resolveChildren(() => props.search);
+  const quiet = () => search() === undefined && !props.fields?.length && shown().length === 0;
+  const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
   useStatusToolbar(quiet, true);
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
@@ -661,34 +661,28 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   let root: HTMLDivElement | undefined;
   const fit = () => {
     if (!root) return;
-    if (props.search !== undefined) {
-      const flow = root.querySelector<HTMLElement>(":scope > .k2-fbar-flow");
+    if (search() !== undefined) {
+      const flow = root.querySelector<HTMLElement>(":scope > .k2-fbar-flow, :scope > .k2-fbar-main > .k2-fbar-flow");
       if (!flow) return;
       // A choice can lengthen its button while a multi-value editor is in use. Let the person finish first.
       if (!isPhone() && open() !== undefined) return;
-      const style = getComputedStyle(root);
-      const gap = Number.parseFloat(style.columnGap) || 0;
-      const width = root.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
-      const others = [...root.children].filter((part): part is HTMLElement => {
-        if (!(part instanceof HTMLElement) || part.matches(".k2-fbar-search, .k2-fbar-flow, .k2-fbar-fold")) return false;
-        const css = getComputedStyle(part);
-        return css.display !== "none" && css.position !== "absolute" && css.position !== "fixed";
-      });
-      const preferred = Number.parseFloat(style.getPropertyValue("--k2-filter-search-width"));
-      const needed =
-        preferred +
-        flow.scrollWidth +
-        others.reduce((sum, part) => sum + part.getBoundingClientRect().width, 0) +
-        gap * (others.length + 1);
-      const folded = isPhone() || needed > width;
+      const main = root.querySelector<HTMLElement>(":scope > .k2-fbar-main");
+      if (!main) return;
+      // CSS wraps the whole field strip out of the one-line band from the first paint. Measurement only updates
+      // access and focus; it never changes the controls' layout after the server picture.
+      const style = getComputedStyle(main);
+      const bottom = main.getBoundingClientRect().bottom - Number.parseFloat(style.paddingBottom);
+      const folded = isPhone() || flow.getBoundingClientRect().top >= bottom - 1;
       const heldFocus = folded && flow.contains(document.activeElement);
+      const fold = root.querySelector<HTMLElement>(".k2-fbar-fold button");
+      const unfoldingFocus = !folded && root.hasAttribute("data-folded") && fold === document.activeElement;
       root.toggleAttribute("data-folded", folded);
-      root.setAttribute("data-fitted", "");
       flow.inert = folded;
       if (folded) flow.setAttribute("aria-hidden", "true");
       else flow.removeAttribute("aria-hidden");
       if (folded && open() !== undefined) setOpen(undefined);
-      if (heldFocus) queueMicrotask(() => root?.querySelector<HTMLElement>(".k2-fbar-fold button")?.focus());
+      if (heldFocus) queueMicrotask(() => fold?.focus());
+      if (unfoldingFocus) queueMicrotask(() => flow.querySelector<HTMLElement>("button")?.focus());
       return;
     }
     root.removeAttribute("data-tight");
@@ -712,9 +706,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     onCleanup(() => cancelAnimationFrame(frame));
     fit();
     watch.observe(root);
-    const flow = root.querySelector(":scope > .k2-fbar-flow");
+    const flow = root.querySelector(":scope > .k2-fbar-flow, :scope > .k2-fbar-main > .k2-fbar-flow");
     if (flow) watch.observe(flow);
-    if (props.search !== undefined) {
+    if (search() !== undefined) {
       for (const part of root.children) if (part instanceof HTMLElement) watch.observe(part);
       const content = new MutationObserver(() => {
         cancelAnimationFrame(frame);
@@ -732,13 +726,107 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     ),
   );
 
+  const statements = (
+    <div
+      class="k2-fbar-flow"
+      data-slot="statements"
+      inert={search() !== undefined}
+      aria-hidden={search() !== undefined ? "true" : undefined}
+    >
+      <For each={displayed()}>
+        {(key, index) => {
+          const definition = () => props.query.fields[key];
+          return (
+            <Show when={definition()}>
+              {(field) => (
+                <span class="k2-fbar-item">
+                  <Show when={props.fields === undefined && index() > 0}>
+                    <span class="k2-fbar-and">{t().and}</span>
+                  </Show>
+                  <Statement
+                    fieldKey={key}
+                    label={
+                      props.fields?.includes(key)
+                        ? `${field().label}${filters()[key] === undefined ? "" : `: ${plain(values(key, field()))}`}`
+                        : undefined
+                    }
+                    definition={field()}
+                    parts={filters()[key] === undefined ? [] : sentence(key, field())}
+                    draft={filters()[key] === undefined}
+                    fixed={isDefault(key, field())}
+                    open={open() === key}
+                    onPhone={() => openSheet({ field: key })}
+                    onOpenChange={(next) => {
+                      if (next && isPhone()) return;
+                      setOpen(next ? key : undefined);
+                      // a draft whose value is on its way to the state stays; the state ends it
+                      if (!next && draft() === key && settling !== key) setDraft(undefined);
+                    }}
+                    onRemove={() => {
+                      removeField(key);
+                      if (draft() === key) setDraft(undefined);
+                    }}
+                  >
+                    <Editor
+                      fieldKey={key}
+                      definition={field()}
+                      value={filters()[key]}
+                      counts={props.counts?.[key]}
+                      names={namesOf(key)}
+                      onNames={(items) => remember(key, items)}
+                      timeZone={timeZone()}
+                      possible={(value) => canSet(key, value)}
+                      onChange={(value) => setField(key, value)}
+                      onRemove={
+                        field().required === undefined
+                          ? () => {
+                              setOpen(undefined);
+                              removeField(key);
+                              setDraft(undefined);
+                            }
+                          : undefined
+                      }
+                    />
+                  </Statement>
+                </span>
+              )}
+            </Show>
+          );
+        }}
+      </For>
+      <Show when={props.fields === undefined || fields().some(([key]) => !props.fields?.includes(key))}>
+        <span class="k2-fbar-add">
+          {/* an action menu: in a head whose row has no room even for its symbol it folds into the "…" with its fields */}
+          <ActionMenu variant={quiet() ? "text" : undefined} icon="plus" items={addEntries()}>
+            {t().addFilter}
+          </ActionMenu>
+        </span>
+      </Show>
+      <Show when={filtersChanged()}>
+        <span class="k2-fbar-reset">
+          <Button variant="text" icon="filter-off" onClick={reset}>
+            {t().reset}
+          </Button>
+        </span>
+      </Show>
+      {/* the note is its own container: its words stand only where at least 10 signs have room (v2.css) */}
+      <Show when={props.note}>
+        {(words) => (
+          <span class="k2-fbar-note">
+            <span class="k2-fbar-note-words">{words()}</span>
+          </span>
+        )}
+      </Show>
+    </div>
+  );
+
   return (
     <div
       ref={root}
       class="k2-fbar"
       data-k2-part="FilterBar"
       data-variant={props.variant}
-      data-search={props.search !== undefined ? "" : undefined}
+      data-search={search() !== undefined ? "" : undefined}
       data-tail={hasTail() ? "" : undefined}
       data-quiet={quiet() ? "" : undefined}
       // one statement shortens in its place on a tight phone line instead of giving way to the count
@@ -752,7 +840,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       {/* the phone's way to the filters, the funnel: while none is set a symbol at the end of the row, beside the head's
           own deeds (Valentin 03.12.); once one is set, with the count, where the statements have no room. The sliders
           are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
-      <Show when={props.search === undefined && props.variant !== "toolbar"}>
+      <Show when={search() === undefined && props.variant !== "toolbar"}>
         <Show
           when={quiet()}
           fallback={
@@ -765,11 +853,14 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
         </Show>
       </Show>
-      <Show when={props.search !== undefined}>
-        <div class="k2-fbar-search">{search()}</div>
+      <Show when={search() !== undefined} fallback={statements}>
+        <div class="k2-fbar-main">
+          <div class="k2-fbar-search">{search()}</div>
+          {statements}
+        </div>
       </Show>
-      <Show when={props.search === undefined && props.variant === "toolbar" && quick()}>{quick()}</Show>
-      <Show when={props.search !== undefined}>
+      <Show when={search() === undefined && props.variant === "toolbar" && quick()}>{quick()}</Show>
+      <Show when={search() !== undefined}>
         <span class="k2-fbar-fold">
           <Button variant="ghost" icon="filter" onClick={() => openSheet({})}>
             {t().filterCount}
@@ -779,98 +870,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           </Button>
         </span>
       </Show>
-      <div
-        class="k2-fbar-flow"
-        data-slot="statements"
-        inert={props.search !== undefined}
-        aria-hidden={props.search !== undefined ? "true" : undefined}
-      >
-        <For each={displayed()}>
-          {(key, index) => {
-            const definition = () => props.query.fields[key];
-            return (
-              <Show when={definition()}>
-                {(field) => (
-                  <span class="k2-fbar-item">
-                    <Show when={props.fields === undefined && index() > 0}>
-                      <span class="k2-fbar-and">{t().and}</span>
-                    </Show>
-                    <Statement
-                      fieldKey={key}
-                      label={
-                        props.fields?.includes(key)
-                          ? `${field().label}${filters()[key] === undefined ? "" : `: ${plain(values(key, field()))}`}`
-                          : undefined
-                      }
-                      definition={field()}
-                      parts={filters()[key] === undefined ? [] : sentence(key, field())}
-                      draft={filters()[key] === undefined}
-                      fixed={isDefault(key, field())}
-                      open={open() === key}
-                      onPhone={() => openSheet({ field: key })}
-                      onOpenChange={(next) => {
-                        if (next && isPhone()) return;
-                        setOpen(next ? key : undefined);
-                        // a draft whose value is on its way to the state stays; the state ends it
-                        if (!next && draft() === key && settling !== key) setDraft(undefined);
-                      }}
-                      onRemove={() => {
-                        removeField(key);
-                        if (draft() === key) setDraft(undefined);
-                      }}
-                    >
-                      <Editor
-                        fieldKey={key}
-                        definition={field()}
-                        value={filters()[key]}
-                        counts={props.counts?.[key]}
-                        names={namesOf(key)}
-                        onNames={(items) => remember(key, items)}
-                        timeZone={timeZone()}
-                        possible={(value) => canSet(key, value)}
-                        onChange={(value) => setField(key, value)}
-                        onRemove={
-                          field().required === undefined
-                            ? () => {
-                                setOpen(undefined);
-                                removeField(key);
-                                setDraft(undefined);
-                              }
-                            : undefined
-                        }
-                      />
-                    </Statement>
-                  </span>
-                )}
-              </Show>
-            );
-          }}
-        </For>
-        <Show when={props.fields === undefined || fields().some(([key]) => !props.fields?.includes(key))}>
-          <span class="k2-fbar-add">
-            {/* an action menu: in a head whose row has no room even for its symbol it folds into the "…" with its fields */}
-            <ActionMenu variant={quiet() ? "text" : undefined} icon="plus" items={addEntries()}>
-              {t().addFilter}
-            </ActionMenu>
-          </span>
-        </Show>
-        <Show when={filtersChanged()}>
-          <span class="k2-fbar-reset">
-            <Button variant="text" icon="filter-off" onClick={reset}>
-              {t().reset}
-            </Button>
-          </span>
-        </Show>
-        {/* the note is its own container: its words stand only where at least 10 signs have room (v2.css) */}
-        <Show when={props.note}>
-          {(words) => (
-            <span class="k2-fbar-note">
-              <span class="k2-fbar-note-words">{words()}</span>
-            </span>
-          )}
-        </Show>
-      </div>
-      <Show when={props.search !== undefined && quick()}>
+      <Show when={search() !== undefined && quick()}>
         <span class="k2-fbar-shortcut">{quick()}</span>
       </Show>
       {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
@@ -882,7 +882,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       </Show>
       <Show when={hasTail()}>
         <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
-          <Show when={props.search === undefined && props.variant !== "toolbar" && quick()}>
+          <Show when={search() === undefined && props.variant !== "toolbar" && quick()}>
             {(chip) => <span class="k2-fbar-quick">{chip()}</span>}
           </Show>
           <Show when={props.results}>
@@ -931,7 +931,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           </div>
         )}
       </Show>
-      <Show when={props.search === undefined && props.variant === "toolbar"}>
+      <Show when={search() === undefined && props.variant === "toolbar"}>
         <span class="k2-fbar-phone-filter" data-active={fieldCount() > 0 ? "" : undefined}>
           <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
           <Show when={fieldCount() > 0}>

@@ -6,6 +6,12 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import { measureV2Layout } from "./testing";
 
+declare global {
+  interface Window {
+    __filterSearchRef: () => HTMLInputElement | HTMLTextAreaElement | undefined;
+  }
+}
+
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
 const fonts = readFileSync(resolve(dist, "plex.css"), "utf8");
@@ -56,7 +62,11 @@ const read = (page: Page) =>
     const style = getComputedStyle(search);
     const bar = getComputedStyle(root);
     const buttons = [...root.querySelectorAll<HTMLElement>(".k2-stmt-b")];
-    const shown = buttons.filter((button) => getComputedStyle(button).visibility !== "hidden");
+    const main = root.querySelector(".k2-fbar-main")!.getBoundingClientRect();
+    const shown = buttons.filter((button) => {
+      const box = button.getBoundingClientRect();
+      return getComputedStyle(button).visibility !== "hidden" && box.top >= main.top && box.bottom <= main.bottom;
+    });
     const quick = root.querySelector<HTMLElement>(".k2-fbar-shortcut")!;
     return {
       preferred: Number.parseFloat(bar.getPropertyValue("--k2-filter-search-width")),
@@ -135,11 +145,17 @@ test("the worded button uses the existing editor, including clearing to an unset
 
 for (const width of [375, 1024, 1440])
   test(`${width}: fitting the server-rendered bar does not move the table down or up`, async () => {
-    let before: { bar: number; table: number } | undefined;
+    let before: Awaited<ReturnType<typeof position>> | undefined;
     const position = (page: Page) =>
       page.evaluate(() => ({
         bar: document.querySelector(".k2-fbar")!.getBoundingClientRect().height,
         table: document.querySelector(".k2-table")!.getBoundingClientRect().top,
+        controls: [...document.querySelectorAll(".k2-fbar .k2-input, .k2-fbar .k2-stmt-b, .k2-fbar-fold button, .k2-fbar-shortcut")].map(
+          (element) => {
+            const box = element.getBoundingClientRect();
+            return { x: box.x, y: box.y, width: box.width, height: box.height };
+          },
+        ),
       }));
     await withPage(
       width,
@@ -219,5 +235,39 @@ test("resizing folds before 420, preserves focus, then brings the field buttons 
     await page.setViewportSize({ width: 1440, height: 800 });
     await settled(page);
     expect(await read(page)).toMatchObject({ folded: false, flowInert: false, overflow: false });
+    expect(
+      await page.getByRole("button", { name: "Kind: Invoice", exact: true }).evaluate((element) => element === document.activeElement),
+    ).toBe(true);
+  });
+}, 30_000);
+
+test("the supplied search ref stays on the connected input through fitting and resizing", async () => {
+  await withPage(1440, async (page) => {
+    for (const width of [1440, 1100, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      expect(
+        await page.evaluate(() => {
+          const input = window.__filterSearchRef();
+          input?.focus();
+          return input?.isConnected && input === document.activeElement && input === document.querySelector(".k2-fbar input");
+        }),
+      ).toBe(true);
+    }
+  });
+}, 30_000);
+
+test("widening with the sheet open keeps its focus, then returns to a visible trigger", async () => {
+  await withPage(1100, async (page) => {
+    await page.locator(".k2-fbar-fold button").click();
+    const sheet = page.getByRole("dialog");
+    await sheet.waitFor({ state: "visible" });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await settled(page);
+    expect(await sheet.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "hidden" });
+    await page.locator(".k2-fbar-fold button").waitFor({ state: "visible" });
+    expect(await page.locator(".k2-fbar-fold button").evaluate((element) => element === document.activeElement)).toBe(true);
   });
 }, 30_000);
