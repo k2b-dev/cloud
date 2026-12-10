@@ -11359,6 +11359,8 @@
 
 /* Steps: a way of a few steps; done grey with a tick, the running one a blue ring, the coming ones empty */
 .k2-ui .k2-steps {
+  --k2-step-size: 20px;
+  --k2-step-gap: 12px;
   display: grid;
   grid-template-columns: repeat(var(--k2-steps, 5), minmax(0, 1fr));
   margin: 0;
@@ -11371,12 +11373,12 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding-right: 12px;
+  padding-right: var(--k2-step-gap);
   min-width: 0;
 }
 .k2-ui .k2-step-mark {
-  width: 20px;
-  height: 20px;
+  width: var(--k2-step-size);
+  height: var(--k2-step-size);
   border-radius: var(--k2-r-round);
   border: 1.5px solid var(--k2-n300);
   background: var(--k2-surface);
@@ -11391,8 +11393,8 @@
 .k2-ui .k2-step::before {
   content: "";
   position: absolute;
-  top: 9px;
-  left: 20px;
+  top: calc(var(--k2-step-size) / 2 - 1px);
+  left: var(--k2-step-size);
   right: 0;
   height: 1px;
   background: var(--k2-n300);
@@ -11521,11 +11523,11 @@
    a quiet line under them; the line joins the circles across the gap */
 .k2-ui .k2-steps[data-vertical] {
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--k2-step-gap);
 }
 .k2-ui .k2-steps[data-vertical] > .k2-step {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: var(--k2-step-size) minmax(0, 1fr);
   column-gap: 10px;
   row-gap: 0;
   align-items: start;
@@ -11541,9 +11543,9 @@
   margin-top: 0;
 }
 .k2-ui .k2-steps[data-vertical] > .k2-step::before {
-  top: 20px;
-  bottom: -12px;
-  left: 9px;
+  top: var(--k2-step-size);
+  bottom: calc(-1 * var(--k2-step-gap));
+  left: calc(var(--k2-step-size) / 2 - 1px);
   right: auto;
   width: 1px;
   height: auto;
@@ -11560,7 +11562,7 @@
 }
 .k2-ui .k2-steps[data-fold] {
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--k2-step-gap);
 }
 .k2-ui .k2-steps[data-fold] > .k2-step {
   flex-direction: row;
@@ -11568,9 +11570,9 @@
   gap: 8px;
 }
 .k2-ui .k2-steps[data-fold] > .k2-step::before {
-  top: 20px;
-  bottom: -12px;
-  left: 9px;
+  top: var(--k2-step-size);
+  bottom: calc(-1 * var(--k2-step-gap));
+  left: calc(var(--k2-step-size) / 2 - 1px);
   right: auto;
   width: 1px;
   height: auto;
@@ -11586,7 +11588,32 @@
    (36 px) and room for a short word, so a quiet line that fits beside its label still stands on one line */
 .k2-ui .k2-steps[data-fold] > .k2-step > .k2-t-meta {
   flex-shrink: 0;
-  max-width: calc(100% - 36px - 6em);
+  max-width: calc(100% - var(--k2-step-size) - 16px - 6em);
+}
+
+.k2-ui .k2-steps[data-compact] {
+  --k2-step-size: 16px;
+  --k2-step-gap: 8px;
+}
+.k2-ui .k2-steps[data-compact] > .k2-step > .k2-step-label {
+  margin-top: 4px;
+}
+.k2-ui .k2-steps[data-compact]:is([data-vertical], [data-fold]) > .k2-step > .k2-step-label {
+  margin-top: 0;
+}
+.k2-ui .k2-steps[data-compact][data-vertical] > .k2-step {
+  column-gap: 8px;
+}
+.k2-ui .k2-steps[data-compact] > .k2-step[data-state=late] > .k2-step-mark > .k2-icon {
+  font-size: 12px;
+}
+.k2-ui .k2-steps[data-compact] > .k2-step:is([data-state=now], [data-state=ended]) > .k2-step-mark::after {
+  width: 6px;
+  height: 6px;
+}
+.k2-ui .k2-steps[data-compact] > .k2-step[data-state=partial] > .k2-step-mark::after {
+  width: 8px;
+  height: 8px;
 }
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
@@ -15491,7 +15518,7 @@
   }
   .k2-ui .k2-steps {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--k2-step-gap);
   }
   .k2-ui .k2-step {
     flex-direction: row;
@@ -15501,9 +15528,9 @@
   /* the way runs down: a 1 px line in n400 joins the circles across the 12 px between them (mockup v17), so the
      steps never read as radio buttons */
   .k2-ui .k2-step::before {
-    top: 20px;
-    bottom: -12px;
-    left: 9px;
+    top: var(--k2-step-size);
+    bottom: calc(-1 * var(--k2-step-gap));
+    left: calc(var(--k2-step-size) / 2 - 1px);
     right: auto;
     width: 1px;
     height: auto;
@@ -15512,12 +15539,13 @@
   .k2-ui .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
     background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
   }
-  .k2-ui .k2-step-label {
+  .k2-ui .k2-step-label,
+  .k2-ui .k2-steps[data-compact] > .k2-step > .k2-step-label {
     margin-top: 0;
   }
   .k2-ui .k2-steps:not([data-vertical]) > .k2-step > .k2-t-meta {
     flex-shrink: 0;
-    max-width: calc(100% - 36px - 6em);
+    max-width: calc(100% - var(--k2-step-size) - 16px - 6em);
   }
 }
 

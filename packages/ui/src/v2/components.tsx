@@ -1639,6 +1639,8 @@ export type StepsProps = {
    * row.
    */
   vertical?: boolean;
+  /** Smaller state marks and gaps, with the same readable labels and automatic folding. */
+  compact?: boolean;
 };
 
 /** A partly done step's share as the pie's fill, held to 0 … 1; none (the CSS's half) without a finite share. */
@@ -1664,7 +1666,9 @@ export const Steps = (props: StepsProps) => {
     const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(fold) : undefined;
     sizes?.observe(element);
     void document.fonts?.ready.then(() => element.isConnected && fold());
-    createEffect(on(() => [props.vertical, ...props.items.map((step) => `${step.state} ${step.label}`)], fold, { defer: true }));
+    createEffect(
+      on(() => [props.vertical, props.compact, ...props.items.map((step) => `${step.state} ${step.label}`)], fold, { defer: true }),
+    );
     onCleanup(() => sizes?.disconnect());
   });
   return (
@@ -1674,6 +1678,7 @@ export const Steps = (props: StepsProps) => {
       data-k2-part="Steps"
       data-k2-figure=""
       data-vertical={props.vertical ? "" : undefined}
+      data-compact={props.compact ? "" : undefined}
       aria-label={props.label}
       style={custom({ "--k2-steps": String(props.items.length) })}
     >

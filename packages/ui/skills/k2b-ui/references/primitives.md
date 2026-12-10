@@ -1712,7 +1712,7 @@ screens. Compact buttons keep 28 px.
   Gruppen") beside its search gives way on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
   "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
-  `vertical?`; a way of a few steps, such as a delivery's way inside its
+  `vertical?`, `compact?`; a way of a few steps, such as a delivery's way inside its
   `Group`. It runs across where every step's words stand whole on one line
   in its column and down where they do not (a narrow column, the phone):
   each step's dot, words and `meta` on one row. It measures the words
@@ -1732,6 +1732,9 @@ screens. Compact buttons keep 28 px.
   in another document is its own `Steps` with its own `label` below. Each
   mark says its state in words (`steps-messages.ts`); forced colours keep
   the half fill, the square and the dot in system colours.
+  `compact` uses 16 px state marks and smaller gaps, keeping the same label
+  size, state words, links and automatic folding. It also works with `vertical`
+  and in a RecordHead way; the primitive owns the spacing at every width.
   Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `RowBox`: `label`, `columns: { label, cell: (row, index) => JSX, width?,

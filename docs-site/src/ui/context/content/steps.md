@@ -33,3 +33,21 @@ Native ordered-list semantics preserve the sequence. Each child is an `li`.
 ## Runtime
 
 Numbers use CSS counters. The list works without JavaScript.
+
+## V2 progress
+
+The v2 `Steps` from `@k2b/ui/v2` shows a record’s progress through `items`
+and an accessible `label`. Use `compact` for smaller state marks and gaps:
+
+```tsx
+<Steps label="Delivery progress" compact items={[
+  { label: "Received", state: "done" },
+  { label: "Prepared", state: "now" },
+  { label: "Delivered", state: "next" },
+]} />
+```
+
+Labels keep their readable size. The sequence folds down when its words do
+not fit across, including before hydration. Combine `compact` with `vertical`
+for a run whose metadata sits below each label. State words, current-step
+semantics and metadata links are preserved.
