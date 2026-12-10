@@ -3,6 +3,8 @@ import { open, stat, statfs, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { AuditErasureReceiptSchema } from "./audit-erasure";
+import { AuditEventMetadataSchema } from "./audit-event";
 import {
   AUDIT_ID,
   bootstrap,
@@ -19,6 +21,7 @@ import {
   tableSupport,
   tableTriggers,
 } from "./ddl";
+import { type DestructionFence, destructionFenceGuard } from "./destruction-fence";
 import {
   auditFileRefs,
   copyFiles,
@@ -723,9 +726,11 @@ export class GridsBase {
   }
 
   /** Internal engine seam; the service holds the base lock and has already checked Manage, Holds and retention. */
-  async purge(actor: Actor, table: string, id: number, opts: { expectRevision: number }): Promise<void> {
+  async purge(actor: Actor, table: string, id: number, opts: { expectRevision: number; destruction?: DestructionFence }): Promise<void> {
     this.table(table);
+    const guard = opts.destruction ? [destructionFenceGuard(opts.destruction)] : [];
     const results = await this.write(GRIDS, actor, [
+      ...guard,
       {
         sql: "INSERT INTO grids_meta (key, value) SELECT 'trash_purge', deletion_id FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ?",
         params: [table, id, opts.expectRevision],
@@ -737,7 +742,7 @@ export class GridsBase {
       },
       { sql: "DELETE FROM grids_meta WHERE key = 'trash_purge'" },
     ]);
-    if (results[1]!.data!.length) return;
+    if (results[guard.length + 1]!.data!.length) return;
     throw new GridsDbError("the trashed record changed meanwhile", (await this.getTrashed(table, id)) ? "changed" : "not_found");
   }
 
@@ -766,7 +771,11 @@ export class GridsBase {
   }
 
   /** Stored snapshots in either direction with an exclusive cursor, using grids_audit_row and the platform page cap. */
-  async audit(table: string, id: number, opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number } = {}) {
+  async audit(
+    table: string,
+    id: number,
+    opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number; metadata?: boolean } = {},
+  ) {
     const newest = opts.order === "newest";
     const cursor = newest ? opts.before : (opts.after ?? 0);
     const limit = opts.limit ?? PAGE;
@@ -779,8 +788,11 @@ export class GridsBase {
     )
       throw new GridsDbError("invalid history page", "range");
     const object = ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"].map((name) => `'${name}', ${q(name)}`).join(", ");
+    const metadata = opts.metadata
+      ? ", 'event_metadata', json((SELECT value FROM grids_meta WHERE key='audit_event:'||grids_audit.id))"
+      : "";
     const rows = await this.store.query(
-      `SELECT json_object(${object}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
+      `SELECT json_object(${object}${metadata}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
       [table, id, ...(cursor === undefined ? [] : [cursor]), limit],
     );
     return rows.map((row): Row => JSON.parse(String(row.entry)));
@@ -1155,7 +1167,7 @@ export async function rebuildImport(
         copy("grids_meta", ["key", "value"]);
         // A file cannot bring a transaction capability, a retired fence or a delivery acknowledgement with it.
         out.run(
-          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','retired','trashed','events_sent','snapshot_at','snapshot_of')",
+          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','audit_erasure','retired','trashed','events_sent','snapshot_at','snapshot_of')",
         );
         out.run("DELETE FROM grids_meta WHERE key IN ('file_publish','file_maintenance','file_collection','file_install')");
         copy("grids_context", ["id"]);
@@ -1163,6 +1175,24 @@ export async function rebuildImport(
         copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
         copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
         copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+        for (const metadata of out.query<Row, []>("SELECT key,value FROM grids_meta WHERE key GLOB 'audit_event:*'").iterate()) {
+          const key = String(metadata.key);
+          const id = Number(key.slice("audit_event:".length));
+          if (
+            !Number.isSafeInteger(id) ||
+            id < 1 ||
+            key !== `audit_event:${id}` ||
+            !AuditEventMetadataSchema.safeParse(JSON.parse(String(metadata.value))).success ||
+            !out.query("SELECT 1 FROM grids_audit WHERE id=?").get(id)
+          )
+            throw new GridsDbError("invalid imported audit event metadata", "import");
+        }
+        if (isTable("grids_audit_erasures")) {
+          copy("grids_audit_erasures", ["job_id", "audit_id", "table_id", "actor", "at", "erase_before", "erase_after"]);
+          for (const receipt of out.query<Row, []>("SELECT * FROM grids_audit_erasures").iterate())
+            if (!AuditErasureReceiptSchema.safeParse(receipt).success)
+              throw new GridsDbError("invalid imported image-erasure metadata", "import");
+        }
         if (isTable("grids_table_lifetimes")) {
           copy("grids_table_lifetimes", ["id", "name", "first_audit_id", "last_audit_id"]);
           for (const row of out.query<Row, []>("SELECT * FROM grids_table_lifetimes").iterate())
@@ -1208,6 +1238,16 @@ export async function rebuildImport(
           }
           out.run("INSERT INTO grids_meta (key, value) VALUES ('table_lifetimes', 'partial')");
         }
+        if (
+          out
+            .query(`SELECT 1 FROM grids_audit_erasures e LEFT JOIN grids_audit a ON a.id=e.audit_id
+            LEFT JOIN grids_table_lifetimes t ON t.id=e.table_id AND t.name=a.table_name
+              AND t.first_audit_id<=a.id AND (t.last_audit_id IS NULL OR t.last_audit_id>=a.id)
+            WHERE a.id IS NULL OR t.id IS NULL OR (e.erase_before AND a.before IS NOT NULL)
+              OR (e.erase_after AND a.after IS NOT NULL) LIMIT 1`)
+            .get()
+        )
+          throw new GridsDbError("inconsistent imported image-erasure evidence", "import");
         const activeNames = new Set<string>();
         for (const row of out.query<Row, []>("SELECT name FROM grids_table_lifetimes WHERE last_audit_id IS NULL").iterate()) {
           activeNames.add(String(row.name));

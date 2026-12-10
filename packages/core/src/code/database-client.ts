@@ -78,7 +78,7 @@ export function createCodeDatabaseClient(connection: RsqlConnection, signal?: Ab
     },
     async remove(namespace) {
       const result = await (await database(namespace)).remove();
-      if (!result.ok && result.status !== 404) codeRsqlResult(result);
+      if (!result.ok && !(result.status === 404 && result.error.error === "namespace_not_found")) codeRsqlResult(result);
     },
   };
   const guard = async <T>(operation: () => Promise<T>): Promise<T> => {

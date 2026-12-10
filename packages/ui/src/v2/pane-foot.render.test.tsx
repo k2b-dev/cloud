@@ -82,6 +82,16 @@ test("a split carries `data-detail-open` while a detail of it is open, a sheet t
   expect(splits(list(true, "sheet"))).toEqual([true, false]);
 });
 
+test("a default detail keeps its room but does not mark its split open on the phone", () => {
+  const preview = (detailDefault: boolean) => () =>
+    split(() => [pane({ label: "Liste" }), pane({ label: "Vorschau", detail: true, detailDefault })]);
+  expect(splits(preview(true))).toEqual([false]);
+  expect(renderToString(preview(true))).toContain('data-detail-default=""');
+  expect(splits(preview(false))).toEqual([true]);
+  expect(renderToString(preview(false))).not.toContain("data-detail-default");
+  expect(renderToString(() => pane({ detailDefault: true }))).not.toContain("data-detail-default");
+});
+
 // The value says whether an UnsavedBar of the foot's own pane shows (`unsaved`): the stack then holds the bar on the
 // foot. The server knows it from the pane's float, which the bar holds while it is made.
 test("a marked foot is `unsaved` only while an UnsavedBar of its own pane shows", () => {

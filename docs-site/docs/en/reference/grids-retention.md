@@ -5,7 +5,7 @@ section: Reference
 order: 549
 description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-08
+updated: 2026-12-10
 ---
 
 # Grids v2 retention
@@ -105,7 +105,8 @@ request, including a different table UUID, returns 409. Table scopes contain
 both `tableId` and the table name; creating one verifies the active UUID under
 the base lock. Replaying a historical hold retains its original incarnation.
 A new Hold is refused with `PURGE_IN_PROGRESS` (409) while the base purge
-or an affected record-purge intent is pending. This check and the Hold write
+or an affected record-purge intent is pending, or any content destruction
+of the base has an unknown outcome. This check and the Hold write
 share the base lock. The refused Hold has not taken effect; finish the removal
 and then request the Hold again. A table Hold conservatively includes unresolved
 record-removal intents for an older incarnation with the same name.
@@ -190,13 +191,66 @@ items also return 503 without starting, preserving the per-item HTTP response.
 Invalid selections return 400 before any item runs. Nothing is destroyed just
 because a period elapsed or a review page was read.
 
-There is no request route to review or destroy copies, and retention periods
-for copies have no contract yet. Automatic cleanup of copies without a hold
-keeps its behavior; a hold blocks cleanup of affected copies. Cloud
-administrators can continue to inspect copies through the backup-usage
-endpoint described below.
+## Confirmed content targets
 
-## Authorization and guard checks
+Managers review metadata at `GET …/retention/audit-images` and `GET …/retention/copies`. Each page is limited to 20 entries and carries the current generation. Audit pages also carry `schemaVersion`, `throughAuditId` and `binding`; carry the head and binding on continuation. Reviews return no stored images. Reading a page never authorizes or schedules removal.
+
+The durable `/retention/jobs` endpoint accepts the existing reviewed records and two explicit content targets, mixed within its 20-target limit:
+
+- `{ kind: "audit_images", selection: { jobId, schemaVersion, throughAuditId, binding, items } }`: the selection names at most 20 audit IDs, table incarnations and `before`/`after` directions from the audit review.
+- `{ kind: "copy", jobId, object, createdAt }`: the exact copy and creation stamp from the copy review. The current object, its required backup and newer or undrained generations cannot be removed. Each content target needs its own UUID, distinct within the selection.
+
+Every destructive step rechecks current Manage, generation, policies and base/table Holds under the base lock, including on replay. A missing or disabled period blocks destruction. Copy periods start at the stored creation time; every contained table incarnation needs a period. Missing timestamps, incomplete attribution and unknown historical tables keep the copy. A matching table Hold protects the whole copy.
+
+A before image's period starts at its event; an after image's period starts
+at the next event for that record and incarnation within the confirmed head.
+An after image without that evidence remains blocked. Only the selected
+images become null. Audit IDs, times, actors, actions, tables and record IDs
+remain unchanged. Before an image is cleared, its event action, revision,
+finalization flags and changed field names are retained as immutable metadata.
+History summaries and pending event delivery keep the same meaning after erasure.
+A separate append-only receipt records image directions,
+audit and table IDs, job, actor and time, without retaining content. Repeating
+the same job selection preserves its receipt; changing a receipt's selection
+or actor is refused. Export/import preserves these receipts.
+
+The audit target also waits for rsql storage completion. It does not remove attachment objects, unselected images or copies. Ordinary trash-row removal continues to preserve audit images.
+
+Before a job invokes audit erasure, it commits the exact image selection
+and platform audit record in PostgreSQL. The confirmation starts as `pending`.
+Start checks current Holds, the elapsed period and superseding event, and the
+reviewed schema and image selection while cancellation is still possible. Before the external
+step starts, a separate commit marks it `unknown`.
+Only a confirmed engine result marks it `destroyed`. If the engine commits
+but its completion cannot be recorded, `unknown` remains durable. Every
+destructive attempt still checks current Manage, generation, policies and
+Holds. Stored confirmation does not grant permission to continue.
+
+A separate internal reconciliation entry only reads engine evidence. Any
+current manager can record matching receipts as `destroyed`, even after a
+schema change or the confirming actor's loss of access. This records the
+completion audit without destroying anything again. With no receipts, a
+strictly newer schema version proves that the old selection never committed
+and cannot commit later, provided the engine's schema guard is present and matches
+its supported definition; reconciliation records it as `superseded`. Schema versions
+only increase, including during backup restoration, and the engine checks the
+expected version atomically when writing. Missing files, partial receipts and
+an unchanged schema prove neither outcome and remain `unknown`.
+For that ambiguous case, the confirming actor may retry the exact destructive
+selection while still authorized and while all guards pass. Alternatively,
+after a real schema change, a current manager may reconcile against the newer
+version fence. Without either proof, backup restoration remains blocked.
+
+Backup restoration checks this external state under the base lock before
+opening or changing any base file. A `pending` confirmation must finish or be
+cancelled before restore. Only a confirmation that never started can become
+`cancelled`. A proven `superseded` confirmation also permits restore. An
+`unknown` result blocks restore until it is resolved. Any
+`destroyed` selection blocks backup restoration for the whole base: this
+contract does not filter individual images out of a backup. Each refusal
+returns its reason. If the external state cannot be read, restore stays
+unavailable. The state survives file replacement and base removal; in-file
+receipts do not replace it.
 
 The internal `v2/retention.ts` services own validation and authorization.
 Changes lock platform authority first, then `grids.bases`, then their
@@ -234,29 +288,61 @@ a policy must have passed its period since the base's deletion stamp, and a
 disabled period refuses. An incomplete or failing inventory refuses with
 `PURGE_GUARD_UNAVAILABLE` (503) before any purge intent. Backup operations take
 `retentionBackupHoldGuard`.
-Holds cover restore and backup cleanup under the same base lock and transaction
-as Hold changes. An active base or table Hold refuses restoring the whole base.
-Cleanup checks the exact bounded removal selection against held incarnation
-UUIDs, including historical tables. A base Hold or a matching table Hold
-preserves the selection. Unknown attribution preserves it while a table Hold
-exists. Cleanup conservatively preserves the whole selected batch if any
-selected copy is held. Unrelated copies in that batch wait too; cleanup
-does not skip past a held copy to later candidates. An unbound or unavailable
-guard refuses restore with `PURGE_GUARD_UNAVAILABLE` (503) and preserves backups.
-Hold-free cleanup keeps its existing behavior; retention deadlines for backups
-follow separately. Selective erasure of audit images is not supported:
-removing a record keeps its images, and only deleting a base permanently
-removes them, with the whole base. Record retention keeps its separate binding.
+Holds cover restore under the same base lock and transaction as Hold changes. An active base or table Hold refuses restoring the whole base. Automatic cleanup keeps retained copies even without a Hold and returns `CONTENT_CONFIRMATION_REQUIRED` internally. Release of a Hold permits restoration; it does not confirm copy destruction. Explicit copy targets use the live retention and Hold checks described above. An unbound or unavailable guard preserves copies.
 
-Destructive schema changes also check backup capacity under that lock before
-creating a copy. The budget permits three full objects (active base, previous
-backup and new backup). `BASE_BACKUP_CAPACITY` (409) refuses further growth
-while cleanup is deferred; replacing the same failed version's copy consumes
-no additional slot. Existing excess copies remain preserved. Additions and
-label edits remain available. Capacity refusals attempt best-effort cleanup,
-so a later retry can proceed once space is available. The localized capacity
-message directs people to a Cloud administrator to review kept copies and Holds;
-the refusal can also occur without an active Hold.
+Before a confirmed copy is removed, its audit IDs, table incarnations, record
+IDs, times, actors, operations and event facts (revision, lifecycle action,
+finalization and changed field names) are archived in PostgreSQL without
+images or record values. At most 1,000 metadata rows are archived per
+delivery; the durable cursor resumes after interruption. Unresolved metadata
+keeps the copy with a conflict. The archive and intent survive base removal.
+
+After the archive is complete, the same delivery commits an `unknown`
+result before requesting removal. It checks permission and guards again
+under the base lock. A refusal before this delivery sends any removal keeps
+a newly started confirmation pending and cancellable. A lost removal answer
+stays unknown and blocks restore. Retry checks the exact obsolete copy at
+storage, even when it no longer appears in the inventory. If it is still
+present, retry rechecks authority, policies and Holds before repeating removal.
+It records completion only after confirmed absence. A current manager can also
+reconcile an unknown copy when its metadata archive is complete and storage
+confirms the copy is absent; the original actor need not retain access.
+A present copy alone cannot resolve an uncertain removal request.
+For a failed or cancelled job, call
+`POST …/retention/jobs/:jobId/items/:index/reconcile`, with its zero-based
+copy item index. This Manage operation sends no removal request and updates
+the item only from confirmed absence evidence. The job becomes done only
+when every selected item is done. Active jobs must stop before reconciliation.
+
+The same endpoint accepts an audit-image item index. Any current manager can
+recover its matching receipts, even after the confirming actor loses access.
+It does not erase the images again. Required storage cleanup must finish before
+the item becomes done; a storage failure keeps the unknown result and its
+Hold and restore barriers. Missing or partial evidence remains unresolved.
+A proven superseded selection becomes a failed item requiring a new review.
+
+Automatic cleanup removes only provably unpublished working copies: a
+future schema attempt's backup or the next generation of an interrupted
+restore, identified against the locked directory. Published backups and old
+generations remain until policies permit explicit confirmed destruction.
+Reusable working names cannot be selected for delayed destruction.
+
+Destructive schema changes reserve a working slot under the base lock.
+Published retained history does not count against the three-object working
+budget, so repeated field removals remain available. Outstanding unpublished
+restore copies can return `BASE_BACKUP_CAPACITY` (409); cleanup and retry
+recover the working slots. Retained objects remain subject to storage quotas.
+`BASE_STORAGE_QUOTA` (409) asks a Cloud administrator to increase storage
+before retrying a schema change.
+`grids.retained_bytes` (default 2 GiB) bounds the combined bytes of backups
+and old generations per base, separately from the active namespace quota.
+The next copy admission observes changes to this setting on existing bases;
+lowering it preserves existing history. Admission and the actual new copy
+are checked under the base lock, in pages of 20 and within 30 seconds.
+An incomplete inventory refuses admission. Restore reserves space for the
+retiring generation too. Working copies may exist temporarily under their
+individual namespace quotas before their final admission check.
+
 Deferred cleanup warnings report listing counts only, without byte inspections.
 The administrator report includes copy count and storage bytes with completeness
 flags; see [operating trash](../operations/grids-trash.md) for lower-bound semantics.
@@ -306,3 +392,55 @@ in the same transaction. The original `allowed` event remains evidence of the
 earlier authorization. If the denial audit cannot be saved, intent cancellation
 rolls back. Hold admission and restoration are available again once cancellation
 commits. Storage failures keep the intent for retry.
+
+## Durable destruction jobs
+
+Base managers can confirm up to 20 distinct reviewed targets with
+`POST /api/grids/bases/:id/retention/jobs`. Send a caller-chosen UUID `id`,
+the review's `generation` and its exact `items`: reviewed records (table,
+tableId, recordId, revision and deletionId), or the content targets above.
+Repeating the same ID and selection returns the
+same job. A changed selection needs a new review and ID. One queued, running
+or cancelling job is allowed per base.
+
+Read `GET …/retention/jobs/:jobId` for the durable result. Each item reports
+`pending`, `running`, `done`, `failed` or `unknown`, with an error when known.
+The job reports `done` only after every confirmed target has finished, including
+required storage completion and copy metadata archival. Copy completion requires
+confirmed physical namespace absence; a missing placement or endpoint does not
+prove deletion. An archive page is progress, never completion.
+A failure stops new steps and keeps completed items visible. `unknown` means
+a step might have committed; retry uses the exact purge intent to establish
+its outcome. Queue failure, cancellation or a later refusal keeps that
+uncertainty visible until completion is proven. It does not prove that the
+selected content is still present.
+
+Within the recovery budget, an orderly worker shutdown requeues the same
+attempt and preserves completed and unknown items, including an interrupted
+storage request. Recovery resumes it without a manual retry. A storage timeout
+or refusal without worker shutdown remains a failed result requiring review.
+
+`POST …/retention/jobs/:jobId/cancel` stops new steps and fences older
+claims. Cancellation before content preparation or during metadata archival
+leaves the unstarted item `pending`, with no uncertainty. An admitted step can
+finish before cancellation settles. Its result
+can remain `unknown`; cancellation never reverses completed removal. If the
+worker proves it sent no external effect, its exact start claim cancels that
+confirmation and clears its restore barrier, even after cancellation. A newer
+attempt or job retains its own uncertainty.
+`cancelling` with `cancellation_unknown` needs another cancellation attempt
+or background recovery before the job can be retried. Finish or cancel the
+active job before cancelling an older failed job for the same base.
+`POST …/retention/jobs/:jobId/retry` resumes only unfinished items, using
+the same review and the confirming identity's current Manage permission.
+Another current manager may inspect or cancel the job, but cannot retry as
+its creator. Changed generations require a fresh review.
+
+The confirmation and audit are saved before queue submission. Workers
+recheck current principal standing, Manage, generation, record identity,
+Holds and retention before each step. No saved grant authorizes later work.
+Queue failure is a durable `failed` result with `queue_unavailable`; retry
+after the queue is available. The existing synchronous `/retention/destroy`
+endpoint remains available while the screen is moved to jobs.
+
+`done` covers exactly the confirmed targets. A row target removes only its trash row; a selected audit target clears only its specified images; a copy target removes only that obsolete copy. Unselected images, copies, attachments and externally exported files remain. No job result promises full content deletion across all storage.

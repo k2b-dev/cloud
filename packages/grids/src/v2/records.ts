@@ -4,6 +4,7 @@ import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import type { GridsBase, Row } from "../engine/base";
+import { advanceDestructionFence } from "../engine/destruction-fence";
 import type { Table } from "../engine/model";
 import { type Page, type PageQuery, type TitleItem, type TitleQuery, tablePage, tableTitles } from "../engine/page";
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
@@ -12,6 +13,7 @@ import type { TrashedRow } from "../engine/trash";
 import { type BaseCaller, basePermission } from "./access";
 import { openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
+import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
 import { checkFileRefs, redeemFileClaims } from "./files";
 import { actorIdOf, type PersonRow, people, resolvePeople, selectPeople, type V2Person } from "./people";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
@@ -315,6 +317,10 @@ const AuditRow = z.object({
   op: z.enum(["insert", "update", "delete"]),
   before: z.string().nullable(),
   after: z.string().nullable(),
+  event_metadata: z
+    .object({ action: z.enum(["trash", "restore", "purge"]).nullable() })
+    .nullable()
+    .optional(),
 });
 
 /** How a page of a record's history is read: from the oldest on (`after`), or from the newest back (`before`). */
@@ -336,7 +342,7 @@ export const recordHistory = async (
   if (!opened.ok) return opened;
   try {
     const { base } = opened.data;
-    const read = base.audit(table, Number(record), query);
+    const read = base.audit(table, Number(record), { ...query, metadata: true });
     const rows = z.array(AuditRow).parse(await read);
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
@@ -344,8 +350,15 @@ export const recordHistory = async (
       entries: rows.map((row) => {
         const before = snapshot(row.before);
         const after = snapshot(row.after);
-        const action: RecordHistoryEntry["action"] =
-          row.op === "delete" && after?._trash ? "trash" : before?._trash ? (row.op === "insert" ? "restore" : "purge") : undefined;
+        const action: RecordHistoryEntry["action"] = row.event_metadata
+          ? (row.event_metadata.action ?? undefined)
+          : row.op === "delete" && after?._trash
+            ? "trash"
+            : before?._trash
+              ? row.op === "insert"
+                ? "restore"
+                : "purge"
+              : undefined;
         return { id: row.id, at: row.at, by: names.get(row.actor)!, op: row.op, ...(action ? { action } : {}), before, after };
       }),
       next: rows.length === (query.limit ?? 100) ? rows.at(-1)!.id : null,
@@ -477,6 +490,7 @@ export const purgeRecord = async (
   record: string,
   input: { revision: number; review?: { generation: number; tableId: string; deletionId: string } },
   caller: BaseCaller,
+  claim?: DestructionClaim,
 ): Promise<Result<void, RecordRefusal>> => {
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   let targetTable: Table | undefined;
@@ -487,6 +501,10 @@ export const purgeRecord = async (
       const permission = directory ? await basePermission(baseId, caller, tx) : "none";
       if (permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
+      if (claim) {
+        const allowed = await checkDestructionClaim(tx, baseId, claim);
+        if (!allowed.ok) return allowed;
+      }
       if (input.review && Number(directory!.generation) !== input.review.generation)
         return fail({ code: "RECORD_CHANGED", message: "The base changed. Review the record again.", status: 409 });
       const [intent] = await tx`SELECT deletion_id FROM grids.record_purges
@@ -552,10 +570,16 @@ export const purgeRecord = async (
     if (!prepared.ok) return prepared;
     // Intent and audit are durable before SQLite changes. The lock prevents restore, generation switches and concurrent retries.
     const result = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+      if (claim && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
+        return fail(err.forbidden("This needs Manage."));
       const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const permission = directory ? await basePermission(baseId, caller, tx) : "none";
       if (permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
+      if (claim) {
+        const allowed = await checkDestructionClaim(tx, baseId, claim);
+        if (!allowed.ok) return allowed;
+      }
       if (input.review && Number(directory!.generation) !== input.review.generation)
         return fail({ code: "RECORD_CHANGED", message: "The base changed. Review the record again.", status: 409 });
       const [intent] = await tx`SELECT deletion_id,completed_at FROM grids.record_purges
@@ -622,7 +646,11 @@ export const purgeRecord = async (
           );
         }
         if (!allowed.ok) return allowed;
-        await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+        if (claim) await advanceDestructionFence(opened.data.store, claim);
+        await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), {
+          expectRevision: input.revision,
+          destruction: claim,
+        });
       } // No tombstone: a previous attempt committed in SQLite before its PG completion failed.
       await tx`UPDATE grids.record_purges SET completed_at=now()
         WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}

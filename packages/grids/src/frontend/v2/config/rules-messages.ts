@@ -98,7 +98,9 @@ export const rulesMessages = i18n.define({
       // refusals
       needsManage: "Changing rules needs Manage on the base.",
       changedMeanwhile: "The table changed meanwhile. Reload the page and try again.",
-      backupCapacity: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
+      backupCapacity:
+        "Unpublished working copies fill the backup budget. Retry after cleanup, or ask a Cloud administrator to check storage.",
+      storageQuota: "The storage quota is full. Ask a Cloud administrator to increase storage, then retry the change.",
       restoring: "The base is being restored right now. Try again in a moment.",
       refused: "The base does not take these rules.",
       rowsBreak: "Stored records do not meet these rules. Correct them first.",
@@ -249,7 +251,9 @@ export const rulesMessages = i18n.define({
       needsManage: "Regeln ändern braucht Verwalten-Rechte auf der Base.",
       changedMeanwhile: "Die Tabelle hat sich inzwischen geändert. Lade die Seite neu und versuche es noch einmal.",
       backupCapacity:
-        "Die aufbewahrten Kopien der Base füllen das Sicherungsbudget. Die Cloud-Administration kann die Kopien und Aufbewahrungssperren prüfen.",
+        "Unveröffentlichte Arbeitskopien füllen das Sicherungsbudget. Versuche es nach dem Aufräumen erneut oder bitte die Cloud-Administration, den Speicher zu prüfen.",
+      storageQuota:
+        "Das Speicherbudget ist voll. Bitte die Cloud-Administration, den Speicher zu erhöhen, und versuche die Änderung danach erneut.",
       restoring: "Die Base wird gerade wiederhergestellt. Versuche es gleich noch einmal.",
       refused: "Die Base nimmt diese Regeln nicht an.",
       rowsBreak: "Gespeicherte Datensätze erfüllen diese Regeln nicht. Korrigiere sie zuerst.",

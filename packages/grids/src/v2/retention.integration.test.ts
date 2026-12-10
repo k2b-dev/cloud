@@ -18,7 +18,11 @@ import { createV2AdminApi } from "../api/v2-admin";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
+import { app } from "../config";
+import { eraseAuditImages } from "../engine/audit-erasure";
+import { auditImageInventory } from "../engine/audit-images";
 import { GridsBase } from "../engine/base";
+import { schemaGuard } from "../engine/ddl";
 import { frozenClock } from "../engine/engine.test-fixture";
 import { applySchema, currentBackup } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
@@ -26,6 +30,7 @@ import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, updateBaseAccess } from "./access";
+import { eraseConfirmedAuditImages } from "./audit-erasure";
 import {
   cleanBaseBackups,
   createBase,
@@ -38,8 +43,17 @@ import {
   restoreBackup,
   restoreTrashedBase,
 } from "./bases";
+import { publishStoreChanges } from "./change-delivery";
+import {
+  beginAuditDestruction,
+  cancelPendingAuditDestruction,
+  checkDestructionRestore,
+  prepareAuditDestruction,
+  reconcileAuditDestruction,
+} from "./destruction-state";
 import * as peopleModule from "./people";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { readChanges } from "./record-views";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
 import {
   createHold,
@@ -100,6 +114,7 @@ describe("Grids v2 retention foundations", () => {
     installPurgeGuard(retentionBackupHoldGuard);
   });
   afterEach(() => {
+    setSystemTime();
     installSchemaHoldGuard();
     installPurgeGuard();
     installRecordPurgeGuard();
@@ -155,6 +170,591 @@ describe("Grids v2 retention foundations", () => {
   const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
   const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
+
+  const destructionFixture = async () => {
+    setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const engine = new GridsBase(opened.data.store, opened.data.schema, frozenClock());
+    const record = await engine.insert({ id: `account:${anna.id}` }, "entry", { body: "Confirmed image content" });
+    await engine.update({ id: `account:${anna.id}` }, "entry", record, { body: "Current image content" });
+    expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+    const page = await auditImageInventory(engine.store);
+    const first = page.entries[0]!;
+    return {
+      id,
+      engine,
+      record,
+      selection: {
+        generation: 0,
+        schemaVersion: 3,
+        jobId: testUuid(),
+        throughAuditId: page.throughAuditId,
+        binding: page.binding,
+        items: [{ auditId: first.auditId, tableId: first.tableId!, before: false, after: true }],
+      },
+    };
+  };
+
+  retentionTest("destruction state commits exact intent and audit together, with immutable replay and current Manage", async () => {
+    const { id, selection } = await destructionFixture();
+    const auditWrite = spyOn(audit, "record").mockRejectedValueOnce(new Error("confirmation audit unavailable"));
+    try {
+      await expect(prepareAuditDestruction(id, selection, caller)).rejects.toThrow("confirmation audit unavailable");
+    } finally {
+      auditWrite.mockRestore();
+    }
+    expect(await sql`SELECT 1 FROM grids.content_destructions WHERE base_id=${id}::uuid`).toHaveLength(0);
+    expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+    const rows = () => sql`SELECT * FROM grids.content_destructions WHERE base_id=${id}::uuid`;
+    const original = await rows();
+    expect(original).toHaveLength(1);
+    expect(original[0]).toMatchObject({ state: "pending", generation: 0, created_by: `account:${anna.id}`, destroyed_at: null });
+    expect(JSON.stringify(original)).not.toContain("image content");
+    expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+    expect(await rows()).toEqual(original);
+    for (const changed of [
+      { ...selection, generation: 1 },
+      { ...selection, throughAuditId: selection.throughAuditId + 1 },
+      { ...selection, items: [{ ...selection.items[0]!, before: true }] },
+    ])
+      expect(await prepareAuditDestruction(id, changed, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await prepareAuditDestruction(id, selection, callerOf(outsider))).toMatchObject({ ok: false, error: { status: 404 } });
+    const grant = await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+    if (!grant.ok) throw new Error(grant.error.message);
+    expect(await prepareAuditDestruction(id, selection, callerOf(ben))).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await beginAuditDestruction(id, selection.jobId, callerOf(ben))).toMatchObject({ ok: false, error: { status: 409 } });
+    const other = { ...selection, jobId: testUuid() };
+    expect(await prepareAuditDestruction(id, other, callerOf(ben))).toEqual(ok());
+    expect((await updateBaseAccess({ baseId: id, accessId: grant.data.id, permission: "read", caller })).ok).toBe(true);
+    expect(await beginAuditDestruction(id, other.jobId, callerOf(ben))).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await cancelPendingAuditDestruction(id, other.jobId, callerOf(ben))).toMatchObject({ ok: false, error: { status: 403 } });
+    // A current manager can cancel a confirmation whose creator no longer has Manage.
+    expect(await cancelPendingAuditDestruction(id, other.jobId, caller)).toEqual(ok());
+    expect(await cancelPendingAuditDestruction(id, other.jobId, caller)).toEqual(ok());
+    expect(await beginAuditDestruction(id, other.jobId, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await sql`SELECT action FROM audit.events WHERE target_id=${id} AND action='grids.content_destruction.confirm'`).toHaveLength(2);
+    expect(await sql`SELECT action FROM audit.events WHERE target_id=${id} AND action='grids.content_destruction.cancel'`).toHaveLength(1);
+  });
+
+  retentionTest("destruction state blocks restore before object access until a never-started confirmation is cancelled", async () => {
+    const { id, selection } = await destructionFixture();
+    expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+    expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+      ok: false,
+      error: { code: "DESTRUCTION_INTENT_REQUIRED" },
+    });
+    const opening = spyOn(PlatformHost.prototype, "open");
+    try {
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_DESTRUCTION_PENDING", status: 409 },
+      });
+      expect(opening).not.toHaveBeenCalled();
+    } finally {
+      opening.mockRestore();
+    }
+    expect(await cancelPendingAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+    expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 4 } });
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    expect((await GridsBase.open(opened.data.store, frozenClock())).schema.tables.map((table) => table.name)).toContain("third");
+    expect(await sql<{ state: string }[]>`SELECT state FROM grids.content_destructions WHERE base_id=${id}::uuid`).toEqual([
+      { state: "cancelled" },
+    ]);
+  });
+
+  retentionTest("destruction state stays unknown after a lost completion, reconciles by receipt, and survives base removal", async () => {
+    const { id, selection, engine, record } = await destructionFixture();
+    expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+    expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+    expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: true });
+    expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: true });
+    expect(await cancelPendingAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+    const originalAudit = audit.record.bind(audit);
+    const completion = spyOn(audit, "record").mockImplementation((entry, tx) => {
+      if (entry.action === "grids.content_destruction.images") throw new Error("completion answer lost");
+      return originalAudit(entry, tx);
+    });
+    try {
+      setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+      await expect(eraseConfirmedAuditImages(id, selection, caller)).rejects.toThrow("completion answer lost");
+    } finally {
+      completion.mockRestore();
+      setSystemTime();
+    }
+    expect((await engine.audit("entry", record))[0]!.after).toBeNull();
+    expect(
+      await sql<
+        { state: string; destroyed_at: Date | null }[]
+      >`SELECT state,destroyed_at FROM grids.content_destructions WHERE base_id=${id}::uuid`,
+    ).toEqual([{ state: "unknown", destroyed_at: null }]);
+    expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.content_destruction.images'`).toHaveLength(0);
+    const opening = spyOn(PlatformHost.prototype, "open");
+    try {
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
+      });
+      expect(opening).not.toHaveBeenCalled();
+    } finally {
+      opening.mockRestore();
+    }
+    const receipts = await engine.store.query("SELECT * FROM grids_audit_erasures");
+    try {
+      setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toEqual(ok());
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toEqual(ok());
+    } finally {
+      setSystemTime();
+    }
+    expect(await engine.store.query("SELECT * FROM grids_audit_erasures")).toEqual(receipts);
+    expect(
+      await sql<
+        { state: string; stamped: boolean }[]
+      >`SELECT state,destroyed_at IS NOT NULL AS stamped FROM grids.content_destructions WHERE base_id=${id}::uuid`,
+    ).toEqual([{ state: "destroyed", stamped: true }]);
+    expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.content_destruction.images'`).toHaveLength(1);
+    const noObjects = spyOn(PlatformHost.prototype, "open");
+    try {
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_CONTENT_DESTROYED" },
+      });
+      expect(noObjects).not.toHaveBeenCalled();
+    } finally {
+      noObjects.mockRestore();
+    }
+    await sql`DELETE FROM grids.bases WHERE id=${id}::uuid`;
+    expect(await sql<{ state: string }[]>`SELECT state FROM grids.content_destructions WHERE base_id=${id}::uuid`).toEqual([
+      { state: "destroyed" },
+    ]);
+  });
+
+  retentionTest("destruction state restore check fails closed when unavailable and has one statement for any history size", async () => {
+    const { id, selection } = await destructionFixture();
+    const meter = await meterSql();
+    try {
+      for (const count of [0, 20]) {
+        for (let index = 0; index < count; index++) {
+          const cancelled = { ...selection, jobId: testUuid() };
+          expect(await prepareAuditDestruction(id, cancelled, caller)).toEqual(ok());
+          expect(await cancelPendingAuditDestruction(id, cancelled.jobId, caller)).toEqual(ok());
+        }
+        expect(
+          await meter.during(async () => {
+            expect(await checkDestructionRestore(id, sql)).toEqual(ok());
+          }),
+        ).toHaveLength(1);
+      }
+    } finally {
+      await meter.close();
+    }
+    await sql`ALTER TABLE grids.content_destructions RENAME TO content_destructions_unavailable`;
+    const opening = spyOn(PlatformHost.prototype, "open");
+    try {
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_STATE_UNAVAILABLE", status: 503 },
+      });
+      expect(opening).not.toHaveBeenCalled();
+    } finally {
+      opening.mockRestore();
+      await sql`ALTER TABLE grids.content_destructions_unavailable RENAME TO content_destructions`;
+    }
+    expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({ ok: true });
+  });
+
+  retentionTest("destruction state confirmation waits for restore and refuses its superseded generation", async () => {
+    const { id, selection } = await destructionFixture();
+    let restoringPid: number | undefined;
+    installPurgeGuard(async (target, context) => {
+      if (target.kind === "base" && target.baseId === id && target.operation === "backup_restore") {
+        const [row] = await context.tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        restoringPid = row?.pid;
+      }
+      return retentionBackupHoldGuard(target, context);
+    });
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const restoring = restoreBackup(id, { version: 3, before: 3 }, caller, {
+      started: async () => {
+        paused.resolve();
+        await resume.promise;
+      },
+    });
+    let confirming: ReturnType<typeof prepareAuditDestruction> | undefined;
+    try {
+      await Promise.race([
+        paused.promise,
+        restoring.then(() => {
+          throw new Error("Restore did not reach its probe");
+        }),
+      ]);
+      expect(restoringPid).toBeNumber();
+      let completed = false;
+      confirming = prepareAuditDestruction(id, selection, caller).finally(() => {
+        completed = true;
+      });
+      const end = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
+      let waiting = false;
+      while (!completed && !waiting) {
+        end.throwIfAborted();
+        const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock'
+            AND ${restoringPid}=ANY(pg_blocking_pids(pid)) AND query LIKE '%grids.bases%FOR UPDATE%'
+        ) AS waiting`;
+        waiting = row?.waiting === true;
+        if (!waiting) await Bun.sleep(20);
+      }
+      expect(waiting).toBe(true);
+      expect(completed).toBe(false);
+    } finally {
+      resume.resolve();
+      await Promise.allSettled([restoring, ...(confirming ? [confirming] : [])]);
+    }
+    expect(await restoring).toMatchObject({ ok: true, data: { schemaVersion: 4 } });
+    expect(await confirming).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await sql`SELECT 1 FROM grids.content_destructions WHERE base_id=${id}::uuid`).toHaveLength(0);
+  });
+
+  retentionTest("destruction state preflight keeps held and stale confirmations pending and cancellable", async () => {
+    const { id, selection } = await destructionFixture();
+    expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+    expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+    const hold = holdInput();
+    expect((await createHold(id, hold, caller)).ok).toBe(true);
+    expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { code: "PURGE_HELD" } });
+    expect((await releaseHold(id, hold.id, { reason: "Review finished" }, caller)).ok).toBe(true);
+    expect((await addTable(id, { version: 3, name: "later" }, caller)).ok).toBe(true);
+    expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await sql<{ state: string }[]>`SELECT state FROM grids.content_destructions WHERE base_id=${id}::uuid`).toEqual([
+      { state: "pending" },
+    ]);
+    expect(await cancelPendingAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+  });
+
+  retentionTest(
+    "destruction state reconciliation records receipts after schema drift and creator revocation without destroying again",
+    async () => {
+      const { id, selection, engine } = await destructionFixture();
+      const manager = callerOf(ben);
+      const grant = await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+      if (!grant.ok) throw new Error(grant.error.message);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      expect(await prepareAuditDestruction(id, selection, manager)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, manager)).toMatchObject({ ok: true });
+      const originalAudit = audit.record.bind(audit);
+      const completion = spyOn(audit, "record").mockImplementation((entry, tx) => {
+        if (entry.action === "grids.content_destruction.images") throw new Error("completion unavailable");
+        return originalAudit(entry, tx);
+      });
+      try {
+        setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+        await expect(eraseConfirmedAuditImages(id, selection, manager)).rejects.toThrow("completion unavailable");
+      } finally {
+        completion.mockRestore();
+        setSystemTime();
+      }
+      expect((await addTable(id, { version: 3, name: "later" }, caller)).ok).toBe(true);
+      expect((await updateBaseAccess({ baseId: id, accessId: grant.data.id, permission: "read", caller })).ok).toBe(true);
+      const hold = holdInput();
+      expect(await createHold(id, hold, caller)).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
+      const before = await engine.store.query("SELECT * FROM grids_audit");
+      const receipts = await engine.store.query("SELECT * FROM grids_audit_erasures");
+      expect(await reconcileAuditDestruction(id, selection.jobId, manager)).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect((await createHold(id, hold, caller)).ok).toBe(true);
+      expect(await engine.store.query("SELECT * FROM grids_audit")).toEqual(before);
+      expect(await engine.store.query("SELECT * FROM grids_audit_erasures")).toEqual(receipts);
+      expect(
+        await sql<
+          { state: string; resolved_by: string }[]
+        >`SELECT state,resolved_by FROM grids.content_destructions WHERE base_id=${id}::uuid`,
+      ).toEqual([{ state: "destroyed", resolved_by: `account:${anna.id}` }]);
+      expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.content_destruction.images'`).toHaveLength(1);
+      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_CONTENT_DESTROYED" },
+      });
+    },
+  );
+
+  retentionTest(
+    "destruction state reconciliation preserves ambiguity, but a newer schema with no receipts proves supersession",
+    async () => {
+      const { id, selection, engine } = await destructionFixture();
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: true });
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_UNRESOLVED" },
+      });
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
+      });
+      expect((await addTable(id, { version: 3, name: "later" }, caller)).ok).toBe(true);
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "AUDIT_SELECTION_CHANGED" },
+      });
+      await engine.store.transaction([{ sql: "DROP TRIGGER grids_context_schema" }]);
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_UNRESOLVED" },
+      });
+      await engine.store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }]);
+      const before = await engine.store.query("SELECT * FROM grids_audit");
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect(await engine.store.query("SELECT * FROM grids_audit")).toEqual(before);
+      expect(
+        await sql<
+          { state: string; superseded_version: number }[]
+        >`SELECT state,superseded_version FROM grids.content_destructions WHERE base_id=${id}::uuid`,
+      ).toEqual([{ state: "superseded", superseded_version: 4 }]);
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_INTENT_REQUIRED" },
+      });
+      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 5 } });
+    },
+  );
+
+  retentionTest("audit-image erasure preserves history and pending event semantics independently of image contents", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    await applySchema(
+      opened.data,
+      { id: `account:${anna.id}` },
+      {
+        ...opened.data.schema,
+        tables: opened.data.schema.tables.map((table) =>
+          table.name === "entry"
+            ? {
+                ...table,
+                fields: [...table.fields, { name: "number", type: "sequence" as const, prefix: "E-", width: 4 }],
+                rules: { finalise: { sequenceField: "number", requires: ["body"] } },
+              }
+            : table,
+        ),
+      },
+      { expectVersion: 2, backupName: "retention-event-metadata" },
+    );
+    const engine = await GridsBase.open(opened.data.store, frozenClock());
+    const actor = { id: `account:${anna.id}` };
+    const record = await engine.insert(actor, "entry", { body: "First retained value" });
+    await engine.delete(actor, "entry", record);
+    await engine.restore(actor, "entry", record, { expectRevision: 1 });
+    await engine.update(actor, "entry", record, { body: "Second retained value" });
+    await engine.update(actor, "entry", record, {}, { finalize: true });
+    const beforeHistory = await recordHistory(id, "entry", String(record), {}, caller);
+    if (!beforeHistory.ok) throw new Error(beforeHistory.error.message);
+    const beforeSummary = await readChanges(engine, "entry", record, { limit: 100 });
+    // Publication uses the database clock; compare the stable event identity and semantics across the two deliveries.
+    const events = (tx: SQL) => tx`SELECT id,payload-'time' AS payload FROM events.outbox
+      WHERE app_id='grids' AND kind='event' AND payload->'place'->>'id'=${id} ORDER BY seq`;
+    const rollback = new Error("baseline only");
+    let expected: Awaited<ReturnType<typeof events>> = [];
+    try {
+      setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+      await expect(
+        sql.begin(async (tx) => {
+          await publishStoreChanges(tx, id, engine.store, 0);
+          expected = await events(tx);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      const page = await auditImageInventory(engine.store);
+      // This engine test's trusted authorizer selects all images, including the finalisation event.
+      await eraseAuditImages(
+        engine.store,
+        {
+          jobId: testUuid(),
+          schemaVersion: engine.schema.version,
+          throughAuditId: page.throughAuditId,
+          binding: page.binding,
+          items: page.entries.map((event) => ({
+            auditId: event.auditId,
+            tableId: event.tableId!,
+            before: event.images.before,
+            after: event.images.after,
+          })),
+        },
+        { actor: actor.id, now: new Date().toISOString(), authorize: async () => {} },
+      );
+      const history = await recordHistory(id, "entry", String(record), {}, caller);
+      if (!history.ok) throw new Error(history.error.message);
+      expect(history.data.entries).toEqual(beforeHistory.data.entries.map((entry) => ({ ...entry, before: null, after: null })));
+      expect(history.data.entries.map((entry) => entry.action)).toEqual([undefined, "trash", "restore", undefined, undefined]);
+      expect(await readChanges(engine, "entry", record, { limit: 100 })).toEqual(beforeSummary);
+      await sql.begin((tx) => publishStoreChanges(tx, id, engine.store, 0));
+      expect(await events(sql)).toEqual(expected);
+      expect(expected).toHaveLength(6);
+      expect(JSON.stringify(await engine.store.query("SELECT value FROM grids_meta WHERE key GLOB 'audit_event:*'"))).not.toContain(
+        "retained value",
+      );
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  retentionTest("audit-image erasure checks the live policy, exact expiry and Holds under the base lock", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const engine = new GridsBase(opened.data.store, opened.data.schema, frozenClock());
+    const record = await engine.insert({ id: `account:${anna.id}` }, "entry", { body: "First retained body" });
+    await engine.update({ id: `account:${anna.id}` }, "entry", record, { body: "Second retained body" });
+    const page = await auditImageInventory(engine.store);
+    const first = page.entries[0]!;
+    const selection = {
+      generation: 0,
+      schemaVersion: engine.schema.version,
+      jobId: testUuid(),
+      throughAuditId: page.throughAuditId,
+      binding: page.binding,
+      items: [{ auditId: first.auditId, tableId: first.tableId!, before: false, after: true }],
+    };
+    const boundary = Date.parse(first.successor!.at) + 86_400_000;
+    try {
+      setSystemTime(new Date(boundary));
+      expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RETENTION_POLICY_REQUIRED" },
+      });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_INTENT_REQUIRED" },
+      });
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      setSystemTime(new Date(boundary - 1));
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
+      setSystemTime(new Date(boundary));
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: true });
+      setSystemTime(new Date(boundary - 1));
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
+      setSystemTime(new Date(boundary));
+      for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: first.tableId! }]) {
+        const hold = { ...holdInput(), scope };
+        expect(await createHold(id, hold, caller)).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
+        // Simulate existing hold evidence independently of new-Hold admission to pin the erasure's live recheck.
+        await sql`INSERT INTO grids.preservation_holds(id,base_id,table_id,table_name,reason,created_by)
+          VALUES(${hold.id}::uuid,${id}::uuid,${scope.type === "table" ? scope.tableId : null}::uuid,
+            ${scope.type === "table" ? scope.table : null},${hold.reason},${`account:${anna.id}`})`;
+        expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "PURGE_HELD" } });
+        expect((await releaseHold(id, hold.id, { reason: "Review finished" }, caller)).ok).toBe(true);
+      }
+      expect((await engine.audit("entry", record))[0]!.after).not.toBeNull();
+      expect(await eraseConfirmedAuditImages(id, selection, callerOf(outsider))).toMatchObject({ ok: false, error: { status: 404 } });
+      expect(await eraseConfirmedAuditImages(id, { ...selection, generation: 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { status: 409 },
+      });
+      for (const changed of [
+        { ...selection, binding: "stale review" },
+        { ...selection, schemaVersion: 999 },
+        { ...selection, items: [{ ...selection.items[0]!, tableId: testUuid() }] },
+        { ...selection, items: [{ ...selection.items[0]!, before: true, after: false }] },
+      ])
+        expect(await eraseConfirmedAuditImages(id, changed, caller)).toMatchObject({
+          ok: false,
+          error: { code: "DESTRUCTION_INTENT_REQUIRED", status: 409 },
+        });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toEqual(ok());
+      expect(await eraseConfirmedAuditImages(id, { ...selection, jobId: testUuid() }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_INTENT_REQUIRED", status: 409 },
+      });
+      expect((await engine.audit("entry", record))[0]!.after).toBeNull();
+      expect((await engine.audit("entry", record))[1]!.before).not.toBeNull();
+      const trace = await engine.store.query("SELECT * FROM grids_audit_erasures");
+      expect(trace).toHaveLength(1);
+      expect(JSON.stringify(trace)).not.toContain("retained body");
+      expect((await setPolicy(id, "entry", { revision: 1, minimumDays: 30 }, caller)).ok).toBe(true);
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
+      expect(await engine.store.query("SELECT * FROM grids_audit_erasures")).toEqual(trace);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  retentionTest("audit-image erasure refuses terminal images and pins its policy lookup independently of target count", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const engine = new GridsBase(opened.data.store, opened.data.schema, frozenClock());
+    const record = await engine.insert({ id: `account:${anna.id}` }, "entry", { body: "First retained body" });
+    await engine.update({ id: `account:${anna.id}` }, "entry", record, { body: "Second retained body" });
+    const page = await auditImageInventory(engine.store);
+    expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+    const selection = {
+      generation: 0,
+      schemaVersion: engine.schema.version,
+      jobId: testUuid(),
+      throughAuditId: page.throughAuditId,
+      binding: page.binding,
+      items: [{ auditId: page.entries[1]!.auditId, tableId: page.entries[1]!.tableId!, before: false, after: true }],
+    };
+    try {
+      setSystemTime(new Date("2026-12-09T12:00:00Z"));
+      expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RETENTION_UNRESOLVED" },
+      });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_INTENT_REQUIRED" },
+      });
+      expect(await cancelPendingAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      const meter = await meterSql();
+      try {
+        for (const count of [1, 2]) {
+          const record = await engine.insert({ id: `account:${anna.id}` }, "entry", { body: "Another first body" });
+          await engine.update({ id: `account:${anna.id}` }, "entry", record, { body: "Another second body" });
+          const page = await auditImageInventory(engine.store);
+          const first = page.entries.at(-2)!;
+          const last = page.entries.at(-1)!;
+          const confirmed = {
+            ...selection,
+            jobId: testUuid(),
+            throughAuditId: page.throughAuditId,
+            items: [
+              { auditId: first.auditId, tableId: first.tableId!, before: false, after: true },
+              ...(count === 2 ? [{ auditId: last.auditId, tableId: last.tableId!, before: true, after: false }] : []),
+            ],
+          };
+          expect(await prepareAuditDestruction(id, confirmed, caller)).toEqual(ok());
+          const starting = await meter.during(async () => {
+            expect(await beginAuditDestruction(id, confirmed.jobId, caller)).toMatchObject({ ok: true });
+          });
+          expect(starting.filter((statement) => statement.startsWith("SELECT state,selection"))).toHaveLength(1);
+          expect(starting.filter((statement) => statement.startsWith("SELECT selected.table_id,p.minimum_days"))).toHaveLength(1);
+          expect(starting.filter((statement) => statement.startsWith("UPDATE grids.content_destructions"))).toHaveLength(1);
+          const statements = await meter.during(async () => {
+            expect(await eraseConfirmedAuditImages(id, confirmed, caller)).toEqual(ok());
+          });
+          const policyReads = statements.filter((statement) => statement.startsWith("SELECT selected.table_id,p.minimum_days"));
+          expect(policyReads).toHaveLength(1);
+          expect(statements.filter((statement) => statement.startsWith("SELECT state FROM grids.content_destructions"))).toHaveLength(1);
+          expect(
+            statements.filter((statement) => statement.startsWith("UPDATE grids.content_destructions SET state='destroyed'")),
+          ).toHaveLength(1);
+        }
+      } finally {
+        await meter.close();
+      }
+    } finally {
+      setSystemTime();
+    }
+  });
 
   retentionTest(
     "the settings' summary groups periods, counts tables without one and names who set each hold, in five statements",
@@ -283,7 +883,7 @@ describe("Grids v2 retention foundations", () => {
       ]);
       warning.mockClear();
       installPurgeGuard(retentionBackupHoldGuard);
-      const clean = spyOn(PlatformHost.prototype, "cleanBackups").mockRejectedValueOnce(
+      const clean = spyOn(PlatformHost.prototype, "unpublishedCopies").mockRejectedValueOnce(
         new GridsDbError("private record data", "unavailable"),
       );
       try {
@@ -298,57 +898,60 @@ describe("Grids v2 retention foundations", () => {
     expect(await host.copies(id)).toEqual(copies);
   });
 
-  retentionTest("base and table Holds cover restore and backup cleanup, and release permits both", async () => {
-    for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry" }]) {
-      const id = await fixture();
-      expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
-      expect(
-        (
-          await changeFields(
-            id,
-            "entry",
-            {
-              version: 3,
-              fields: [
-                { id: "body", name: "Body", type: "text" },
-                { id: "note", name: "Note", type: "text" },
-              ],
-            },
-            caller,
-          )
-        ).ok,
-      ).toBe(true);
-      const opened = await openBase(id, caller, "admin");
-      if (!opened.ok) throw new Error(opened.error.message);
-      await opened.data.insert({ id: `account:${anna.id}` }, "entry", {
-        body: "Preserved after the backup",
-        note: "This field is absent from the backup",
-      });
-      const extra = await opened.data.store.duplicate("held-cleanup");
-      const host = new PlatformHost(async () => 64 * 1024 * 1024);
-      const copies = await host.copies(id);
-      const [directory] = await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`;
-      const held = { ...holdInput(), scope: scope.type === "base" ? scope : { ...scope, tableId: identity(id, "entry") } };
-      expect((await createHold(id, held, caller)).ok).toBe(true);
-      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({
-        ok: false,
-        error: { code: "PURGE_HELD", status: 409 },
-      });
-      // Background cleanup has no request caller, and still checks Holds.
-      await cleanBaseBackups(id);
-      expect(await host.copies(id)).toEqual(copies);
-      expect((await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`)[0]).toEqual(directory);
-      expect(await extra.query("SELECT body, note FROM entry")).toEqual([
-        { body: "Preserved after the backup", note: "This field is absent from the backup" },
-      ]);
-      expect((await releaseHold(id, held.id, { reason: "Preservation completed" }, caller)).ok).toBe(true);
-      await cleanBaseBackups(id);
-      const keep = await currentBackup(opened.data.store);
-      if (!keep) throw new Error("Missing fixture backup");
-      expect(await host.copies(id)).toEqual([keep]);
-      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 5 } });
-    }
-  });
+  retentionTest(
+    "base and table Holds cover restore and cleanup; releasing them permits restore but retains copies for confirmation",
+    async () => {
+      for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry" }]) {
+        const id = await fixture();
+        expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+        expect(
+          (
+            await changeFields(
+              id,
+              "entry",
+              {
+                version: 3,
+                fields: [
+                  { id: "body", name: "Body", type: "text" },
+                  { id: "note", name: "Note", type: "text" },
+                ],
+              },
+              caller,
+            )
+          ).ok,
+        ).toBe(true);
+        const opened = await openBase(id, caller, "admin");
+        if (!opened.ok) throw new Error(opened.error.message);
+        await opened.data.insert({ id: `account:${anna.id}` }, "entry", {
+          body: "Preserved after the backup",
+          note: "This field is absent from the backup",
+        });
+        const extra = await opened.data.store.duplicate("held-cleanup");
+        const host = new PlatformHost(async () => 64 * 1024 * 1024);
+        const copies = await host.copies(id);
+        const [directory] = await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`;
+        const held = { ...holdInput(), scope: scope.type === "base" ? scope : { ...scope, tableId: identity(id, "entry") } };
+        expect((await createHold(id, held, caller)).ok).toBe(true);
+        expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "PURGE_HELD", status: 409 },
+        });
+        // Background cleanup has no request caller, and still checks Holds.
+        await cleanBaseBackups(id);
+        expect(await host.copies(id)).toEqual(copies);
+        expect((await sql`SELECT generation, object FROM grids.bases WHERE id=${id}::uuid`)[0]).toEqual(directory);
+        expect(await extra.query("SELECT body, note FROM entry")).toEqual([
+          { body: "Preserved after the backup", note: "This field is absent from the backup" },
+        ]);
+        expect((await releaseHold(id, held.id, { reason: "Preservation completed" }, caller)).ok).toBe(true);
+        await cleanBaseBackups(id);
+        const keep = await currentBackup(opened.data.store);
+        if (!keep) throw new Error("Missing fixture backup");
+        expect(await host.copies(id)).toEqual(copies);
+        expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 5 } });
+      }
+    },
+  );
 
   retentionTest("cleanup checks candidate incarnations, including removed tables, and refuses partial attribution", async () => {
     const id = await fixture();
@@ -360,7 +963,7 @@ describe("Grids v2 retention foundations", () => {
     const held = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId: identity(id, "entry") } };
     expect((await createHold(id, held, caller)).ok).toBe(true);
     await cleanBaseBackups(id);
-    expect(await host.copies(id)).not.toContain(unrelated.store.name);
+    expect(await host.copies(id)).toContain(unrelated.store.name);
     // Even after removal, the historical incarnation still belongs to this copy.
     const historical = await opened.data.store.duplicate("historical");
     const base = await GridsBase.open(historical, frozenClock());
@@ -376,7 +979,7 @@ describe("Grids v2 retention foundations", () => {
     expect(await host.copies(id)).toContain(mixed.store.name);
     expect((await releaseHold(id, held.id, { reason: "Check the next attribution case" }, caller)).ok).toBe(true);
     await cleanBaseBackups(id);
-    expect(await host.copies(id)).not.toContain(historical.name);
+    expect(await host.copies(id)).toContain(historical.name);
     // Unknown catalog attribution cannot authorize cleanup while a table Hold exists.
     const partial = await opened.data.store.duplicate("partial");
     await partial.transaction([{ sql: "UPDATE grids_meta SET value='0' WHERE key='table_lifetimes'" }]);
@@ -385,7 +988,122 @@ describe("Grids v2 retention foundations", () => {
     expect(await host.copies(id)).toContain(partial.name);
   });
 
-  retentionTest("table Holds expose retained bytes and bound new backups by the existing three-object budget", async () => {
+  retentionTest("normal field removal succeeds after several destructive changes while published history stays retained", async () => {
+    const id = await fixture();
+    const fields = ["body", "one", "two", "three", "four"].map((name) => ({ id: name, name, type: "text" as const }));
+    expect(await changeFields(id, "entry", { version: 2, fields }, caller)).toMatchObject({ ok: true });
+    for (let index = 0; index < 4; index++) {
+      expect(await changeFields(id, "entry", { version: 3 + index, fields: fields.slice(0, 4 - index) }, caller)).toMatchObject({
+        ok: true,
+      });
+    }
+    expect(await new PlatformHost(async () => 64 * 1024 * 1024).copies(id)).toHaveLength(4);
+    const base = await openBase(id, caller, "admin");
+    if (!base.ok) throw new Error(base.error.message);
+    expect(base.data.schema.tables.find((t) => t.name === "entry")!.fields.map((f) => f.name)).toEqual(["body"]);
+  });
+
+  retentionTest("storage quota refusal keeps schema intact and tells the caller how to retry", async () => {
+    const id = await fixture();
+    const client = connectRsql(GRIDS_RSQL_BUDGETS),
+      original = client.database.bind(client);
+    const traps: { mockRestore(): void }[] = [];
+    const intercepted = spyOn(client, "database").mockImplementation(async (...args) => {
+      const db = await original(...args);
+      traps.push(
+        spyOn(db.query, "transaction").mockResolvedValue({
+          ok: false,
+          status: 507,
+          headers: new Headers(),
+          error: { error: "quota_exceeded", message: "Namespace quota exceeded" },
+        }),
+      );
+      return db;
+    });
+    try {
+      expect(
+        await changeFields(id, "entry", { version: 2, fields: [{ id: "body", name: "body", type: "text", maxLength: 100 }] }, caller),
+      ).toMatchObject({
+        ok: false,
+        error: {
+          code: "BASE_STORAGE_QUOTA",
+          status: 409,
+          message: "The storage quota is full. Ask a Cloud administrator to increase storage, then retry the change.",
+        },
+      });
+    } finally {
+      intercepted.mockRestore();
+      for (const trap of traps) trap.mockRestore();
+    }
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    expect(opened.data.schema.version).toBe(2);
+  });
+
+  retentionTest("retained copies exhaust a combined byte quota, and increasing it allows the exact schema change", async () => {
+    const id = await fixture();
+    const previous = await app.settings.get("grids.retained_bytes");
+    const host = new PlatformHost(async () => 64 * 1024 * 1024);
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    await opened.data.insert({ id: `account:${anna.id}` }, "entry", { body: "Fictional content ".repeat(9000) });
+    const fields = [
+      { id: "body", name: "Body", type: "text" as const },
+      { id: "note", name: "Note", type: "text" as const },
+    ];
+    let version = 2,
+      completed = 0;
+    try {
+      await writeKey("grids.retained_bytes", 1_048_576);
+      await invalidateSettingsCache(["grids.retained_bytes"]);
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const added = await changeFields(id, "entry", { version, fields }, caller);
+        if (!added.ok) throw new Error(added.error.message);
+        version++;
+        const removed = await changeFields(id, "entry", { version, fields: fields.slice(0, 1) }, caller);
+        if (!removed.ok) {
+          expect(removed.error).toMatchObject({ code: "BASE_STORAGE_QUOTA", status: 409 });
+          break;
+        }
+        completed++;
+        version++;
+      }
+      expect(completed).toBeGreaterThan(0);
+      expect(completed).toBeLessThan(12);
+      const current = await openBase(id, caller, "admin");
+      if (!current.ok) throw new Error(current.error.message);
+      expect(current.data.schema.version).toBe(version);
+      expect(current.data.schema.tables.find((table) => table.name === "entry")!.fields).toHaveLength(2);
+      const usage = await host.backupUsage(id, id, AbortSignal.timeout(5000));
+      expect(usage.backupBytesComplete).toBe(true);
+      expect(usage.backupBytes).toBeLessThanOrEqual(1_048_576);
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(() =>
+          new PlatformHost(
+            async () => 1_048_576,
+            undefined,
+            async () => 1_048_576,
+          ).checkCopyQuota(id, id),
+        );
+        expect(statements).toHaveLength(1);
+      } finally {
+        await meter.close();
+      }
+      expect(await restoreBackup(id, { version, before: version - 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "BASE_STORAGE_QUOTA", status: 409 },
+      });
+      await writeKey("grids.retained_bytes", 2_097_152);
+      await invalidateSettingsCache(["grids.retained_bytes"]);
+      expect(await changeFields(id, "entry", { version, fields: fields.slice(0, 1) }, caller)).toMatchObject({ ok: true });
+    } finally {
+      await writeKey("grids.retained_bytes", previous);
+      await invalidateSettingsCache(["grids.retained_bytes"]);
+    }
+  });
+
+  retentionTest("table Holds expose retained bytes while published history does not consume working-copy admission", async () => {
     setSystemTime(new Date("2026-12-05T12:00:00Z"));
     const id = await fixture();
     const host = new PlatformHost(async () => 64 * 1024 * 1024);
@@ -405,7 +1123,7 @@ describe("Grids v2 retention foundations", () => {
       expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
       expect((await removeTable(id, "other", { version: 3 }, caller)).ok).toBe(true);
       expect(usage).not.toHaveBeenCalled();
-      expect(counts).toHaveBeenCalledTimes(1);
+      expect(counts).toHaveBeenCalledTimes(2);
       const opened = await openBase(id, caller, "admin");
       if (!opened.ok) throw new Error(opened.error.message);
       const copies = await host.copies(id);
@@ -460,26 +1178,20 @@ describe("Grids v2 retention foundations", () => {
       }
       const badReport = await reportApi.request("/bases/not-an-id/backup-usage");
       expect(badReport.status).toBe(400);
-      // Additions still work at capacity and create no full-base backup.
+      // Published history does not exhaust the three working-copy slots.
       expect((await addTable(id, { version: 4, name: "more" }, caller)).ok).toBe(true);
-      for (let attempt = 0; attempt < 3; attempt++) {
-        expect(await removeTable(id, "more", { version: 5 }, caller)).toMatchObject({
-          ok: false,
-          error: { code: "BASE_BACKUP_CAPACITY", status: 409 },
-        });
-        expect(await host.copies(id)).toEqual(copies);
-      }
+      expect((await removeTable(id, "more", { version: 5 }, caller)).ok).toBe(true);
+      expect(await host.copies(id)).toHaveLength(3);
+      expect((await addTable(id, { version: 6, name: "fourth" }, caller)).ok).toBe(true);
+      expect((await removeTable(id, "fourth", { version: 7 }, caller)).ok).toBe(true);
+      expect(await host.copies(id)).toHaveLength(4);
       const active = await openBase(id, caller, "admin");
       if (!active.ok) throw new Error(active.error.message);
-      expect(active.data.schema.version).toBe(5);
-      expect(active.data.schema.tables.map((table) => table.name)).toContain("more");
-      // Reusing the exact name of a failed attempt replaces a copy and does not spend another slot.
-      expect(await host.hasBackupCapacity(id, active.data.store.name, "v4")).toBe(true);
-      await expect(host.hasBackupCapacity(id, active.data.store.name, "v4", AbortSignal.abort())).rejects.toThrow();
+      expect(await host.hasBackupCapacity(id, active.data.store.name, "v9")).toBe(true);
+      await expect(host.hasBackupCapacity(id, active.data.store.name, "v9", AbortSignal.abort())).rejects.toThrow();
       expect((await releaseHold(id, held.data.id, { reason: "Preservation completed" }, caller)).ok).toBe(true);
       await cleanBaseBackups(id);
-      expect((await removeTable(id, "more", { version: 5 }, caller)).ok).toBe(true);
-      expect(await host.copies(id)).toHaveLength(1);
+      expect(await host.copies(id)).toHaveLength(4);
     } finally {
       usage.mockRestore();
       counts.mockRestore();
@@ -506,47 +1218,20 @@ describe("Grids v2 retention foundations", () => {
     expect(newId).not.toBe(oldId);
     expect((await createHold(id, { ...holdInput(), scope: { type: "table", table: "entry", tableId: newId } }, caller)).ok).toBe(true);
     await cleanBaseBackups(id);
-    expect(await host.copies(id)).not.toContain(old.name);
+    expect(await host.copies(id)).toContain(old.name);
   });
 
-  retentionTest("a Hold writer waits for the cleanup decision and protects subsequent copies", async () => {
+  retentionTest("cleanup retains unconfirmed copies before and after a later Hold", async () => {
     const id = await fixture();
     const opened = await openBase(id, caller, "admin");
     if (!opened.ok) throw new Error(opened.error.message);
     const extra = await opened.data.store.duplicate("before-hold");
     const host = new PlatformHost(async () => 64 * 1024 * 1024);
-    const paused = Promise.withResolvers<void>();
-    const resume = Promise.withResolvers<void>();
-    const cleaning = cleanBaseBackups(id, async () => {
-      paused.resolve();
-      await resume.promise;
-    });
-    await paused.promise;
-    let holding: ReturnType<typeof createHold> | undefined;
-    try {
-      let completed = false;
-      holding = createHold(id, holdInput(), caller).finally(() => {
-        completed = true;
-      });
-      const end = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
-      while (!completed) {
-        end.throwIfAborted();
-        const [wait] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
-          SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%grids.bases%FOR UPDATE%'
-        ) AS waiting`;
-        if (wait?.waiting) break;
-        await Bun.sleep(20);
-      }
-      expect(completed).toBe(false);
-    } finally {
-      resume.resolve();
-      await cleaning;
-    }
-    expect((await holding)!.ok).toBe(true);
-    expect(await host.copies(id)).not.toContain(extra.name);
-    const protectedCopy = await opened.data.store.duplicate("after-hold");
     await cleanBaseBackups(id);
-    expect(await host.copies(id)).toContain(protectedCopy.name);
+    expect(await host.copies(id)).toContain(extra.name);
+    expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
+    await cleanBaseBackups(id);
+    expect(await host.copies(id)).toContain(extra.name);
   });
 
   retentionTest("a Hold writer waits for the restore guard transaction and preserves every earlier copy", async () => {
@@ -874,7 +1559,7 @@ describe("Grids v2 retention foundations", () => {
               },
               { tx },
             ),
-          ).toMatchObject({ ok: true });
+          ).toMatchObject({ ok: false, error: { code: "CONTENT_CONFIRMATION_REQUIRED" } });
         });
         expect(statements).toHaveLength(1);
       });
@@ -2099,9 +2784,9 @@ describe("Grids v2 retention foundations", () => {
     expect(await host.copies(id)).toContain(spare.name);
     installRecordPurgeGuard(retentionPurgeGuard);
     try {
-      // With the overall guard unbound, cleanup keeps its existing behavior.
+      // Binding record decisions does not replace the backup confirmation guard.
       await cleanBaseBackups(id, undefined, caller);
-      expect(await host.copies(id)).toEqual([backup]);
+      expect(await host.copies(id)).toEqual([spare.name, backup].sort());
       expect((await deleteBase(id, caller)).ok).toBe(true);
       const trashed = await getTrashedBase(id, caller);
       if (!trashed.ok) throw new Error(trashed.error.message);
@@ -2474,8 +3159,16 @@ describe("Grids v2 retention foundations", () => {
       input = holdInput();
     await createHold(id, input, caller);
     const released = await releaseHold(id, input.id, { reason: "Keep the release history" }, caller);
-    await defineRetentionSchema(sql);
-    await defineRetentionSchema(sql);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        await defineRetentionSchema(sql);
+        await defineRetentionSchema(sql);
+      });
+      expect(statements.filter((statement) => /^(ALTER TABLE|CREATE (?:UNIQUE )?INDEX) /i.test(statement))).toEqual([]);
+    } finally {
+      await meter.close();
+    }
     await expect(
       sql.begin(async (tx) => {
         await tx`DELETE FROM grids.bases WHERE id=${id}::uuid`;

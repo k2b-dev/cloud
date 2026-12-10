@@ -9,7 +9,7 @@
  * stylesheet's phone rules read the same (v2.css); here only for the warning in development.
  */
 const SHOWN_FIXED_FOOT =
-  "[data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *)";
+  "[data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)";
 /** The workspaces already warned about a second fixed foot: once each. */
 const warnedFixedFeet = new WeakSet<Element>();
 /** The watch of each workspace with a marked foot, in development, and how many marked panes keep it. */
@@ -41,7 +41,7 @@ export const watchFixedFeet = (workspace: Element) => {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["hidden", "data-detail-open", "data-foot-fixed", "data-wide-only"],
+      attributeFilter: ["hidden", "data-detail-open", "data-detail-default", "data-foot-fixed", "data-wide-only"],
     });
     later();
     fixedFeetWatches.set(workspace, { panes: 1, stop: () => observer.disconnect() });

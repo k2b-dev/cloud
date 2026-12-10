@@ -21,6 +21,8 @@ export function checkTransferFile(file: Uint8Array | string): void {
     // inside string literals: a changed literal is a changed executable definition.
     const definitions = [
       ...metaTables.filter((sql) => sql.startsWith("CREATE TRIGGER")),
+      // Existing exports retain the original guard. Rebuild installs the current guard, never this source SQL.
+      "CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END",
       ...schema.tables.flatMap((t) => tableTriggers(t, schema).map((trigger) => trigger.sql)),
     ];
     const canonical = (sql: string) => sql.trim().replace(/;$/, "");

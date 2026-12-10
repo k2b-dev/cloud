@@ -20,13 +20,9 @@ const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
 
-/**
- * A base keeps one backup: the state before its latest destructive schema change, under a name of its own per
- * version. The engine removes the one before only after the change that made the new one committed, so for the
- * length of a change a base holds up to three times its size.
- */
+/** A backup has a distinct name per schema version. Published copies stay retained until confirmed destruction. */
 const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
-/** Active base + previous backup + the new backup during a change: the existing three-copy storage budget. */
+/** Active base plus unpublished working copies; published history is governed by retention and storage quota. */
 export const BASE_OBJECTS_MAX = 3;
 
 /**
@@ -53,7 +49,8 @@ const transport = async <T>(work: () => Promise<T>): Promise<T> => {
 };
 
 /** A base whose namespace is briefly away (a restore swaps it) is unavailable, not a broken statement. */
-const present = <T extends { ok: boolean; status?: number }>(result: T): T => {
+const present = <T extends { ok: boolean; status?: number; error?: { error: string } }>(result: T): T => {
+  if (!result.ok && result.error?.error === "quota_exceeded") throw new GridsDbError("The storage quota is exhausted.", "storage_quota");
   if (!result.ok && result.status === 404) throw new GridsDbError("the base is not available right now", "unavailable");
   return result;
 };
@@ -79,15 +76,17 @@ class PlatformBase implements BaseStore {
   /** The backup before a destructive schema change, named by the version it comes before. */
   async duplicate(version: string): Promise<BaseStore> {
     const id = backupOf(this.name, version);
+    await this.host.checkCopyQuota(this.name, this.name, id);
     // A copy an interrupted change left under this name is no backup anyone refers to.
     await this.host.remove(id, { backup: false });
-    await transport(async () => unwrap(await this.db.duplicate(id), "unavailable"));
+    await transport(async () => unwrap(present(await this.db.duplicate(id)), "unavailable"));
     await (await this.host.open(id)).transaction([
       {
         sql: "INSERT INTO grids_meta (key, value) VALUES ('snapshot_at', ?), ('snapshot_of', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
         params: [new Date().toISOString(), id],
       },
     ]);
+    await this.host.checkCopyQuota(this.name, this.name);
     return this.host.open(id);
   }
 }
@@ -111,9 +110,41 @@ export class PlatformHost implements Host {
   constructor(
     private readonly bytes: () => Promise<number>,
     private readonly signal?: AbortSignal,
+    private readonly retainedBytes?: () => Promise<number>,
   ) {}
   private database(id: string, signal?: AbortSignal) {
     return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
+  }
+  /** Under the base lock, admit immutable history by bytes, not object count. Pages and I/O share one deadline.
+   * A pending schema backup can be replaced. Restore reserves the larger of its source and retiring active copy.
+   * Recheck the actual candidate before publishing, so snapshot metadata growth cannot bypass the budget. */
+  async checkCopyQuota(current: string, source: string, replacing?: string): Promise<void> {
+    if (!this.retainedBytes) return;
+    const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
+    const signal = this.signal ? AbortSignal.any([this.signal, deadline]) : deadline;
+    const limit = await this.retainedBytes();
+    if (!Number.isSafeInteger(limit) || limit <= 0) throw new GridsDbError("The retained storage budget is unavailable.", "unavailable");
+    const id = current.split(":")[0]!;
+    const used = async (name: string) => {
+      const db = await this.database(name, signal);
+      const result = await transport(() => db.overview.get());
+      if (!result.ok && result.status === 404 && result.error.error === "namespace_not_found") return 0;
+      return unwrap(result, "unavailable").storage.used_bytes;
+    };
+    let total = replacing ? Math.max(await used(source), await used(current)) : 0;
+    const add = async (name: string) => {
+      if (signal.aborted) throw new GridsDbError("The retained storage check timed out. Retry the change.", "unavailable");
+      if (name !== current && name !== replacing) total += await used(name);
+      if (total > limit) throw new GridsDbError("The retained storage quota is exhausted.", "storage_quota");
+    };
+    await add(id);
+    let after: string | undefined;
+    for (;;) {
+      const page = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { after, limit: 20, signal }));
+      for (const name of page) await add(name);
+      if (page.length < 20) break;
+      after = page.at(-1);
+    }
   }
   /** Called under the directory lock before a destructive schema change creates its backup. */
   async hasBackupCapacity(
@@ -122,10 +153,16 @@ export class PlatformHost implements Host {
     version: string,
     signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs),
   ): Promise<boolean> {
-    // A failed attempt can leave this exact version's copy; duplicate() replaces it rather than adding an object.
-    const replacing = backupOf(object, version);
-    const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: BASE_OBJECTS_MAX + 1, signal }));
-    return names.filter((name) => name !== replacing).length < BASE_OBJECTS_MAX;
+    signal.throwIfAborted();
+    // Historical objects are published content, not disposable work slots. Only a future restore attempt and
+    // this schema attempt can be unpublished under the directory lock. Bound the probe independently of history.
+    // duplicate() replaces the pending copy for `version`, so it consumes only the new working slot.
+    if (!/^v[1-9][0-9]*$/.test(version)) throw new GridsDbError("invalid backup version", "range");
+    const generation = generationIn(id, object);
+    const names = await transport(() =>
+      connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:g${generation + 1}.`, { limit: BASE_OBJECTS_MAX, signal }),
+    );
+    return names.length + 1 < BASE_OBJECTS_MAX;
   }
 
   /** Cleanup logs only a bounded listing count; byte accounting belongs to explicit operator inspection. */
@@ -263,18 +300,55 @@ export class PlatformHost implements Host {
       if (!body.locked) await body.cancel().catch(() => {});
     }
   }
-  /**
-   * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the
-   * platform records each before it exists and forgets it once it is gone, so nothing is missed and nothing guessed.
-   */
+  /** Bounded names for fixture inspection. Production inventories use contents() with an explicit cursor. */
   async copies(id: string): Promise<string[]> {
-    const handle = connectRsql(GRIDS_RSQL_BUDGETS);
-    const all: string[] = [];
-    for (let page = await transport(() => handle.objects(`${id}:`)); page.length; ) {
-      all.push(...page);
-      page = await transport(() => handle.objects(`${id}:`, { after: page.at(-1) }));
+    return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: 1000, signal: this.signal }));
+  }
+
+  /** Under the directory lock, these names cannot have been published: schema versions only increase,
+   * and the next generation has not become current. Inspect no published history to find working copies. */
+  async unpublishedCopies(id: string, current: { generation: number; object: string }, signal: AbortSignal): Promise<string[]> {
+    const store = await this.open(current.object, signal);
+    const [head] = await store.query("SELECT json_extract(value,'$.version') AS version FROM grids_meta WHERE key='schema'");
+    if (!Number.isSafeInteger(head?.version) || Number(head?.version) < 1) return [];
+    const pendingBackup = backupOf(current.object, `v${Number(head!.version) + 1}`);
+    const names = await transport(() =>
+      connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:g${current.generation + 1}.`, { limit: 20, signal }),
+    );
+    // Exactly one attempt can ever publish a generation. Its siblings cannot have been current.
+    if (current.generation > 0) {
+      const siblings = await transport(() =>
+        connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:g${current.generation}.`, { limit: 20, signal }),
+      );
+      names.push(...siblings.filter((name) => name !== current.object && !name.startsWith(`${current.object}:`)));
     }
-    return all;
+    if (await this.exists(pendingBackup, signal)) names.unshift(pendingBackup);
+    return names.slice(0, 20);
+  }
+
+  /** A future schema attempt may replace this name; delayed explicit removal must never target it. */
+  async reusableBackup(current: string, name: string, signal: AbortSignal): Promise<boolean> {
+    const suffix = name.slice(current.length);
+    if (!name.startsWith(current) || !/^:backup:v[1-9][0-9]*$/.test(suffix)) return false;
+    const [head] = await (await this.open(current, signal)).query(
+      "SELECT json_extract(value,'$.version') AS version FROM grids_meta WHERE key='schema'",
+    );
+    return !Number.isSafeInteger(head?.version) || Number(suffix.slice(9)) > Number(head!.version);
+  }
+
+  /** Exact bounded existence evidence; unlike open(), this never creates a missing namespace. */
+  async exists(object: string, signal?: AbortSignal): Promise<boolean> {
+    const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(object, { limit: 1, signal }));
+    return names[0] === object;
+  }
+
+  /** Placement can survive a successful deletion. Only the namespace's own 404 proves physical absence. */
+  async absent(object: string, signal: AbortSignal): Promise<boolean> {
+    const db = await this.database(object, signal);
+    const result = await transport(() => db.overview.get());
+    if (!result.ok && result.status === 404 && result.error.error === "namespace_not_found") return true;
+    if (!result.ok) throw new GridsDbError("The namespace absence could not be established.", "unavailable");
+    return false;
   }
 
   /**
@@ -398,8 +472,8 @@ export class PlatformHost implements Host {
             WHERE id > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)) AS pending`,
         }),
       );
-      if (!result.ok && result.status === 404) return true;
-      const rows = (unwrap(result, "unavailable") as { data: { pending: number; retired: number }[] }).data;
+      if (!result.ok && result.status === 404 && result.error.error === "namespace_not_found") return true;
+      const rows = (unwrap(present(result), "unavailable") as { data: { pending: number; retired: number }[] }).data;
       const row = rows[0];
       // A lower retired generation was drained in the transaction that switched the directory. Its cursor
       // acknowledgement may have been lost afterwards; that does not make the committed drain pending again.
@@ -414,12 +488,13 @@ export class PlatformHost implements Host {
   async nextGeneration(from: string, next: string): Promise<string> {
     const slot = await currentBackup(await this.open(from));
     if (!slot) throw new GridsDbError("the base has no backup", "no_backup");
-    await this.copy(slot, next);
+    await this.copy(slot, next, from);
     return next;
   }
 
   /** Copies the namespace `from` to `to`; a leftover copy under `to` is no copy anyone refers to. */
-  private async copy(from: string, to: string) {
+  private async copy(from: string, to: string, current: string) {
+    await this.checkCopyQuota(current, from, to);
     const source = await this.database(from);
     await this.remove(to, { backup: false });
     await transport(async () => unwrap(await source.duplicate(to), "unavailable"));
@@ -429,6 +504,7 @@ export class PlatformHost implements Host {
         params: [new Date().toISOString(), to],
       },
     ]);
+    await this.checkCopyQuota(to, from);
   }
 
   /**
@@ -436,10 +512,18 @@ export class PlatformHost implements Host {
    * the whole removal, so the caller keeps the base's entry and tries again.
    */
   async remove(id: string, opts: { backup: boolean; signal?: AbortSignal } = { backup: true }): Promise<void> {
-    if (opts.backup) for (const name of await this.copies(id)) await this.remove(name, { backup: false, signal: opts.signal });
+    if (opts.backup) {
+      let after: string | undefined;
+      for (;;) {
+        const page = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { after, limit: 20, signal: opts.signal }));
+        for (const name of page) await this.remove(name, { backup: false, signal: opts.signal });
+        if (page.length < 20) break;
+        after = page.at(-1);
+      }
+    }
     const db = await this.database(id, opts.signal);
     const result = await transport(() => db.remove());
-    if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
+    if (!result.ok && !(result.status === 404 && result.error.error === "namespace_not_found")) unwrap(present(result), "unavailable");
   }
 
   /** One page of a committed base purge; the directory keeps its intent until every object has gone. */

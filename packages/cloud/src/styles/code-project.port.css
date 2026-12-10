@@ -1502,21 +1502,10 @@ a.cp-rrow:hover {
   min-height: 0;
   overflow: auto;
 }
-/* ── all versions (`?tab=versions`) under the files' bar, in the frame of Runs (`code-project-runs.port.css`: `.cp-split`,
-   `.cp-rlist`, `.cp-rscroll`, `.cp-rmore`, `.cp-rdet`, `.cp-ds`). A version is a row of two lines as in code-ueberall
-   v4 `.vers .vr`: a dot 6 px down, 10 px to the number (500) and its state word (12 px), who and when below (12 px,
-   n500), 8 px above and below; the list is the mockup's 360 px. The chosen version is a detail of flat sections. The
-   list and the detail scroll in themselves. ── */
+/* All versions use Pane.Split and pane heads for columns, spacing and the divider.
+   The virtual rows and the detail body keep the approved mockup inside their canvases. */
 .cp-versions {
   flex: 1;
-}
-.cp-vers .cp-split {
-  grid-template-columns: 360px minmax(0, 1fr);
-}
-.cp-vlist {
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .cp-vrow {
   display: grid;
@@ -1526,7 +1515,8 @@ a.cp-rrow:hover {
   border-bottom: 1px solid var(--k2-line-subtle);
   color: var(--k2-n950);
 }
-.cp-vlist > li:last-child > .cp-vrow {
+/* the oldest version, once the list has no more to load */
+.cp-vlist [data-last] > .cp-vrow {
   border-bottom: 0;
 }
 .cp-vrow .cp-dot {
@@ -1568,17 +1558,6 @@ a.cp-rrow:hover {
   grid-column: 2 / -1;
   font: var(--k2-t-meta);
   color: var(--k2-n500);
-}
-.cp-vhint {
-  flex: none;
-  padding: 12px 16px 14px 24px;
-  border-top: 1px solid var(--k2-line);
-  font: var(--k2-t-meta);
-  color: var(--k2-n500);
-}
-.cp-vhint code {
-  font-family: var(--cp-mono);
-  color: var(--k2-n800);
 }
 /* the decision under the version's head, as Rights' approval: the sentence, then the blue primary 14 px below */
 .cp-vapp {
@@ -1638,28 +1617,16 @@ a.cp-rrow:hover {
     display: none;
   }
 }
-@container cp (max-width: 864px) and (min-width: 641px) {
-  .cp-vers .cp-split {
-    grid-template-columns: 300px minmax(0, 1fr);
-  }
-}
 /* phone: the list alone; a chosen version (`&version=`) is its own page with the shell's way back, as a run */
 @container cp (max-width: 640px) {
-  .cp-vrow,
-  .cp-vhint {
+  .cp-vrow {
     padding-left: 16px;
   }
   .cp-vrow[aria-current="true"] {
     background: none;
   }
-  .cp[data-step="version"] .cp-head,
-  .cp[data-step="version"] .cp-versions > .cp-fbar,
-  .cp[data-step="version"] .cp-rlist {
+  .cp[data-step="version"] .cp-head {
     display: none;
-  }
-  .cp[data-step="version"] .cp-rdet {
-    display: block;
-    flex: 1;
   }
 }
 .cp-only-phone {

@@ -182,6 +182,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   render the detail only while the address names an entry. On the phone
   the detail is the page, and the title in its head is never cut: beside the
   actions the head keeps it takes a second line.
+- `detailDefault` (with `detail`): a default preview beside the list on wide screens; on the phone it stays hidden until an explicit selection removes the flag.
 - `back` (an `Action` with `href`: the list's address without the open
   entry, such as "Posteingang"): the way back on the phone, one bar above
   the detail (the part `Back`). Mark the head's close × `closes`: with
@@ -307,6 +308,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   bar stands 8 px above the fixed foot on the phone, and in the pane's
   room under the column on a wide screen. Recipes: `form.tsx`,
   `form-detail.tsx`.
+  A quiet note can be a `Text` in `foot` without `footFixed`: it wraps in its own area below a `Canvas height="fill"`, whose drawing scrolls above it; the pane supplies the separating line.
 - `footFixed`: marks the one foot that stands fixed on the phone, the one
   with the page's main action; while it shows, `Workspace primary` does
   not float. At most one marked foot shows at a time; in development the

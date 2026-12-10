@@ -1,6 +1,7 @@
 import { createRuntimeLifecycle, stopRuntimeResources } from "@k2b/cloud/services";
 import { stopBoundedQueryPool } from "./v2/bounded-query";
 import { startV2Changes, stopV2Changes } from "./v2/changes";
+import { startV2Destructions, stopV2Destructions } from "./v2/destruction-jobs";
 import { startV2FileSweep, stopV2FileSweep } from "./v2/file-sweep";
 import { startV2OrphanSweep, stopV2OrphanSweep } from "./v2/orphan-sweep";
 import { getQuerySettings } from "./v2/query-settings";
@@ -15,8 +16,9 @@ const background = createRuntimeLifecycle({
     await startV2OrphanSweep();
     await startV2FileSweep();
     await startV2Transfers();
+    await startV2Destructions();
   },
-  stop: () => stopRuntimeResources([stopV2Changes, stopV2OrphanSweep, stopV2FileSweep, stopV2Transfers]),
+  stop: () => stopRuntimeResources([stopV2Changes, stopV2OrphanSweep, stopV2FileSweep, stopV2Transfers, stopV2Destructions]),
 });
 
 /** The Grids process runtime: its background work, and at process stop also the read-query pool that serves requests. */
