@@ -78,6 +78,32 @@ phone, those controls precede the named filter icon in DOM and visual order;
 active filters mark the icon with a dot. The filter sheet and URL state are the
 same as in the full bar.
 
+For a search-led list, pass an `Input` in `search`, and field keys in `fields`
+for buttons that stay present even before a value is chosen. A choice reads
+"Kind: Invoice" and opens the same field editor as a statement. Unlisted active
+fields remain statements. `quick` remains visible, including while filters fold.
+
+The search takes the remaining width with a preferred 420 px. Below 1024 px,
+or before the field buttons would take that room, those buttons fold into the
+existing filter sheet. On the phone, search fills a row of its own. Search and
+filter buttons are 36 px high; search uses 14 px text, 12 px inner padding and
+a 9 px radius. The bar has 20 px above and 12 px below (12 and 8 on the phone),
+without a line above or below it. Tabs retain their own line.
+
+```tsx
+<FilterBar
+  query={orderQuery}
+  state={state()}
+  onChange={change}
+  fields={["kind", "status", "owner", "year", "place"]}
+  search={<Input type="search" icon="search" label="Search orders" value={state().search ?? ""} onInput={changeSearch} />}
+/>
+```
+
+The app's `changeSearch` uses `orderQuery.set(state(), "q", text)` and, when valid,
+navigates with `orderQuery.serialize(next)` and loads the list. The bar owns the
+layout and filter editors; the application owns loading the search results.
+
 <Props of="FilterBar" />
 
 ### ListOrder

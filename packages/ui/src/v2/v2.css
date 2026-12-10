@@ -17215,6 +17215,133 @@
   }
 }
 
+/* Search-led filters: controls share a height; worded filters yield before the preferred search width. */
+.k2-ui .k2-fbar[data-search] {
+  --k2-filter-search-width: 420px;
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 0;
+  padding: var(--k2-edge) var(--k2-edge) 12px;
+  border: 0;
+  gap: 8px;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.k2-ui .k2-fbar[data-search] > .k2-fbar-search {
+  flex: 1 1 var(--k2-filter-search-width);
+  min-width: min(var(--k2-filter-search-width), 100%);
+}
+.k2-ui .k2-fbar[data-search] .k2-fbar-search > .k2-input {
+  /* The search keeps its approved bar height, including where ordinary phone fields grow to 44 px. */
+  --k2-h-control: 36px;
+  width: 100%;
+  height: var(--k2-h-control);
+  border-radius: calc(var(--k2-h-control) / 4);
+  padding-inline: 12px;
+}
+.k2-ui .k2-fbar[data-search] .k2-fbar-search input {
+  font: var(--k2-t-body);
+}
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  width: max-content;
+  max-width: none;
+}
+.k2-ui .k2-fbar[data-search] .k2-fbar-flow > * {
+  max-width: none;
+}
+.k2-ui .k2-fbar-fold {
+  display: none;
+  flex: none;
+}
+.k2-ui .k2-fbar-shortcut {
+  display: inline-flex;
+  flex: none;
+}
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow > .k2-fbar-item > .k2-stmt {
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-fbar[data-search] > .k2-fbar-fold > .k2-btn,
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow > .k2-fbar-item > .k2-stmt > .k2-stmt-b,
+.k2-ui .k2-fbar[data-search] > .k2-fbar-flow > :is(.k2-fbar-add, .k2-fbar-reset) > .k2-btn {
+  height: var(--k2-h-control);
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-stmt[data-button] {
+  height: var(--k2-h-control);
+  border: 0;
+  background: transparent;
+}
+.k2-ui .k2-stmt[data-button] > .k2-stmt-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  white-space: nowrap;
+}
+.k2-ui .k2-stmt[data-button] > .k2-stmt-b:hover {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-stmt[data-button] > .k2-stmt-b > .k2-icon {
+  font-size: 14px;
+  color: var(--k2-subtle);
+}
+/* Keep the intrinsic width measurable while folded, outside the bar flow and the accessibility tree.
+   The server starts with the same sheet button until the client can fit the worded fields. */
+.k2-ui .k2-fbar[data-search]:is([data-folded], :not([data-fitted])) > .k2-fbar-flow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.k2-ui .k2-fbar[data-search]:is([data-folded], :not([data-fitted])) > .k2-fbar-fold {
+  display: inline-flex;
+}
+/* The search always owns a row under the head, also without a head title. Tabs keep their own mark and line. */
+.k2-ui [data-slot="head"][data-block] > .k2-bar:has(> [data-slot="status"] > .k2-fbar[data-search]) {
+  grid-template-rows: var(--k2-h-block) auto;
+  grid-template-areas: "start end" "status status";
+  height: auto;
+  border-bottom: 0;
+}
+.k2-ui [data-slot="head"][data-block] > .k2-bar:has(> [data-slot="status"] > .k2-fbar[data-search]) > [data-slot="status"] > .k2-fbar[data-search] {
+  padding-block: var(--k2-edge) 12px;
+  margin-inline: calc(-1 * var(--k2-edge));
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-search {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-flow {
+    position: fixed;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-fold {
+    display: inline-flex;
+  }
+  .k2-ui .k2-fbar[data-search] > .k2-fbar-tail {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-search],
+  .k2-ui [data-slot="head"][data-block] > .k2-bar:has(> [data-slot="status"] > .k2-fbar[data-search]) > [data-slot="status"] > .k2-fbar[data-search] {
+    padding-block: 12px 8px;
+  }
+}
+
 /* ── Print: the column marked `Pane print` alone, at its full length, without its controls ─────────────────────────
    While a pane prints, it marks the page (`data-k2-print` on the root) and its way up to it (`data-k2-print-path`), and
    is the print region itself (`data-print-region`, the attribute v1's print.css knows too). The rules ask only these

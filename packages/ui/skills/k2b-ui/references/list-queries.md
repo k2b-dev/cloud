@@ -28,6 +28,30 @@ The one way to let people filter, sort or group a list or table. Recipe:
 >
 ```
 
+## Search with worded filters
+
+When search is the main way into a list, use `FilterBar search` with an `Input`
+and `fields` for the field keys that should always have a button. A choice reads
+`Kind: Invoice`; an unset field keeps its name. Do not build a toolbar of your own.
+The search takes the remaining width, preferring 420 px. Field buttons open their
+usual editors; below 1024 px, or before they squeeze that search, they move into
+the existing filter sheet. On the phone search has its own full-width row.
+Search and buttons are 36 px high. `quick` stays visible beside the folded filter.
+
+```tsx
+<FilterBar
+  query={orderQuery}
+  state={state()}
+  onChange={change}
+  fields={["kind", "status", "owner", "year", "place"]}
+  search={<Input type="search" icon="search" label="Search orders" value={state().search ?? ""} onInput={changeSearch} />}
+/>
+```
+
+`changeSearch` derives the state with `orderQuery.set(state(), "q", text)`;
+when valid, write `orderQuery.serialize(next)` to the address and load the list,
+using the same path as the page's other navigation.
+
 ## Field kinds
 
 | Kind | Statement | Editor |
