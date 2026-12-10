@@ -42,6 +42,11 @@ for (const locale of ["de-DE", "en-US"])
             `<!doctype html><html lang="${locale}"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
           );
           await settled(page);
+          expect(
+            await page
+              .locator(".k2-sec, .k2-band")
+              .evaluateAll((elements) => elements.map((element) => getComputedStyle(element).borderBottomWidth)),
+          ).toEqual(["0px", "0px"]);
           const input = page.getByRole("textbox", { name: "Payment (EUR)", exact: true });
           const initial = locale === "de-DE" ? "1.234,56" : "1,234.56";
           expect(await input.inputValue()).toBe(initial);
@@ -67,8 +72,10 @@ for (const locale of ["de-DE", "en-US"])
           await input.press("Tab");
           expect(await page.evaluate(() => window.__moneyCommits)).toEqual(["614.75"]);
           expect(await input.inputValue()).toBe(local("614.75"));
-          if (!dark && locale === "de-DE" && process.env.UI_FEATURE_SHOTS)
+          if (!dark && locale === "de-DE" && process.env.UI_FEATURE_SHOTS) {
             await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `input-money-committed-light-${width}.png`) });
+            await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `12-6252-betrag-light-${width}.png`) });
+          }
           await input.fill(local("27.00"));
           await input.evaluate((el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })));
           expect(await page.evaluate(() => window.__moneyCommits)).toEqual(["614.75"]);
