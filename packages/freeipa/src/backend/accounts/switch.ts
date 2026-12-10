@@ -1,11 +1,26 @@
 import { sql } from "@k2b/cloud";
 import type { AccountSourceTakeoverError, SourcePreview, SourceSyncResult, SourceTakeoverStarter } from "@k2b/cloud/contracts";
-import { accountSource, audit, logger } from "@k2b/cloud/services";
+import { accountSource, audit, createRuntimeTaskTracker, logger } from "@k2b/cloud/services";
 import { TAKEOVER_CALL_MAX_MS, TAKEOVER_MAX_BUDGET_MS } from "@k2b/cloud/services/account-source/takeover-budget";
 import { type DirectoryRead, readSourceSnapshot } from "./snapshot";
 import { accountSyncRuntime } from "./sync";
 
 const log = logger("freeipa:source-switch");
+const switchTasks = createRuntimeTaskTracker();
+
+export const sourceSwitchRuntime = {
+  start: () => switchTasks.open(),
+  stop: async () => {
+    switchTasks.close();
+    await switchTasks.drain();
+  },
+};
+
+export class SourceSwitchUnavailable extends Error {
+  constructor() {
+    super("Takeovers are paused while the application drains. Retry after it resumes.");
+  }
+}
 
 /** At most this many attempts: each retry follows a passing reason, which a quiet maintenance window makes rare. */
 export const SWITCH_ATTEMPTS = 3;
@@ -252,24 +267,37 @@ export const auditSourceSwitch =
 
 /**
  * Starts the takeover in this process and answers at once with the switch to follow; null while another run holds
- * the running switch. A run that fails unexpectedly leaves the switch failed, so its state never stays silent.
+ * the running switch. A closed or quiesced runtime refuses new starts before claiming. Accepted claims and runs drain
+ * together. A run that fails unexpectedly leaves the switch failed, so its state never stays silent.
  */
 export const startSourceSwitch = async (ticket: string | null, startedBy: SourceTakeoverStarter | null): Promise<SourceSwitch | null> => {
-  const owner = crypto.randomUUID();
-  const claimed = await claimSourceSwitch(owner, startedBy);
-  if (!claimed) return null;
-  const deps: SwitchDeps = {
-    source: accountSource,
-    read: (observedAt) => readSourceSnapshot(observedAt),
-    store: switchStore,
-    wait: (ms) => Bun.sleep(ms),
-    sync: () => accountSyncRuntime.submit(`switch:${claimed.id}`),
-    audit: auditSourceSwitch(startedBy),
-  };
-  void runSourceSwitch(deps, { id: claimed.id, owner, ticket, startedBy }).catch(async (error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    log.error("The takeover run failed", { switch: claimed.id, error: message });
-    await switchStore.fail(claimed.id, owner, { reason: "unavailable", lastReason: null, message }).catch(() => false);
+  const started = Promise.withResolvers<SourceSwitch | null>();
+  // Admission includes the claim, so maintenance cannot leave a claimed run outside its drain.
+  const task = switchTasks.run(async () => {
+    const owner = crypto.randomUUID();
+    const claimed = await claimSourceSwitch(owner, startedBy);
+    started.resolve(claimed);
+    if (!claimed) return;
+    const deps: SwitchDeps = {
+      source: accountSource,
+      read: (observedAt) => readSourceSnapshot(observedAt),
+      store: switchStore,
+      wait: (ms) => Bun.sleep(ms),
+      sync: () => accountSyncRuntime.submit(`switch:${claimed.id}`),
+      audit: auditSourceSwitch(startedBy),
+    };
+    try {
+      await runSourceSwitch(deps, { id: claimed.id, owner, ticket, startedBy });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log.error("The takeover run failed", { switch: claimed.id, error: message });
+      await switchStore.fail(claimed.id, owner, { reason: "unavailable", lastReason: null, message });
+    }
   });
-  return claimed;
+  if (!task) throw new SourceSwitchUnavailable();
+  void task.catch((error: unknown) => {
+    started.reject(error);
+    log.error("The takeover task failed", { error: error instanceof Error ? error.message : String(error) });
+  });
+  return started.promise;
 };

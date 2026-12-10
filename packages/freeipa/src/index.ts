@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import apiRoutes from "./api";
 import { ipaSyncWidgetHandler } from "./api/widgets";
 import { ipaHosts } from "./backend";
+import { sourceSwitchRuntime } from "./backend/accounts/switch";
 import { freeipaCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import adminPageRoutes, { sharePageRoutes, userPageRoutes } from "./frontend";
@@ -37,8 +38,10 @@ export default await app.start({
     },
     start: async () => {
       await ipaHosts.sync.start();
+      sourceSwitchRuntime.start();
     },
     stop: async () => {
+      await sourceSwitchRuntime.stop();
       await ipaHosts.sync.stop();
     },
   },

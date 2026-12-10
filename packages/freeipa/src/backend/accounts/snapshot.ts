@@ -157,7 +157,7 @@ const linuxOf = (raw: Raw, preserved: boolean): LinuxIdentity => ({
 });
 
 /** A user or group ID Core can store; anything else, also root's 0, is none rather than a reason to skip the entry. */
-const posixIdOf = (value: unknown): number | null => {
+export const posixIdOf = (value: unknown): number | null => {
   const id = freeipa.util.num(value);
   return id !== null && Number.isSafeInteger(id) && id > 0 && id <= 2 ** 31 - 1 ? id : null;
 };
@@ -409,7 +409,13 @@ const readList = async (call: Call, method: string, options: Record<string, unkn
   const response = await call(method, { ...options, sizelimit: limit + 1 }, DIRECTORY_RESPONSE_LIMIT_BYTES);
   if (response.error?.kind === "too_large")
     throw new SnapshotRefused(`FreeIPA's ${entity} list is larger than ${DIRECTORY_RESPONSE_LIMIT_BYTES} bytes.`);
-  if (response.error) throw new Error(`FreeIPA ${entity} list failed: ${response.error.message}`);
+  if (response.error) {
+    if (method === "idrange_find")
+      throw new SnapshotRefused(
+        "FreeIPA ID-range read failed. Allow idrange_find and visibility of all ID ranges for the service account before preview or account sync.",
+      );
+    throw new Error(`FreeIPA ${entity} list failed: ${response.error.message}`);
+  }
   const result = response.result as { result?: unknown; truncated?: unknown } | null;
   if (!Array.isArray(result?.result)) throw new Error(`FreeIPA returned an incomplete ${entity} list`);
   if (result.result.length > limit) throw new SnapshotRefused(`FreeIPA has more ${entity} entries than one snapshot carries.`);

@@ -8,8 +8,14 @@ import {
   SourceMembershipsInputSchema,
   type SourceSyncResult,
 } from "@k2b/cloud/contracts";
+import { accountSource } from "@k2b/cloud/services";
+import { accountIdentities } from "@k2b/cloud/services/accounts/identities";
+import { buildProjectedUser } from "@k2b/cloud/services/session/user";
+import * as settings from "@k2b/cloud/services/settings";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../cloud/src/_internal/process-identity";
+import { switchSourceOwner } from "../../../../cloud/src/services/account-source/owner";
 import { migrate } from "../../migrate";
 import { directoryVersion, storeSyncFacts } from "../accounts/linux";
 import type { SnapshotScope, SourceSnapshot } from "../accounts/snapshot";
@@ -281,6 +287,71 @@ suiteFor(
       "freeipa.group.update",
       "freeipa.group.make_posix",
     ]);
+  });
+
+  test("direct POSIX creation and conversion deliver the GID to Core before a full sync", async () => {
+    await sql`TRUNCATE auth.users, auth.groups, auth.source_names CASCADE`.simple();
+    await settings.set("freeipa.enable", true);
+    await switchSourceOwner("freeipa", true);
+    await sql`UPDATE auth.sources SET sync_generation = 0, reserved_generation = 0, final_observed_at = '-infinity'
+      WHERE id = 'freeipa'`;
+    bindProcessApplicationId("freeipa", ["accounts:source"]);
+    try {
+      expect(
+        await accountSource.sync({
+          generation: 42,
+          observedAt: "2030-01-01T00:00:00Z",
+          final: true,
+          accounts,
+          groups: directory.groups
+            .filter((g) => !g.excluded)
+            .map(({ externalId, handle, description, gidNumber }) => ({
+              externalId,
+              handle,
+              description,
+              gidNumber,
+              label: null,
+            })),
+          memberships: [],
+          knownNames: [],
+        }),
+      ).toMatchObject({ ok: true });
+      await sql`INSERT INTO auth.users (id, uid, source, profile, is_admin) VALUES (${admin.userId}::uuid, 'keeper', 'core', 'user', true)`;
+      const actor = {
+        kind: "user" as const,
+        user: buildProjectedUser({
+          id: admin.userId,
+          uid: "keeper",
+          provider: "local",
+          profile: "user",
+          effective_admin: true,
+        }),
+      };
+      const run = fixture();
+      // Keep delivery queued so the test observes the durable handoff itself.
+      run.state.failCore = true;
+      expect(await run.service.makePosix(admin, "g-dev")).toMatchObject({ ok: true });
+      expect(await run.service.create(admin, { handle: "posix", posix: true })).toMatchObject({ ok: true });
+      expect(await drainPending(accountSource)).toMatchObject({ failed: 0, remaining: 0 });
+      for (const name of ["dev", "posix"]) {
+        const page = await accountIdentities.inventory(actor, { kind: "groups", provider: "ipa", name });
+        expect(page.items).toMatchObject([{ name, gidNumber: 3000 }]);
+      }
+      expect((await readFacts()).syncDue).toBe(false);
+    } finally {
+      clearProcessApplicationId();
+    }
+  });
+
+  test.each([2 ** 31, null, 2 ** 31 - 1])("direct group delivery normalizes Core's numeric ID: %s", async (gidNumber) => {
+    await commitChange(await readFacts(), { operation: "make_posix", id: "g-dev" }, group("dev", gidNumber), "2031-01-01T00:00:00Z", {
+      baseGroups: [],
+      realmGroups: [],
+      excludedGroups: [],
+      adminGroups: [],
+    });
+    const [pending] = await sql`SELECT payload FROM freeipa.core_pending WHERE kind = 'group' AND external_id = 'g-dev'`;
+    expect(pending?.payload.group.gidNumber).toBe(gidNumber === 2 ** 31 - 1 ? gidNumber : null);
   });
 
   test("a change to a group Core cannot carry stays local and queues nothing for Core", async () => {

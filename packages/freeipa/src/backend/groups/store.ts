@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import { type SourceGroup, SourceGroupSchema, type SourceMembershipsInput } from "@k2b/cloud/contracts";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
-import type { DirectoryGroup, SnapshotScope } from "../accounts/snapshot";
+import { type DirectoryGroup, posixIdOf, type SnapshotScope } from "../accounts/snapshot";
 import { accountClassifier, affectedAccounts, type DirectoryFacts, type GroupChange, membershipReader, type Relation } from "./model";
 
 const edge = z.object({ group: z.string(), member: z.string() });
@@ -169,7 +169,13 @@ export const commitChange = async (
     if (change.operation === "delete")
       await enqueue(tx, "remove_group", group.externalId, group.externalId, observedAt, { observedAt, externalId: group.externalId });
     else if (!("member" in change) && !group.excluded) {
-      const sourceGroup: SourceGroup = { externalId: group.externalId, handle: group.handle, label: null, description: group.description };
+      const sourceGroup: SourceGroup = {
+        externalId: group.externalId,
+        handle: group.handle,
+        label: null,
+        description: group.description,
+        gidNumber: posixIdOf(group.gidNumber),
+      };
       // Core carries only groups its contract accepts; the snapshot skips the others, so a change to them stays local.
       if (SourceGroupSchema.safeParse(sourceGroup).success)
         await enqueue(tx, "group", group.externalId, group.externalId, observedAt, { observedAt, group: sourceGroup });
