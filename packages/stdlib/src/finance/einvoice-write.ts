@@ -114,7 +114,7 @@ export function writeInvoiceXml(invoice: Invoice, totals: InvoiceCalculation): s
               (invoice.period.endDate ? date("EndDateTime", invoice.period.endDate) : ""),
           )
         : "") +
-      wrap("SpecifiedTradePaymentTerms", date("DueDateDateTime", invoice.dueDate)) +
+      (invoice.dueDate ? wrap("SpecifiedTradePaymentTerms", date("DueDateDateTime", invoice.dueDate)) : "") +
       wrap(
         "SpecifiedTradeSettlementHeaderMonetarySummation",
         ram("LineTotalAmount", totals.netAmount) +
@@ -124,6 +124,7 @@ export function writeInvoiceXml(invoice: Invoice, totals: InvoiceCalculation): s
           ram("TaxTotalAmount", totals.taxAmount, ' currencyID="EUR"') +
           (totals.roundingAmount !== undefined ? ram("RoundingAmount", totals.roundingAmount) : "") +
           ram("GrandTotalAmount", totals.grossAmount) +
+          (totals.prepaidAmount !== undefined && totals.prepaidAmount !== "0.00" ? ram("TotalPrepaidAmount", totals.prepaidAmount) : "") +
           ram("DuePayableAmount", totals.dueAmount),
       ) +
       (invoice.precedingInvoice

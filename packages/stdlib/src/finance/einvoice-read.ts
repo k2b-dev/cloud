@@ -228,12 +228,14 @@ export function parseInvoiceXml(xml: string, options?: InvoiceParseOptions): Fin
     const account = means ? r.optional(means, "PayeePartyCreditorFinancialAccount") : undefined;
     const event = r.optional(delivery, "ActualDeliverySupplyChainEvent");
     const period = r.optional(settlement, "BillingSpecifiedPeriod");
+    const terms = r.optional(settlement, "SpecifiedTradePaymentTerms");
     const sum = r.one(settlement, "SpecifiedTradeSettlementHeaderMonetarySummation");
-    for (const name of ["ChargeTotalAmount", "AllowanceTotalAmount", "TotalPrepaidAmount"]) {
+    for (const name of ["ChargeTotalAmount", "AllowanceTotalAmount"]) {
       const value = r.optionalValue(sum, name);
       if (value !== undefined && !/^0(?:\.0+)?$/.test(value)) fail(`${name} must be zero in this slice.`, sum, "unsupported_format");
     }
     const roundingAmount = r.optionalValue(sum, "RoundingAmount");
+    const prepaidAmount = r.optionalValue(sum, "TotalPrepaidAmount");
     const netAmount = r.value(sum, "LineTotalAmount");
     const basis = r.value(sum, "TaxBasisTotalAmount");
     if (basis !== netAmount) fail("Tax basis differs from line total; adjustments are unsupported.", sum, "unsupported_format");
@@ -255,7 +257,7 @@ export function parseInvoiceXml(xml: string, options?: InvoiceParseOptions): Fin
             },
           }
         : {}),
-      dueDate: r.date(r.one(settlement, "SpecifiedTradePaymentTerms"), "DueDateDateTime"),
+      ...(terms ? { dueDate: r.date(terms, "DueDateDateTime") } : {}),
       currency: r.value(settlement, "InvoiceCurrencyCode"),
       buyerReference: r.value(agreement, "BuyerReference"),
       seller: r.party(agreement, "SellerTradeParty"),
@@ -298,6 +300,7 @@ export function parseInvoiceXml(xml: string, options?: InvoiceParseOptions): Fin
       }),
       totals: {
         ...(roundingAmount !== undefined ? { roundingAmount } : {}),
+        ...(prepaidAmount !== undefined ? { prepaidAmount } : {}),
         netAmount,
         taxAmount: r.text(tax),
         grossAmount: r.value(sum, "GrandTotalAmount"),

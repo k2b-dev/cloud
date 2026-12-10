@@ -23,10 +23,15 @@ import { writeInvoiceXml } from "./einvoice-write";
 function prepareInvoice(input: unknown): FinanceResult<{ invoice: Invoice; calculated: InvoiceCalculation }> {
   const checked = validate(invoiceSchema, input);
   if (!checked.ok) return checked;
-  const calculated = calculateInvoice(checked.data.lines, { roundingAmount: checked.data.totals?.roundingAmount });
+  const calculated = calculateInvoice(checked.data.lines, {
+    roundingAmount: checked.data.totals?.roundingAmount,
+    prepaidAmount: checked.data.totals?.prepaidAmount,
+  });
   if (!calculated.ok)
     return invalid(
-      calculated.error.issues.map((issue) => (issue.path[0] === "roundingAmount" ? { ...issue, path: ["totals", ...issue.path] } : issue)),
+      calculated.error.issues.map((issue) =>
+        ["roundingAmount", "prepaidAmount"].includes(String(issue.path[0])) ? { ...issue, path: ["totals", ...issue.path] } : issue,
+      ),
     );
   const totals = checkInvoiceTotals(checked.data, calculated.data);
   if (totals.ok && checked.data.totals) {
