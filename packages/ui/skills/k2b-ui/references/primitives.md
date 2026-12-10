@@ -1439,7 +1439,8 @@ screens. Compact buttons keep 28 px.
   (from 1, its number in the colour of wrong), `describedBy`, `ref`
   (`focus`, `setSelection`, `replace(from, to, text)`, which types as a key
   does, so undo takes it back). In a `Field` it takes its `name` and
-  `required`.
+  `required`. A disabled Field also closes its completion popup, removes its
+  completion ARIA references, and blocks imperative replacement.
   `line(text, index)` draws each line, its words in `CodeField.Token`
   (`kind`: `keyword`, `function`, `string`, `number`, `comment`,
   `operator`, `table` for a table's name in green; `mistake` for a wavy

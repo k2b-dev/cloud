@@ -151,6 +151,32 @@ for (const width of [1440, 390])
         expect(await page.getByRole("combobox", { name: "Priority", exact: true }).isDisabled()).toBe(true);
         expect(await regions.isDisabled()).toBe(true);
         expect(await names()).toEqual(["start"]);
+        const code = page.getByRole("textbox", { name: "Formula", exact: true });
+        await page.evaluate(() => {
+          window.__setCodeCompletion?.(true);
+          window.__replaceCode?.();
+        });
+        expect(await page.getByRole("listbox").count()).toBe(0);
+        expect(await code.getAttribute("aria-controls")).toBeNull();
+        expect(await code.inputValue()).toBe("quantity * price");
+        await page.evaluate(() => window.__setDateDisabled?.(false));
+        await code.scrollIntoViewIfNeeded();
+        await code.focus();
+        await page.getByRole("option", { name: "total", exact: true }).waitFor();
+        if (!dark && process.env.UI_FEATURE_SHOTS)
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `completion-enabled-light-${width}.png`) });
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        await page.getByRole("listbox").waitFor({ state: "hidden" });
+        if (!dark && process.env.UI_FEATURE_SHOTS)
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `completion-disabled-light-${width}.png`) });
+        await page.keyboard.press("Enter");
+        await page.evaluate(() => window.__replaceCode?.());
+        expect(await page.evaluate(() => window.__codeCompletions)).toBe(0);
+        expect(await code.inputValue()).toBe("quantity * price");
+        await page.evaluate(() => window.__setDateDisabled?.(false));
+        await page.getByRole("option", { name: "total", exact: true }).click();
+        expect(await code.inputValue()).toBe("total");
+        expect(await page.evaluate(() => window.__codeCompletions)).toBe(1);
         expect(errors).toEqual([]);
       } finally {
         await page.close();

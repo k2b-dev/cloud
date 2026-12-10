@@ -23,18 +23,28 @@ import {
   TimeInput,
   Workspace,
 } from "../src/v2";
+import type { CodeFieldHandle } from "../src/v2/code-field";
 
 declare global {
   interface Window {
     __setDateDisabled?: (disabled: boolean) => void;
     __dateSubmits?: number;
+    __setCodeCompletion?: (open: boolean) => void;
+    __replaceCode?: () => void;
+    __codeCompletions?: number;
   }
 }
 export const DateDisabledFixture = () => {
   const [disabled, setDisabled] = createSignal(true);
+  const [completion, setCompletion] = createSignal(false);
+  const [code, setCode] = createSignal("quantity * price");
+  let editor: CodeFieldHandle | undefined;
   if (typeof window !== "undefined") {
     window.__setDateDisabled = setDisabled;
     window.__dateSubmits = 0;
+    window.__setCodeCompletion = setCompletion;
+    window.__replaceCode = () => editor?.replace(0, code().length, "total");
+    window.__codeCompletions = 0;
   }
   return (
     <form
@@ -111,7 +121,30 @@ export const DateDisabledFixture = () => {
               <ColorInput value="#123456" />
             </Field>
             <Field label="Formula" name="formula" disabled={disabled()}>
-              <CodeField value="quantity * price" onInput={() => {}} />
+              <CodeField
+                value={code()}
+                onInput={setCode}
+                ref={(handle) => {
+                  editor = handle;
+                }}
+                popup={
+                  completion()
+                    ? {
+                        at: 0,
+                        content: (
+                          <CodeField.Option
+                            id="formula-total"
+                            label="total"
+                            onChoose={() => {
+                              window.__codeCompletions = (window.__codeCompletions ?? 0) + 1;
+                              editor?.replace(0, code().length, "total");
+                            }}
+                          />
+                        ),
+                      }
+                    : undefined
+                }
+              />
             </Field>
             <Field label="Format" name="format" disabled={disabled()}>
               <SegmentedControl

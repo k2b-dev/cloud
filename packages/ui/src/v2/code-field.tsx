@@ -221,9 +221,9 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
   // would look for nodes the server never sent
   const foot = resolveChildren(() => props.foot);
-  // the popup as the app made it, read once per change: each read of the prop makes its choices and its foot again
-  const popup = createMemo(() => props.popup);
   const field = useField();
+  // the popup as the app made it, read once per change: each read of the prop makes its choices and its foot again
+  const popup = createMemo(() => (field?.disabled ? undefined : props.popup));
   const popupId = createUniqueId();
   // the app's value with its line ends as the text field keeps them, the one text every offset counts in
   const value = createMemo(() => lineFeeds(props.value));
@@ -368,7 +368,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   // Tab types, so the Tab key alone never leaves the field; after Escape it does (a keyboard is never caught).
   let escaped = false;
   const keyDown = (event: KeyboardEvent) => {
-    if (isComposingKey(event)) return;
+    if (field?.disabled || isComposingKey(event)) return;
     props.onKeyDown?.(event);
     if (event.defaultPrevented) return;
     const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;

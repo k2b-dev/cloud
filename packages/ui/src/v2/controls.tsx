@@ -1126,6 +1126,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
   };
   // leaving the field and its suggestions takes the last entry, as Enter does (a press outside too: core keeps the text)
   const onLeave = (event: FocusEvent) => {
+    if (disabled()) return;
     const to = event.relatedTarget;
     const list = input?.getAttribute("aria-controls");
     const popup = list ? document.getElementById(list) : null;
