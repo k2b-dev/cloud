@@ -3,6 +3,8 @@ import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { DestructionInputSchema, DestructionSchema } from "../v2/destruction-contracts";
+import { cancelDestruction, createDestruction, getDestruction, retryDestruction } from "../v2/destruction-jobs";
 import { createHold, listHolds, readTableRetention, releaseHold, setRetentionPolicy } from "../v2/retention";
 import {
   DestroyRecordsInputSchema,
@@ -45,6 +47,40 @@ const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubj
 
 /** Mounted under /bases/:id/retention, inheriting authentication. */
 const v2RetentionApi = new Hono<AuthContext>()
+  .post(
+    "/jobs",
+    info("Queue up to 20 reviewed draft removals; audit images and backups remain (Manage)", DestructionSchema),
+    v("param", Id),
+    v("json", DestructionInputSchema),
+    async (c) => respond(c, await createDestruction(c.req.valid("param").id, c.req.valid("json"), caller(c))),
+  )
+  .get(
+    "/jobs/:jobId",
+    info("Read the durable per-item destruction result (Manage)", DestructionSchema),
+    v("param", Id.extend({ jobId: z.uuid() })),
+    async (c) => {
+      const { id, jobId } = c.req.valid("param");
+      return respond(c, await getDestruction(id, jobId, caller(c)));
+    },
+  )
+  .post(
+    "/jobs/:jobId/cancel",
+    info("Stop new destruction steps and fence in-flight claims (Manage)", DestructionSchema),
+    v("param", Id.extend({ jobId: z.uuid() })),
+    async (c) => {
+      const { id, jobId } = c.req.valid("param");
+      return respond(c, await cancelDestruction(id, jobId, caller(c)));
+    },
+  )
+  .post(
+    "/jobs/:jobId/retry",
+    info("Retry the exact unfinished selection as its confirming identity (Manage)", DestructionSchema),
+    v("param", Id.extend({ jobId: z.uuid() })),
+    async (c) => {
+      const { id, jobId } = c.req.valid("param");
+      return respond(c, await retryDestruction(id, jobId, caller(c)));
+    },
+  )
   .get(
     "/tables/:table/policy",
     info("Read the current table incarnation and its record retention period (Read)", TableRetentionSchema),

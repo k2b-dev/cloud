@@ -365,3 +365,42 @@ in the same transaction. The original `allowed` event remains evidence of the
 earlier authorization. If the denial audit cannot be saved, intent cancellation
 rolls back. Hold admission and restoration are available again once cancellation
 commits. Storage failures keep the intent for retry.
+
+## Durable draft-removal jobs
+
+Base managers can confirm up to 20 distinct reviewed drafts with
+`POST /api/grids/bases/:id/retention/jobs`. Send a caller-chosen UUID `id`,
+the review's `generation` and its exact `items` (table, tableId, recordId,
+revision and deletionId). Repeating the same ID and selection returns the
+same job. A changed selection needs a new review and ID. One queued, running
+or cancelling job is allowed per base.
+
+Read `GET …/retention/jobs/:jobId` for the durable result. Each item reports
+`pending`, `running`, `done`, `failed` or `unknown`, with an error when known.
+The job reports `done` only after every selected row removal is recorded.
+A failure stops new steps and keeps completed items visible. `unknown` means
+a step might have committed; retry uses the exact purge intent to establish
+its outcome. Queue failure, cancellation or a later refusal keeps that
+uncertainty visible until completion is proven. It never means that the row
+is still present.
+
+`POST …/retention/jobs/:jobId/cancel` stops new steps and fences older
+claims. An admitted step can finish before cancellation settles. Its result
+can remain `unknown`; cancellation never reverses completed removal.
+`cancelling` with `cancellation_unknown` needs another cancellation attempt
+or background recovery before the job can be retried. Finish or cancel the
+active job before cancelling an older failed job for the same base.
+`POST …/retention/jobs/:jobId/retry` resumes only unfinished items, using
+the same review and the confirming identity's current Manage permission.
+Another current manager may inspect or cancel the job, but cannot retry as
+its creator. Changed generations require a fresh review.
+
+The confirmation and audit are saved before queue submission. Workers
+recheck current principal standing, Manage, generation, record identity,
+Holds and retention before each step. No saved grant authorizes later work.
+Queue failure is a durable `failed` result with `queue_unavailable`; retry
+after the queue is available. The existing synchronous `/retention/destroy`
+endpoint remains available while the screen is moved to jobs.
+
+These jobs remove trash rows. Audit images, backups and old generations
+remain; `done` does not mean complete content destruction.

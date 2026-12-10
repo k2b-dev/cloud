@@ -54,4 +54,28 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
   await createIndexes(db, "grids.content_destructions", [
     { name: "content_destructions_restore", definition: "(base_id,state) WHERE state IN ('pending','unknown','destroyed')" },
   ]);
+  // Job outcomes and confirmations survive base removal, queue retention and process loss.
+  await db`CREATE TABLE IF NOT EXISTS grids.destruction_jobs (
+    id uuid PRIMARY KEY,
+    base_id uuid NOT NULL,
+    generation integer NOT NULL CHECK (generation >= 0),
+    selection jsonb NOT NULL CHECK (jsonb_typeof(selection)='object'),
+    authority jsonb NOT NULL CHECK (jsonb_typeof(authority)='object'),
+    created_by text NOT NULL,
+    status text NOT NULL CHECK (status IN ('queued','running','cancelling','done','failed','cancelled')),
+    attempt integer NOT NULL DEFAULT 1 CHECK (attempt > 0),
+    fence bigint NOT NULL DEFAULT 0 CHECK (fence BETWEEN 0 AND 9007199254740991),
+    recoveries integer NOT NULL DEFAULT 0 CHECK (recoveries >= 0),
+    results jsonb NOT NULL CHECK (jsonb_typeof(results)='array' AND jsonb_array_length(results) BETWEEN 1 AND 20),
+    error text,
+    dispatched_at timestamptz,
+    heartbeat_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  )`.simple();
+  await createIndexes(db, "grids.destruction_jobs", [
+    { name: "destruction_jobs_base", definition: "(base_id,created_at,id)" },
+    { name: "destruction_jobs_recovery", definition: "(heartbeat_at,id) WHERE status IN ('queued','running','cancelling')" },
+    { name: "destruction_jobs_active", definition: "(base_id) WHERE status IN ('queued','running','cancelling')", unique: true },
+  ]);
 }

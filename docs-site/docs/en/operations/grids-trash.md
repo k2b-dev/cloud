@@ -205,3 +205,36 @@ converting stored values returns `PURGE_GUARD_UNAVAILABLE` (503). Additions and
 label edits remain available. A refused change leaves data and backups intact.
 The guard checks base and affected table Holds under the same base lock as
 the change; it uses the supplied transaction rather than another connection.
+
+## Recover draft-removal jobs
+
+Grids starts the `grids:v2-destruction` Sync job consumer and a bounded
+recovery scan with its runtime. PostgreSQL keeps the confirmed selection
+and each item's outcome after queue retention or a process restart.
+Keep `grids.destruction_jobs` with the application's PostgreSQL data.
+Maintenance stops new deliveries and drains accepted steps. An independent
+heartbeat renews an in-flight claim even while a storage request is waiting.
+
+The consumer processes one delivery globally at a time, with up to 20
+selected records. Each claim lasts three 30-second storage budgets and is
+renewed every third of that lease. Recovery reads at most 20 jobs per tick.
+Three interrupted recoveries leave a visible failure rather than retrying
+forever. A manual retry starts another attempt and keeps completed items.
+Both PostgreSQL admission and the SQLite mutation check a per-job fence;
+a delayed older claim cannot lower a newer fence.
+
+Managers inspect results through `GET /api/grids/bases/:id/retention/jobs/:jobId`.
+For `queue_unavailable`, restore queue availability and retry the job.
+For a Hold, policy or changed-record refusal, resolve the reported reason;
+review changed records again. For `step_unknown` or `claim_lost`, inspect the
+per-item results and retry the exact job as its confirming identity.
+An unresolved cancellation stays `cancelling` and recovery retries its
+external fence. Repeating the cancellation request is also safe.
+After a backup restore retires the original generation, cancellation can
+settle without changing the new generation. Uncertain item results remain
+visible. Start a fresh review for that generation.
+A committed record-purge intent can still block backup restoration after
+job cancellation; retry that exact removal to establish its outcome.
+
+A successful job confirms removal of its selected trash rows. It does not
+confirm destruction of audit images or copies in backups or old generations.
