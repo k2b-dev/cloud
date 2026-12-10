@@ -4,6 +4,7 @@ import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import { ACCOUNT_SOURCE_LIMITS, type SourceAccount } from "../../contracts/account-source";
+import * as accessEvents from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
@@ -687,6 +688,41 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await account("e-bob")).toBeUndefined();
     expect(await sql<{ uid: string }[]>`SELECT uid FROM auth.deleted_accounts WHERE uid = 'bob'`).toEqual([{ uid: "bob" }]);
     expect(await accountSource.endSessions({ externalId: "e-bob" })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+
+  test("removal and its administrator audit commit together before identity delivery wakes", async () => {
+    const config = {
+      "user.category.freeipa.enabled": true,
+      "freeipa.enable": true,
+      "freeipa.url": "https://ipa.example.test",
+      "freeipa.service_user": "fixture",
+      "freeipa.service_password": "fixture",
+      "freeipa.groups.base_sync": ["staff"],
+      "freeipa.groups.base_ipa_realm": ["staff"],
+    };
+    const previous = await Promise.all(Object.keys(config).map(async (key) => ({ key, value: await settings.get(key) })));
+    for (const [key, value] of Object.entries(config)) await settings.set(key, value);
+    await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
+    await sync({ accounts: [person("e-ada", "ada", { admin: true })] });
+    const wake = spyOn(accessEvents, "wakeIdentityAccessChanged").mockImplementation(() => {});
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(await accountSource.remove({ externalId: "e-ada", purge: false })).toMatchObject({ ok: true });
+      });
+      expect(statements.filter((statement) => /^BEGIN\b/i.test(statement))).toHaveLength(1);
+      expect(statements.filter((statement) => /^COMMIT\b/i.test(statement))).toHaveLength(1);
+      expect(wake).toHaveBeenCalledTimes(1);
+      expect(await account("e-ada")).toMatchObject({ status: "removed" });
+      expect(await sql`SELECT 1 FROM audit.events WHERE action = 'accounts.admin.none_left'`).toHaveLength(1);
+      wake.mockClear();
+      expect(await accountSource.remove({ externalId: "missing", purge: false })).toMatchObject({ ok: false });
+      expect(wake).not.toHaveBeenCalled();
+    } finally {
+      await meter.close();
+      wake.mockRestore();
+      for (const { key, value } of previous) await settings.set(key, value);
+    }
   });
 
   /** A promise and the function that settles it, to hold a transaction open between two statements. */

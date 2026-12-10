@@ -9,6 +9,7 @@ import { pgOutboxKey, workWakeSubject } from "../_internal/work-wake";
 import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
 import { accountSource } from "../services/account-source";
+import { switchSourceOwner } from "../services/account-source/owner";
 import { withAccountAdminTransaction, withAdminTransaction } from "../services/accounts/admin-guard";
 import * as groups from "../services/accounts/groups";
 import { mutateMachineGroupMember } from "../services/accounts/machine-group-management";
@@ -146,7 +147,7 @@ suiteFor(
     }
     const [source] = await sql<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = 'freeipa'`;
     const host = getProcessApplicationId();
-    await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", true);
     clearProcessApplicationId();
     bindProcessApplicationId("freeipa", ["accounts:source"]);
     try {
@@ -156,7 +157,7 @@ suiteFor(
     } finally {
       clearProcessApplicationId();
       if (host) bindProcessApplicationId(host);
-      await sql`UPDATE auth.sources SET app_owned = ${source!.app_owned} WHERE id = 'freeipa'`;
+      await switchSourceOwner("freeipa", source!.app_owned);
     }
   });
 

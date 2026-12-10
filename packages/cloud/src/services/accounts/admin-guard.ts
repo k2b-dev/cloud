@@ -211,7 +211,7 @@ export const withAccountAdminTransaction = async <T>(
  * Both account transactions wake Core's identity delivery once they commit. */
 export const withAdminTransaction = async <T>(change: AdminChange, write: (tx: SQL) => Promise<T>, db: SQL = sql): Promise<T> => {
   try {
-const result = await db.begin(async (tx) => {
+    const result = await db.begin(async (tx) => {
       if (change.lockWaitMs !== undefined) await tx`SELECT set_config('lock_timeout', ${`${change.lockWaitMs}ms`}, true)`;
       return guardAdmins(tx, change, () => write(tx));
     });

@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { accountSource } from "@k2b/cloud/services";
+import { processQuiesce, requestSql, withRequestSql } from "../../../../../scripts/fixtures/platform";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { requestSql, withRequestSql } from "../../../../cloud/src/runtime/request-sql";
-import { processQuiesce } from "../../../../cloud/src/services/runtime-quiesce";
 import { migrate } from "../../migrate";
 import * as snapshots from "./snapshot";
 import {

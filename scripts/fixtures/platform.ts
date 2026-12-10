@@ -13,3 +13,6 @@ export { connectNats } from "../../packages/cloud/src/_internal/nats-connection"
 export { bindProcessApplicationId, clearProcessApplicationId } from "../../packages/cloud/src/_internal/process-identity";
 export { getProcessNats } from "../../packages/cloud/src/_internal/process-sync";
 export { stubConnections } from "../../packages/cloud/src/runtime/connections.test-fixture";
+export { requestSql, withRequestSql } from "../../packages/cloud/src/runtime/request-sql";
+export { switchSourceOwner } from "../../packages/cloud/src/services/account-source/owner";
+export { processQuiesce } from "../../packages/cloud/src/services/runtime-quiesce";
