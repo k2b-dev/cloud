@@ -15,6 +15,17 @@ test("every Grids test file runs in exactly one certification phase", async () =
   }
 });
 
+test("suites that bind their own Sync run without the process Sync preload", async () => {
+  const phases = await verificationPhases(resolve(import.meta.dir, "../../.."));
+  const owners = phases.flatMap((phase) =>
+    phase.files
+      .filter((file) => /await startGridsTestSync\(/.test(readFileSync(file, "utf8")))
+      .map((file) => ({ file, flags: phase.flags })),
+  );
+  expect(owners.map(({ file }) => file)).toContain(resolve(import.meta.dir, "../src/v2/destruction-jobs.integration.test.ts"));
+  expect(owners.filter(({ flags }) => flags.includes("./packages/grids/scripts/verify-sync-preload.ts"))).toEqual([]);
+});
+
 // A file that binds a database of its own and starts Core identity for a real session (a page route) cannot share a
 // process: the session then misses and the next file reads the dropped database. Each such file runs alone.
 test("a page route test with a database of its own and a real session runs in a phase of its own", async () => {

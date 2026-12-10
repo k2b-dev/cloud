@@ -71,6 +71,7 @@ import type { Page } from "playwright";
 import { foldable } from "../fold-measure";
 import { fontWeights, gripTolerance, hairline, typeRoles } from "../tokens";
 import { settled } from "./settled";
+import { measureV2Wrappers } from "./wrappers";
 
 export type V2LayoutOptions = {
   /** The element to measure; the whole body by default. */
@@ -108,6 +109,8 @@ export type V2GripMeasure = {
 };
 
 export type V2Layout = {
+  /** App wrappers without a box that interrupt the real v2 spacing selectors. */
+  wrappers: string[];
   edge: string[];
   double: string[];
   /** Parallel horizontal dividers less than 16 px apart over the same width: a doubled line. */
@@ -1326,6 +1329,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
     document.head.append(style);
   }, limits.grips);
   try {
+    const wrappers = await measureV2Wrappers(page, limits.root, limits.skip);
     const dom = await page.evaluate(measureInPage, limits);
     const scale = await page.evaluate(() => window.devicePixelRatio);
     const margin = 6;
@@ -1376,6 +1380,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
         grip.push("the grips moved between the DOM measurement and the screenshots; measure a page that holds still");
     }
     const problems = [
+      ...wrappers,
       ...dom.pseudo,
       ...dom.edge,
       ...dom.double,
@@ -1390,6 +1395,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       ...grip,
     ];
     return {
+      wrappers,
       edge: dom.edge,
       double: dom.double,
       near: dom.near,

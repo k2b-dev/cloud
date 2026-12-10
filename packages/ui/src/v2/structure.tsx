@@ -223,7 +223,7 @@ export type GroupProps = {
   meta?: JSX.Element;
   /** A state at the end of the head, such as `<Text weight="medium"><Icon name="gavel" /> Läuft</Text>` or an amount. */
   state?: JSX.Element;
-  /** More deeds of the group behind one "…" button: its `items` open as its menu. */
+  /** More deeds of the group behind one "…" button, after `actions`: its `items` open as its menu. */
   menu?: Action;
   /**
    * At most two text buttons at the end of the head; more deeds go into `menu`. As any `Action`, one with `items` opens
@@ -275,10 +275,10 @@ export const Group = (props: GroupProps) => {
         <Show when={state() !== undefined || props.actions?.length || props.menu || props.folded}>
           <span class="k2-gh-end">
             {state()}
+            <HeadActions actions={props.actions} />
             <Show when={props.menu}>
               {(menu) => <ActionButton action={{ ...menu(), icon: menu().icon ?? "dots" }} variant="ghost" iconOnly />}
             </Show>
-            <HeadActions actions={props.actions} />
             <Show when={props.folded}>
               <fold.Trigger
                 class="k2-btn"

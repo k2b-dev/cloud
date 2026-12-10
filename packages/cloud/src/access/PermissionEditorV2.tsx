@@ -1,6 +1,6 @@
 import { useLocale } from "@k2b/ui";
-import { Button, confirm, Empty, Failed, Inline, List, Loading, Menu, Notice, Popover, Row, Select, Text } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, mergeProps, onCleanup, Show } from "solid-js";
+import { Button, confirm, Empty, Failed, Inline, List, Loading, Menu, Notice, Popover, Row, Select, Text, VirtualList } from "@k2b/ui/v2";
+import { children, createSignal, For, type JSX, mergeProps, onCleanup, onMount, Show } from "solid-js";
 import type { AccessEntry } from "../contracts/shared";
 import { accessDialogMessages } from "./access-dialog-messages";
 import { createGroupCoverage, type GroupCoverage } from "./group-coverage";
@@ -35,7 +35,8 @@ function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disab
       disabled={props.disabled}
       content={
         <>
-          <Show when={members().error()}>
+          {/* A later page that fails says so at the list's end, with its own retry. */}
+          <Show when={members().error() && members().pages().length === 0}>
             <Failed text={access().groupMembersFailed} onRetry={() => void members().refresh()} />
           </Show>
           <Show when={!members().error() && members().pages().length === 0}>
@@ -49,39 +50,36 @@ function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disab
             <Show when={first()?.directoryGroup}>
               <Text type="meta">{access().directoryGroupHint}</Text>
             </Show>
-            <List label={access().groupMembersOf({ name: props.groupName })}>
-              <For each={shown()}>
-                {(member) =>
-                  member.kind === "service_account" ? (
-                    <Row
-                      {...principalFace(
-                        { type: "service_account", serviceAccountId: member.serviceAccount.id },
-                        member.serviceAccount.name,
-                        {
-                          serviceAccountKind: member.serviceAccount.kind,
-                        },
-                      )}
-                      lines={[member.serviceAccount.name]}
-                      meta={serviceAccountKindDisplay(member.serviceAccount.kind, access()).label}
-                    />
-                  ) : (
-                    <Row
-                      {...principalFace(
-                        { type: "user", userId: member.user.id },
-                        member.user.displayName || member.user.mail || member.user.uid,
-                        member.user,
-                      )}
-                      lines={[member.user.displayName || member.user.mail || member.user.uid]}
-                    />
-                  )
-                }
-              </For>
-            </List>
-            <Show when={members().hasMore()}>
-              <Button variant="text" busy={members().loadingMore()} onClick={() => void members().loadMore()}>
-                {access().showMoreMembers({ count: Math.min(total() - shown().length, 20) })}
-              </Button>
-            </Show>
+            {/* A group can hold thousands: only the rows in view are drawn, the next page loads before the end. */}
+            <VirtualList
+              label={access().groupMembersOf({ name: props.groupName })}
+              items={shown()}
+              rowKey={(member) => (member.kind === "service_account" ? `sa:${member.serviceAccount.id}` : `u:${member.user.id}`)}
+              lines={1}
+              marked
+              paging={members()}
+            >
+              {(member) =>
+                member.kind === "service_account" ? (
+                  <Row
+                    {...principalFace({ type: "service_account", serviceAccountId: member.serviceAccount.id }, member.serviceAccount.name, {
+                      serviceAccountKind: member.serviceAccount.kind,
+                    })}
+                    lines={[member.serviceAccount.name]}
+                    meta={serviceAccountKindDisplay(member.serviceAccount.kind, access()).label}
+                  />
+                ) : (
+                  <Row
+                    {...principalFace(
+                      { type: "user", userId: member.user.id },
+                      member.user.displayName || member.user.mail || member.user.uid,
+                      member.user,
+                    )}
+                    lines={[member.user.displayName || member.user.mail || member.user.uid]}
+                  />
+                )
+              }
+            </VirtualList>
           </Show>
         </>
       }
@@ -120,7 +118,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         const anchor = [...anchors].find((element) => element.isConnected);
         const list = anchor?.closest('[data-k2-part="List"]');
         if (!list) return;
-        const removes = [...list.querySelectorAll<HTMLButtonElement>("[data-access-remove-anchor] button")];
+        const removes = [...list.querySelectorAll<HTMLButtonElement>("button")].filter((button) => anchors.has(button));
         // The next or previous Remove; when only the protected last manager remains, the first control left in the list.
         const next =
           [removes[index], removes[index - 1]].find((button) => button && !button.disabled) ??
@@ -166,6 +164,26 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
         : state.canEdit() && lastManager()
           ? t().lastManager({ level: manage() })
           : kindLine(entry(), allowed());
+    // Track the button itself: a DOM wrapper would interrupt the row-end spacing rules.
+    const Remove = () => {
+      const button = children(() => (
+        <Button
+          variant="ghost"
+          icon="x"
+          label={lastManager() ? t().lastManager({ level: manage() }) : t().remove({ name: state.labelOf(entry()) })}
+          disabled={state.saving() || entry().id === state.pending() || lastManager()}
+          busy={entry().id === state.revoking()}
+          onClick={() => state.startRevoke(entry())}
+        />
+      ));
+      onMount(() => {
+        const element = button();
+        if (!(element instanceof HTMLElement)) return;
+        anchors.add(element);
+        onCleanup(() => anchors.delete(element));
+      });
+      return button();
+    };
     return (
       <Row
         {...principalFace(entry().principal, state.labelOf(entry()), entry())}
@@ -225,23 +243,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
               </Menu>
             </Show>
             <Show when={state.canEdit()}>
-              {/* The remove button keeps its place: disabled for the last manager, with the reason as its name. */}
-              <span
-                ref={(element) => {
-                  anchors.add(element);
-                  onCleanup(() => anchors.delete(element));
-                }}
-                data-access-remove-anchor=""
-              >
-                <Button
-                  variant="ghost"
-                  icon="x"
-                  label={lastManager() ? t().lastManager({ level: manage() }) : t().remove({ name: state.labelOf(entry()) })}
-                  disabled={state.saving() || entry().id === state.pending() || lastManager()}
-                  busy={entry().id === state.revoking()}
-                  onClick={() => state.startRevoke(entry())}
-                />
-              </span>
+              <Remove />
             </Show>
           </>
         }

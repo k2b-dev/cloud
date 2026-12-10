@@ -480,7 +480,10 @@ const codeProjectOf = (url: URL) => {
   const failed = data.state.kind === "ready" ? data.state.runs?.items.filter((run) => run.state === "failed") : undefined;
   // `?versions=<n>` adds n older approved versions below the fixture's own: a long history.
   const older = Number(url.searchParams.get("versions") ?? 0);
+  // `?history=<n>` puts n older versions behind the fixture's own, which Core's `code.version.list` gives page by page.
+  const history = Number(url.searchParams.get("history") ?? 0);
   const versions = (list: Extract<typeof data.state, { kind: "ready" }>["versions"]) => {
+    if (history > 0) return list.map((version) => ({ ...version, number: version.number + history }));
     const last = list.at(-1);
     if (!last || older < 1) return list;
     const shifted = list.map((version) => ({ ...version, number: version.number + older }));
@@ -499,6 +502,7 @@ const codeProjectOf = (url: URL) => {
       ? {
           ...data.state,
           versions: versions(data.state.versions),
+          ...(history > 0 ? { moreVersions: true } : {}),
           code: { ...data.state.code, title: personal.owner.title },
           // personal Code: `cld code pull` writes it under me/
           folder: `me/${data.state.code.id}`,
@@ -722,6 +726,8 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
   let created = 0;
   const sent: string[] = [];
   let placesFail = Boolean(scene.placesFailed);
+  // `&failolder` in the address: the first page of older versions fails once
+  let olderFails = new URL(address, ORIGIN).searchParams.has("failolder") ? 1 : 0;
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -1010,6 +1016,27 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       const { input } = route.request().postDataJSON() as { input: { cursor: string; limit: number } };
       return route.fulfill({ json: { data: codeRunsPage(input.cursor, input.limit) } });
     }
+    // Core's older versions of `?history=<n>`: the numbers below `before`, newest first, `limit` a page.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.version.list") {
+      if (olderFails > 0) {
+        olderFails--;
+        return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+      }
+      const { input } = route.request().postDataJSON() as { input: { before: number; limit: number } };
+      const numbers = Array.from({ length: Math.max(0, Math.min(input.limit, input.before - 1)) }, (_, index) => input.before - 1 - index);
+      const items = numbers.map((number) => ({
+        version: {
+          id: `v-history-${number}`,
+          number,
+          createdBy: null,
+          createdAt: new Date(Date.parse(FIXTURE_NOW) - (200 - number) * 86_400_000).toISOString(),
+        },
+        status: "superseded",
+        decision: null,
+      }));
+      const lowest = numbers.at(-1);
+      return route.fulfill({ json: { data: { items, nextBefore: lowest && lowest > 1 ? lowest : null } } });
+    }
     // "Als ZIP": Core's version read of the version the switcher shows, its file whole in one chunk.
     if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.version.read") {
       const { input } = route.request().postDataJSON() as { input: { versionId: string; content?: { path: string } } };
@@ -1099,6 +1126,14 @@ const codeFonts = (pane: Locator) =>
       name: face(document.querySelector(".cp-fileview > .cp-fbar .cp-path b")),
     };
   });
+
+/** Scrolls the nearest scroller of `row` that holds more than it shows (the page itself on the phone) to its end. */
+const scrollListToEnd = (row: Element) => {
+  let at = row.parentElement;
+  while (at && !(/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement;
+  const scroller = at ?? document.scrollingElement ?? document.documentElement;
+  scroller.scrollTo({ top: scroller.scrollHeight });
+};
 
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
@@ -2470,7 +2505,7 @@ describe("Assistant on v2", () => {
   for (const view of [wide, phone])
     test(`${view.name}: a long version history scrolls to its oldest version, Versions is not cut off like Files`, async () => {
       // The phone shows the list as its first step; the wide view the list beside the chosen version.
-      const state = view === phone ? "versions-list" : "versions-long";
+      const state = "versions-long";
       const { context, page, errors, unanswered } = await open(
         view,
         `/app/assistant/code/c_woche1?tab=versions&state=${state}&versions=40`,
@@ -2485,6 +2520,11 @@ describe("Assistant on v2", () => {
         // Its own layout, not the Files tab's, whose page does not scroll.
         expect(await pane.locator(".cp").getAttribute("data-tab")).toBe("versions");
         const oldest = pane.getByRole("link", { name: /Version 1\b/ }).last();
+        // the list draws only the rows in view: it scrolls to its end until the oldest version is drawn there
+        for (let step = 0; step < 10 && (await oldest.count()) === 0; step++) {
+          await pane.locator(".cp-vrow").first().evaluate(scrollListToEnd);
+          await settled(page);
+        }
         await oldest.scrollIntoViewIfNeeded();
         const reachable = await oldest.evaluate((row) => {
           const box = row.getBoundingClientRect();
@@ -2493,6 +2533,137 @@ describe("Assistant on v2", () => {
         });
         expect(reachable).toBe(true);
         await shoot(page, `${view.name}-code-versions-long`);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: the versions switcher heads only its list and the detail head and divider meet the tabs`, async () => {
+      const state = view === phone ? "versions-list" : "versions-long";
+      const { context, page, errors, unanswered } = await open(
+        view,
+        `/app/assistant/code/c_woche1?tab=versions&state=${state}&versions=40`,
+        { open: false },
+      );
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        await pane.locator(".cp-vrow").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-code-versions-head`);
+        const boxes = await pane.locator(".cp").evaluate((cp) => {
+          const box = (element: Element | Range | null | undefined) => {
+            if (!element) return null;
+            const { top, right, bottom, left, height } = element.getBoundingClientRect();
+            return { top, right, bottom, left, height };
+          };
+          const list = cp.querySelector('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]');
+          const detail = cp.querySelector('.cp-vers [data-k2-part="Pane"][data-detail]');
+          const select = list?.querySelector('[data-slot="head"] button');
+          const scroll = box(list?.querySelector(".cp-rscroll"));
+          const foot = list?.querySelector(':scope > .k2-scroll > [data-slot="foot"]');
+          const footer = box(foot);
+          const note = foot?.querySelector('[data-k2-part="Text"]');
+          const noteRange = document.createRange();
+          if (note) noteRange.selectNodeContents(note);
+          return {
+            tabs: box(cp.querySelector(".cp-tabs")),
+            list: box(list),
+            select: box(select),
+            rows: box(list?.querySelector('[data-k2-part="Canvas"]')),
+            scroll,
+            footer,
+            footerLine: foot ? getComputedStyle(foot).borderTopWidth : null,
+            footerText: note ? box(noteRange) : null,
+            // Virtual rows outside the scroller are clipped; only their visible rect can cover the foot.
+            overlappingRows: [...(list?.querySelectorAll(".cp-vrow") ?? [])].filter((row) => {
+              const rect = row.getBoundingClientRect();
+              return scroll && footer && Math.min(rect.bottom, scroll.bottom, footer.bottom) > Math.max(rect.top, scroll.top, footer.top);
+            }).length,
+            divider: box(list?.nextElementSibling),
+            detail: box(detail),
+            head: box(detail?.querySelector(':scope > [data-slot="head"] > [data-k2-part="Bar"]')),
+          };
+        });
+        const { tabs, list, select, rows, scroll, footer, footerLine, footerText, overlappingRows, divider, detail, head } = boxes;
+        expect(list && select && rows).toBeTruthy();
+        expect(select!.left).toBeGreaterThanOrEqual(list!.left);
+        expect(select!.right).toBeLessThanOrEqual(list!.right);
+        expect(select!.top).toBeGreaterThanOrEqual(list!.top);
+        expect(select!.bottom).toBeLessThanOrEqual(rows!.top);
+        expect(scroll && footer).toBeTruthy();
+        expect(footer!.height).toBeGreaterThan(0);
+        expect(footer!.top).toBeGreaterThanOrEqual(scroll!.bottom);
+        expect(footerLine).toBe("1px");
+        expect(footerText).not.toBeNull();
+        expect(footerText!.top).toBeGreaterThanOrEqual(footer!.top);
+        expect(footerText!.bottom).toBeLessThanOrEqual(footer!.bottom);
+        expect(footerText!.right).toBeLessThanOrEqual(footer!.right);
+        expect(overlappingRows).toBe(0);
+        if (view === wide) {
+          expect(tabs && divider && detail && head).toBeTruthy();
+          // Both edges belong to the same horizontal line; a negative gap must fail too.
+          expect(Math.abs(divider!.top - tabs!.bottom)).toBeLessThanOrEqual(1);
+          expect(divider!.height).toBeGreaterThan(0);
+          expect(Math.abs(divider!.right - detail!.left)).toBeLessThanOrEqual(1);
+          expect(head!.top).toBe(detail!.top);
+          expect(head!.top).toBe(divider!.top);
+        } else {
+          expect(select!.height).toBeGreaterThan(0);
+          expect(rows!.height).toBeGreaterThan(0);
+          expect(detail!.height).toBe(0);
+        }
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: a history of 100 versions draws only the rows in view and loads older ones before its end; a failed page tries again`, async () => {
+      const state = view === phone ? "versions-list" : "versions-long";
+      const { context, page, errors, unanswered, calls } = await open(
+        view,
+        `/app/assistant/code/c_woche1?tab=versions&state=${state}&history=95&failolder`,
+        { open: false },
+      );
+      const pages = () => calls.filter((call) => call.includes("/queries/core/code.version.list"));
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        const rows = pane.locator(".cp-vrow");
+        await rows.first().waitFor();
+        await settled(page);
+        // each row fills its slot of the list exactly, so a place restored by its offset finds the same row
+        const heights = await rows.evaluateAll((links) =>
+          links.map((link) => [link.getBoundingClientRect().height, link.parentElement?.getBoundingClientRect().height]),
+        );
+        expect(heights.every(([own, slot]) => own === 53 && slot === 53)).toBe(true);
+        // the list's scroller: the nearest that scrolls, the page itself on the phone
+        const toEnd = () => rows.first().evaluate(scrollListToEnd);
+        // the first page of older versions fails: the list's end says so with its retry, the versions above stay
+        await toEnd();
+        const retry = pane.locator(".k2-virtual-end").getByRole("button");
+        await retry.waitFor();
+        expect(pages()).toHaveLength(1);
+        expect(await pane.getByRole("link", { name: /Version 96\b/ }).count()).toBe(1);
+        await shoot(page, `${view.name}-code-versions-older-failed`);
+        await retry.click();
+        await settled(page);
+        // scrolling on loads Core's pages of 20 until version 1, each page once after the failed one
+        for (let step = 0; step < 30 && (await pane.getByRole("link", { name: /Version 1\b/ }).count()) === 0; step++) {
+          await toEnd();
+          await settled(page);
+        }
+        await pane.getByRole("link", { name: /Version 1\b/ }).waitFor();
+        expect(pages()).toHaveLength(6);
+        expect(await pane.locator(".k2-virtual-end").count()).toBe(0);
+        // 100 versions loaded, a window of them drawn
+        expect(await rows.count()).toBeLessThan(50);
+        await shoot(page, `${view.name}-code-versions-oldest`);
+        expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
@@ -2759,16 +2930,17 @@ describe("Assistant on v2", () => {
             expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
           }
           if (tab === "versions") {
-            // All versions live under the files' bar in the frame of Runs: a flat list and the chosen version (the
-            // waiting one until the address names another), each scrolling in itself; no v1 islands, no approval box.
-            await pane.locator(".cp-versions .cp-fbar").getByText("Alle Versionen").waitFor();
+            // All versions live in the frame of Runs, their switcher the head of their column: a flat list and the chosen
+            // version (the waiting one until the address names another), each scrolling in itself; no v1 islands, no
+            // approval box.
+            await pane.locator(".cp-versions [aria-label='Alle Versionen'] > [data-slot='head']").getByText("Alle Versionen").waitFor();
             expect(await pane.locator(".cp-vrow").count()).toBeGreaterThan(0);
             expect(await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1)).toBe(true);
             expect(await pane.locator(".cp-vers .cloud-code__island").count()).toBe(0);
             expect(await pane.locator(".cp-vers .cloud-approval-slot").count()).toBe(0);
             if (view === phone) {
               // The phone shows the list alone; a tapped version is its own page with "‹ Alle Versionen" in the bar.
-              await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+              await pane.locator(".cp-vers [data-detail]").waitFor({ state: "hidden" });
               // The detail is not shown, so the head keeps its "Review approval".
               await pane.locator('.cp-head [data-k2b-primary="blue"] a').waitFor();
               expect(await layoutProblems(page)).toEqual([]);
@@ -2782,9 +2954,9 @@ describe("Assistant on v2", () => {
               expect((await back.textContent())?.trim()).toBe("Alle Versionen");
               expect(await back.getByRole("link").getAttribute("href")).toBe("/app/assistant/code/c_woche1?tab=versions");
               await pane.locator(".cp-head").waitFor({ state: "hidden" });
-              await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+              await pane.locator('.cp-vers [data-k2-part="Pane"][aria-label="Alle Versionen"]').waitFor({ state: "hidden" });
             }
-            await pane.locator("#cp-version-title").waitFor();
+            await pane.locator('.cp-vers [data-detail] > [data-slot="head"]').getByText("Version 5", { exact: true }).waitFor();
             // The waiting version decides flat under its head: one visible blue primary on the page.
             await pane.locator(".cp-vapp").getByRole("button", { name: "Version 5 einschalten" }).waitFor();
             const blue = await pane

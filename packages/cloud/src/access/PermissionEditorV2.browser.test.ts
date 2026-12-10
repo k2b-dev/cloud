@@ -388,6 +388,62 @@ describe("the permission editor on v2", () => {
     }
   });
 
+  // Five pages, each after a scroll: 3.7 to 7 s in WebKit on the test VM (2026-12-09), so the test has its own bound.
+  for (const view of [views[0]!, views[2]!])
+    test(`${view.name} px: a large group draws only the members in view and loads on at the end, a failed page tries again`, async () => {
+      const { context, tab, errors } = await open(view, "?members=95");
+      const pages = () => tab.evaluate(() => (window as unknown as { memberPages: number[] }).memberPages);
+      const members = tab.locator('.k2-pop [data-k2-part="Row"]');
+      const toEnd = () =>
+        tab.locator(".k2-pop").evaluate((pop) => {
+          pop.scrollTop = pop.scrollHeight;
+        });
+      try {
+        await row(tab, "Logistik")
+          .getByRole("button", { name: /Members/ })
+          .click();
+        await members.filter({ hasText: "Mitglied 1" }).first().waitFor();
+        await tab.getByText("95 accounts receive access through this group right now.").waitFor();
+        await settled(tab);
+        // the popover ends inside the window, so the end of its list can come into view (it ran 290 px below at 1440)
+        expect(await tab.locator(".k2-pop").evaluate((pop) => pop.getBoundingClientRect().bottom <= window.innerHeight)).toBe(true);
+        // each page once, in order; a tall popover may ask for the second before its end comes into view
+        const opened = await pages();
+        expect(opened).toEqual(opened.map((_, index) => index + 1));
+        // only the rows in view and a few around them, never every member loaded
+        const firstDrawn = await members.count();
+        expect(firstDrawn).toBeGreaterThan(3);
+        expect(firstDrawn).toBeLessThan(opened.length * 20);
+        if (shots) await tab.screenshot({ path: join(shots, `permissions-members-light-${view.name}.png`) });
+        // the next page fails: the end of the list says so with its own retry, the members above stay
+        await tab.evaluate(() => {
+          (window as unknown as { membersFail: boolean }).membersFail = true;
+        });
+        await toEnd();
+        const retry = tab.locator(".k2-pop .k2-virtual-end").getByRole("button");
+        await retry.waitFor();
+        const failed = opened.length + 1;
+        expect(await pages()).toEqual([...opened, failed]);
+        expect(await members.getByText(`Mitglied ${opened.length * 20}`, { exact: true }).count()).toBe(1);
+        if (shots) await tab.screenshot({ path: join(shots, `permissions-members-failed-light-${view.name}.png`) });
+        await retry.click();
+        // scrolling on loads page after page until the last member stands at the end
+        for (let step = 0; step < 20; step += 1) {
+          if ((await members.getByText("Mitglied 95", { exact: true }).count()) > 0) break;
+          await toEnd();
+          await settled(tab);
+        }
+        await members.getByText("Mitglied 95", { exact: true }).waitFor();
+        // every page once, the failed one twice
+        expect([...(await pages())].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, failed].sort((a, b) => a - b));
+        expect(await tab.locator(".k2-pop .k2-virtual-end").count()).toBe(0);
+        expect(await members.count()).toBeLessThan(60);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
   test("read-only shows levels in words, without controls", async () => {
     const { context, tab } = await open(views[0]!, "?readonly");
     try {

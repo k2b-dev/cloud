@@ -51,6 +51,23 @@ export const app = defineApp({
     requiresRoles: ["user"],
   },
   settings: {
+    "grids.retained_bytes": {
+      kind: "number",
+      label: "Retained storage per Grids base (bytes)",
+      default: 2_147_483_648,
+      min: 1_048_576,
+      integer: true,
+      description: "The combined storage budget of backups and old generations per base. Increase it to allow more retained history.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Aufbewahrter Speicher je Grids-Base (Bytes)",
+            description:
+              "Gemeinsames Speicherbudget für Sicherungen und alte Generationen je Base. Erhöhe es für mehr aufbewahrte Historie.",
+          },
+        },
+      },
+    },
     "grids.base_bytes": {
       kind: "number",
       label: "Storage per Grids base (bytes)",

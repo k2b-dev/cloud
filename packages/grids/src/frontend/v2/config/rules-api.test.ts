@@ -13,6 +13,20 @@ test("retention refusals name the period reload action and retention permission 
   }
 });
 
+test("rules storage quota refusal resolves to localized storage guidance", async () => {
+  const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code: "BASE_STORAGE_QUOTA" }, { status: 409 }));
+  try {
+    expect(await rulesApi.save("base", "entries", 7, {})).toEqual({ ok: false, reason: "storageQuota" });
+    for (const locale of ["en", "de"]) {
+      const words = rulesMessages.resolve([locale]).t;
+      expect(words.storageQuota).not.toBe(words.changedMeanwhile);
+      expect(words.storageQuota).toContain(locale === "de" ? "Cloud-Administration" : "Cloud administrator");
+    }
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 test("rules capacity refusal resolves to administrator guidance in both locales", async () => {
   const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code: "BASE_BACKUP_CAPACITY" }, { status: 409 }));
   try {

@@ -656,6 +656,8 @@ type SplitEntry = {
   readonly need: number;
   /** A detail (`Pane detail`): its room is the workspace's declared `detail`, open or closed. */
   readonly detail: boolean;
+  /** A default preview occupies its detail's room but is not open on the phone. */
+  readonly detailDefault?: boolean;
   element?: HTMLElement;
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
@@ -713,6 +715,8 @@ export type PaneProps = {
    * declare it there, so the sidebar does not jump when the detail opens.
    */
   detail?: boolean;
+  /** With `detail`: an automatic preview on wide screens; on the phone keep the list until an explicit selection. */
+  detailDefault?: boolean;
   /**
    * The way back to the list on the phone, where the detail is a page of its own, such as "Posteingang". Give it an
    * `href`: the address of the list without the open entry. While it is there, the head of the workspace gives way on
@@ -840,6 +844,8 @@ export type PaneProps = {
    * do not count, a foot that shows at that width does (a `footPhoneOnly` foot only on the phone), so a bar or a
    * section right before it keeps its line. A form whose foot
    * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
+   * Without `footFixed`, a quiet `Text` note wraps in its own area after the content; a preceding Canvas is separated
+   * by the pane's line. With `Canvas height="fill"`, the drawing scrolls above the foot.
    */
   foot?: JSX.Element;
   /**
@@ -902,6 +908,9 @@ const PaneColumn = (incoming: PaneProps) => {
     },
     get detail() {
       return props.detail === true;
+    },
+    get detailDefault() {
+      return props.detail === true && props.detailDefault === true;
     },
     size,
     resize: setSize,
@@ -1014,7 +1023,7 @@ const PaneColumn = (incoming: PaneProps) => {
     </>
   );
   let section: HTMLElement | undefined;
-  const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
+  const sheet = () => props.detail === true && !props.detailDefault && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
   createEffect(() => {
     const pane = section;
@@ -1091,6 +1100,7 @@ const PaneColumn = (incoming: PaneProps) => {
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
       data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
+      data-detail-default={props.detail && props.detailDefault ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
       data-side={props.side ? "" : undefined}
@@ -1381,7 +1391,7 @@ const SplitBody = (props: {
       data-flows={room() === undefined ? undefined : ""}
       // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
       // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
-      data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
+      data-detail-open={props.entries.some((entry) => entry.detail && !entry.detailDefault) ? "" : undefined}
       // no detail is open and its place is given to the column before it (`detailEmpty widen`)
       data-widen={props.empty?.widen ? "" : undefined}
     >

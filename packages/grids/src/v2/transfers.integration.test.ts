@@ -238,6 +238,17 @@ describe("Grids v2 transfers", () => {
         size: attachment.byteLength,
         chunks: 1,
       });
+      // A real snapshot from an existing base still carries its original append-only audit guard.
+      await source.base.store.transaction([
+        { sql: "DROP TRIGGER grids_audit_no_update" },
+        {
+          sql: "CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END",
+        },
+        { sql: "DROP TRIGGER grids_audit_event_insert" },
+        { sql: "DROP TRIGGER grids_audit_event_update" },
+        { sql: "DROP TRIGGER grids_audit_event_delete" },
+        { sql: "DROP TABLE grids_audit_erasures" },
+      ]);
       const key = testUuid();
       const [first, duplicate] = await Promise.all([
         createTransfer({ kind: "export", key, baseId: source.id }, caller),

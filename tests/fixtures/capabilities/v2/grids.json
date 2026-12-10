@@ -365,7 +365,7 @@
             "description": "Maximum number of results to return."
           },
           "refs": {
-            "description": "Only for a Query that declares lookup: up to 20 of this app's resources to describe instead of searching; gone or unreadable ones are left out.",
+            "description": "Only for a Query that declares lookup: up to 20 of this app's resources to describe instead of searching. Gone or unreadable ones are left out.",
             "minItems": 1,
             "maxItems": 20,
             "type": "array",
