@@ -88,6 +88,12 @@ const refused = (error: unknown): Result<never> => {
       return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
     case "too_large":
       return fail({ code: "TOO_LARGE", message: "The change is too large for one step.", status: 413 });
+    case "storage_quota":
+      return fail({
+        code: "BASE_STORAGE_QUOTA",
+        message: "The storage quota is full. Ask a Cloud administrator to increase storage, then retry the change.",
+        status: 409,
+      });
     default:
       return fail(err.unavailable("The base cannot be changed right now."));
   }

@@ -27,28 +27,12 @@ export const retentionBackupHoldGuard: PurgeGuard = async (target, { tx, caller 
     fail({ code: "PURGE_HELD", message: "A preservation hold prevents restoring this base or removing its backups.", status: 409 });
   // Restore replaces the whole active generation, including every held table and field.
   if (state.base_held || (state.table_held && target.operation === "backup_restore")) return held();
-  if (!state.table_held) return ok();
-  // Cleanup supplies only the exact objects it will remove, including historical incarnations.
-  let after: string | undefined;
-  do {
-    const objects = await target.contents({ after });
-    for (const object of objects.entries) {
-      if (!object.complete) return unavailable();
-      let tableAfter: string | undefined;
-      do {
-        const tables = await object.tables({ after: tableAfter });
-        if (!tables.complete) return unavailable();
-        const ids = tables.entries.map((table) => table.id);
-        const [match] = await tx<{ held: boolean }[]>`SELECT EXISTS (
-          SELECT 1 FROM grids.preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL AND table_id=ANY(${ids}::uuid[])
-        ) AS held`;
-        if (!match) return unavailable();
-        if (match.held) return held();
-        tableAfter = tables.next ?? undefined;
-      } while (tableAfter);
-    }
-    after = objects.next ?? undefined;
-  } while (after);
+  if (target.operation === "backup_cleanup")
+    return fail({
+      code: "CONTENT_CONFIRMATION_REQUIRED",
+      message: "Retained copies need an explicit destruction confirmation.",
+      status: 409,
+    });
   return ok();
 };
 

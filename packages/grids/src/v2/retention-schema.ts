@@ -1,4 +1,4 @@
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 export async function defineRetentionSchema(db: SQL): Promise<void> {
@@ -54,6 +54,18 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
   await createIndexes(db, "grids.content_destructions", [
     { name: "content_destructions_restore", definition: "(base_id,state) WHERE state IN ('pending','unknown','destroyed')" },
   ]);
+  await addColumns(db, "grids.content_destructions", {
+    archived_through: "bigint NOT NULL DEFAULT 0",
+    archive_complete: "boolean NOT NULL DEFAULT false",
+    started_by_claim: "jsonb",
+  });
+  // Content-free audit identity outlives retired objects, the base and every restorable file.
+  await db`CREATE TABLE IF NOT EXISTS grids.copy_audit_metadata (
+    base_id uuid NOT NULL, object text NOT NULL, audit_id bigint NOT NULL,
+    table_id uuid NOT NULL, table_name text NOT NULL, row_id bigint NOT NULL,
+    at timestamptz NOT NULL, actor text NOT NULL, operation text NOT NULL, event jsonb NOT NULL,
+    PRIMARY KEY (base_id,object,audit_id)
+  )`.simple();
   // Job outcomes and confirmations survive base removal, queue retention and process loss.
   await db`CREATE TABLE IF NOT EXISTS grids.destruction_jobs (
     id uuid PRIMARY KEY,
