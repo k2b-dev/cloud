@@ -154,7 +154,7 @@ export async function createDestruction(baseId: string, input: DestructionInput,
           await tx`SELECT 1 FROM grids.destruction_jobs WHERE id=${parsed.data.id}::uuid AND selection=${JSON.stringify(parsed.data)}::text::jsonb`
         ).length > 0
         ? ok(view(existing))
-        : fail(err.conflict("This job ID already names another selection."));
+        : fail(err.conflict("This job ID is already bound to another selection."));
     if (base.generation !== parsed.data.generation) return fail(err.conflict("The base changed. Review the drafts again."));
     const [active] =
       await tx`SELECT id FROM grids.destruction_jobs WHERE base_id=${baseId}::uuid AND status IN ('queued','running','cancelling') LIMIT 1`;
@@ -220,7 +220,9 @@ export async function retryDestruction(baseId: string, id: string, caller: BaseC
     const [active] =
       await tx`SELECT id FROM grids.destruction_jobs WHERE base_id=${baseId}::uuid AND status IN ('queued','running','cancelling') LIMIT 1`;
     if (active) return fail(err.conflict("Another destruction job is active."));
-    const results = row.results.map((item) => (item.state === "done" ? item : { ...item, state: "pending", error: null }));
+    const results = row.results.map((item) =>
+      item.state === "done" || item.state === "unknown" ? item : { ...item, state: "pending", error: null },
+    );
     await tx`UPDATE grids.destruction_jobs SET status='queued',attempt=attempt+1,fence=fence+1,recoveries=0,error=NULL,
       results=${JSON.stringify(results)}::text::jsonb,dispatched_at=NULL,heartbeat_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=${id}::uuid`;
     await recordAudit(tx, baseId, id, caller, "retry");
@@ -314,7 +316,9 @@ export async function runDestruction(id: string, attempt: number, context: Conte
       signal.throwIfAborted();
       if (results[index]!.state === "done") continue;
       const item = selection.items[index]!;
-      results[index] = { ...item, state: "running", error: null };
+      // Retrying work does not resolve an earlier uncertain effect. Keep it visible until receipt-backed success.
+      const unresolved = ["unknown", "running"].includes(results[index]!.state);
+      results[index] = { ...item, state: unresolved ? "unknown" : "running", error: unresolved ? results[index]!.error : null };
       const started =
         await sql`UPDATE grids.destruction_jobs SET results=${JSON.stringify(results)}::text::jsonb,updated_at=clock_timestamp()
         WHERE id=${id}::uuid AND status='running' AND attempt=${attempt} AND fence=${fence} RETURNING id`;
@@ -335,7 +339,7 @@ export async function runDestruction(id: string, attempt: number, context: Conte
         : fail(err.forbidden("The confirming identity is no longer available."));
       results[index] = {
         ...item,
-        state: result.ok ? "done" : result.error.status >= 500 ? "unknown" : "failed",
+        state: result.ok ? "done" : unresolved || result.error.status >= 500 ? "unknown" : "failed",
         error: result.ok ? null : result.error,
       };
       const saved = await sql`UPDATE grids.destruction_jobs SET results=${JSON.stringify(results)}::text::jsonb,

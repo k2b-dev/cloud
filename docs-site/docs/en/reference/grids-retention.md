@@ -380,7 +380,9 @@ Read `GET …/retention/jobs/:jobId` for the durable result. Each item reports
 The job reports `done` only after every selected row removal is recorded.
 A failure stops new steps and keeps completed items visible. `unknown` means
 a step might have committed; retry uses the exact purge intent to establish
-its outcome. It never means that the row is still present.
+its outcome. Queue failure, cancellation or a later refusal keeps that
+uncertainty visible until completion is proven. It never means that the row
+is still present.
 
 `POST …/retention/jobs/:jobId/cancel` stops new steps and fences older
 claims. An admitted step can finish before cancellation settles. Its result

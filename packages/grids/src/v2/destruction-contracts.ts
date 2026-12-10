@@ -36,6 +36,6 @@ export async function checkDestructionClaim(tx: SQL, baseId: string, claim: Dest
   const [row] = await tx`SELECT 1 FROM grids.destruction_jobs WHERE id=${claim.id}::uuid AND base_id=${baseId}::uuid
     AND status='running' AND attempt=${claim.attempt} AND fence=${claim.fence}
     AND heartbeat_at>clock_timestamp()-${DESTRUCTION_LEASE_MS}*interval '1 millisecond'
-    AND results->(${claim.item}::int)->>'state'='running'`;
+    AND results->(${claim.item}::int)->>'state' IN ('running','unknown')`;
   return row ? ok() : fail(err.conflict("This destruction claim stopped. Read the job result before retrying."));
 }

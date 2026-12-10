@@ -239,6 +239,34 @@ describe("Grids durable destruction jobs", () => {
     },
   );
 
+  jobTest("revoking Manage after one success stops later items and keeps the completed result visible", async () => {
+    const f = await fixture(3);
+    await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+    const original = records.purgeRecord;
+    let calls = 0;
+    const revoke = spyOn(records, "purgeRecord").mockImplementation(async (...args) => {
+      const result = await original(...args);
+      if (++calls === 1)
+        await sql`UPDATE auth.access SET permission='read' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${f.id}::uuid) AND user_id=${anna.id}::uuid`;
+      return result;
+    });
+    try {
+      await createDestruction(f.id, f.input, caller);
+      await runDestruction(f.input.id, 1, context());
+      expect(calls).toBe(2);
+      expect(await getDestruction(f.id, f.input.id, caller)).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await getDestruction(f.id, f.input.id, other)).toMatchObject({
+        ok: true,
+        data: { status: "failed", items: [{ state: "done" }, { state: "failed", error: { status: 403 } }, { state: "pending" }] },
+      });
+      expect(await f.base.getTrashed("entry", 1)).toBeNull();
+      expect(await f.base.getTrashed("entry", 2)).not.toBeNull();
+      expect(await f.base.getTrashed("entry", 3)).not.toBeNull();
+    } finally {
+      revoke.mockRestore();
+    }
+  });
+
   jobTest("cancellation fences queued deliveries and an old external envelope; a late older fence never lowers it", async () => {
     const f = await fixture();
     await createDestruction(f.id, f.input, caller);
@@ -281,10 +309,55 @@ describe("Grids durable destruction jobs", () => {
     } finally {
       failed.mockRestore();
     }
+    expect(await f.base.getTrashed("entry", 1)).toBeNull();
+    const sync = getProcessSync();
+    unbindProcessSync();
+    try {
+      expect(await retryDestruction(f.id, f.input.id, caller)).toMatchObject({
+        ok: true,
+        data: { status: "failed", error: "queue_unavailable", items: [{ state: "unknown" }, { state: "pending" }] },
+      });
+      expect(await cancelDestruction(f.id, f.input.id, caller)).toMatchObject({
+        ok: true,
+        data: { status: "cancelled", items: [{ state: "unknown" }, { state: "pending" }] },
+      });
+    } finally {
+      bindProcessSync(sync);
+    }
+    await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
     await retryDestruction(f.id, f.input.id, caller);
-    await runDestruction(f.input.id, 2, context());
+    await sql`UPDATE auth.access SET permission='read' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${f.id}::uuid) AND user_id=${anna.id}::uuid`;
+    await runDestruction(f.input.id, 3, context());
+    expect(await getDestruction(f.id, f.input.id, other)).toMatchObject({
+      ok: true,
+      data: { status: "failed", items: [{ state: "unknown", error: { status: 403 } }, { state: "pending" }] },
+    });
+    expect(await cancelDestruction(f.id, f.input.id, other)).toMatchObject({
+      ok: true,
+      data: { status: "cancelled", items: [{ state: "unknown" }, { state: "pending" }] },
+    });
+    expect(await f.base.getTrashed("entry", 2)).not.toBeNull();
+    await sql`UPDATE auth.access SET permission='admin' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${f.id}::uuid) AND user_id=${anna.id}::uuid`;
+    await retryDestruction(f.id, f.input.id, caller);
+    await runDestruction(f.input.id, 4, context());
     expect((await loadDestruction(f.input.id))!.status).toBe("done");
     expect(await sql`SELECT * FROM grids.record_purges WHERE base_id=${f.id}::uuid`).toHaveLength(2);
+  });
+
+  jobTest("taking over an unfinished stale step keeps its outcome unknown after a later refusal", async () => {
+    const f = await fixture(1);
+    await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+    await createDestruction(f.id, f.input, caller);
+    await sql`UPDATE grids.destruction_jobs SET status='running',
+      results=jsonb_set(results,'{0,state}','"running"'::jsonb),
+      heartbeat_at=clock_timestamp()-${DESTRUCTION_LEASE_MS + 1}*interval '1 millisecond' WHERE id=${f.input.id}::uuid`;
+    await sql`UPDATE auth.access SET permission='read' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${f.id}::uuid) AND user_id=${anna.id}::uuid`;
+    await runDestruction(f.input.id, 1, context());
+    expect(await getDestruction(f.id, f.input.id, other)).toMatchObject({
+      ok: true,
+      data: { status: "failed", items: [{ state: "unknown", error: { status: 403 } }] },
+    });
+    expect(await f.base.getTrashed("entry", 1)).not.toBeNull();
   });
 
   jobTest("stale claims recover with a newer fence and recovery is bounded", async () => {
