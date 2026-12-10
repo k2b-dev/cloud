@@ -21,6 +21,7 @@ import {
   tableSupport,
   tableTriggers,
 } from "./ddl";
+import { type DestructionFence, destructionFenceGuard } from "./destruction-fence";
 import {
   auditFileRefs,
   copyFiles,
@@ -725,9 +726,11 @@ export class GridsBase {
   }
 
   /** Internal engine seam; the service holds the base lock and has already checked Manage, Holds and retention. */
-  async purge(actor: Actor, table: string, id: number, opts: { expectRevision: number }): Promise<void> {
+  async purge(actor: Actor, table: string, id: number, opts: { expectRevision: number; destruction?: DestructionFence }): Promise<void> {
     this.table(table);
+    const guard = opts.destruction ? [destructionFenceGuard(opts.destruction)] : [];
     const results = await this.write(GRIDS, actor, [
+      ...guard,
       {
         sql: "INSERT INTO grids_meta (key, value) SELECT 'trash_purge', deletion_id FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ?",
         params: [table, id, opts.expectRevision],
@@ -739,7 +742,7 @@ export class GridsBase {
       },
       { sql: "DELETE FROM grids_meta WHERE key = 'trash_purge'" },
     ]);
-    if (results[1]!.data!.length) return;
+    if (results[guard.length + 1]!.data!.length) return;
     throw new GridsDbError("the trashed record changed meanwhile", (await this.getTrashed(table, id)) ? "changed" : "not_found");
   }
 
