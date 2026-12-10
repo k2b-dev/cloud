@@ -33,4 +33,21 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
     { name: "holds_active_created", definition: "(base_id,created_at,id) WHERE released_at IS NULL" },
     { name: "holds_active_scope", definition: "(base_id,table_id) WHERE released_at IS NULL" },
   ]);
+  // Like Hold history, this evidence must outlive the base and every restorable SQLite file.
+  await db`CREATE TABLE IF NOT EXISTS grids.content_destructions (
+    base_id uuid NOT NULL,
+    job_id uuid NOT NULL,
+    generation integer NOT NULL CHECK (generation >= 0),
+    selection jsonb NOT NULL CHECK (jsonb_typeof(selection)='object'),
+    state text NOT NULL CHECK (state IN ('pending','unknown','destroyed','cancelled')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    created_by text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    destroyed_at timestamptz,
+    PRIMARY KEY (base_id,job_id),
+    CHECK ((state='destroyed') = (destroyed_at IS NOT NULL))
+  )`.simple();
+  await createIndexes(db, "grids.content_destructions", [
+    { name: "content_destructions_restore", definition: "(base_id,state) WHERE state<>'cancelled'" },
+  ]);
 }

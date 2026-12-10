@@ -1,11 +1,13 @@
 import { sql } from "@k2b/cloud";
 import { lockAccessMutationAuthority } from "@k2b/cloud/server";
+import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import { app } from "../config";
 import { AuditErasureInputSchema, eraseAuditImages } from "../engine/audit-erasure";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission } from "./access";
+import { auditDestructionState } from "./destruction-state";
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
@@ -48,6 +50,9 @@ export async function eraseConfirmedAuditImages(
       if (permission === "none") return fail(err.notFound("Base"));
       if (permission !== "admin") return fail(err.forbidden("Destroying audit images needs Manage."));
       if (directory!.generation !== generation) return fail(err.conflict("The base changed. Review the images again."));
+      const state = await auditDestructionState(tx, baseId, { ...parsed.data, generation }, actorIdOf(caller.actor));
+      if (state !== "unknown" && state !== "destroyed")
+        return fail({ code: "DESTRUCTION_INTENT_REQUIRED", message: "Commit and start the exact destruction confirmation before removing audit images.", status: 409 });
       const store = await host.open(directory!.object ?? baseId, budget);
       const now = new Date().toISOString();
       await eraseAuditImages(store, parsed.data, {
@@ -79,6 +84,16 @@ export async function eraseConfirmedAuditImages(
           budget.throwIfAborted();
         },
       });
+      if (state === "unknown") {
+        await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp()
+          WHERE base_id=${baseId}::uuid AND job_id=${parsed.data.jobId}::uuid AND state='unknown'`;
+        await audit.record({
+          action: "grids.content_destruction.images",
+          outcome: "allowed",
+          target: { type: "grids_v2_base", id: baseId },
+          metadata: { jobId: parsed.data.jobId, actor: actorIdOf(caller.actor), images: parsed.data.items.length },
+        }, tx);
+      }
       return ok();
     });
   } catch (error) {

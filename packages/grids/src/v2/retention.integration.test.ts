@@ -42,6 +42,7 @@ import {
   restoreTrashedBase,
 } from "./bases";
 import { publishStoreChanges } from "./change-delivery";
+import { beginAuditDestruction, cancelPendingAuditDestruction, checkDestructionRestore, prepareAuditDestruction } from "./destruction-state";
 import * as peopleModule from "./people";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { readChanges } from "./record-views";
@@ -260,6 +261,8 @@ describe("Grids v2 retention foundations", () => {
     const boundary = Date.parse(first.successor!.at) + 86_400_000;
     try {
       setSystemTime(new Date(boundary));
+      expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
       expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
         ok: false,
         error: { code: "RETENTION_POLICY_REQUIRED" },
@@ -288,12 +291,12 @@ describe("Grids v2 retention foundations", () => {
       ])
         expect(await eraseConfirmedAuditImages(id, changed, caller)).toMatchObject({
           ok: false,
-          error: { code: "AUDIT_SELECTION_CHANGED", status: 409 },
+          error: { code: "DESTRUCTION_INTENT_REQUIRED", status: 409 },
         });
       expect(await eraseConfirmedAuditImages(id, selection, caller)).toEqual(ok());
       expect(await eraseConfirmedAuditImages(id, { ...selection, jobId: testUuid() }, caller)).toMatchObject({
         ok: false,
-        error: { code: "AUDIT_SELECTION_CHANGED", status: 409 },
+        error: { code: "DESTRUCTION_INTENT_REQUIRED", status: 409 },
       });
       expect((await engine.audit("entry", record))[0]!.after).toBeNull();
       expect((await engine.audit("entry", record))[1]!.before).not.toBeNull();
@@ -327,21 +330,35 @@ describe("Grids v2 retention foundations", () => {
     };
     try {
       setSystemTime(new Date("2026-12-09T12:00:00Z"));
+      expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
       expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_UNRESOLVED" } });
       const meter = await meterSql();
       try {
-        for (const items of [
-          [{ ...selection.items[0]!, auditId: page.entries[0]!.auditId }],
-          [
-            { ...selection.items[0]!, auditId: page.entries[0]!.auditId },
-            { ...selection.items[0]!, before: true, after: false },
-          ],
-        ]) {
+        for (const count of [1, 2]) {
+          const record = await engine.insert({ id: `account:${anna.id}` }, "entry", { body: "Another first body" });
+          await engine.update({ id: `account:${anna.id}` }, "entry", record, { body: "Another second body" });
+          const page = await auditImageInventory(engine.store);
+          const first = page.entries.at(-2)!;
+          const last = page.entries.at(-1)!;
+          const confirmed = {
+            ...selection,
+            jobId: testUuid(),
+            throughAuditId: page.throughAuditId,
+            items: [
+              { auditId: first.auditId, tableId: first.tableId!, before: false, after: true },
+              ...(count === 2 ? [{ auditId: last.auditId, tableId: last.tableId!, before: true, after: false }] : []),
+            ],
+          };
+          expect(await prepareAuditDestruction(id, confirmed, caller)).toEqual(ok());
+          expect(await beginAuditDestruction(id, confirmed.jobId, caller)).toEqual(ok());
           const statements = await meter.during(async () => {
-            expect(await eraseConfirmedAuditImages(id, { ...selection, items }, caller)).toEqual(ok());
+            expect(await eraseConfirmedAuditImages(id, confirmed, caller)).toEqual(ok());
           });
           const policyReads = statements.filter((statement) => statement.startsWith("SELECT selected.table_id,p.minimum_days"));
           expect(policyReads).toHaveLength(1);
+          expect(statements.filter((statement) => statement.startsWith("SELECT state FROM grids.content_destructions"))).toHaveLength(1);
+          expect(statements.filter((statement) => statement.startsWith("UPDATE grids.content_destructions SET state='destroyed'"))).toHaveLength(1);
         }
       } finally {
         await meter.close();
