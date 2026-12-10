@@ -8,6 +8,7 @@ search and every option until the field is enabled again. Use a `hint` to say
 why the field is unavailable. A control's `disabled={false}` cannot override
 that lock. Field label actions remain available. Disabled dates and
 `DateTimeInput` values are omitted from native form submission.
+If availability changes while a date is being typed, enabling the field applies a valid draft and keeps invalid text marked before the form can submit.
 
 `DatePicker`, `DateTimePicker`, and `DateRangePicker` provide one controlled calendar interaction for date-only values, instants, and ranges. The parent owns the value and any preset choices.
 

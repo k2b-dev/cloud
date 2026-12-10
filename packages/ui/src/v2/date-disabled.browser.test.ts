@@ -32,6 +32,55 @@ afterAll(async () => {
 });
 
 for (const width of [1440, 390])
+  test(`${width}: unlocking reconciles an interrupted date draft before an immediate form submission`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const errors = pageErrors(page);
+    await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+    try {
+      const { html, script } = server();
+      await page.setContent(
+        `<!doctype html><html lang="en"><head>${script}<style>${css}</style><style>body{margin:0}#root{display:flex;height:100vh}#root>form{display:contents}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      );
+      await page.addScriptTag({ content: bundle });
+      await settled(page);
+      await page.evaluate(() => window.__setDateDisabled?.(false));
+      let submitted = 0;
+      for (const [name, expected] of [
+        ["delivery", "2026-12-24"],
+        ["appointment", "2026-12-24T09:30"],
+      ]) {
+        const input =
+          name === "delivery"
+            ? page.getByRole("textbox", { name: "Delivery date", exact: true })
+            : page.getByRole("group", { name: "Appointment", exact: true }).last().getByRole("textbox", { name: "Day", exact: true });
+        await input.fill("12/24/2026");
+        expect(await input.evaluate((el) => el === document.activeElement)).toBe(true);
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        await page.evaluate(() => {
+          window.__setDateDisabled?.(false);
+          document.querySelector<HTMLFormElement>("#dates")!.requestSubmit();
+        });
+        expect(await page.evaluate(() => window.__dateSubmits)).toBe(++submitted);
+        expect(await page.locator(`input[type=hidden][name=${name}]`).inputValue()).toBe(expected!);
+        await input.fill("not a date");
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        await page.evaluate(() => {
+          window.__setDateDisabled?.(false);
+          document.querySelector<HTMLFormElement>("#dates")!.requestSubmit();
+        });
+        expect(await page.evaluate(() => window.__dateSubmits)).toBe(submitted);
+        expect(await input.inputValue()).toBe("not a date");
+        expect(await input.evaluate((el) => (el as HTMLInputElement).validity.valid)).toBe(false);
+        await input.fill("12/24/2026");
+        await input.press("Tab");
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+for (const width of [1440, 390])
   for (const dark of [false, true])
     test(`${width} ${dark ? "dark" : "light"}: field locks controls and date submission; enabling restores the calendar`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: dark ? "dark" : "light" });

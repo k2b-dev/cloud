@@ -1463,7 +1463,9 @@ screens. Compact buttons keep 28 px.
   text ("24.11.2026", "heute", "+3") applies on Enter or leaving the field;
   the calendar symbol opens `DatePicker` below the field. A form gets the
   date key under `name`; text that is no date (also "2026-02-30") marks the
-  field and makes the form invalid. `timeZone` says which day "heute" is
+  field and makes the form invalid. If availability changes during typing,
+  enabling the field applies a valid draft and keeps invalid text marked
+  before the form can submit. `timeZone` says which day "heute" is
   ("UTC" by default); give the same zone on the server and in the island.
 - `TimeInput`: a time of day with the metrics of `Input`: `value` ("HH:MM"
   on the 24-hour clock, "" for none), `onInput` ("HH:MM", "" when

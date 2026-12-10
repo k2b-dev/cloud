@@ -1897,6 +1897,17 @@ export const DateInput = (incoming: DateInputProps) => {
       setText(shown(key));
     }
   };
+  // A lock may interrupt typing before change/blur. Reconcile that draft synchronously on unlock,
+  // before the form can submit its formerly committed hidden date. Invalid text remains invalid.
+  createRenderEffect(
+    on(
+      disabled,
+      (now, before) => {
+        if (before && !now) commit(untrack(text));
+      },
+      { defer: true },
+    ),
+  );
   const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
   createEffect(() => {
     if (disabled()) setOpen(false);
