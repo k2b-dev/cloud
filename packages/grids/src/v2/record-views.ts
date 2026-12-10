@@ -44,10 +44,10 @@ const BOOKKEEPING = ["id", "revision", "created_at", "created_by", "updated_at",
   .map((name) => `'${name}'`)
   .join(", ");
 /** The columns a write changed, as a JSON array, compared in the base from its stored values before and after. */
-const CHANGED = `(SELECT json_group_array(a.key) FROM json_each(after) a WHERE a.key NOT IN (${BOOKKEEPING}) AND a.value IS NOT (SELECT b.value FROM json_each(before) b WHERE b.key = a.key))`;
+const CHANGED = `(CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.changed') ELSE (SELECT json_group_array(a.key) FROM json_each(after) a WHERE a.key NOT IN (${BOOKKEEPING}) AND a.value IS NOT (SELECT b.value FROM json_each(before) b WHERE b.key = a.key)) END)`;
 /** A write as its summary: the values stay in the base, only names and a count leave it. */
 const SUMMARY = `json_object('id', id, 'at', at, 'by', actor, 'op', op,
-  'finalised', CASE WHEN op = 'update' AND json_extract(before, '$.state') IS NOT json_extract(after, '$.state') THEN json('true') ELSE json('false') END,
+  'finalised', CASE WHEN CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.finalised') ELSE op = 'update' AND json_extract(before, '$.state') IS NOT json_extract(after, '$.state') END THEN json('true') ELSE json('false') END,
   'changed', CASE WHEN op = 'update' THEN json((SELECT json_group_array(value) FROM json_each(${CHANGED}) WHERE key < ${CHANGED_SHOWN})) ELSE json('[]') END,
   'more', CASE WHEN op = 'update' THEN max(0, json_array_length(${CHANGED}) - ${CHANGED_SHOWN}) ELSE 0 END)`;
 
@@ -56,7 +56,9 @@ const SUMMARY = `json_object('id', id, 'at', at, 'by', actor, 'op', op,
  * bound where it stands (the record page's latest writes, and a page of the whole Verlauf).
  */
 const changesPart = (bind: (value: string | number) => string, table: string, id: number, page: { before?: number; limit: number }) =>
-  `json((SELECT json_group_array(${SUMMARY}) FROM (SELECT id, at, actor, op, before, after FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}${page.before === undefined ? "" : ` AND id < ${bind(page.before)}`} ORDER BY id DESC LIMIT ${bind(page.limit)})))`;
+  `json((SELECT json_group_array(${SUMMARY}) FROM (SELECT id, at, actor, op, before, after,
+    (SELECT value FROM grids_meta WHERE key='audit_event:'||grids_audit.id) AS event_meta
+    FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}${page.before === undefined ? "" : ` AND id < ${bind(page.before)}`} ORDER BY id DESC LIMIT ${bind(page.limit)})))`;
 
 /** A page of a record's whole Verlauf as summaries, newest first; `next` is the cursor of the following page. */
 export async function readChanges(

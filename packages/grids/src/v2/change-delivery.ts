@@ -44,12 +44,17 @@ export async function publishStoreChanges(
   through?: number,
 ): Promise<ChangeBatch> {
   const rows = (await store.query(
-    `SELECT id, at, table_name, row_id, op, json_extract(after, '$.revision') AS revision,
-       CASE WHEN op = 'delete' AND json_type(after, '$._trash') = 'object' THEN 'trash'
-         WHEN json_type(before, '$._trash') = 'object' THEN CASE WHEN op = 'insert' THEN 'restore' ELSE 'purge' END END AS action,
-       (json_extract(before, '$.state') IS NOT 'final' AND json_extract(after, '$.state') IS 'final') AS finalized FROM grids_audit
+    `SELECT id, at, table_name, row_id, op,
+       CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.revision') ELSE json_extract(after, '$.revision') END AS revision,
+       CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.action') ELSE
+         CASE WHEN op = 'delete' AND json_type(after, '$._trash') = 'object' THEN 'trash'
+         WHEN json_type(before, '$._trash') = 'object' THEN CASE WHEN op = 'insert' THEN 'restore' ELSE 'purge' END END END AS action,
+       CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.finalized') ELSE
+         (json_extract(before, '$.state') IS NOT 'final' AND json_extract(after, '$.state') IS 'final') END AS finalized
+     FROM (SELECT id,at,table_name,row_id,op,before,after,
+       (SELECT value FROM grids_meta WHERE key='audit_event:'||grids_audit.id) AS event_meta FROM grids_audit
      WHERE id > coalesce(?, (SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)
-       AND (? IS NULL OR id <= ?) ORDER BY id LIMIT ?`,
+       AND (? IS NULL OR id <= ?) ORDER BY id LIMIT ?) ORDER BY id`,
     [after ?? null, through ?? null, through ?? null, CHANGE_BATCH],
   )) as Change[];
   if (rows.length === 0) return { count: 0, last: null };

@@ -35,7 +35,7 @@ function operation(value: unknown): AuditOperation {
  */
 export async function auditImageInventory(
   store: BaseStore,
-  input: { after?: number; throughAuditId?: number; binding?: string; limit?: number } = {},
+  input: { after?: number; throughAuditId?: number; binding?: string; limit?: number; auditIds?: number[] } = {},
 ): Promise<AuditImagePage> {
   const after = input.after ?? 0;
   const limit = input.limit ?? 100;
@@ -46,6 +46,8 @@ export async function auditImageInventory(
     limit < 1 ||
     limit > 1000 ||
     (input.throughAuditId !== undefined && (!Number.isSafeInteger(input.throughAuditId) || input.throughAuditId < after)) ||
+    (input.auditIds !== undefined &&
+      (input.auditIds.length < 1 || input.auditIds.length > 20 || input.auditIds.some((id) => !Number.isSafeInteger(id) || id < 1))) ||
     ((input.after !== undefined || input.throughAuditId !== undefined || input.binding !== undefined) &&
       (input.throughAuditId === undefined || typeof input.binding !== "string"))
   )
@@ -61,7 +63,8 @@ export async function auditImageInventory(
         coalesce((SELECT max(version) FROM grids_migrations), 0) AS migration_version FROM head),
       page AS MATERIALIZED (SELECT id, table_name, row_id, at, op, typeof(before) <> 'null' AS has_before,
         typeof(after) <> 'null' AS has_after FROM grids_audit
-        WHERE id > ? AND id <= (SELECT through_id FROM scope) ORDER BY id LIMIT ?)
+        WHERE id > ? AND id <= (SELECT through_id FROM scope)
+          ${input.auditIds ? "AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY id LIMIT ?)
     SELECT s.*, p.*, l.id AS table_id, n.id AS next_id, n.at AS next_at, n.op AS next_op
       FROM scope s LEFT JOIN page p ON 1
       LEFT JOIN grids_table_lifetimes l ON l.id = (
@@ -74,7 +77,7 @@ export async function auditImageInventory(
           AND id <= min(s.through_id, coalesce(l.last_audit_id, s.through_id)) AND l.id IS NOT NULL
           ORDER BY id LIMIT 1)
       ORDER BY p.id`,
-    [input.throughAuditId ?? null, after, limit + 1],
+    [input.throughAuditId ?? null, after, ...(input.auditIds ? [JSON.stringify(input.auditIds)] : []), limit + 1],
   );
   const state = rows[0];
   const binding = JSON.stringify([store.name, state?.audit_floor, state?.migration_version]);
