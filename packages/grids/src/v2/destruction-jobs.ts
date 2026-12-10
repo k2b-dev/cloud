@@ -61,6 +61,12 @@ export type DestructionRow = {
   created_at: Date;
   updated_at: Date;
 };
+// Leaving an admitted step cannot prove whether its external effect committed.
+const interruptedResults = (results: Destruction["items"]): Destruction["items"] =>
+  results.map((item) => (item.state === "running" ? { ...item, state: "unknown" } : item));
+const interruptedResultsSql = (db: SQL) => db`(SELECT jsonb_agg(
+  CASE WHEN item->>'state'='running' THEN item || '{"state":"unknown"}'::jsonb ELSE item END ORDER BY n)
+  FROM jsonb_array_elements(results) WITH ORDINALITY AS r(item,n))`;
 type Context = { signal: AbortSignal; heartbeat(): Promise<void>; resubmit?(options: { delayMs: number }): void };
 const view = (row: DestructionRow): Destruction => ({
   id: row.id,
@@ -193,6 +199,11 @@ export async function cancelDestruction(baseId: string, id: string, caller: Base
       const row = await loadDestruction(id, tx);
       if (!row || row.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
       if (["done", "cancelled"].includes(row.status)) return ok();
+      if (row.status === "failed") {
+        const [active] = await tx`SELECT id FROM grids.destruction_jobs WHERE base_id=${baseId}::uuid
+          AND id<>${id}::uuid AND status IN ('queued','running','cancelling') LIMIT 1`;
+        if (active) return fail(err.conflict("Another destruction job is active. Finish or cancel it first."));
+      }
       if (row.status !== "cancelling") {
         await tx`UPDATE grids.destruction_jobs SET status='cancelling',fence=fence+1,error=NULL,updated_at=clock_timestamp()
         WHERE id=${id}::uuid`;
@@ -220,7 +231,7 @@ export async function retryDestruction(baseId: string, id: string, caller: BaseC
     const [active] =
       await tx`SELECT id FROM grids.destruction_jobs WHERE base_id=${baseId}::uuid AND status IN ('queued','running','cancelling') LIMIT 1`;
     if (active) return fail(err.conflict("Another destruction job is active."));
-    const results = row.results.map((item) =>
+    const results = interruptedResults(row.results).map((item) =>
       item.state === "done" || item.state === "unknown" ? item : { ...item, state: "pending", error: null },
     );
     await tx`UPDATE grids.destruction_jobs SET status='queued',attempt=attempt+1,fence=fence+1,recoveries=0,error=NULL,
@@ -243,7 +254,8 @@ export async function submitDestruction(id: string): Promise<void> {
     // PG claims and exact purge intents provide permanent idempotency, independent of broker coalescing.
     await jobs().submit({ key: `${row.id}:${row.attempt}:${row.fence}`, input: { id: row.id, attempt: row.attempt }, coalesce: true });
   } catch (error) {
-    await sql`UPDATE grids.destruction_jobs SET status='failed',error='queue_unavailable',dispatched_at=NULL,updated_at=clock_timestamp()
+    await sql`UPDATE grids.destruction_jobs SET status='failed',error='queue_unavailable',dispatched_at=NULL,
+      results=${interruptedResultsSql(sql)},updated_at=clock_timestamp()
       WHERE id=${id}::uuid AND status='queued' AND attempt=${row.attempt}`;
     log.warn("Destruction submission failed; its durable result offers retry", {
       id,
@@ -271,7 +283,7 @@ async function finishCancellation(id: string): Promise<void> {
       // fences delayed envelopes; a removed base also cannot admit another step. Preserve uncertain results.
       if (base && base.generation === current.generation)
         await advanceDestructionFence(await openObject(base.object), { id, fence: Number(current.fence) });
-      const results = current.results.map((item) => (item.state === "running" ? { ...item, state: "unknown" } : item));
+      const results = interruptedResults(current.results);
       await tx`UPDATE grids.destruction_jobs SET status='cancelled',results=${JSON.stringify(results)}::text::jsonb,
         error=NULL,updated_at=clock_timestamp() WHERE id=${id}::uuid AND status='cancelling' AND fence=${Number(current.fence)}`;
     });
@@ -308,7 +320,7 @@ export async function runDestruction(id: string, attempt: number, context: Conte
     },
     onError: (error) => stop.abort(error),
   });
-  const results = row.results;
+  const results = interruptedResults(row.results);
   try {
     const selection = DestructionInputSchema.parse(row.selection);
     const authority = AuthoritySchema.parse(row.authority);
@@ -365,7 +377,7 @@ export async function runDestruction(id: string, attempt: number, context: Conte
     // A lost completion or unclassified failure never silently clears the uncertain per-item result.
     const exhausted = row.recoveries >= DESTRUCTION_MAX_RECOVERIES;
     const status = context.signal.aborted && !exhausted ? "queued" : "failed";
-    const uncertain = results.map((item) => (item.state === "running" ? { ...item, state: "unknown" } : item));
+    const uncertain = interruptedResults(results);
     await sql`UPDATE grids.destruction_jobs SET status=${status},results=${JSON.stringify(uncertain)}::text::jsonb,
       error=${context.signal.aborted ? (exhausted ? "claim_lost" : "worker_stopped") : "step_unknown"},dispatched_at=NULL,updated_at=clock_timestamp()
       WHERE id=${id}::uuid AND status='running' AND attempt=${attempt} AND fence=${fence}`;
@@ -391,8 +403,7 @@ export async function reconcileDestructions(signal = new AbortController().signa
     if (row.status === "running") {
       await sql`UPDATE grids.destruction_jobs SET status=${row.recoveries + 1 >= DESTRUCTION_MAX_RECOVERIES ? "failed" : "queued"},
         error='claim_lost',fence=fence+1,recoveries=recoveries+1,dispatched_at=NULL,updated_at=clock_timestamp(),
-        results=(SELECT jsonb_agg(CASE WHEN item->>'state'='running' THEN item || '{"state":"unknown"}'::jsonb ELSE item END ORDER BY n)
-          FROM jsonb_array_elements(results) WITH ORDINALITY AS r(item,n))
+        results=${interruptedResultsSql(sql)}
         WHERE id=${row.id}::uuid AND status='running' AND fence=${Number(row.fence)}
           AND heartbeat_at<clock_timestamp()-${DESTRUCTION_LEASE_MS}*interval '1 millisecond'`;
     }
@@ -409,7 +420,8 @@ export async function startV2Destructions(): Promise<void> {
       concurrency: 1,
       onError: async ({ context }) => {
         if (context.attempt < delivery.maxAttempts) return { action: "retry" };
-        await sql`UPDATE grids.destruction_jobs SET status='failed',error=coalesce(error,'worker_stopped'),updated_at=clock_timestamp()
+        await sql`UPDATE grids.destruction_jobs SET status='failed',error=coalesce(error,'worker_stopped'),
+        results=${interruptedResultsSql(sql)},updated_at=clock_timestamp()
       WHERE id=${context.input.id}::uuid AND attempt=${context.input.attempt} AND (status='queued'
         OR status='running' AND heartbeat_at<clock_timestamp()-${DESTRUCTION_LEASE_MS}*interval '1 millisecond')`;
         return { action: "dead_letter", reason: "destruction_stopped" };

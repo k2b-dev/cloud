@@ -388,7 +388,8 @@ is still present.
 claims. An admitted step can finish before cancellation settles. Its result
 can remain `unknown`; cancellation never reverses completed removal.
 `cancelling` with `cancellation_unknown` needs another cancellation attempt
-or background recovery before the job can be retried.
+or background recovery before the job can be retried. Finish or cancel the
+active job before cancelling an older failed job for the same base.
 `POST …/retention/jobs/:jobId/retry` resumes only unfinished items, using
 the same review and the confirming identity's current Manage permission.
 Another current manager may inspect or cancel the job, but cannot retry as

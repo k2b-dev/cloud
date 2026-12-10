@@ -32,6 +32,7 @@ import {
   runDestruction,
   startV2Destructions,
   stopV2Destructions,
+  submitDestruction,
 } from "./destruction-jobs";
 import { PlatformHost } from "./platform-store";
 import * as records from "./records";
@@ -344,6 +345,161 @@ describe("Grids durable destruction jobs", () => {
     expect(await sql`SELECT * FROM grids.record_purges WHERE base_id=${f.id}::uuid`).toHaveLength(2);
   });
 
+  jobTest(
+    "an exhausted worker preserves a committed removal when its failure checkpoint cannot be saved",
+    async () => {
+      const f = await fixture(3);
+      const original = records.purgeRecord;
+      let calls = 0;
+      const broken = spyOn(records, "purgeRecord").mockImplementation(async (...args) => {
+        const result = await original(...args);
+        if (++calls === 1) return result;
+        // The effect committed. Lose its worker checkpoint and reject later claim renewals, so NATS exhausts this delivery.
+        await sql`UPDATE grids.destruction_jobs SET heartbeat_at=clock_timestamp()-${DESTRUCTION_LEASE_MS + 1}*interval '1 millisecond'
+        WHERE id=${f.input.id}::uuid`;
+        await sql`CREATE FUNCTION grids.reject_destruction_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'injected worker checkpoint failure'; END $$`.simple();
+        await sql`CREATE TRIGGER reject_destruction_checkpoint BEFORE UPDATE ON grids.destruction_jobs FOR EACH ROW
+        WHEN (NEW.error='step_unknown' OR NEW.status='running' AND NEW.heartbeat_at>OLD.heartbeat_at)
+        EXECUTE FUNCTION grids.reject_destruction_checkpoint()`.simple();
+        throw new Error("Lost storage completion and worker checkpoint");
+      });
+      try {
+        await startV2Destructions();
+        await createDestruction(f.id, f.input, caller);
+        expect(await done(f.input.id)).toMatchObject({
+          status: "failed",
+          error: "worker_stopped",
+          results: [{ state: "done" }, { state: "unknown" }, { state: "pending" }],
+        });
+        expect(calls).toBe(2);
+        expect(await f.base.getTrashed("entry", 1)).toBeNull();
+        expect(await f.base.getTrashed("entry", 2)).toBeNull();
+        expect(await f.base.getTrashed("entry", 3)).not.toBeNull();
+        const receipts = await sql<
+          { completed_at: Date | null }[]
+        >`SELECT completed_at FROM grids.record_purges WHERE base_id=${f.id}::uuid`;
+        expect(receipts).toHaveLength(2);
+        expect(receipts.every((receipt) => receipt.completed_at)).toBe(true);
+      } finally {
+        await stopV2Destructions();
+        await sql`DROP TRIGGER IF EXISTS reject_destruction_checkpoint ON grids.destruction_jobs`.simple();
+        await sql`DROP FUNCTION IF EXISTS grids.reject_destruction_checkpoint()`.simple();
+        broken.mockRestore();
+      }
+      const sync = getProcessSync();
+      unbindProcessSync();
+      try {
+        expect(await retryDestruction(f.id, f.input.id, caller)).toMatchObject({
+          ok: true,
+          data: { status: "failed", error: "queue_unavailable", items: [{ state: "done" }, { state: "unknown" }, { state: "pending" }] },
+        });
+        expect(await cancelDestruction(f.id, f.input.id, caller)).toMatchObject({
+          ok: true,
+          data: { status: "cancelled", items: [{ state: "done" }, { state: "unknown" }, { state: "pending" }] },
+        });
+      } finally {
+        bindProcessSync(sync);
+      }
+      await retryDestruction(f.id, f.input.id, caller);
+      await runDestruction(f.input.id, 3, context());
+      expect(await loadDestruction(f.input.id)).toMatchObject({ status: "done" });
+    },
+    30_000,
+  );
+
+  jobTest("retry conservatively normalizes an unfinished terminal checkpoint before queue failure or cancellation", async () => {
+    const f = await fixture(1);
+    await createDestruction(f.id, f.input, caller);
+    await sql`UPDATE grids.destruction_jobs SET status='failed',error='worker_stopped',
+      results=jsonb_set(results,'{0,state}','"running"'::jsonb) WHERE id=${f.input.id}::uuid`;
+    const sync = getProcessSync();
+    unbindProcessSync();
+    try {
+      expect(await retryDestruction(f.id, f.input.id, caller)).toMatchObject({
+        ok: true,
+        data: { status: "failed", error: "queue_unavailable", items: [{ state: "unknown" }] },
+      });
+      expect(await cancelDestruction(f.id, f.input.id, caller)).toMatchObject({
+        ok: true,
+        data: { status: "cancelled", items: [{ state: "unknown" }] },
+      });
+    } finally {
+      bindProcessSync(sync);
+    }
+  });
+
+  jobTest("an unavailable queue conservatively terminates an orphaned in-flight checkpoint", async () => {
+    const f = await fixture(1);
+    await createDestruction(f.id, f.input, caller);
+    await sql`UPDATE grids.destruction_jobs SET dispatched_at=NULL,
+      results=jsonb_set(results,'{0,state}','"running"'::jsonb) WHERE id=${f.input.id}::uuid`;
+    const sync = getProcessSync();
+    unbindProcessSync();
+    try {
+      await submitDestruction(f.input.id);
+      expect(await loadDestruction(f.input.id)).toMatchObject({
+        status: "failed",
+        error: "queue_unavailable",
+        results: [{ state: "unknown" }],
+      });
+    } finally {
+      bindProcessSync(sync);
+    }
+    expect(await cancelDestruction(f.id, f.input.id, caller)).toMatchObject({
+      ok: true,
+      data: { status: "cancelled", items: [{ state: "unknown" }] },
+    });
+  });
+
+  jobTest("cancelling an older failed job returns a conflict while a queued or running job owns the base", async () => {
+    for (const active of ["queued", "running"]) {
+      const f = await fixture(1);
+      const sync = getProcessSync();
+      unbindProcessSync();
+      try {
+        expect(await createDestruction(f.id, f.input, caller)).toMatchObject({ ok: true, data: { status: "failed" } });
+      } finally {
+        bindProcessSync(sync);
+      }
+      const next = { ...f.input, id: testUuid() };
+      await createDestruction(f.id, next, caller);
+      let release = () => {};
+      let entered = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const accepted = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const original = records.purgeRecord;
+      const paused = spyOn(records, "purgeRecord").mockImplementation(async (...args) => {
+        entered();
+        await gate;
+        return original(...args);
+      });
+      let running: Promise<void> | undefined;
+      try {
+        if (active === "running") {
+          running = runDestruction(next.id, 1, context());
+          await accepted;
+        }
+        expect(await cancelDestruction(f.id, f.input.id, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+        expect(await loadDestruction(next.id)).toMatchObject({ status: active });
+        expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed", error: "queue_unavailable" });
+        expect(
+          await sql`SELECT id FROM audit.events WHERE action='grids.destruction.cancel' AND metadata->>'jobId'=${f.input.id}`,
+        ).toHaveLength(0);
+      } finally {
+        release();
+        await running;
+        paused.mockRestore();
+        await cancelDestruction(f.id, next.id, caller);
+      }
+      expect(await cancelDestruction(f.id, f.input.id, caller)).toMatchObject({ ok: true, data: { status: "cancelled" } });
+    }
+  });
+
   jobTest("taking over an unfinished stale step keeps its outcome unknown after a later refusal", async () => {
     const f = await fixture(1);
     await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
@@ -363,19 +519,24 @@ describe("Grids durable destruction jobs", () => {
   jobTest("stale claims recover with a newer fence and recovery is bounded", async () => {
     const f = await fixture(1);
     await createDestruction(f.id, f.input, caller);
-    await sql`UPDATE grids.destruction_jobs SET status='running',fence=1,heartbeat_at=clock_timestamp()-${DESTRUCTION_LEASE_MS + 1}*interval '1 millisecond' WHERE id=${f.input.id}::uuid`;
+    await sql`UPDATE grids.destruction_jobs SET status='running',fence=1,results=jsonb_set(results,'{0,state}','"running"'::jsonb),heartbeat_at=clock_timestamp()-${DESTRUCTION_LEASE_MS + 1}*interval '1 millisecond' WHERE id=${f.input.id}::uuid`;
     await reconcileDestructions();
     const queued = await loadDestruction(f.input.id);
-    expect(queued).toMatchObject({ status: "queued", recoveries: 1 });
+    expect(queued).toMatchObject({ status: "queued", recoveries: 1, results: [{ state: "unknown" }] });
     expect(Number(queued!.fence)).toBeGreaterThan(1);
     await runDestruction(f.input.id, 1, context());
     expect((await loadDestruction(f.input.id))!.status).toBe("done");
     const stalled = await fixture(1);
     await createDestruction(stalled.id, stalled.input, caller);
-    await sql`UPDATE grids.destruction_jobs SET status='running',recoveries=2,heartbeat_at=clock_timestamp()-${DESTRUCTION_LEASE_MS + 1}*interval '1 millisecond'
+    await sql`UPDATE grids.destruction_jobs SET status='running',recoveries=2,results=jsonb_set(results,'{0,state}','"running"'::jsonb),heartbeat_at=clock_timestamp()-${DESTRUCTION_LEASE_MS + 1}*interval '1 millisecond'
       WHERE id=${stalled.input.id}::uuid`;
     await reconcileDestructions();
-    expect(await loadDestruction(stalled.input.id)).toMatchObject({ status: "failed", error: "claim_lost", recoveries: 3 });
+    expect(await loadDestruction(stalled.input.id)).toMatchObject({
+      status: "failed",
+      error: "claim_lost",
+      recoveries: 3,
+      results: [{ state: "unknown" }],
+    });
     await runDestruction(stalled.input.id, 1, context());
     expect(await stalled.base.getTrashed("entry", 1)).not.toBeNull();
   });
