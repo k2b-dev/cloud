@@ -7,18 +7,15 @@ import { app } from "../config";
 import { AuditErasureInputSchema, eraseAuditImages } from "../engine/audit-erasure";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission } from "./access";
+import { checkAuditImageRetention } from "./audit-retention";
 import { auditDestructionState } from "./destruction-state";
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
-const DAY_MS = 86_400_000;
 class Refused extends Error {
   constructor(readonly error: ServiceError) {
     super(error.message);
   }
-}
-function refuse(code: string, message: string, status: 409 | 503 = 409): never {
-  throw new Refused({ code, message, status });
 }
 
 /**
@@ -63,33 +60,12 @@ export async function eraseConfirmedAuditImages(
         actor: actorIdOf(caller.actor),
         now,
         authorize: async (targets) => {
-          const ids = [...new Set(targets.map((target) => target.tableId.toLowerCase()))];
-          const rows = await tx<{ table_id: string; minimum_days: number | null; held: boolean }[]>`
-            SELECT selected.table_id,p.minimum_days, EXISTS (
-              SELECT 1 FROM grids.preservation_holds h WHERE h.base_id=${baseId}::uuid AND h.released_at IS NULL
-                AND (h.table_id IS NULL OR h.table_id=selected.table_id)) AS held
-            FROM unnest(${ids}::uuid[]) AS selected(table_id) LEFT JOIN grids.retention_policies p
-              ON p.base_id=${baseId}::uuid AND p.table_id=selected.table_id`;
-          const at = Date.parse(now);
-          for (const target of targets) {
-            const policy = rows.find((row) => row.table_id === target.tableId.toLowerCase());
-            if (!policy) refuse("PURGE_GUARD_UNAVAILABLE", "Image retention cannot be checked right now.", 503);
-            if (policy.held) refuse("PURGE_HELD", "A preservation hold protects these audit images.");
-            if (policy.minimum_days === null) refuse("RETENTION_POLICY_REQUIRED", "Set a retention period before destroying audit images.");
-            // Before is superseded by this event; after is superseded by its next event within the confirmed head.
-            const stamps = [...(target.before ? [target.event.at] : []), ...(target.after ? [target.event.successor?.at] : [])];
-            for (const stamp of stamps) {
-              if (!stamp || !Number.isFinite(Date.parse(stamp)))
-                refuse("RETENTION_UNRESOLVED", "The image has no confirmed superseding event.");
-              if (at < Date.parse(stamp) + policy.minimum_days * DAY_MS)
-                refuse("RETENTION_PENDING", "The image retention period has not elapsed.");
-            }
-          }
-          budget.throwIfAborted();
+          const allowed = await checkAuditImageRetention(tx, baseId, targets, now, budget);
+          if (!allowed.ok) throw new Refused(allowed.error);
         },
       });
       if (state === "unknown") {
-        await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp()
+        await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp(),resolved_by=${actorIdOf(caller.actor)}
           WHERE base_id=${baseId}::uuid AND job_id=${parsed.data.jobId}::uuid AND state='unknown'`;
         await audit.record(
           {

@@ -21,6 +21,7 @@ import { gridsCapabilities } from "../capabilities";
 import { eraseAuditImages } from "../engine/audit-erasure";
 import { auditImageInventory } from "../engine/audit-images";
 import { GridsBase } from "../engine/base";
+import { schemaGuard } from "../engine/ddl";
 import { frozenClock } from "../engine/engine.test-fixture";
 import { applySchema, currentBackup } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
@@ -47,6 +48,7 @@ import {
   cancelPendingAuditDestruction,
   checkDestructionRestore,
   prepareAuditDestruction,
+  reconcileAuditDestruction,
 } from "./destruction-state";
 import * as peopleModule from "./people";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
@@ -111,6 +113,7 @@ describe("Grids v2 retention foundations", () => {
     installPurgeGuard(retentionBackupHoldGuard);
   });
   afterEach(() => {
+    setSystemTime();
     installSchemaHoldGuard();
     installPurgeGuard();
     installRecordPurgeGuard();
@@ -168,6 +171,7 @@ describe("Grids v2 retention foundations", () => {
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
 
   const destructionFixture = async () => {
+    setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
     const id = await fixture();
     const opened = await openBase(id, caller, "admin");
     if (!opened.ok) throw new Error(opened.error.message);
@@ -414,6 +418,111 @@ describe("Grids v2 retention foundations", () => {
     expect(await sql`SELECT 1 FROM grids.content_destructions WHERE base_id=${id}::uuid`).toHaveLength(0);
   });
 
+  retentionTest("destruction state preflight keeps held and stale confirmations pending and cancellable", async () => {
+    const { id, selection } = await destructionFixture();
+    expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+    expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+    const hold = holdInput();
+    expect((await createHold(id, hold, caller)).ok).toBe(true);
+    expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { code: "PURGE_HELD" } });
+    expect((await releaseHold(id, hold.id, { reason: "Review finished" }, caller)).ok).toBe(true);
+    expect((await addTable(id, { version: 3, name: "later" }, caller)).ok).toBe(true);
+    expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await sql<{ state: string }[]>`SELECT state FROM grids.content_destructions WHERE base_id=${id}::uuid`).toEqual([
+      { state: "pending" },
+    ]);
+    expect(await cancelPendingAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+  });
+
+  retentionTest(
+    "destruction state reconciliation records receipts after schema drift and creator revocation without destroying again",
+    async () => {
+      const { id, selection, engine } = await destructionFixture();
+      const manager = callerOf(ben);
+      const grant = await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+      if (!grant.ok) throw new Error(grant.error.message);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      expect(await prepareAuditDestruction(id, selection, manager)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, manager)).toEqual(ok());
+      const originalAudit = audit.record.bind(audit);
+      const completion = spyOn(audit, "record").mockImplementation((entry, tx) => {
+        if (entry.action === "grids.content_destruction.images") throw new Error("completion unavailable");
+        return originalAudit(entry, tx);
+      });
+      try {
+        setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+        await expect(eraseConfirmedAuditImages(id, selection, manager)).rejects.toThrow("completion unavailable");
+      } finally {
+        completion.mockRestore();
+        setSystemTime();
+      }
+      expect((await addTable(id, { version: 3, name: "later" }, caller)).ok).toBe(true);
+      expect((await updateBaseAccess({ baseId: id, accessId: grant.data.id, permission: "read", caller })).ok).toBe(true);
+      const hold = holdInput();
+      expect((await createHold(id, hold, caller)).ok).toBe(true);
+      const before = await engine.store.query("SELECT * FROM grids_audit");
+      const receipts = await engine.store.query("SELECT * FROM grids_audit_erasures");
+      expect(await reconcileAuditDestruction(id, selection.jobId, manager)).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect(await engine.store.query("SELECT * FROM grids_audit")).toEqual(before);
+      expect(await engine.store.query("SELECT * FROM grids_audit_erasures")).toEqual(receipts);
+      expect(
+        await sql<
+          { state: string; resolved_by: string }[]
+        >`SELECT state,resolved_by FROM grids.content_destructions WHERE base_id=${id}::uuid`,
+      ).toEqual([{ state: "destroyed", resolved_by: `account:${anna.id}` }]);
+      expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.content_destruction.images'`).toHaveLength(1);
+      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_CONTENT_DESTROYED" },
+      });
+    },
+  );
+
+  retentionTest(
+    "destruction state reconciliation preserves ambiguity, but a newer schema with no receipts proves supersession",
+    async () => {
+      const { id, selection, engine } = await destructionFixture();
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_UNRESOLVED" },
+      });
+      expect(await restoreBackup(id, { version: 3, before: 3 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
+      });
+      expect((await addTable(id, { version: 3, name: "later" }, caller)).ok).toBe(true);
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "AUDIT_SELECTION_CHANGED" },
+      });
+      await engine.store.transaction([{ sql: "DROP TRIGGER grids_context_schema" }]);
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_UNRESOLVED" },
+      });
+      await engine.store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }]);
+      const before = await engine.store.query("SELECT * FROM grids_audit");
+      expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect(await engine.store.query("SELECT * FROM grids_audit")).toEqual(before);
+      expect(
+        await sql<
+          { state: string; superseded_version: number }[]
+        >`SELECT state,superseded_version FROM grids.content_destructions WHERE base_id=${id}::uuid`,
+      ).toEqual([{ state: "superseded", superseded_version: 4 }]);
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_INTENT_REQUIRED" },
+      });
+      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({ ok: true, data: { schemaVersion: 5 } });
+    },
+  );
+
   retentionTest("audit-image erasure preserves history and pending event semantics independently of image contents", async () => {
     const id = await fixture();
     const opened = await openBase(id, caller, "admin");
@@ -514,12 +623,19 @@ describe("Grids v2 retention foundations", () => {
     try {
       setSystemTime(new Date(boundary));
       expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
-      expect(await beginAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
-      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({
         ok: false,
         error: { code: "RETENTION_POLICY_REQUIRED" },
       });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_INTENT_REQUIRED" },
+      });
       expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      setSystemTime(new Date(boundary - 1));
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
+      setSystemTime(new Date(boundary));
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
       setSystemTime(new Date(boundary - 1));
       expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
       setSystemTime(new Date(boundary));
@@ -583,8 +699,15 @@ describe("Grids v2 retention foundations", () => {
     try {
       setSystemTime(new Date("2026-12-09T12:00:00Z"));
       expect(await prepareAuditDestruction(id, selection, caller)).toEqual(ok());
-      expect(await beginAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
-      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_UNRESOLVED" } });
+      expect(await beginAuditDestruction(id, selection.jobId, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RETENTION_UNRESOLVED" },
+      });
+      expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({
+        ok: false,
+        error: { code: "DESTRUCTION_INTENT_REQUIRED" },
+      });
+      expect(await cancelPendingAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
       const meter = await meterSql();
       try {
         for (const count of [1, 2]) {
@@ -603,7 +726,12 @@ describe("Grids v2 retention foundations", () => {
             ],
           };
           expect(await prepareAuditDestruction(id, confirmed, caller)).toEqual(ok());
-          expect(await beginAuditDestruction(id, confirmed.jobId, caller)).toEqual(ok());
+          const starting = await meter.during(async () => {
+            expect(await beginAuditDestruction(id, confirmed.jobId, caller)).toEqual(ok());
+          });
+          expect(starting.filter((statement) => statement.startsWith("SELECT state,selection"))).toHaveLength(1);
+          expect(starting.filter((statement) => statement.startsWith("SELECT selected.table_id,p.minimum_days"))).toHaveLength(1);
+          expect(starting.filter((statement) => statement.startsWith("UPDATE grids.content_destructions"))).toHaveLength(1);
           const statements = await meter.during(async () => {
             expect(await eraseConfirmedAuditImages(id, confirmed, caller)).toEqual(ok());
           });

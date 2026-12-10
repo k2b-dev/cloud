@@ -39,15 +39,19 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
     job_id uuid NOT NULL,
     generation integer NOT NULL CHECK (generation >= 0),
     selection jsonb NOT NULL CHECK (jsonb_typeof(selection)='object'),
-    state text NOT NULL CHECK (state IN ('pending','unknown','destroyed','cancelled')),
+    state text NOT NULL CHECK (state IN ('pending','unknown','destroyed','cancelled','superseded')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     created_by text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     destroyed_at timestamptz,
+    resolved_by text,
+    superseded_version integer CHECK (superseded_version > 0),
     PRIMARY KEY (base_id,job_id),
-    CHECK ((state='destroyed') = (destroyed_at IS NOT NULL))
+    CHECK ((state='destroyed') = (destroyed_at IS NOT NULL)),
+    CHECK ((state='superseded') = (superseded_version IS NOT NULL)),
+    CHECK ((state IN ('destroyed','cancelled','superseded')) = (resolved_by IS NOT NULL))
   )`.simple();
   await createIndexes(db, "grids.content_destructions", [
-    { name: "content_destructions_restore", definition: "(base_id,state) WHERE state<>'cancelled'" },
+    { name: "content_destructions_restore", definition: "(base_id,state) WHERE state IN ('pending','unknown','destroyed')" },
   ]);
 }

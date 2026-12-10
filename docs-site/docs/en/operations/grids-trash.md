@@ -149,6 +149,14 @@ Backup restore also checks `grids.content_destructions` in PostgreSQL before
 touching the current file or a backup. A pending confirmation returns
 `RESTORE_DESTRUCTION_PENDING`; cancel it only if its destructive step never
 started. An unresolved result returns `RESTORE_DESTRUCTION_UNKNOWN`.
+The internal reconciliation entry lets a current manager record exact engine
+receipts without repeating destruction. If no receipts exist and a strictly
+newer schema version fences the original selection, it records `superseded`
+and removes that confirmation's restore barrier. Ambiguous evidence remains
+unresolved; an absent file alone never clears the barrier. The confirming actor
+may retry the exact destructive selection while authorized and while all
+guards pass, or a current manager may reconcile after a real schema change
+provides a newer version fence. Without conclusive evidence, restore stays blocked.
 Confirmed image destruction returns `RESTORE_CONTENT_DESTROYED` and blocks
 restoration of the whole base. No backup content is silently excluded or
 restored. An unavailable state read returns `DESTRUCTION_STATE_UNAVAILABLE`

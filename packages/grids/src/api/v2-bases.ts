@@ -260,7 +260,7 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id/restore",
     describeRoute({
       tags: ["Grids:Base"],
-      summary: "Bring back the newest schema backup after checking holds (Manage)",
+      summary: "Bring back the newest schema backup after checking holds and destruction state (Manage)",
       responses: { 200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"), ...errors },
     }),
     v("param", Id),

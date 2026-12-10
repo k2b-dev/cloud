@@ -223,17 +223,34 @@ durable job integration. Ordinary trash removal continues to preserve audit imag
 
 Before a future job invokes this entry, it commits the exact image selection
 and platform audit record in PostgreSQL. The confirmation starts as `pending`.
-Before the external step starts, a separate commit marks it `unknown`.
+Start checks current Holds, the elapsed period and superseding event, and the
+reviewed schema and image selection while cancellation is still possible. Before the external
+step starts, a separate commit marks it `unknown`.
 Only a confirmed engine result marks it `destroyed`. If the engine commits
-but its completion cannot be recorded, `unknown` remains durable; repeating
-the exact selection checks the receipt and records completion. Current Manage,
-generation, policies and Holds are still checked on every attempt. Stored
-confirmation does not grant permission to continue.
+but its completion cannot be recorded, `unknown` remains durable. Every
+destructive attempt still checks current Manage, generation, policies and
+Holds. Stored confirmation does not grant permission to continue.
+
+A separate internal reconciliation entry only reads engine evidence. Any
+current manager can record matching receipts as `destroyed`, even after a
+schema change or the confirming actor's loss of access. This records the
+completion audit without destroying anything again. With no receipts, a
+strictly newer schema version proves that the old selection never committed
+and cannot commit later, provided the engine's schema guard is present and matches
+its supported definition; reconciliation records it as `superseded`. Schema versions
+only increase, including during backup restoration, and the engine checks the
+expected version atomically when writing. Missing files, partial receipts and
+an unchanged schema prove neither outcome and remain `unknown`.
+For that ambiguous case, the confirming actor may retry the exact destructive
+selection while still authorized and while all guards pass. Alternatively,
+after a real schema change, a current manager may reconcile against the newer
+version fence. Without either proof, backup restoration remains blocked.
 
 Backup restoration checks this external state under the base lock before
 opening or changing any base file. A `pending` confirmation must finish or be
 cancelled before restore. Only a confirmation that never started can become
-`cancelled`. An `unknown` result blocks restore until it is resolved. Any
+`cancelled`. A proven `superseded` confirmation also permits restore. An
+`unknown` result blocks restore until it is resolved. Any
 `destroyed` selection blocks backup restoration for the whole base: this
 contract does not filter individual images out of a backup. Each refusal
 returns its reason. If the external state cannot be read, restore stays
