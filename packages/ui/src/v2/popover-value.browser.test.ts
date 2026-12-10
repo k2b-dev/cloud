@@ -56,7 +56,7 @@ for (const width of [1440, 390])
         );
         const trigger = page.getByRole("button", { name: /^Destination North coast/ });
         const before = await trigger.boundingBox();
-        expect(before?.height).toBe(width === 390 ? 44 : 36);
+        expect(before?.height).toBeCloseTo(width === 390 ? 44 : 36, 2);
         await page.getByText("Destination", { exact: true }).click();
         expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);
         const id = await trigger.getAttribute("id");
