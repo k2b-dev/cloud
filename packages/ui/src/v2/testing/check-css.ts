@@ -7,7 +7,7 @@ const hostColours = new Set(["--k2-app", "--k2-app-ink", "--k2-amount-in", "--k2
 
 /** Blank comments and strings without moving any source offset or newline. Quotes inside comments and escaped
  * quotes inside strings never change which text is CSS. Keep attribute names and actual selectors available. */
-const cssCode = (source: string): string => {
+const cssCode = (source: string, compactComments = false): string => {
   const text = source.split("");
   const blank = (start: number, end: number) => {
     for (let at = start; at < end; at++) if (text[at] !== "\n" && text[at] !== "\r") text[at] = " ";
@@ -38,6 +38,9 @@ const cssCode = (source: string): string => {
       const end = source.indexOf("*/", at + 2);
       const after = end === -1 ? source.length : end + 2;
       blank(at, after);
+      // Selector comments separate tokens without adding a descendant combinator, even across a newline.
+      // Only host matching needs the compact form; the main scan keeps all source offsets and line numbers.
+      if (compactComments) for (let index = at; index < after; index++) text[index] = "";
       at = after - 1;
     } else if (char === '"' || char === "'") {
       const start = at++;
@@ -64,7 +67,7 @@ const targetsHost = (prelude: string) => {
   // before splitting the outer selector list: the modifier itself can contain a list.
   const selectors = prelude
     .replace(/\[[^\]]*\]/g, "§")
-    .replace(/:not\(([^()]*)\)/g, (whole, args: string) => (/^[\w.#\s,>+~*§-]*$/.test(args) ? "§" : whole));
+    .replace(/:(?:not|where|is)\(([^()]*)\)/g, (whole, args: string) => (/^[\w.#\s,>+~*§-]*$/.test(args) ? "§" : whole));
   return selectors.split(",").every((selector) => {
     const target =
       selector
@@ -113,7 +116,7 @@ export const checkV2Css = (source: string): V2CssFinding[] => {
     if (
       classes.every((name) => name[0] === ".k2-ui") &&
       !k2Attribute &&
-      targetsHost(code) &&
+      targetsHost(cssCode(prelude, true)) &&
       !/[{}]/.test(body) &&
       declarations.every((part) => hostColours.has(part.split(":")[0]!.trim()))
     ) {

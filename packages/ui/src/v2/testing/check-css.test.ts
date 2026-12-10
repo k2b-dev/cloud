@@ -53,6 +53,25 @@ test("host colour configuration gives no permission to change spacing or restyle
     expect(checkV2Css(css).length).toBeGreaterThan(0);
 });
 
+test("theme modifiers on the host allow documented colours, without granting descendant overrides", () => {
+  for (const modifier of ["where", "is", "not"]) {
+    expect(checkV2Css(`.k2-ui:${modifier}([data-theme="dark"]) { --k2-app: #2563eb; }`)).toEqual([]);
+    expect(checkV2Css(`.k2-ui :${modifier}([data-theme="dark"]) { --k2-app: #2563eb; }`).length).toBeGreaterThan(0);
+    expect(checkV2Css(`.k2-ui:${modifier}(.k2-row) { --k2-app: #2563eb; }`).length).toBeGreaterThan(0);
+  }
+});
+
+test("a comment between host modifiers preserves the compound and the following finding's line", () => {
+  for (const comment of ["/**/", "/* theme\n modifier */"]) {
+    const host = `.k2-ui${comment}[data-theme="dark"] { --k2-app: blue; }`;
+    expect(checkV2Css(host)).toEqual([]);
+    expect(checkV2Css(`.k2-ui ${comment}[data-theme="dark"] { --k2-app: blue; }`).length).toBeGreaterThan(0);
+    const findings = checkV2Css(`${host}\n.k2-row { margin: 9px; }`);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.line).toBe(comment.includes("\n") ? 3 : 2);
+  }
+});
+
 test("quoted CSS text is neither a selector nor a token assignment or a comment", () => {
   expect(
     checkV2Css(`
