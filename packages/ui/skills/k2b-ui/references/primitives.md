@@ -1871,7 +1871,9 @@ screens. Compact buttons keep 28 px.
   `single` makes it one choice (one person a form adds, one owner): no box
   before a value, a tick at its end, and only Enter, Space or a press
   choose; moving or extending the highlight never does. `disabled` locks the
-  search field and every entry, such as while its form sends. While it is
+  search field and every entry, such as while its form sends. It inherits
+  `Field disabled` too; `disabled={false}` cannot override the field lock.
+  Unlocking restores searching and choosing. While it is
   open its height never shrinks, so a narrower search moves nothing around
   it; the line about `limit` shows only when a search filled the limit.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a

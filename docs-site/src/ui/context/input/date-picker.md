@@ -3,7 +3,8 @@
 In `@k2b/ui/v2`, `DateInput disabled` locks the text and calendar together,
 keeps the value visible, and closes a calendar that is already open.
 `Field disabled` carries the lock to its form control. A CodeField also hides
-completion suggestions and blocks insertion while locked. Use a `hint` to say
+completion suggestions and blocks insertion while locked. Lookup locks its
+search and every option until the field is enabled again. Use a `hint` to say
 why the field is unavailable. A control's `disabled={false}` cannot override
 that lock. Field label actions remain available. Disabled dates and
 `DateTimeInput` values are omitted from native form submission.

@@ -13,6 +13,7 @@ import {
   Field,
   ImageInput,
   Input,
+  Lookup,
   Pane,
   Rating,
   Section,
@@ -32,12 +33,18 @@ declare global {
     __setCodeCompletion?: (open: boolean) => void;
     __replaceCode?: () => void;
     __codeCompletions?: number;
+    __lookupChanges?: number;
   }
 }
 export const DateDisabledFixture = () => {
   const [disabled, setDisabled] = createSignal(true);
   const [completion, setCompletion] = createSignal(false);
   const [code, setCode] = createSignal("quantity * price");
+  const [owners, setOwners] = createSignal<string[]>(["ada"]);
+  const people = [
+    { value: "ada", label: "Ada Brook" },
+    { value: "lee", label: "Lee Rowan" },
+  ];
   let editor: CodeFieldHandle | undefined;
   if (typeof window !== "undefined") {
     window.__setDateDisabled = setDisabled;
@@ -45,6 +52,7 @@ export const DateDisabledFixture = () => {
     window.__setCodeCompletion = setCompletion;
     window.__replaceCode = () => editor?.replace(0, code().length, "total");
     window.__codeCompletions = 0;
+    window.__lookupChanges = 0;
   }
   return (
     <form
@@ -162,6 +170,19 @@ export const DateDisabledFixture = () => {
                   { value: "email", label: "Email", href: "#email" },
                   { value: "print", label: "Print", href: "#print" },
                 ]}
+              />
+            </Field>
+            <Field label="Owners" disabled={disabled()}>
+              <Lookup
+                label="Owners"
+                disabled={false}
+                value={owners()}
+                known={people}
+                load={async (query) => ({ items: people.filter((person) => person.label.toLowerCase().includes(query.toLowerCase())) })}
+                onChange={(next) => {
+                  setOwners(next);
+                  window.__lookupChanges = (window.__lookupChanges ?? 0) + 1;
+                }}
               />
             </Field>
           </Section>

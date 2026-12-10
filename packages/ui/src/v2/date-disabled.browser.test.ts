@@ -44,10 +44,19 @@ for (const width of [1440, 390])
           `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}#root>form{display:contents}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
         );
         await settled(page);
+        const owners = page.getByRole("searchbox", { name: "Search Owners", exact: true });
+        expect(await owners.isDisabled()).toBe(true);
+        expect(await page.getByRole("option", { name: "Ada Brook", exact: true }).getAttribute("aria-disabled")).toBe("true");
         const before = await page.getByRole("textbox", { name: "Delivery date" }).boundingBox();
+        const ownersBefore = await owners.boundingBox();
         await page.addScriptTag({ content: bundle });
         await settled(page);
         expect(await page.getByRole("textbox", { name: "Delivery date" }).boundingBox()).toEqual(before);
+        expect(await owners.boundingBox()).toEqual(ownersBefore);
+        expect(await owners.isDisabled()).toBe(true);
+        const lee = page.getByRole("option", { name: "Lee Rowan", exact: true });
+        await lee.waitFor();
+        expect(await lee.getAttribute("aria-disabled")).toBe("true");
         const delivery = page.getByRole("textbox", { name: "Delivery date" });
         expect(await delivery.isDisabled()).toBe(true);
         expect(await page.getByRole("textbox", { name: "Locked date" }).isDisabled()).toBe(true);
@@ -88,6 +97,9 @@ for (const width of [1440, 390])
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `date-disabled-light-${width}.png`) });
           await formula.scrollIntoViewIfNeeded();
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `code-field-disabled-light-${width}.png`) });
+          await owners.scrollIntoViewIfNeeded();
+          await settled(page);
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `lookup-disabled-light-${width}.png`) });
           await page
             .locator(".k2-scroll")
             .first()
@@ -101,6 +113,9 @@ for (const width of [1440, 390])
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `date-enabled-light-${width}.png`) });
           await formula.scrollIntoViewIfNeeded();
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `code-field-enabled-light-${width}.png`) });
+          await owners.scrollIntoViewIfNeeded();
+          await settled(page);
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `lookup-enabled-light-${width}.png`) });
           await page
             .locator(".k2-scroll")
             .first()
@@ -117,10 +132,10 @@ for (const width of [1440, 390])
           window.__setDateDisabled?.(true);
         });
         expect(await regions.isDisabled()).toBe(true);
-        await page.locator("[role=listbox]").waitFor({ state: "hidden" });
+        await page.locator("[data-slot=select-content]:visible").waitFor({ state: "hidden" });
         await page.evaluate(() => window.__setDateDisabled?.(false));
         await regions.click();
-        await page.getByRole("listbox").waitFor();
+        await page.locator("[data-slot=select-content]:visible").waitFor();
         await page.keyboard.press("Escape");
         const enabledPair = page.getByRole("group", { name: "Appointment", exact: true }).last();
         expect(await enabledPair.getByRole("textbox", { name: "Day", exact: true }).isEnabled()).toBe(true);
@@ -138,7 +153,7 @@ for (const width of [1440, 390])
         expect(await names()).not.toContain("locked");
         // Select replaces its SSR trigger with its lazy behaviour after first use; the field lock must survive it.
         await page.getByRole("combobox", { name: "Priority", exact: true }).click();
-        await page.getByRole("listbox").waitFor();
+        await page.locator("[data-slot=select-content]:visible").waitFor();
         await page.keyboard.press("Escape");
         await delivery.fill("12/22/2026");
         await delivery.press("Tab");
@@ -156,7 +171,7 @@ for (const width of [1440, 390])
           window.__setCodeCompletion?.(true);
           window.__replaceCode?.();
         });
-        expect(await page.getByRole("listbox").count()).toBe(0);
+        expect(await page.locator('[data-k2-part="CodeField.popup"]').count()).toBe(0);
         expect(await code.getAttribute("aria-controls")).toBeNull();
         expect(await code.inputValue()).toBe("quantity * price");
         await page.evaluate(() => window.__setDateDisabled?.(false));
@@ -167,7 +182,7 @@ for (const width of [1440, 390])
         if (!dark && process.env.UI_FEATURE_SHOTS)
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `completion-enabled-light-${width}.png`) });
         await page.evaluate(() => window.__setDateDisabled?.(true));
-        await page.getByRole("listbox").waitFor({ state: "hidden" });
+        await page.getByRole("option", { name: "total", exact: true }).waitFor({ state: "hidden" });
         if (!dark && process.env.UI_FEATURE_SHOTS)
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `completion-disabled-light-${width}.png`) });
         await page.keyboard.press("Enter");
@@ -178,6 +193,23 @@ for (const width of [1440, 390])
         await page.getByRole("option", { name: "total", exact: true }).click();
         expect(await code.inputValue()).toBe("total");
         expect(await page.evaluate(() => window.__codeCompletions)).toBe(1);
+        await page.evaluate(() => window.__setCodeCompletion?.(false));
+        // Lookup inherits the lock at hydration, after it was searchable, and restores search and choice when unlocked.
+        await owners.fill("Lee");
+        await lee.waitFor();
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        expect(await owners.isDisabled()).toBe(true);
+        expect(await lee.getAttribute("aria-disabled")).toBe("true");
+        await lee.dispatchEvent("click");
+        await lee.dispatchEvent("keydown", { key: " " });
+        expect(await page.evaluate(() => window.__lookupChanges)).toBe(0);
+        await page.evaluate(() => window.__setDateDisabled?.(false));
+        expect(await owners.isEnabled()).toBe(true);
+        await owners.fill("");
+        await lee.focus();
+        await lee.press("Space");
+        expect(await lee.getAttribute("aria-selected")).toBe("true");
+        expect(await page.evaluate(() => window.__lookupChanges)).toBe(1);
         expect(errors).toEqual([]);
       } finally {
         await page.close();

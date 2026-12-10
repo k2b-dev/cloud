@@ -87,7 +87,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Field
 
-`disabled` locks the contained control, keeps its label and hint available, and leaves its value out of native form submission. An individual control cannot override this lock with `disabled={false}`. `DateInput disabled` locks both typing and its calendar; `DateTimeInput` locks its date and time together.
+`disabled` locks the contained control, keeps its label and hint available, and leaves its value out of native form submission. An individual control cannot override this lock with `disabled={false}`. `DateInput disabled` locks both typing and its calendar; `DateTimeInput` locks its date and time together. `Lookup` also inherits the lock for its search and every option; enabling the field restores searching and choosing.
 
 The label accepts inline content, such as a coloured required mark when the form's design calls for one. Pass its plain text as `labelText` for the title hint, available in server markup too. The native label or `aria-labelledby` names the control from the rendered content. Keep it readable as one accessible question; `required` still declares whether the control needs a value.
 
