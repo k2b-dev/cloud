@@ -212,9 +212,9 @@ describe("@k2b/ui Cloud feedback parity", () => {
     const source = await Bun.file(resolve(import.meta.dir, "toast.ts")).text();
     // Without the stylesheet the rail keeps its bottom edge; the stylesheet only swaps the edges.
     expect(source).toContain("top:var(--k2b-toast-rail-top,auto);bottom:var(--k2b-toast-rail-bottom,env(safe-area-inset-bottom,0px));");
-    // A phone in landscape is wider than 48rem but shorter than 30rem.
+    // A phone in landscape is short: below 30rem of height the rail moves too, at any width.
     const narrow = feedbackCss.match(
-      /@media \(max-width: 47\.999rem\), \(max-height: 29\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/,
+      /@media \(max-width: 63\.999rem\), \(max-height: 29\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/,
     )?.[1];
     // A host header can push the top rail down; the newest toast sits at the top edge.
     expect(narrow).toContain("--k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));");
@@ -223,7 +223,7 @@ describe("@k2b/ui Cloud feedback parity", () => {
     // The stack reads the edge from the same variable: `column-reverse` puts the newest toast at the top edge.
     expect(source).toContain('getPropertyValue("--k2b-toast-rail-direction").trim() === "column-reverse"');
     // A phone uses the full width with a 0.5rem edge.
-    const phone = feedbackCss.match(/@media \(max-width: 47\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/)?.[1];
+    const phone = feedbackCss.match(/@media \(max-width: 63\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/)?.[1];
     expect(phone).toContain("--k2b-toast-rail-left: env(safe-area-inset-left, 0px);");
     expect(phone).toContain("--k2b-toast-rail-width: auto;");
   });
@@ -334,7 +334,7 @@ describe("@k2b/ui Cloud feedback parity", () => {
     expect(rule(".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame")).toMatch(/bottom:\s*0;/);
     expect(rule(".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame")).toMatch(/border-bottom:\s*0;/);
     const adaptive =
-      indexCss.match(/@media \(min-width: 48rem\) \{\s*(\.k2b-ui \.k2b-dialog\.k2b-bottom-sheet-frame\.is-adaptive[\s\S]*?)\n\}/)?.[1] ??
+      indexCss.match(/@media \(min-width: 64rem\) \{\s*(\.k2b-ui \.k2b-dialog\.k2b-bottom-sheet-frame\.is-adaptive[\s\S]*?)\n\}/)?.[1] ??
       "";
     expect(adaptive).toMatch(/\.k2b-dialog\.k2b-bottom-sheet-frame\.is-adaptive \{[^}]*top:\s*50%;/);
     expect(adaptive).toMatch(/\.k2b-bottom-sheet-frame\.is-adaptive \.k2b-bottom-sheet__handle \{\s*display:\s*none;/);

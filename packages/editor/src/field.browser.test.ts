@@ -41,7 +41,7 @@ afterAll(async () => {
  * lost connection, until `heal`.
  */
 const open = async (options: { failing?: boolean; hash?: string } = {}) => {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const page = await browser.newPage({ viewport: { width: 1024, height: 700 } });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   let failing = options.failing ?? false;
@@ -865,7 +865,7 @@ test("idle and with the editor the bar is one row: the same height, each format 
 }, 30_000);
 
 // An empty field says its placeholder in the tone of every v2 field's, the same before and after the editor comes.
-for (const width of [1000, 390])
+for (const width of [1024, 390])
   test(`${width} px: an empty field's placeholder has one tone and size, read, while loading and in the editor`, async () => {
     const { page, errors, release } = await open({ hash: "#md=&ph=Kurz beschreiben" });
     try {

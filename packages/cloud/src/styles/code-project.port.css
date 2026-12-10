@@ -1390,11 +1390,6 @@ a.cp-rrow:hover {
 .cp-inset > :last-child {
   border-bottom: 0;
 }
-.cp-more {
-  display: flex;
-  justify-content: center;
-  padding: 10px 16px;
-}
 .cp-none {
   padding: 16px 24px;
   color: var(--k2-n500);
@@ -1914,6 +1909,10 @@ a.cp-rrow:hover {
   font-weight: 400;
   color: var(--k2-n500);
 }
+/* rows after the list's own body (Code on its way, a note) draw the line under its last row */
+.cp-clist tbody + tbody > tr:first-child td {
+  border-top: 1px solid var(--k2-line-subtle);
+}
 /* the section line above a group: the list marks the row before it */
 .cp-clist tr[data-end] td {
   border-bottom-color: var(--k2-line);
@@ -1926,6 +1925,17 @@ a.cp-rrow:hover {
 }
 .cp-lead > [data-k2-part="Mark"] {
   margin-top: -2px;
+}
+/* a Code on its way at the list's end: its mark's place (24 px, as `Mark` leads a table's cell) */
+.cp-lead > .cp-mk24 {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -2px;
+}
+.cp-clist .cp-loading .cp-state::before {
+  visibility: hidden;
 }
 .cp-lt {
   min-width: 0;
@@ -1958,6 +1968,11 @@ a.cp-rrow:hover {
 .cp-clist .cp-pages {
   white-space: normal;
 }
+/* the last run in its column: words in place of a date, such as "Letzter Lauf unbekannt", wrap there instead of running
+   into the runs' bars beside them */
+.cp-clist .cp-last {
+  white-space: normal;
+}
 .cp-pages {
   overflow-wrap: anywhere;
 }
@@ -1970,15 +1985,19 @@ a.cp-rrow:hover {
   white-space: normal;
 }
 /* runs of 30 days: one bar per day, failed red, a day without runs a hairline */
+/* 30 bars of 3 px (119 px); in a narrower column the bars narrow, down to 1 px, and stay in their column */
 .cp-spark {
   display: inline-flex;
   align-items: flex-end;
   gap: 1px;
+  width: 100%;
+  max-width: 119px;
   height: 14px;
   vertical-align: -1px;
 }
 .cp-spark i {
-  width: 3px;
+  flex: 0 1 3px;
+  min-width: 1px;
   border-radius: 1px;
   background: var(--k2-n400);
 }

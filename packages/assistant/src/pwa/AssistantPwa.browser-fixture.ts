@@ -121,7 +121,7 @@ if (import.meta.main) {
         const context = await browser.newContext({
           viewport: { width: shot.width, height: shot.height },
           deviceScaleFactor: 2,
-          isMobile: shot.width < 768,
+          isMobile: shot.width < 1024,
           hasTouch: true,
           reducedMotion: "reduce",
           locale: "de-DE",

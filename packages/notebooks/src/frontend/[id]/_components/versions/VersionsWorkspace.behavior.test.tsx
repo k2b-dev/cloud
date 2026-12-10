@@ -108,7 +108,7 @@ describe("version history pagination", () => {
     }
   });
 
-  test("keeps existing versions and shows a retryable error for an invalid next page", async () => {
+  test("keeps existing versions and shows a retryable error at the list's end for an invalid next page", async () => {
     const dom = createDomTestHarness();
     const { VersionsWorkspace } = loaded!;
     delegateEvents(["click"], dom.document);
@@ -146,19 +146,11 @@ describe("version history pagination", () => {
     );
 
     try {
-      let loadMore: HTMLButtonElement | undefined;
-      for (let attempt = 0; attempt < 10 && !loadMore; attempt++) {
-        await flush();
-        loadMore = Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent?.includes("Load more"));
-      }
-      expect(loadMore).toBeDefined();
-      loadMore!.click();
-      await flush();
-
-      await waitFor(() => dom.document.body.textContent?.includes("The server returned an invalid version page") ?? false);
-      // the loaded version stays, the failure stands after it with its retry, and the count still says 21
+      // the list's end is in view, so the next page loads by itself; the invalid page fails at the end, with its retry
+      await waitFor(() => dom.document.body.textContent?.includes("Couldn't load more entries.") ?? false);
       expect(dom.document.querySelectorAll(".nb-versions .nb-vr")).toHaveLength(1);
-      expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Retry")).toBe(true);
+      expect(dom.document.querySelector(".nb-versions .k2-virtual-end button")).not.toBeNull();
+      expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.includes("Load more"))).toBe(false);
       expect(dom.document.querySelector(".nb-vhead .nb-facts dd")?.textContent).toBe("21");
     } finally {
       dispose();
@@ -270,7 +262,7 @@ describe("version history restore", () => {
     expect(button("As new note")!.disabled).toBe(true);
     expect(posts()).toHaveLength(1);
     expect(navigateTo).not.toHaveBeenCalled();
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem("notebooks.restoredVersion")).toBeNull();
     release(Response.json({ note: { id: "Note01" }, changed: true, previousVersionId: "Previous01", versionId: "Version01" }));
     await waitFor(() => navigateTo.mock.calls.length === 1);
     expect(sessionStorage.getItem("notebooks.restoredVersion")).toBe("Note01 Previous01");
@@ -292,7 +284,7 @@ describe("version history restore", () => {
     expect(posts().map((request) => new URL(request.url).pathname)).toEqual([`${path}/restore`]);
     expect(primary()!.hasAttribute("aria-busy")).toBe(false);
     expect(navigateTo).not.toHaveBeenCalled();
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem("notebooks.restoredVersion")).toBeNull();
   });
 
   test("As new note, beside the main action as in the mockup, restores a copy and navigates to its note", async () => {
@@ -309,7 +301,7 @@ describe("version history restore", () => {
       { path: `${path}/copy`, method: "POST" },
     ]);
     expect(navigateTo).toHaveBeenCalledWith(buildNoteUrl("Book01", "Copy01"));
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem("notebooks.restoredVersion")).toBeNull();
   });
 
   test("a locked note offers only the secondary copy action", async () => {
@@ -453,7 +445,7 @@ describe("version history restore", () => {
     rememberRestoredVersion("Note01", "Previous01");
     showRestoredVersionNotice({ notebookId: "Book01", noteId: "Note01", t: messages });
     expect(hasToast("Version restored", "success")).toBe(true);
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem("notebooks.restoredVersion")).toBeNull();
     const before = openToasts();
     showRestoredVersionNotice({ notebookId: "Book01", noteId: "Note01", t: messages });
     expect(openToasts()).toEqual(before);

@@ -25,12 +25,13 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(async () => {
   await browser?.close();
-  if (recording && Object.values(recorded).reduce((count, widths) => count + Object.keys(widths).length, 0) === 20)
+  if (recording && Object.values(recorded).reduce((count, widths) => count + Object.keys(widths).length, 0) === 16)
     writeFileSync(baselinePath, JSON.stringify({ ...expected, [engine]: recorded }, null, 2) + "\n");
 });
 
 for (const scenario of ["open", "closed", "levels", "touch"]) {
-  const widths = scenario === "touch" ? [834, 1194] : [1920, 1440, 1194, 1024, 834, 390];
+  // 834 px left with the tablet form: it is now the phone, which origin/main drew as a tablet; 390 px pins the phone.
+  const widths = scenario === "touch" ? [1194] : [1920, 1440, 1194, 1024, 390];
   for (const width of widths) {
     test(`default host parity: ${scenario} at ${width}px`, async () => {
       const page = await browser.newPage({

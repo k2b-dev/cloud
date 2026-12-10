@@ -143,7 +143,7 @@ ${selectors.css}
             );
           const before = await rects();
           expect(before.every((rect) => rect.width > 0 && rect.height > 0)).toBe(true);
-          if (surface === "minimal") expect(await control.locator(".cloud-theme-cycle__label").isVisible()).toBe(viewport.width >= 768);
+          if (surface === "minimal") expect(await control.locator(".cloud-theme-cycle__label").isVisible()).toBe(viewport.width >= 1024);
           if (surface === "mobile") {
             const grid = await page.locator(".cloud-mobile-profile").evaluate((element) => ({
               width: element.getBoundingClientRect().width,
@@ -212,7 +212,7 @@ for (const viewport of [
         );
       const before = await rects();
       const language = page.getByRole("button", { name: "Sprache: Deutsch" });
-      expect(await language.innerText()).toBe(viewport.width >= 768 ? "Deutsch" : "DE");
+      expect(await language.innerText()).toBe(viewport.width >= 1024 ? "Deutsch" : "DE");
       await language.click();
       const menu = page.getByRole("menu", { name: "Sprache" });
       await menu.waitFor({ state: "visible" });

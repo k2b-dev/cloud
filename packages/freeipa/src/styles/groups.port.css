@@ -824,7 +824,7 @@ button.fg-x:focus-visible {
 
 /* on the phone the head's deeds leave it: the floating button repeats "Mitglied", the way back closes the group, and
    "Bearbeiten" and "…" stand at the way back's end (`Pane backActions`) */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 64rem) {
   .fg-ohead > .fg-acts {
     display: none;
   }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, Page } from "playwright";
+import type { Browser, Page, Route } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
@@ -69,7 +69,7 @@ const layoutProblems = async (page: Page) =>
 
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
-const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
+const open = async (path: string, width = 1440, height = width < 1024 ? 844 : 900): Promise<Page> => {
   const page = await mailV2Page(browser, server, { viewport: { width, height } });
   errorsOf.set(page, pageErrors(page));
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
@@ -115,6 +115,83 @@ describe("Mail on the v2", () => {
           );
         }, mockup[width]!);
         expect(boxes).toEqual(Object.fromEntries(Object.entries(mockup[width]!).map(([part, [, box]]) => [part, box])));
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  // The date is the row's last column: it always stands whole inside its row, also a long German date of another year,
+  // in the list's one-line table form (1440 and 1100 px without an open conversation) and in its three lines (#6215).
+  for (const [width, path] of [
+    [1440, `${MAIL_V2_PATH}?aged=1`],
+    [1100, `${MAIL_V2_PATH}?aged=1`],
+    [1000, `${MAIL_V2_PATH}?aged=1`],
+    [834, `${MAIL_V2_PATH}?aged=1`],
+    [1440, `${MAIL_V2_PATH}?aged=1&conversation=Demo01`],
+    [390, `${MAIL_V2_PATH}?aged=1`],
+  ] as const)
+    test(`shows every row's whole date at ${width} px${path.includes("conversation") ? " beside the reader" : ""}`, async () => {
+      const page = await open(path, width);
+      try {
+        await settled(page);
+        const dates = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="List"] > [data-k2-part="Row"]')].map((row) => {
+            const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
+            const text = document.createRange();
+            text.selectNodeContents(time);
+            const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+            return { text: time.textContent, overflow: Math.round(text.getBoundingClientRect().right - end) };
+          }),
+        );
+        expect(dates.length).toBeGreaterThan(0);
+        expect(dates.filter((date) => date.text?.endsWith("2025"))).toHaveLength(dates.length);
+        expect(dates.filter((date) => date.overflow > 0)).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  // A mailbox mixes today's times with older dates: in the table form the time column is as wide for both, so the
+  // preview and the marks end on one edge from row to row (#6215). Under 64rem the rows stack on three lines (#6216).
+  for (const [width, table] of [
+    [1440, true],
+    [1100, true],
+    [1000, false],
+  ] as const)
+    test(`${table ? "keeps the table's columns under each other" : "stacks the rows"} at ${width} px when times and dates of another year mix`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?aged=mixed`, width);
+      try {
+        await settled(page);
+        const rows = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="List"] > [data-k2-part="Row"]')].map((row) => {
+            const box = (selector: string) => row.querySelector<HTMLElement>(`:scope > ${selector}`)?.getBoundingClientRect() ?? null;
+            const time = row.querySelector<HTMLElement>(":scope > .k2-row-time")!;
+            const text = document.createRange();
+            text.selectNodeContents(time);
+            const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight);
+            return {
+              time: time.textContent ?? "",
+              // the parts stand centred on one line, so the title and the preview share their middle within a pixel
+              oneLine:
+                Math.abs(box(".k2-row-l1")!.y + box(".k2-row-l1")!.height / 2 - (box(".k2-row-l3")!.y + box(".k2-row-l3")!.height / 2)) <=
+                1,
+              preview: Math.round(box(".k2-row-l3")!.right),
+              marks: box(".k2-row-marks") ? Math.round(box(".k2-row-marks")!.right) : null,
+              overflow: Math.round(text.getBoundingClientRect().right - end),
+            };
+          }),
+        );
+        // both kinds stand in the list: times of today and dates of another year
+        expect(rows.some((row) => /^\d{2}:\d{2}$/.test(row.time))).toBe(true);
+        expect(rows.some((row) => row.time.endsWith("2025"))).toBe(true);
+        expect(rows.filter((row) => row.oneLine !== table)).toEqual([]);
+        expect(rows.filter((row) => row.overflow > 0)).toEqual([]);
+        if (table) {
+          expect(new Set(rows.map((row) => row.preview)).size).toBe(1);
+          expect(new Set(rows.flatMap((row) => (row.marks === null ? [] : [row.marks]))).size).toBe(1);
+        }
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
         await page.close();
@@ -194,6 +271,33 @@ describe("Mail on the v2", () => {
       ]);
       expect(recovered).toHaveLength(1);
       expect(recovered[0]).toMatchObject({ recipientMode: "remaining", includeAttachments: true });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The mailbox's assignable people come with an open conversation only; each row brings its own assignees, so a list
+  // with no conversation open names them too, on the server and after a route in place (#6133).
+  test("a row names its assignee with no conversation open, from the server on and after a view opened in place", async () => {
+    const html = await (await fetch(`${server.url}${MAIL_V2_PATH}`)).text();
+    expect(html).toContain('aria-label="Frieda Thal"');
+    expect(html).not.toContain("Unbekannte Person");
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await settled(page);
+      expect(await row(page, "Petra Lindqvist").getByRole("img", { name: "Frieda Thal" }).count()).toBe(1);
+      expect(await row(page, "Holzwerk Brandt").getByRole("img", { name: "Mira Solberg" }).count()).toBe(1);
+      await page.evaluate(() => Object.assign(window, { stayed: true }));
+      await page
+        .locator('[data-k2-workspace] [data-k2-part="Tabs"]')
+        .getByRole("link", { name: /^Wartet/ })
+        .click();
+      await page.waitForURL(/view=waiting/);
+      await settled(page);
+      expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+      expect(await row(page, "Petra Lindqvist").getByRole("img", { name: "Frieda Thal" }).count()).toBe(1);
+      expect(await page.getByRole("img", { name: "Unbekannte Person" }).count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }
@@ -601,6 +705,114 @@ describe("Mail on the v2", () => {
       const single = (await copied())[1]!;
       expect(single).toStartWith("Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>");
       expect(single).not.toContain("----------------------------------------");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // Done and Later take the row out of an open-work list at once, as Archive does, not after the server's answer and
+  // its reload (#3730); a refused change brings the row back where it stood and says why.
+  const holdWrite = async (page: Page, path: RegExp) => {
+    const answer = Promise.withResolvers<(route: Route) => Promise<void>>();
+    const asked = Promise.withResolvers<void>();
+    await page.route("**/api/mail/mailboxes/Box001/**", async (route) => {
+      if (route.request().method() === "GET" || !path.test(new URL(route.request().url()).pathname)) return route.fallback();
+      asked.resolve();
+      await (await answer.promise)(route);
+    });
+    return { asked: asked.promise, answer: answer.resolve };
+  };
+  const shownRows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]').count();
+  /** The list's conversations in their order, to see that a row that comes back stands where it stood. */
+  const listOrder = (page: Page) =>
+    page
+      .locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation="]')
+      .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).searchParams.get("conversation")));
+
+  test("Done takes the row out of the inbox before the server answers, and a refused one comes back with the reason", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/completion$/);
+      const before = await listOrder(page);
+      expect(before).toContain("Demo01");
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als erledigt markieren" }).click();
+      await write.asked;
+      await page.waitForFunction(
+        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+      );
+      write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Die Unterhaltung hat sich geändert." }).waitFor();
+      expect(await listOrder(page)).toEqual(before);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Later from the selection takes the row out of the inbox before the server answers", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/Demo01\/collaboration$/);
+      await startSelection(page);
+      await page
+        .locator('[data-k2-part="StatusRow"]')
+        .getByRole("button", { name: /^Später: Morgen/ })
+        .click();
+      await write.asked;
+      await page.waitForFunction(
+        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+      );
+      expect(await shownRows(page)).toBe(0);
+      write.answer((route) => route.fulfill({ json: { snoozedUntil: "2026-12-10T08:00:00.000Z", revision: 2 } }));
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Later that fails brings the row back where it stood and counts it", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/Demo01\/collaboration$/);
+      const before = await listOrder(page);
+      await startSelection(page);
+      await page
+        .locator('[data-k2-part="StatusRow"]')
+        .getByRole("button", { name: /^Später: Morgen/ })
+        .click();
+      await write.asked;
+      await page.waitForFunction(
+        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+      );
+      write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
+      await page
+        .locator("[data-k2b-toast-container] .k2b-toast", { hasText: "1 von 1 Unterhaltungen kamen nicht unter Später." })
+        .waitFor();
+      expect(await listOrder(page)).toEqual(before);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The selection bar counts only the rows still shown: a row Done takes out leaves the selection with it.
+  test("Done on one selected row takes it out of the selection", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/completion$/);
+      const status = page.locator('[data-k2-part="StatusRow"]');
+      await startSelection(page);
+      await row(page, "Jonas Hartwig").getByRole("checkbox").click();
+      await status.getByText("2 ausgewählt").waitFor();
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als erledigt markieren" }).click();
+      await write.asked;
+      await status.getByText("1 ausgewählt").waitFor();
+      expect(await row(page, "Jonas Hartwig").getByRole("checkbox").isChecked()).toBe(true);
+      write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Die Unterhaltung hat sich geändert." }).waitFor();
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1715,7 +1927,7 @@ describe("Mail on the v2", () => {
         // no row of its own: the facts are where it stands, who has it, what is linked and the tags
         expect(await head.locator(".k2-ohead-fact > dt").allTextContents()).not.toContain("Liest mit");
         await beat();
-        expect(await size()).toEqual({ ...alone, reading: width < 768 ? null : "Ada Renz liest mit" });
+        expect(await size()).toEqual({ ...alone, reading: width < 1024 ? null : "Ada Renz liest mit" });
         others = [];
         await beat();
         expect(await size()).toEqual(alone);
@@ -1959,7 +2171,7 @@ describe("Mail on the v2", () => {
             },
           }),
         );
-        const phone = width < 768;
+        const phone = width < 1024;
         if (phone) {
           await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
           const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
@@ -2573,7 +2785,7 @@ describe("Mail on the v2", () => {
           sideways: 0,
           title: 1,
           meta: 1,
-          factRows: width < 768 ? 1 : Math.min(measured.factRows, 2),
+          factRows: width < 1024 ? 1 : Math.min(measured.factRows, 2),
           factsInside: true,
           files: Array.from({ length: 12 }, () => true),
           recipients: [true, true, true],
@@ -2595,7 +2807,7 @@ describe("Mail on the v2", () => {
   for (const width of [1440, 390]) {
     test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
       const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-      const page = await mailV2Page(browser, server, { viewport: { width, height: width < 768 ? 844 : 900 } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height: width < 1024 ? 844 : 900 } });
       const errors = pageErrors(page);
       try {
         await page.addInitScript((entries) => {
@@ -2722,7 +2934,7 @@ describe("Mail on the v2", () => {
           under: "1px",
           tint: true,
           ink: true,
-          replyUnder: width < 768 ? null : 0,
+          replyUnder: width < 1024 ? null : 0,
         });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
@@ -2739,7 +2951,7 @@ describe("Mail on the v2", () => {
       const shots = process.env.MAIL_V2_SCREENSHOTS;
       try {
         await answerReplyApi(page);
-        const phone = width < 768;
+        const phone = width < 1024;
         if (phone) {
           // A phone's keyboard (iOS) shrinks only the visual viewport; this page's stands in for it, so the test can
           // open a keyboard of a given height (`keyboard(px)`) before the reply's band starts watching it.

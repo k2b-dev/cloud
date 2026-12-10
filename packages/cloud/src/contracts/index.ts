@@ -49,6 +49,7 @@ export * from "./group-directory";
 export * from "./group-members";
 export * from "./group-record";
 export * from "./installable";
+export * from "./message-drafts";
 export * from "./notification-types";
 export * from "./outgoing-mail";
 export * from "./panel-context";

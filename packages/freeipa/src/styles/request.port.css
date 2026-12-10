@@ -27,7 +27,7 @@
 .fr-msg-action { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 24px; }
 .fr-msg-error { margin-top: 12px; font: var(--k2-t-row); color: var(--k2-bad); }
 
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 64rem) {
   .fr-foot { flex-direction: column-reverse; align-items: stretch; gap: 12px; }
   .fr-foot > :last-child { display: grid; }
   .fr-note { align-self: auto; text-align: center; }

@@ -73,6 +73,21 @@ Prefer the platform lifecycle helpers for ordinary background work. Detachment
 alone does not supply a deadline, retries, maintenance pause, shutdown draining
 or error reporting; the owner must provide those.
 
+For a short PostgreSQL transaction in detached work, use
+`withBoundedTransaction(db, { budgetMs, errors, signal? }, work)` from
+`@k2b/cloud/services`. Its budget covers acquiring the connection, statements,
+lock waits and COMMIT. Use only the supplied transaction inside `work`;
+external calls and unrelated pool queries need their own bounds.
+
+`errors` supplies `unavailable`, `expired` and `forbidden` error factories
+(`BoundedTransactionErrors`; options are `BoundedTransactionOptions`). A pool
+reservation that expires rejects with `TimeoutError`; map it and PostgreSQL
+statement or lock timeouts to a recoverable workload failure. Recovery after
+cancellation may take up to `budgetMs` more before the connection is discarded.
+Choose the budget from the workload's response and shutdown deadlines, allowing
+for recovery. A successful COMMIT stays successful if cancellation arrives
+after it; reconcile an uncertain commit before retrying an external effect.
+
 ## Prevent overlapping work
 
 `startRuntimeInterval()` runs one pass at a time: a tick that arrives while the

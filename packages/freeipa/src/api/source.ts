@@ -1,11 +1,20 @@
 import type { SourceTakeoverStarter } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, jsonResponse, rateLimit, v } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  auth,
+  jsonResponse,
+  REQUEST_IDLE_TIMEOUT_MAX_SECONDS,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  rateLimit,
+  setRequestTimeout,
+  v,
+} from "@k2b/cloud/server";
 import { accountSource } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { readSourceSnapshot, SnapshotRefused } from "../backend/accounts/snapshot";
-import { previewSourceSwitch, readSourceSwitch, startSourceSwitch } from "../backend/accounts/switch";
+import { previewSourceSwitch, readSourceSwitch, SourceSwitchUnavailable, startSourceSwitch } from "../backend/accounts/switch";
 
 const ErrorSchema = z.object({ code: z.string(), message: z.string().optional() });
 const errors = {
@@ -57,15 +66,21 @@ const source = new Hono<AuthContext>()
       responses: { 200: jsonResponse(z.object({ preview: z.unknown(), skipped: z.unknown(), confirm: z.string() }), "Preview"), ...errors },
     }),
     async (c) => {
-      const previewed = await previewSourceSwitch({ source: accountSource, read: readSourceSnapshot }, new Date().toISOString()).catch(
-        (error: unknown) => {
+      setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
+      try {
+        const previewed = await previewSourceSwitch(
+          { source: accountSource, read: (observedAt) => readSourceSnapshot(observedAt, c.req.raw.signal) },
+          new Date().toISOString(),
+        ).catch((error: unknown) => {
           if (error instanceof SnapshotRefused) return { ok: false as const, code: "directory_refused", message: error.message };
           throw error;
-        },
-      );
-      if (!previewed.ok) return c.json({ code: previewed.code, message: previewed.message }, 409);
-      const confirm = `/admin/sources/freeipa/confirm?fp=${previewed.preview.fingerprint}`;
-      return c.json({ preview: previewed.preview, skipped: previewed.skipped, confirm });
+        });
+        if (!previewed.ok) return c.json({ code: previewed.code, message: previewed.message }, 409);
+        const confirm = `/admin/sources/freeipa/confirm?fp=${previewed.preview.fingerprint}`;
+        return c.json({ preview: previewed.preview, skipped: previewed.skipped, confirm });
+      } finally {
+        setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+      }
     },
   )
   .post(
@@ -79,7 +94,11 @@ const source = new Hono<AuthContext>()
     }),
     v("json", StartSchema),
     async (c) => {
-      const started = await startSourceSwitch(c.req.valid("json").ticket ?? null, startedByOf(c.get("actor")));
+      const started = await startSourceSwitch(c.req.valid("json").ticket ?? null, startedByOf(c.get("actor"))).catch((error: unknown) => {
+        if (error instanceof SourceSwitchUnavailable) return error;
+        throw error;
+      });
+      if (started instanceof SourceSwitchUnavailable) return c.json({ code: "switch_unavailable", message: started.message }, 503);
       if (!started) return c.json({ code: "switch_running", message: "A takeover is already running." }, 409);
       return c.json(started, 202);
     },

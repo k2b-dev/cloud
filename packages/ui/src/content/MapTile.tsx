@@ -6,7 +6,7 @@ import { panelDialogWorkspacePanelClass } from "../layout/PanelDialog";
 /** The query parameter that names the open map dialog, so a reload opens it again. */
 export const MAP_DIALOG_PARAM = "map";
 
-/** Dialog options for MapDialog: a large dialog, the whole screen below 48rem; Back closes it. */
+/** Dialog options for MapDialog: a large dialog, the whole screen below 64rem; Back closes it. */
 export const mapDialogOptions = {
   panelClassName: `${panelDialogWorkspacePanelClass} k2b-map-dialog-frame`,
   contentClassName: "k2b-panel-dialog-viewport is-workspace",

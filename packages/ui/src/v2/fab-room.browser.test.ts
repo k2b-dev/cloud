@@ -28,7 +28,7 @@ const withPage = async (
   options: { width: number; split?: boolean; reader?: boolean; unsaved?: boolean },
   run: (page: Page) => Promise<void>,
 ) => {
-  const page = await browser.newPage({ viewport: { width: options.width, height: options.width < 768 ? 844 : 900 } });
+  const page = await browser.newPage({ viewport: { width: options.width, height: options.width < 1024 ? 844 : 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {

@@ -183,6 +183,8 @@ export const RequestsFixture = (props: {
   worst?: boolean;
   huge?: boolean;
   full?: boolean;
+  /** The server's first page of 250 requests; the test answers the next ones. */
+  paged?: boolean;
   empty?: boolean;
   freeIpa?: boolean;
 }) => {
@@ -191,7 +193,7 @@ export const RequestsFixture = (props: {
     ? []
     : props.huge
       ? HUGE
-      : props.full
+      : props.full || props.paged
         ? HUGE.slice(0, 100)
         : props.worst
           ? WORST
@@ -201,9 +203,8 @@ export const RequestsFixture = (props: {
       <RequestsScreen
         status={status}
         requests={rows}
-        total={props.worst ? 1204 : rows.length}
-        page={1}
-        pages={props.worst ? 13 : 1}
+        total={props.worst ? 1204 : props.paged ? 250 : rows.length}
+        timeZone="Europe/Berlin"
         freeIpaEnabled={props.freeIpa ?? true}
         pendingRequests={props.empty ? 0 : props.worst ? 1204 : 8}
         oldest={(status === "pending" || status === "all") && !props.empty ? (props.worst ? "3. Jan. 2025" : REQUESTS_OLDEST) : null}

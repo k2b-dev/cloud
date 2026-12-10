@@ -1,7 +1,6 @@
 /* Panel slot: one provider page in a same-origin iframe beside the app.
    From 1024 px it is a column after the app card and the app card narrows;
-   from 768 to 1023 px a non-modal drawer over the right edge; below 768 px a
-   sheet from the bottom. The canvas carries the state from the cloud_panel
+   below 1024 px a sheet from the bottom. The canvas carries the state from the cloud_panel
    cookie, so the server draws the first frame. Loading, failure, the resize
    shield and the closing hint are stacked in the body and only change their
    visibility, so nothing ever moves inside the reserved box. */
@@ -275,33 +274,10 @@
   }
 }
 
-/* Drawer: over the app's right edge; the app keeps its width. Not modal. */
-@media (min-width: 768px) {
-  @media not all and (min-width: 1024px) {
-    .cloud-app-canvas[data-panel="open"] > .cloud-panel {
-      position: absolute;
-      z-index: 20;
-      inset-block: calc(0.5rem + env(safe-area-inset-top, 0px)) calc(0.5rem + env(safe-area-inset-bottom, 0px));
-      inset-inline-end: calc(0.5rem + env(safe-area-inset-right, 0px));
-      display: block;
-      width: min(var(--cloud-panel-width), calc(100% - 1rem));
-    }
-
-    .cloud-panel__card {
-      border-radius: var(--k2b-radius-dialog);
-      box-shadow: var(--k2b-shadow-float);
-    }
-
-    .cloud-panel__resize {
-      display: none !important;
-    }
-  }
-}
-
 /* Sheet: from the bottom, at full height below the title row, so a question or a long answer is never cut off. The
    grabber drags it between full and a little over half the height and switches with a press. It moves by transform
    only (`attachSheetHandle`): the height below is where it rests, and it never transitions. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .cloud-app-canvas[data-panel-sheet="open"] > .cloud-panel {
     position: fixed;
     z-index: 30;
@@ -390,13 +366,13 @@ body:has(> [data-cloud-panel-page]) {
 }
 
 /* A v2 panel page (`PanelLayout ui="v2"`) is the v2 scope on the v2 surface. The panel is a column beside the app at
-   any width, so its text edge is 16 px, also where the panel is 768 px or wider. */
+   any width, so its text edge is 16 px, also where the panel is 1024 px or wider. */
 .cloud-panel-page.k2-ui {
   background: var(--k2-surface);
   --k2-edge: 16px;
 }
 
-/* A group stands on the panel's edge too: v2 gives it 20 px from 768 px, the panel 16 px at every width. Only a group
+/* A group stands on the panel's edge too: v2 gives it 20 px from 1024 px, the panel 16 px at every width. Only a group
    that stands in a pane's scroll or a section, never one inside a dialog or a popover of the panel. Part of the v2
    panel contract of `PanelLayout ui="v2"` (#4311), with the 16 px edge above. */
 .cloud-panel-page.k2-ui :is(.k2-scroll, .k2-sec) > .k2-group {

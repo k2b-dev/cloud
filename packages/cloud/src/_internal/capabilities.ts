@@ -63,6 +63,8 @@ import {
   CapabilityLocalIdSchema,
   type CapabilityManifest,
   CapabilityManifestSchema,
+  type CapabilityMessageDraftsDeclaration,
+  CapabilityMessageDraftsManifestSchema,
   type CapabilityOperationPresentationTranslation,
   type CapabilityPresentationCatalog,
   type CapabilityPresentationTranslation,
@@ -87,6 +89,7 @@ import {
 } from "../contracts/capabilities";
 import { discussionContainersPageIssues, discussionsIssues } from "../contracts/discussions";
 import { fileProviderIssues } from "../contracts/file-provider";
+import { messageDraftsIssues } from "../contracts/message-drafts";
 import { typeViewIssues } from "../contracts/resource-types";
 import { canonicalLocale, localeFallbackChain, normalizeLocale } from "../shared/locale";
 import { capabilityActionReceiptIssues, capabilityActionReviewIssues, capabilityQueryChecksActionOutcome } from "./capability-reviews";
@@ -145,6 +148,7 @@ const DECLARATION_FIELDS = {
   calendarSource: true,
   accountSource: true,
   discussions: true,
+  messageDrafts: true,
   appStatus: true,
   events: true,
   subscribes: true,
@@ -169,6 +173,7 @@ const ACCOUNT_SOURCE_FIELDS = {
   manageHref: true,
   adminHref: true,
 } satisfies DefinedFields<CapabilityAccountSourceDeclaration>;
+const MESSAGE_DRAFTS_FIELDS = { senders: true, create: true } satisfies DefinedFields<CapabilityMessageDraftsDeclaration>;
 const TYPE_FIELDS = {
   assistant: true,
   codeAccount: true,
@@ -978,6 +983,10 @@ export const compileCapabilities = (
 
   if (definitions.appStatus !== undefined) CapabilityAppStatusManifestSchema.parse(definitions.appStatus);
   if (definitions.discussions !== undefined) CapabilityDiscussionsManifestSchema.parse(definitions.discussions);
+  if (definitions.messageDrafts !== undefined) {
+    assertDefinedFields(definitions.messageDrafts, MESSAGE_DRAFTS_FIELDS, "messageDrafts");
+    CapabilityMessageDraftsManifestSchema.parse(definitions.messageDrafts);
+  }
   for (const [localId, type] of Object.entries(definitions.types ?? {})) {
     const visited = new Set([localId]);
     let container = type.container;
@@ -1418,6 +1427,7 @@ export const compileCapabilities = (
       : {}),
     ...(definitions.appStatus ? { appStatus: definitions.appStatus } : {}),
     ...(definitions.discussions ? { discussions: definitions.discussions } : {}),
+    ...(definitions.messageDrafts ? { messageDrafts: { ...definitions.messageDrafts } } : {}),
     ...(resourcePages.length ? { resourcePages } : {}),
     protocolVersion: CAPABILITY_PROTOCOL_VERSION,
     appId,
@@ -1485,6 +1495,11 @@ export const compileCapabilities = (
   const discussionIssues = discussionsIssues(manifest);
   if (discussionIssues.length)
     throw new Error(`discussions: ${discussionIssues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`);
+  const draftIssues = messageDraftsIssues(manifest);
+  if (draftIssues.length)
+    throw new Error(
+      `messageDrafts does not match the message-drafts contract:\n- ${draftIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
+    );
   const calendarIssues = calendarSourceIssues(manifest);
   if (calendarIssues.length)
     throw new Error(
@@ -1725,6 +1740,7 @@ export const resolveCapabilityManifestPresentation = (
       ...(current.code ? { code: current.code } : {}),
       ...(current.appStatus ? { appStatus: current.appStatus } : {}),
       ...(current.discussions ? { discussions: current.discussions } : {}),
+      ...(current.messageDrafts ? { messageDrafts: current.messageDrafts } : {}),
       ...(current.resourcePages ? { resourcePages: current.resourcePages } : {}),
       ...(current.calendarSource ? { calendarSource: current.calendarSource } : {}),
       ...(current.accountSource ? { accountSource: current.accountSource } : {}),

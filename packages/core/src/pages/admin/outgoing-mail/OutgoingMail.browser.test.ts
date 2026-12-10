@@ -120,7 +120,7 @@ test("a held mail filter keeps status and table geometry until it fails", async 
   for (const width of [1440, 390]) {
     await goto("/admin/outgoing-mail/log?app=invoices", width);
     const status = page.locator('[data-k2-part="StatusRow"]');
-    const table = page.locator(width < 768 ? ".k2-table-phone" : '[data-k2-part="Table"]');
+    const table = page.locator(width < 1024 ? ".k2-table-phone" : '[data-k2-part="Table"]');
     const regions = [status, table];
     await table.waitFor();
     await settled(page);
@@ -222,7 +222,7 @@ for (const width of [1440, 390])
     try {
       await goto("/admin/outgoing-mail/log?more=1", width);
       await request;
-      const phone = width < 768;
+      const phone = width < 1024;
       // the table's end row holds three placeholder rows while the page loads
       const placeholders = page.locator('table tbody tr[data-more][aria-busy="true"]');
       await placeholders.first().waitFor({ state: "attached" });

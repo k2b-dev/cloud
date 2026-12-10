@@ -1,5 +1,5 @@
 // Recipe: the frame of an app. A sidebar with the app's places, a head with the views as tabs and the one main action,
-// a list with its status row beside the open entry. Where the sidebar does not fit beside the columns (a tablet), it
+// a list with its status row beside the open entry. Where the sidebar does not fit beside the columns (a narrow window), it
 // becomes a drawer behind a button at the start of the head. On the phone the list is the page; an open entry is a page
 // of its own with one way back to the list.
 import {
@@ -42,7 +42,7 @@ export default function WorkshopOrders(props: Props) {
   return (
     <Workspace
       // a detail of at least 440 px opens beside the list; the frame keeps its room, so the sidebar does not jump between
-      // column and drawer (on a 1024 px tablet it is a drawer)
+      // column and drawer (in a window of 1024 px it is a drawer)
       detail={440}
       sidebarLabel="Breite der Seitenleiste"
       sidebar={

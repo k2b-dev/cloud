@@ -95,14 +95,16 @@ for (const { host, viewport, options } of [
         expect(frames[1], `mount #${attempt + 1}`).toEqual(frames[0]);
         expect(frames[2], `settled #${attempt + 1}`).toEqual(frames[0]);
         // This proves that the server used the host before hydration.
-        const expectedForm = (host ?? viewport) < 1024 ? "overlay" : "column";
+        // Below a 64rem window the shell's phone menu holds the navigation; from there a narrow host makes it an overlay.
+        const expectedForm = viewport < 1024 ? "hidden" : (host ?? viewport) < 1024 ? "overlay" : "column";
         if (options.sidebar !== false)
           expect(
             await page
               .locator(".k2b-app-workspace__sidebar")
               .evaluate((element) => getComputedStyle(element).getPropertyValue("--k2b-workspace-sidebar-form").trim()),
           ).toBe(expectedForm);
-        if (host === null) {
+        // On the phone the open detail is the page; from 1024 px the lg detail waits until the window holds it.
+        if (host === null && viewport >= 1024) {
           expect(await page.locator(".k2b-app-workspace__detail").isVisible()).toBe(viewport === 1440);
           expect(await page.locator("[data-app-workspace-detail-toggle]").isVisible()).toBe(viewport !== 1440);
         }

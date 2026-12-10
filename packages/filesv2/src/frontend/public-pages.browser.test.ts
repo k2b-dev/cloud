@@ -387,7 +387,7 @@ describe("filesv2 share pages on v2", () => {
           const column = await tab.locator(".minimal-reception-col").boundingBox();
           const measure = state === "locked" || state === "gone" ? 360 : 640;
           expect(Math.round(column!.width)).toBe(Math.min(measure, view.width - 32));
-          if (view.width >= 768) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
+          if (view.width >= 1024) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
           if (state === "file") {
             // one file: its name and size in the quiet line, the note of who shared it, its first page
             expect(await tab.locator(".fp-meta").textContent()).toBe("Werkstattfest-Plakat-A2.pdf · 2,4 MB · bis 14. Dezember 2026, 18:00");
@@ -461,7 +461,7 @@ describe("the approved file on the reception wash", () => {
         release = resolve;
       });
       const { context, tab, errors } = await open(
-        { ...view, name: String(view.width), touch: view.width < 768 },
+        { ...view, name: String(view.width), touch: view.width < 1024 },
         "file",
         view.theme,
         pending,
@@ -518,9 +518,9 @@ describe("the approved file on the reception wash", () => {
         expect(server.preview.x).toBe(server.head.x);
         expect(server.preview.width).toBe(Math.min(400, view.width - 32));
         expect(server.preview.height / server.preview.width).toBeCloseTo(1.2, 2);
-        expect(server.plate.y).toBe(view.width < 768 ? 40 : 64);
-        expect(server.head.y - server.plate.bottom).toBe(view.width < 768 ? 28 : 40);
-        if (view.width < 768) {
+        expect(server.plate.y).toBe(view.width < 1024 ? 40 : 64);
+        expect(server.head.y - server.plate.bottom).toBe(view.width < 1024 ? 28 : 40);
+        if (view.width < 1024) {
           expect(server.action.width).toBe(server.head.width);
           expect(server.action.height).toBe(44);
           expect(server.action.y - server.meta.bottom).toBe(18);

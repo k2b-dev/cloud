@@ -208,8 +208,9 @@ These fields use the same candidate statement and current owner-management check
 application-owned and deleting Code are excluded. Explicit Code shares alone
 do not make an owner managed. Missing and refused owners both produce no row.
 
-SSR loads only the first response. Offer a visible **Load more** action for
-`nextCursor`; never loop through all pages during SSR. An empty page with a
+SSR loads only the first response. Read `nextCursor` as the list's end comes
+into view, with a visible retry when a page fails (the paging end of a
+windowed list); never loop through all pages during SSR. An empty page with a
 cursor means there is more to read. At the budget or batch limit, the cursor
 continues after the last candidate resolved without a gap. It is encrypted and bound to
 the person. It preserves Code ID order, not a snapshot: changes to Code or

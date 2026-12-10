@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } f
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import settingsRoutes from "../../api/admin-core-settings";
 import { type AppDeviceProof, AppDevicePublicKeySchema, type AppDeviceRequest, appDeviceProofMessage } from "../../contracts/app-approval";
+import * as accessEvents from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { accountLifecycle } from "../account-lifecycle";
 import { type AppDeviceActions, createAppApprovalService } from "../app-approval";
@@ -52,6 +53,28 @@ suiteFor("database", "valkey")("usable administrator invariant", () => {
     expect(
       await sql<{ outcome: string; error_code: string }[]>`SELECT outcome,error_code FROM audit.events WHERE action=${change.action}`,
     ).toEqual([{ outcome: "denied", error_code: "LAST_ADMIN" }]);
+  });
+
+  test("a bounded administrator transaction wakes identity delivery only after its commit", async () => {
+    const id = await person("bounded");
+    const wake = spyOn(accessEvents, "wakeIdentityAccessChanged").mockImplementation(() => {});
+    try {
+      await withAdminTransaction({ ...change, lockWaitMs: 40 }, async (tx) => {
+        expect((await tx`SELECT current_setting('lock_timeout') AS timeout`)[0]?.timeout).toBe("40ms");
+        await tx`UPDATE auth.users SET display_name = 'Committed' WHERE id = ${id}::uuid`;
+        expect(wake).not.toHaveBeenCalled();
+      });
+      expect(wake).toHaveBeenCalledTimes(1);
+      expect((await sql`SELECT display_name FROM auth.users WHERE id = ${id}::uuid`)[0]?.display_name).toBe("Committed");
+      wake.mockClear();
+      await expect(
+        withAdminTransaction({ ...change, lockWaitMs: 40 }, (tx) => tx`UPDATE auth.users SET is_admin = false WHERE id = ${id}::uuid`),
+      ).rejects.toBeInstanceOf(AdminGuardError);
+      expect(wake).not.toHaveBeenCalled();
+      expect((await sql`SELECT is_admin FROM auth.users WHERE id = ${id}::uuid`)[0]?.is_admin).toBe(true);
+    } finally {
+      wake.mockRestore();
+    }
   });
 
   test("preserves an unexpired administrator even when a temporary administrator remains", async () => {

@@ -213,6 +213,7 @@ log.info("Import completed", { itemCount: 42 });
 Use the capability guide to choose the narrow API:
 
 - [Background work](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request): `withoutRequestSql(run)` from `@k2b/cloud/services` detaches the inherited HTTP SQL acquisition scope for shared promises or owned timers; owners still supply the work's limits and lifecycle.
+- [Bounded background transactions](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request): `withBoundedTransaction`, `BoundedTransactionOptions` and `BoundedTransactionErrors` from `@k2b/cloud/services` bound PostgreSQL connection acquisition and transaction execution independently of an HTTP caller.
 - [Lease renewal](/en/docs/automation/lifecycle-background-work#renew-a-lease-while-work-finishes): `startRuntimeHeartbeat()` from `@k2b/cloud/services` renews the lease of work in flight through request disconnect and maintenance draining; the owner stops it when the work finishes.
 - [Retained service-account authority](/en/docs/identity/authentication#retain-service-account-authority): `isServiceAccountOAuthAuthorityCurrent` from `@k2b/cloud/services` revalidates protected OAuth references before domain authorization.
 - [Schedulers](/en/docs/automation/schedulers): `SyncScheduleView` from `@k2b/cloud/services` describes valid fleet schedule rows with a string `nextRunAt`; `SyncScheduleProblemView` describes invalid stored definitions returned separately in `invalidSchedules`.
@@ -351,6 +352,12 @@ come from `@k2b/cloud/contracts`.
 `@k2b/cloud/capabilities/server`; `assertResourceView` and
 `assertDiscussionContainersPage` come from `@k2b/cloud/capabilities/testing`. The generated Query's context is
 `CapabilityAppExecutionContext`.
+
+For [message drafts](/en/docs/platform/message-drafts), `@k2b/cloud/contracts`
+exports `messageDrafts`, `MESSAGE_DRAFT_FUNCTIONS`, `messageDraftsIssues`, the
+`MessageDraft*Schema` values and matching types, and the `MESSAGE_DRAFT_*` limits.
+`messageDraftProviders` and `MessageDraftProvider` come from
+`@k2b/cloud/capabilities/server`.
 
 For [calendar sources](/en/docs/platform/calendar-sources), `calendarSource`,
 `calendarSourceIssues`, the `Calendar*Schema` values and matching types describe

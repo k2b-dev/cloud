@@ -699,7 +699,7 @@ div.pl-line .pl-words > b {
     display: none;
   }
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .pl-hero[data-phone] {
     display: flex;
   }

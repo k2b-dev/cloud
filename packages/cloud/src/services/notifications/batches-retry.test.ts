@@ -32,8 +32,11 @@ test("explicit batch retries retain a wakeup while the previous worker is comple
     // The worker subprocess owns its in-memory database fixture.
     const clients = { ...await import(${JSON.stringify(new URL("../../runtime/clients.ts", import.meta.url).pathname)}) };
     mock.module(${JSON.stringify(new URL("../../runtime/clients.ts", import.meta.url).pathname)}, () => ({ ...clients, sql }));
+    // Keep every other export, so a module that the import graph reaches later still links.
+    const processSync = { ...await import(${JSON.stringify(new URL("../../_internal/process-sync.ts", import.meta.url).pathname)}) };
     mock.module(${JSON.stringify(new URL("../../_internal/process-sync.ts", import.meta.url).pathname)}, () => ({
-      processSyncReaders: () => ({ signal: new AbortController().signal, stops: new Set() }),
+      ...processSync,
+      processSyncReaders:() => ({ signal: new AbortController().signal, stops: new Set() }),
       lazySync: () => () => ({
         submit: async (input) => {
           assert.ok(new TextEncoder().encode(input.key).length <= 96, "Sync job keys are limited to 96 bytes");

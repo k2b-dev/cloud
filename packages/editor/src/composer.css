@@ -214,13 +214,13 @@
   background: var(--k2-surface);
 }
 /* the tools a step larger where there is room; a phone's foot keeps the small ones beside Send */
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot .k2-btn[data-icon-only]:not(:where(.k2-split-btn > *)) {
     width: var(--k2-h-control);
     height: var(--k2-h-control);
   }
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-composer[data-variant="band"] .k2-composer-head {
     flex-wrap: wrap;
     row-gap: 2px;

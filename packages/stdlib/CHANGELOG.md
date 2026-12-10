@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.39.0...npm-stdlib-v0.40.0) (2026-12-09)
+
+
+### Features
+
+* **stdlib:** an infinite query can refresh only its first page and keep the later pages ([#6048](https://github.com/k2b-dev/cloud/issues/6048)) ([abb918b](https://github.com/k2b-dev/cloud/commit/abb918b18581a994f2ec61c23d566f835fb5530b))
+
 ## [0.39.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.38.0...npm-stdlib-v0.39.0) (2026-12-05)
 
 

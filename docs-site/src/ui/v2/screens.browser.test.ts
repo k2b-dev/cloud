@@ -28,7 +28,7 @@ const screens = {
   mail: "mail",
   // the inbox while nothing is open: the phone's first page
   mailList: "mail-list",
-  // the inbox on a tablet (1024 px): the sidebar is a drawer (opened once the island is live)
+  // the inbox in a window of 1024 px: the sidebar is a drawer (opened once the island is live)
   mailTablet: "mail-tablet",
   record: "record",
   deliveries: "deliveries",
@@ -57,7 +57,7 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     },
   },
   // the mockup's phone shows the list with nothing open
-  // the concept's drawer on a tablet; the mockup draws no tablet, so only the layout rules
+  // the concept's drawer in a window of 1024 px; the mockup draws none, so only the layout rules
   mailTablet: { 1024: {} },
   mailList: {
     390: {
@@ -160,7 +160,7 @@ type Page = Awaited<ReturnType<Browser["newPage"]>>;
  * another container (CI's WebKit through `TEST_BROWSER_ENDPOINT`), which sees none of this machine's files.
  */
 const show = async (name: keyof typeof screens, width: number, scale = 1): Promise<Page> => {
-  const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 }, deviceScaleFactor: scale });
+  const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 }, deviceScaleFactor: scale });
   const html = renderToString(() => createComponent(V2ScreenPage, { name: screens[name] }));
   const markup =
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/onest.css">` +
@@ -197,7 +197,7 @@ describe("v2 demo screens keep the mockup", () => {
           try {
             // This frame already supplies the Cloud phone bar; the Workspace must not add another trigger.
             expect(await page.locator(".ui-v2-screen[data-k2-host-navigation]").count()).toBe(1);
-            if (width < 768) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
+            if (width < 1024) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
             expect(layout.problems).toEqual([]);
             const boxes = await page.evaluate((parts) => {
@@ -295,7 +295,7 @@ describe("v2 demo screens keep the mockup", () => {
     }
   }, 30_000);
 
-  // A tablet (1024 px, Mail's workspace 958 px): the sidebar does not fit beside the list and the reader, so it is a
+  // A window of 1024 px (Mail's workspace 958 px): the sidebar does not fit beside the list and the reader, so it is a
   // drawer, on the page the server sends. The workspace keeps room for the reader also while no message is open, so the
   // inbox with nothing open has the drawer too: opening a message never moves the sidebar.
   for (const name of ["mailTablet", "mailList", "mail"] as const)

@@ -66,10 +66,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const load = async (width: number) => {
+// The app host is as wide as the window unless a width is given; the overlay needs a 64 rem window and a narrower host.
+const load = async (width: number, host?: number) => {
   const page = await browser.newPage({ viewport: { width, height: 820 }, reducedMotion: "reduce" });
   await page.setContent(
-    `<!doctype html><html><head><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="app" style="height:100vh;display:flex"></div><script>${script}</script></body></html>`,
+    `<!doctype html><html><head><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="host" style="container:k2b-app-area / inline-size${host ? `;width:${host}px` : ""}"><div id="app" style="height:100vh;display:flex"></div></div><script>${script}</script></body></html>`,
   );
   await page.locator("#app-sidebar").waitFor();
   await settled(page);
@@ -116,7 +117,7 @@ test("in a wide workspace the app's buttons hide and show the sidebar and close 
 });
 
 test("below a 64 rem app host the app's buttons open the overlay sidebar and the waiting Details", async () => {
-  const page = await load(900);
+  const page = await load(1024, 900);
   try {
     expect(await state(page)).toMatchObject({ head: 0, ownDetailButton: 0, sidebarHidden: false, overlay: null, sidebarExpanded: "false" });
     await page.click("#app-sidebar");
@@ -147,7 +148,9 @@ test("a sidebar hidden in a wide workspace comes back as the overlay below 64 re
     await page.click("#app-sidebar");
     await settled(page);
     expect(await state(page)).toMatchObject({ sidebarHidden: true });
-    await page.setViewportSize({ width: 900, height: 820 });
+    await page.locator("#host").evaluate((host) => {
+      host.style.width = "900px";
+    });
     await settled(page);
     expect(await state(page)).toMatchObject({ sidebarExpanded: "false" });
     await page.click("#app-sidebar");

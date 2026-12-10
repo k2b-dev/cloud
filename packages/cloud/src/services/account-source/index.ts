@@ -45,6 +45,7 @@ import {
   SourceTicketRefSchema,
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
+import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { type BoundedTransactionErrors, withBoundedTransaction } from "../../runtime/bounded-transaction";
 import { sql } from "../../runtime/clients";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
@@ -1413,6 +1414,7 @@ export const accountSource = {
         const account = await accountOf(tx, source, externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
       });
+      wakeIdentityAccessChanged();
       return { ended: true as const };
     }),
 
@@ -1452,6 +1454,7 @@ export const accountSource = {
             WHERE user_id = ${account.id}::uuid`;
         }
       });
+      wakeIdentityAccessChanged();
       return { removed: true as const };
     }),
 };

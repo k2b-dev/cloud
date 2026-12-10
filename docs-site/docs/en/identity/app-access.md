@@ -418,7 +418,11 @@ Changes take effect on the next request. Every protected live connection
 revalidates when access changes and periodically, including current account,
 role, group, and credential state. The 50-second interval and ten-second check
 deadline provide a nominal maximum of 60 seconds under normal runtime scheduling.
-Failed revalidation closes the connection.
+Failed revalidation closes the connection. A socket closes with `1008` and
+`app_access_denied` when the credential still works but lost the app, and with
+`1008` and `SESSION_EXPIRED` when the sign-in ended. `createLiveWebSocket`
+reloads an application page for both, so an ended sign-in leads to the
+sign-in page.
 
 The SSE context option `appAccessGuard` and the `eventOnly` option of
 `guardAppAccessSocket` are deprecated: kept for compatibility, with no effect.

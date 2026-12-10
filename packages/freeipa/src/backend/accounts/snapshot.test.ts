@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SourceSyncInputSchema } from "@k2b/cloud/contracts";
-import { buildSourceSnapshot, type DirectoryLists, readDirectoryLists, SnapshotRefused } from "./snapshot";
+import { buildSourceSnapshot, type DirectoryLists, posixIdOf, readDirectoryLists, SnapshotRefused } from "./snapshot";
 
 const user = (uid: string, extra: Record<string, unknown> = {}) => ({
   uid: [uid],
@@ -20,6 +20,13 @@ const group = (cn: string, members: { users?: string[]; groups?: string[] } = {}
 });
 // The directory as observed at this time; Ada's account runs until the end of 2030.
 const now = new Date("2030-01-01T00:00:00Z");
+test.each([0, -1, 2 ** 31, 1.5, null, NaN, Infinity, "invalid"])("Core numeric IDs normalize unsupported values to null: %s", (value) => {
+  expect(posixIdOf(value)).toBeNull();
+});
+test("Core numeric IDs accept positive signed 32-bit integers from full and direct reads", () => {
+  expect(posixIdOf(["2147483647"])).toBe(2 ** 31 - 1);
+  expect(posixIdOf(3000)).toBe(3000);
+});
 const scope = { baseGroups: ["staff"], realmGroups: ["staff"], excludedGroups: ["admins"], adminGroups: ["admins"] };
 const lists = (extra: Partial<DirectoryLists> = {}): DirectoryLists => ({
   users: [
@@ -37,6 +44,23 @@ const lists = (extra: Partial<DirectoryLists> = {}): DirectoryLists => ({
   ],
   idRanges: [{ ipabaseid: ["1000000"], ipaidrangesize: ["200000"] }],
   ...extra,
+});
+
+test("ID-range visibility is required for every snapshot and a denied read names the required operation", async () => {
+  const methods: string[] = [];
+  await expect(
+    readDirectoryLists(async (method) => {
+      methods.push(method);
+      if (method === "idrange_find")
+        return {
+          id: 0,
+          result: null,
+          error: { code: 4301, name: "ACIError", kind: "rpc" as const, message: "Insufficient access" },
+        };
+      return { id: 0, error: null, result: { result: [], truncated: false } };
+    }, 0),
+  ).rejects.toThrow("Allow idrange_find and visibility of all ID ranges");
+  expect(methods).toEqual(["group_find", "user_find", "user_find", "idrange_find"]);
 });
 
 test("every directory user, in scope or not and also a preserved one, keeps its Linux identity for the application", () => {

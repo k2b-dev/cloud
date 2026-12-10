@@ -66,6 +66,7 @@ Cloud uses JSON-RPC for:
 | Hosts | modify, delete, find |
 | Host groups | add, modify, delete, find, add members, remove members |
 | Connectivity | ping |
+| Account-source preview and synchronization | idrange_find, with visibility of every ID range |
 
 For administrative directory reconciliation, also allow `stageuser_show` and
 give the service account read visibility across all relevant users and groups,
@@ -79,10 +80,13 @@ FreeIPA directory cleanup remains an explicit administrator action; see the
 
 Cloud does not create hosts.
 
-When using [local Linux identities](/en/docs/operations/linux-identities)
-alongside FreeIPA, also allow `idrange_find`. This extra read permission is
-needed to avoid overlapping numeric IDs, not for FreeIPA sign-in. The normal
-sync mirrors Linux attributes without changing their directory values.
+Account-source preview and synchronization always require `idrange_find`,
+including installations without [local Linux identities](/en/docs/operations/linux-identities).
+The preview reads ID ranges before Core can confirm the switch; a failed read
+names the required operation. Run the preview as a readiness check with the
+configured service account. A successful `ping` does not verify this permission
+or range visibility. The range check prevents overlapping numeric IDs. The
+normal sync mirrors Linux attributes without changing their directory values.
 
 Grant only these operations. FreeIPA privilege and role names depend on the
 directory configuration, so verify them in the target instance.
@@ -446,6 +450,15 @@ The FreeIPA application takes the accounts over from Core in one step. Plan
 a maintenance window: during each attempt, administrator sign-ins and
 administrator changes wait for up to the attempt's budget (at most 30
 seconds), and Core's FreeIPA sign-ins can answer `503` once.
+
+The preview supports bounded directory reads beyond the normal HTTP idle
+period and cancels them when the request disconnects. Once a takeover start
+is accepted, the application owns that work independently of the request.
+Maintenance stage “Ruhe” drains accepted takeovers and pauses new starts; a paused start
+answers `503 switch_unavailable` and can be retried after resume.
+Starting a takeover also bounds database acquisition and the claim transaction
+to the source-call budget (five seconds). A full pool or a claim that exhausts
+this budget answers `503 switch_unavailable`; retry after the database has capacity.
 
 1. Upgrade every instance of Core and of each application to this release
    first. An instance of an earlier release does not know that the

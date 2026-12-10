@@ -1528,7 +1528,7 @@ export default function Browser(props: {
   // On a phone the details are a page of their own; while choosing several entries, the list and its pill stay.
   const [narrow, setNarrow] = createSignal(false);
   onMount(() => {
-    const query = window.matchMedia("(max-width: 47.999rem)");
+    const query = window.matchMedia("(max-width: 63.999rem)");
     const update = () => setNarrow(query.matches);
     update();
     query.addEventListener("change", update);
