@@ -729,7 +729,7 @@ export const UniversalSearchInputSchema = z
       .max(UNIVERSAL_SEARCH_LOOKUP_MAX)
       .optional()
       .describe(
-        "Only for a Query that declares lookup: up to 20 of this app's resources to describe instead of searching; gone or unreadable ones are left out.",
+        "Only for a Query that declares lookup: up to 20 of this app's resources to describe instead of searching. Gone or unreadable ones are left out.",
       ),
   })
   .strict();
