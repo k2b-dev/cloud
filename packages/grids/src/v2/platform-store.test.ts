@@ -47,6 +47,7 @@ test("removal accepts only an explicit absent namespace and keeps other failures
   try {
     for (const [error, status] of [
       ["namespace_not_found", 404],
+      ["namespace_not_found", 500],
       ["not_found", 404],
       ["table_not_found", 404],
       ["database_busy", 503],
@@ -56,7 +57,7 @@ test("removal accepts only an explicit absent namespace and keeps other failures
         remove: async () => ({ ok: false, status, headers: new Headers(), error: { error, message: "Storage response" } }),
       });
       const removal = host.remove("base", { backup: false });
-      if (error === "namespace_not_found") await expect(removal).resolves.toBeUndefined();
+      if (error === "namespace_not_found" && status === 404) await expect(removal).resolves.toBeUndefined();
       else await expect(removal).rejects.toMatchObject({ code: "unavailable" });
     }
   } finally {
