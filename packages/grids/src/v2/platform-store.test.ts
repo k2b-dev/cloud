@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import * as placement from "@k2b/cloud/services/rsql-namespace";
 import * as settings from "@k2b/cloud/services/settings/store";
 import { GridsDbError } from "../engine/store";
-import { PlatformHost } from "./platform-store";
+import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
 let owner: ReturnType<typeof spyOn>;
 let namespace: ReturnType<typeof spyOn>;
@@ -36,6 +37,31 @@ afterAll(async () => {
   namespace?.mockRestore();
   values?.mockRestore();
   await server?.stop(true);
+});
+
+test("removal accepts only an explicit absent namespace and keeps other failures retryable", async () => {
+  const host = new PlatformHost(async () => 1048576);
+  const handle = connectRsql(GRIDS_RSQL_BUDGETS);
+  const database = await handle.database("base");
+  const bound = spyOn(handle, "database");
+  try {
+    for (const [error, status] of [
+      ["namespace_not_found", 404],
+      ["not_found", 404],
+      ["table_not_found", 404],
+      ["database_busy", 503],
+    ] as const) {
+      bound.mockResolvedValue({
+        ...database,
+        remove: async () => ({ ok: false, status, headers: new Headers(), error: { error, message: "Storage response" } }),
+      });
+      const removal = host.remove("base", { backup: false });
+      if (error === "namespace_not_found") await expect(removal).resolves.toBeUndefined();
+      else await expect(removal).rejects.toMatchObject({ code: "unavailable" });
+    }
+  } finally {
+    bound.mockRestore();
+  }
 });
 
 test("erasure completion distinguishes absent targets, protection refusals and retryable failures", async () => {

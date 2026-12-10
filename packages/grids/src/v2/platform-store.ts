@@ -439,7 +439,7 @@ export class PlatformHost implements Host {
     if (opts.backup) for (const name of await this.copies(id)) await this.remove(name, { backup: false, signal: opts.signal });
     const db = await this.database(id, opts.signal);
     const result = await transport(() => db.remove());
-    if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
+    if (!result.ok && !(result.status === 404 && result.error.error === "namespace_not_found")) unwrap(present(result), "unavailable");
   }
 
   /** One page of a committed base purge; the directory keeps its intent until every object has gone. */

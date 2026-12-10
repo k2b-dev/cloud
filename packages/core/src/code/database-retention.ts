@@ -166,7 +166,7 @@ export async function processDatabaseDeletion(row: DeletionRow, factory: typeof 
       if (mapped) throw new Error("code_database_namespace_mapped");
       const config = await readCodeDatabaseConfig();
       if (config.serverUrl !== job.server_url) throw new Error("code_database_server_changed");
-      // The five-second effect stays below the outbox lease; RSQL treats 404 as success.
+      // The five-second effect stays below the outbox lease; only an explicitly absent namespace counts as removed.
       await factory(config, AbortSignal.timeout(5000)).remove(job.namespace);
     });
     await sql.begin(async (tx) => {
