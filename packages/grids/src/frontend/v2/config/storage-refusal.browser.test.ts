@@ -79,3 +79,74 @@ test("storage refusals preserve the field draft and show the recovery action at 
     }
   }
 }, 120_000);
+
+test("restore destruction barriers explain the durable result and keep the field draft", async () => {
+  const config = TABLE_CONFIGS.kunden!;
+  const stored: V2TableConfig = {
+    ...config,
+    recordName: config.recordName,
+    finalised: null,
+    baseSize: config.size,
+    versions: [
+      {
+        version: config.schemaVersion,
+        at: "2026-11-30T09:15:00.000Z",
+        by: { id: "account:fictional", kind: "user", name: "Anna Roth" },
+        steps: [{ kind: "edit_rules" }],
+        backup: true,
+      },
+    ],
+  };
+  const words = v2Messages.resolve(["de"]).t;
+  for (const [code, message, motif] of [
+    ["RESTORE_CONTENT_DESTROYED", words.restoreContentDestroyed, "restore-destroyed"],
+    ["RESTORE_DESTRUCTION_PENDING", words.restoreDestructionPending, "restore-pending"],
+    ["RESTORE_DESTRUCTION_UNKNOWN", words.restoreDestructionUnknown, "restore-unknown"],
+  ] as const) {
+    for (const view of [wide, phone]) {
+      const refresh = Promise.withResolvers<() => void>();
+      const { context, tab, errors } = await openV2(view, "/app/grids/werkstatt/kunden/konfiguration?field=name&live=1", async (tab) => {
+        await tab.routeWebSocket("**/api/grids/live", (route) =>
+          route.onMessage((raw) => {
+            const value = JSON.parse(String(raw));
+            if (value.t === "sub") {
+              route.send(JSON.stringify({ t: "ready", id: value.id, cursor: "0" }));
+              refresh.resolve(() =>
+                route.send(JSON.stringify({ t: "event", id: value.id, cursor: "1", data: { type: "schema.changed", version: 99 } })),
+              );
+            }
+          }),
+        );
+        await tab.route(`${origin}/api/grids/bases/**`, (route) => {
+          if (new URL(route.request().url()).pathname.endsWith("/restore")) return route.fulfill({ status: 409, json: { code } });
+          return route.fulfill({ json: stored });
+        });
+      });
+      try {
+        if (view === wide) {
+          (await refresh.promise)();
+          await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Kundenname");
+          await tab.getByRole("button", { name: "Versionen", exact: true }).click();
+          const versions = tab.getByRole("dialog", { name: "Versionen von Kunden" });
+          await versions.getByRole("button", { name: "Sicherung zurückholen" }).first().click();
+          await tab
+            .getByRole("alertdialog", { name: /Sicherung vor Version/ })
+            .getByRole("button", { name: "Zurückholen", exact: true })
+            .click();
+          await tab.getByText(message, { exact: true }).waitFor();
+          expect(await tab.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Kundenname");
+          expect(await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        } else {
+          await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
+        }
+        await settled(tab);
+        await shoot(tab, `${motif}-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+}, 120_000);

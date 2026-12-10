@@ -57,6 +57,7 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
   await addColumns(db, "grids.content_destructions", {
     archived_through: "bigint NOT NULL DEFAULT 0",
     archive_complete: "boolean NOT NULL DEFAULT false",
+    started_by_claim: "jsonb",
   });
   // Content-free audit identity outlives retired objects, the base and every restorable file.
   await db`CREATE TABLE IF NOT EXISTS grids.copy_audit_metadata (

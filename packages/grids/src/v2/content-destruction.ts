@@ -250,11 +250,10 @@ async function destroyCopy(
         archive_complete=${page.length === 0},updated_at=clock_timestamp() WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid`;
       return ok(false);
     }
-    if (intent.state === "pending") {
-      await tx`UPDATE grids.content_destructions SET state='unknown',updated_at=clock_timestamp()
-        WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid`;
-      newlyStarted = true;
-    }
+    newlyStarted = intent.state === "pending";
+    // Commit ownership even for an unknown replay before a later transaction can send its effect.
+    await tx`UPDATE grids.content_destructions SET state='unknown',started_by_claim=${JSON.stringify(claim)}::text::jsonb,
+      updated_at=clock_timestamp() WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid`;
     ready = true;
     return ok(false);
   });

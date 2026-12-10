@@ -101,6 +101,9 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     if (code === "PURGE_HELD") return { ok: false, reason: held };
     if (code === "BASE_BACKUP_CAPACITY") return { ok: false, reason: t().backupCapacity };
     if (code === "BASE_STORAGE_QUOTA") return { ok: false, reason: t().storageQuota };
+    if (code === "RESTORE_CONTENT_DESTROYED") return { ok: false, reason: t().restoreContentDestroyed };
+    if (code === "RESTORE_DESTRUCTION_PENDING") return { ok: false, reason: t().restoreDestructionPending };
+    if (code === "RESTORE_DESTRUCTION_UNKNOWN") return { ok: false, reason: t().restoreDestructionUnknown };
     if (code === "SCHEMA_REFERENCE") return { ok: false, reason: t().referenceTargetMissing };
     if (code === "SCHEMA_TRASH_SCHEMA") return { ok: false, reason: t().referenceTargetTrashed };
     return { ok: false, reason: refusal(response) };

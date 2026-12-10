@@ -116,7 +116,12 @@ export async function beginAuditDestruction(
         FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid
           AND generation=${generation} AND created_by=${actorIdOf(caller.actor)} AND state IN ('pending','unknown','destroyed')`;
         if (!confirmation) return changed();
-        if (confirmation.state !== "pending") return ok(false);
+        if (confirmation.state !== "pending") {
+          if (confirmation.state === "unknown")
+            await tx`UPDATE grids.content_destructions SET started_by_claim=${claim ? JSON.stringify(claim) : null}::text::jsonb
+              WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid`;
+          return ok(false);
+        }
         const parsed = AuditErasureInputSchema.safeParse(confirmation.selection);
         if (!parsed.success) return changed();
         const selection = parsed.data;
@@ -148,7 +153,8 @@ export async function beginAuditDestruction(
         if (!allowed.ok) return allowed;
         const [row] = await tx`UPDATE grids.content_destructions SET
       updated_at=CASE WHEN state='pending' THEN clock_timestamp() ELSE updated_at END,
-      state=CASE WHEN state='pending' THEN 'unknown' ELSE state END
+      state=CASE WHEN state='pending' THEN 'unknown' ELSE state END,
+      started_by_claim=${claim ? JSON.stringify(claim) : null}::text::jsonb
       WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND generation=${generation}
         AND created_by=${actorIdOf(caller.actor)} AND state IN ('pending','unknown','destroyed') RETURNING job_id`;
         return row ? ok(true) : changed();
@@ -165,14 +171,25 @@ export async function beginAuditDestruction(
   }
 }
 
-/** Correct evidence only when this delivery knows it never sent an external effect. */
+/** This delivery sent no effect. Its committed start marker prevents clearing a newer attempt or parent job. */
 export async function resetUnstartedContent(baseId: string, jobId: string, generation: number, claim: DestructionClaim) {
   await sql.begin(async (tx) => {
     await tx`SELECT id FROM grids.bases WHERE id=${baseId}::uuid FOR UPDATE`;
-    const allowed = await checkDestructionClaim(tx, baseId, claim);
-    if (allowed.ok)
-      await tx`UPDATE grids.content_destructions SET state='pending',updated_at=clock_timestamp()
-      WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND generation=${generation} AND state='unknown'`;
+    const [parent] = await tx<{ status: string }[]>`SELECT status FROM grids.destruction_jobs
+      WHERE id=${claim.id}::uuid AND base_id=${baseId}::uuid AND generation=${generation} AND attempt=${claim.attempt}
+        AND ((fence=${claim.fence} AND status IN ('running','failed'))
+          OR (fence=${claim.fence + 1} AND status IN ('cancelling','cancelled')))`;
+    if (!parent) return;
+    const cancelled = parent.status === "cancelling" || parent.status === "cancelled";
+    const rows = await tx`UPDATE grids.content_destructions SET state=${cancelled ? "cancelled" : "pending"},
+      resolved_by=${cancelled ? `job:${claim.id}` : null},started_by_claim=NULL,updated_at=clock_timestamp()
+      WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND generation=${generation} AND state='unknown'
+        AND started_by_claim=${JSON.stringify(claim)}::text::jsonb RETURNING job_id`;
+    if (cancelled && rows.length)
+      await tx`UPDATE grids.destruction_jobs SET results=jsonb_set(results,ARRAY[${String(claim.item)}],
+        (results->(${claim.item}::int)) || '{"state":"pending","error":null}'::jsonb),updated_at=clock_timestamp()
+        WHERE id=${claim.id}::uuid AND attempt=${claim.attempt} AND fence=${claim.fence + 1}
+          AND status IN ('cancelling','cancelled')`;
   });
 }
 

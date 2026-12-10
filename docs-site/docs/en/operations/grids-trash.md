@@ -259,3 +259,10 @@ A committed record-purge intent can still block backup restoration after
 job cancellation; retry that exact removal to establish its outcome.
 
 A successful job confirms completion of every selected target. Row targets cover only trash rows. Audit-image targets also require storage completion; copy targets archive content-free audit metadata in PostgreSQL before removing that exact obsolete object. Unselected copies, images, attachments and external exports remain. Keep `grids.copy_audit_metadata` and `grids.content_destructions` in PostgreSQL backups along with job state. Metadata archival advances at most 1,000 rows per delivery. An unknown copy result stays locked until a retry proves completion; cancellation does not declare it absent.
+
+Restore refusals distinguish confirmed destruction (`RESTORE_CONTENT_DESTROYED`),
+pending destruction (`RESTORE_DESTRUCTION_PENDING`) and unresolved outcomes
+(`RESTORE_DESTRUCTION_UNKNOWN`). Confirmed destruction disables backup restore
+for the whole base; reloading cannot enable it. Finish or cancel pending work.
+For an unresolved outcome, retry the affected job or reconcile an eligible copy
+item before trying restore again.

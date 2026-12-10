@@ -405,7 +405,10 @@ selected content is still present.
 
 `POST …/retention/jobs/:jobId/cancel` stops new steps and fences older
 claims. An admitted step can finish before cancellation settles. Its result
-can remain `unknown`; cancellation never reverses completed removal.
+can remain `unknown`; cancellation never reverses completed removal. If the
+worker proves it sent no external effect, its exact start claim cancels that
+confirmation and clears its restore barrier, even after cancellation. A newer
+attempt or job retains its own uncertainty.
 `cancelling` with `cancellation_unknown` needs another cancellation attempt
 or background recovery before the job can be retried. Finish or cancel the
 active job before cancelling an older failed job for the same base.

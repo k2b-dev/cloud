@@ -37,7 +37,7 @@ import {
   stopV2Destructions,
   submitDestruction,
 } from "./destruction-jobs";
-import { beginAuditDestruction, checkDestructionRestore, prepareAuditDestruction } from "./destruction-state";
+import { beginAuditDestruction, checkDestructionRestore, prepareAuditDestruction, resetUnstartedContent } from "./destruction-state";
 import { PlatformHost } from "./platform-store";
 import * as records from "./records";
 import { createHold, releaseHold, setRetentionPolicy } from "./retention";
@@ -410,6 +410,80 @@ describe("Grids durable destruction jobs", () => {
         await sql`DROP TRIGGER hold_at_content_start ON grids.content_destructions`.simple();
         await sql`DROP FUNCTION grids.hold_at_content_start()`.simple();
       }
+    }
+  });
+
+  jobTest("cancellation between committed content start and effect preserves non-execution without clearing a newer parent", async () => {
+    for (const kind of ["copy", "images"]) {
+      const f = await fixture(1);
+      const target = kind === "copy" ? await copyTarget(f) : await imageTarget(f);
+      const child = target.kind === "copy" ? target.jobId : target.selection.jobId;
+      const selection = { ...f.input, items: [target] };
+      setSystemTime(new Date("2026-12-12T12:00:00Z"));
+      // Commit the exact cancellation transition with unknown, so effect admission observes it in the next transaction.
+      await sql`CREATE FUNCTION grids.cancel_at_content_start() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN UPDATE grids.destruction_jobs SET
+          status=CASE WHEN NEW.selection->>'kind'='copy' THEN 'cancelled' ELSE 'cancelling' END,fence=fence+1
+          WHERE base_id=NEW.base_id AND status='running'; RETURN NEW; END $$`.simple();
+      await sql`CREATE TRIGGER cancel_at_content_start AFTER UPDATE OF state ON grids.content_destructions FOR EACH ROW
+        WHEN (OLD.state='pending' AND NEW.state='unknown') EXECUTE FUNCTION grids.cancel_at_content_start()`.simple();
+      try {
+        await createDestruction(f.id, selection, caller);
+        for (let step = 0; step < 4; step++) await runDestruction(selection.id, 1, context());
+        expect(await loadDestruction(selection.id)).toMatchObject({
+          status: kind === "copy" ? "cancelled" : "cancelling",
+          results: [{ state: "pending" }],
+        });
+        expect([
+          ...(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid AND job_id=${child}::uuid`),
+        ]).toMatchObject([{ state: "cancelled" }]);
+      } finally {
+        await sql`DROP TRIGGER cancel_at_content_start ON grids.content_destructions`.simple();
+        await sql`DROP FUNCTION grids.cancel_at_content_start()`.simple();
+      }
+      expect(await cancelDestruction(f.id, selection.id, caller)).toMatchObject({
+        ok: true,
+        data: { status: "cancelled", items: [{ state: "pending" }] },
+      });
+      expect(await sql.begin((tx) => checkDestructionRestore(f.id, tx))).toMatchObject({ ok: true });
+      const hold = await createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional review" }, caller);
+      expect(hold.ok).toBe(true);
+      if (!hold.ok) throw new Error(hold.error.message);
+      expect((await releaseHold(f.id, hold.data.id, { reason: "Review complete" }, caller)).ok).toBe(true);
+      expect(await f.base.store.query("SELECT id FROM grids_audit WHERE before IS NOT NULL OR after IS NOT NULL")).toHaveLength(2);
+      if (target.kind === "copy") expect(await new PlatformHost(async () => 1_048_576).exists(target.object)).toBe(true);
+      const cancelled = (await loadDestruction(selection.id))!;
+      const stale = { id: selection.id, attempt: 1, fence: Number(cancelled.fence) - 1, item: 0 };
+      const next = { ...selection, id: testUuid() };
+      await createDestruction(f.id, next, caller);
+      const unavailable = spyOn(PlatformHost.prototype, target.kind === "copy" ? "remove" : "finishErasure").mockRejectedValue(
+        new GridsDbError("Unresolved effect", "unavailable"),
+      );
+      try {
+        await finishSteps(next.id);
+      } finally {
+        unavailable.mockRestore();
+      }
+      expect(await loadDestruction(next.id)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(() => resetUnstartedContent(f.id, child, 0, stale));
+        // Base lock, parent fence, conditional reset, BEGIN and COMMIT.
+        expect(statements).toHaveLength(5);
+      } finally {
+        await meter.close();
+      }
+      expect([
+        ...(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid AND job_id=${child}::uuid`),
+      ]).toMatchObject([{ state: "unknown" }]);
+      expect(await sql.begin((tx) => checkDestructionRestore(f.id, tx))).toMatchObject({
+        ok: false,
+        error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
+      });
+      expect(await f.base.store.query("SELECT id FROM grids_audit WHERE before IS NOT NULL OR after IS NOT NULL")).toHaveLength(
+        kind === "copy" ? 2 : 1,
+      );
+      if (target.kind === "copy") expect(await new PlatformHost(async () => 1_048_576).exists(target.object)).toBe(true);
     }
   });
 
