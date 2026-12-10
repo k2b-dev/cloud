@@ -4129,14 +4129,13 @@
   outline-offset: 2px;
   border-radius: 2px;
 }
-/* Row selection keeps the phone title as a direct link rather than stretching it over the selectable background. */
-.k2-ui .k2-table-phone[data-select-row] .k2-row-title .k2-row-open::after {
-  content: none;
+/* Row selection leaves opening on the title. The empty opening control is a sibling of arbitrary title JSX. */
+.k2-ui .k2-table-phone[data-select-row] .k2-row-title {
+  position: relative;
 }
-.k2-ui .k2-table-phone[data-select-row] .k2-row-title .k2-row-open:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: 2px;
-  border-radius: 2px;
+.k2-ui .k2-table-phone[data-select-row] .k2-row-title > .k2-row-open {
+  position: absolute;
+  inset: 0;
 }
 /* in a row of two lines the marks stand at the end of the second line (mail.html), they open no third */
 .k2-ui .k2-row[data-lines="2"]:not(:has(> .k2-row-end)) > .k2-row-marks {

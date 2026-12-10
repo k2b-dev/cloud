@@ -426,6 +426,8 @@ let warnedListRow = false;
  */
 type RowDeedsState = { hint: string; open: () => boolean; pending: () => boolean };
 const RowDeeds = createContext<RowDeedsState | undefined>();
+/** Table row selection leaves opening on the title; its sibling controls stay independent. */
+const RowTitleOpen = createContext<() => boolean>();
 
 export type ListProps = {
   /** The entries, each a `Row`. */
@@ -880,6 +882,7 @@ export const Row = (incoming: RowProps) => {
     return chosen && key !== undefined ? chosen.selected().has(key) : undefined;
   };
   const deeds = useContext(RowDeeds);
+  const titleOpen = useContext(RowTitleOpen) ?? (() => false);
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
@@ -948,6 +951,44 @@ export const Row = (incoming: RowProps) => {
     const given = props.level;
     return given !== undefined && Number.isInteger(given) && given >= 1 && given <= 6 ? given : undefined;
   };
+  // Made in a stable slot, outside the reactive title content: quiet refreshes retain its focus.
+  const opening = () => (
+    <Show when={props.href !== undefined || props.onOpen}>
+      <Show
+        when={props.href !== undefined}
+        fallback={
+          <button
+            type="button"
+            class="k2-row-open"
+            tabindex={value() !== undefined ? -1 : undefined}
+            data-k2-slot="open"
+            aria-labelledby={title()}
+            aria-describedby={whyNot()}
+            aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
+            aria-description={deeds?.hint}
+            draggable={props.drag ? false : undefined}
+            onClick={() => props.onOpen?.()}
+          />
+        }
+      >
+        {/* The row's title names the link through aria-labelledby; holding the title would put a link of the title
+              inside this one. */}
+        <Link
+          class="k2-row-open"
+          data-k2-slot="open"
+          draggable={props.drag ? false : undefined}
+          tabindex={value() !== undefined ? -1 : undefined}
+          href={props.href ?? ""}
+          aria-labelledby={title()}
+          aria-describedby={whyNot()}
+          aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
+          aria-description={deeds?.hint}
+          onNavigate={props.onNavigate}
+          onClick={() => props.onOpen?.()}
+        />
+      </Show>
+    </Show>
+  );
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-level is set only with the listitem role, which supports it (ARIA 1.2).
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys act on the row's own link and box (Space chooses, Shift+arrow extends); the row takes no focus itself
@@ -1053,43 +1094,7 @@ export const Row = (incoming: RowProps) => {
           </Show>
         </span>
       </Show>
-      {/* What opens the row lies over all of it and is named by the title; it holds no part of the row, so a link in
-          the title stays a link of its own (no link inside a link). */}
-      <Show when={props.href !== undefined || props.onOpen}>
-        <Show
-          when={props.href !== undefined}
-          fallback={
-            <button
-              type="button"
-              class="k2-row-open"
-              tabindex={value() !== undefined ? -1 : undefined}
-              data-k2-slot="open"
-              aria-labelledby={title()}
-              aria-describedby={whyNot()}
-              aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
-              aria-description={deeds?.hint}
-              draggable={props.drag ? false : undefined}
-              onClick={() => props.onOpen?.()}
-            />
-          }
-        >
-          {/* The row's title names the link through aria-labelledby; holding the title would put a link of the title
-              inside this one. */}
-          <Link
-            class="k2-row-open"
-            data-k2-slot="open"
-            draggable={props.drag ? false : undefined}
-            tabindex={value() !== undefined ? -1 : undefined}
-            href={props.href ?? ""}
-            aria-labelledby={title()}
-            aria-describedby={whyNot()}
-            aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
-            aria-description={deeds?.hint}
-            onNavigate={props.onNavigate}
-            onClick={() => props.onOpen?.()}
-          />
-        </Show>
-      </Show>
+      <Show when={!titleOpen()}>{opening()}</Show>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
       <span
         class="k2-row-lead"
@@ -1189,6 +1194,7 @@ export const Row = (incoming: RowProps) => {
       </span>
       <span class="k2-row-l1">
         <span class="k2-row-title" id={title()}>
+          <Show when={titleOpen()}>{opening()}</Show>
           {text()[0]}
         </span>
         <Show when={meta() !== undefined}>
@@ -1565,13 +1571,15 @@ const ROW_MENU_PX = 44;
  * endOnHover`; a touch screen draws none), and its link names Shift+F10; the table's one menu (`RowsMenu`) opens them
  * on a long press, the "…" and the keys. `ref` hands the row's element to the table.
  */
-const PhoneRow = (props: RowProps & { deeds?: RowDeedsState; ref?: (row: HTMLElement) => void }) => {
-  const [own, row] = splitProps(props, ["deeds", "ref"]);
+const PhoneRow = (props: RowProps & { deeds?: RowDeedsState; titleOpen?: boolean; ref?: (row: HTMLElement) => void }) => {
+  const [own, row] = splitProps(props, ["deeds", "ref", "titleOpen"]);
   const element = resolveChildren(() => (
     <RowDeeds.Provider value={own.deeds}>
-      <Show when={own.deeds} fallback={<Row {...row} />}>
-        <Row {...row} end={<RowDeedsButton />} endOnHover />
-      </Show>
+      <RowTitleOpen.Provider value={() => own.titleOpen === true}>
+        <Show when={own.deeds} fallback={<Row {...row} />}>
+          <Row {...row} end={<RowDeedsButton />} endOnHover />
+        </Show>
+      </RowTitleOpen.Provider>
     </RowDeeds.Provider>
   ));
   // the row's element, noted for as long as it shows (its owner is this effect's run)
@@ -2170,9 +2178,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
   );
   const values = createMemo(() => new Map(made().map(({ item, cells }) => [item, cells()])));
-  const lines = createMemo(() =>
-    virtual()?.lines === 2 || loading()?.lines === 2 || [...values().values()].some((row) => row.some(isPair)) ? "2" : "1",
-  );
+  let knownLines: "1" | "2" = "1";
+  const lines = createMemo(() => {
+    if (loading()) return loading()?.lines === 2 || virtual()?.lines === 2 ? "2" : knownLines;
+    knownLines = virtual()?.lines === 2 || [...values().values()].some((row) => row.some(isPair)) ? "2" : "1";
+    return knownLines;
+  });
   // where each row of the tree stands now, by its key
   const places = createMemo(() => {
     const out = new Map<string, TreePlace>();
@@ -2402,6 +2413,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       phoneDrawnWidth = width;
     }
     const all = phoneItems();
+    let grown = 0;
     for (const element of root.querySelectorAll<HTMLElement>(":scope > .k2-list > .k2-virtual-item[data-virtual-index]")) {
       const item = all[Number(element.dataset.virtualIndex)];
       if (!item || !("row" in item)) continue;
@@ -2409,9 +2421,19 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       if (!height) continue;
       const previous = untrack(() => phoneHeight(item));
       phoneDrawn.set(item, height);
+      grown += height - previous;
       if (Math.abs(previous - height) >= 0.5) changed = true;
     }
-    if (changed) setPhoneDrawnVersion((value) => value + 1);
+    if (!changed) return;
+    const view = scrollerOf(root);
+    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    setPhoneDrawnVersion((value) => value + 1);
+    if (ending)
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          view.scrollTop = view.scrollHeight;
+        }),
+      );
   };
   const phoneMoreStart = createMemo(() => {
     let start = 0;
@@ -3669,16 +3691,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     ref={(element) => {
                                       if (props.menu || selection()?.byRow) showsRow(key(current(), item.index), element);
                                     }}
-                                    lines={
-                                      selection()?.byRow && target()
-                                        ? [
-                                            <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen}>
-                                              {form().lines[0]}
-                                            </RowOpen>,
-                                            form().lines[1],
-                                          ]
-                                        : form().lines
-                                    }
+                                    titleOpen={selection()?.byRow}
+                                    lines={form().lines}
                                     // with a selection the box takes the face's place, as before: the phone's boxes always show
                                     avatar={selection() ? undefined : form().avatar}
                                     mark={selection() ? undefined : form().mark}
@@ -3699,9 +3713,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                       ) : undefined
                                     }
                                     strong
-                                    href={selection()?.byRow ? undefined : target()?.href}
-                                    onNavigate={selection()?.byRow ? undefined : target()?.onNavigate}
-                                    onOpen={selection()?.byRow ? undefined : target()?.onOpen}
+                                    href={target()?.href}
+                                    onNavigate={target()?.onNavigate}
+                                    onOpen={target()?.onOpen}
                                     current={props.current !== undefined && props.current === key(current(), item.index)}
                                     select={
                                       selection()

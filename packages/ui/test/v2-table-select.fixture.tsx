@@ -6,6 +6,8 @@ declare global {
     __tablePicked?: readonly string[];
     __tableOpened?: number;
     __tableAction?: number;
+    __tableRefresh?: () => void;
+    __tableLoading?: (loading: boolean) => void;
     __tableByRow?: (enabled: boolean) => void;
   }
 }
@@ -15,8 +17,11 @@ const rows = [
   { id: "maple", name: "Maple books", note: "Print estimate", locked: false },
 ];
 
-export const TableSelectFixture = (props: { virtual?: boolean; loading?: boolean } = {}) => {
-  const items = props.virtual ? Array.from({ length: 100 }, (_, i) => ({ ...rows[i % rows.length]!, id: `project-${i}` })) : rows;
+export type TableSelectFixtureProps = { virtual?: boolean; loading?: boolean; titles?: boolean; paired?: boolean; group?: boolean };
+export const TableSelectFixture = (props: TableSelectFixtureProps = {}) => {
+  const initial = props.virtual ? Array.from({ length: 100 }, (_, i) => ({ ...rows[i % rows.length]!, id: `project-${i}` })) : rows;
+  const [items, setItems] = createSignal(initial);
+  const [loading, setLoading] = createSignal(props.loading ?? false);
   const [picked, setPicked] = createSignal<readonly string[]>([]);
   const [byRow, setByRow] = createSignal(true);
   const open = () => {
@@ -27,6 +32,8 @@ export const TableSelectFixture = (props: { virtual?: boolean; loading?: boolean
     window.__tableOpened = 0;
     window.__tableAction = 0;
     window.__tableByRow = setByRow;
+    window.__tableRefresh = () => setItems((rows) => rows.map((row) => ({ ...row, name: `${row.name} revised` })));
+    window.__tableLoading = setLoading;
   }
   return (
     <Workspace>
@@ -34,9 +41,14 @@ export const TableSelectFixture = (props: { virtual?: boolean; loading?: boolean
         <Section title="Documents">
           <Table
             label="Project documents"
-            rows={items}
+            rows={items()}
             virtual={props.virtual ? {} : undefined}
-            loading={props.loading ? { rows: 3 } : false}
+            loading={loading() ? { rows: 3 } : false}
+            group={
+              props.group
+                ? (row) => ({ key: row.locked ? "archive" : "active", head: () => (row.locked ? "Archive" : "Active") })
+                : undefined
+            }
             rowKey={(row) => row.id}
             select={{
               selected: picked(),
@@ -51,7 +63,7 @@ export const TableSelectFixture = (props: { virtual?: boolean; loading?: boolean
             }}
             open={() => ({ href: "#document", onOpen: open })}
             columns={[
-              { title: "Project", cell: (row) => row.name },
+              { title: "Project", cell: (row) => (props.paired ? { lines: [row.name, row.note] } : row.name) },
               { title: "Document", cell: (row) => row.note },
               {
                 title: "Review",
@@ -68,7 +80,25 @@ export const TableSelectFixture = (props: { virtual?: boolean; loading?: boolean
               },
             ]}
             phone={(row) => ({
-              lines: [row.name, row.note],
+              lines: [
+                props.titles ? (
+                  row.id === "maple" ? (
+                    <Button
+                      variant="text"
+                      onClick={() => {
+                        window.__tableAction = (window.__tableAction ?? 0) + 1;
+                      }}
+                    >
+                      {row.name}
+                    </Button>
+                  ) : (
+                    <a href="#independent">{row.name}</a>
+                  )
+                ) : (
+                  row.name
+                ),
+                row.note,
+              ],
               states: (
                 <Chip status={row.locked ? "neutral" : "ok"} quiet>
                   {row.locked

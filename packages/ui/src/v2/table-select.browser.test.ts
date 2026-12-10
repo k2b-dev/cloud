@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-table-select.fixture";
+import type { TableSelectFixtureProps } from "../../test/v2-table-select.fixture";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const fonts = ["onest.css", "tabler.css"]
@@ -19,7 +19,7 @@ const fonts = ["onest.css", "tabler.css"]
   .join("\n");
 let browser: Browser;
 let bundle: string;
-let server: (props?: { virtual?: boolean; loading?: boolean }) => { html: string; script: string };
+let server: (props?: TableSelectFixtureProps) => { html: string; script: string };
 const temp = mkdtempSync(resolve(tmpdir(), "ui-table-select-"));
 beforeAll(async () => {
   const serverFile = resolve(temp, "server.js");
@@ -56,6 +56,18 @@ for (const width of [1440, 390])
         await page.addScriptTag({ content: bundle });
         await settled(page);
         expect(await row.boundingBox()).toEqual(before);
+        if (width === 390) {
+          const opening = row.locator(".k2-row-open");
+          await opening.focus();
+          await page.evaluate(() => window.__tableRefresh?.());
+          await settled(page);
+          expect(await opening.evaluate((element) => element === document.activeElement)).toBe(true);
+          await opening.press("Enter");
+          expect(await page.evaluate(() => window.__tableOpened)).toBe(1);
+          await page.evaluate(() => {
+            window.__tableOpened = 0;
+          });
+        }
         const check = row.getByRole("checkbox");
         const background = width === 390 ? row.locator(".k2-row-l2") : row.locator("td").nth(2);
         const picked = () => page.evaluate(() => window.__tablePicked);
@@ -77,7 +89,7 @@ for (const width of [1440, 390])
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `table-select-picked-light-${width}.png`) });
         await check.press("Space");
         expect(await picked()).toEqual([]);
-        await row.getByRole("link", { name: "Aurora workshop", exact: true }).click();
+        await row.getByRole("link", { name: width === 390 ? "Aurora workshop revised" : "Aurora workshop", exact: true }).click();
         expect(await page.evaluate(() => window.__tableOpened)).toBe(1);
         expect(await picked()).toEqual([]);
         if (width === 1440) {
@@ -159,8 +171,69 @@ test("phone states keep their height during loading and in a bounded virtual win
     for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.top).toBe(boxes[i - 1]!.bottom);
     await slots.first().locator(".k2-row-l2").click();
     expect(await page.evaluate(() => window.__tablePicked)).toEqual(["project-0"]);
+    const scroller = page.locator(".k2-table-phone").locator("xpath=ancestor::div[contains(@class,'k2-scroll')]").first();
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await settled(page);
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".k2-table-phone")?.closest(".k2-scroll");
+      return el && el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+    });
+    expect(await slots.last().getAttribute("data-last")).toBe("");
     expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
 }, 30000);
+
+test("phone title links and buttons hydrate as independent siblings of the opening control", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  const errors = pageErrors(page);
+  try {
+    const { html, script } = server({ titles: true });
+    await page.setContent(
+      `<!doctype html><head>${script}<style>${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-titles>${html}</div></body>`,
+    );
+    expect(await page.locator("a a, a button, button a, button button").count()).toBe(0);
+    await page.addScriptTag({ content: bundle });
+    await settled(page);
+    expect(await page.locator("a a, a button, button a, button button").count()).toBe(0);
+    const phone = page.locator(".k2-table-phone");
+    await phone.locator('a[href="#independent"]').first().click();
+    expect(await page.evaluate(() => window.__tableOpened)).toBe(0);
+    await phone.getByRole("button", { name: "Maple books", exact: true }).click();
+    expect(await page.evaluate(() => window.__tableAction)).toBe(1);
+    expect(await page.evaluate(() => window.__tableOpened)).toBe(0);
+    expect(await page.evaluate(() => window.__tablePicked)).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+for (const group of [false, true])
+  test(`desktop two-line ${group ? "grouped" : "plain"} rows retain their height through refresh loading`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = pageErrors(page);
+    try {
+      const { html, script } = server({ paired: true, group });
+      await page.setContent(
+        `<!doctype html><head>${script}<style>${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-paired${group ? " data-grouped" : ""}>${html}</div></body>`,
+      );
+      await page.addScriptTag({ content: bundle });
+      await settled(page);
+      const sizes = () => page.locator(".k2-table tbody tr").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      const before = await sizes();
+      expect(before).toContain(52);
+      await page.evaluate(() => window.__tableLoading?.(true));
+      await settled(page);
+      expect(await sizes()).toEqual(before);
+      await page.evaluate(() => window.__tableLoading?.(false));
+      await settled(page);
+      expect(await sizes()).toEqual(before);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
