@@ -378,7 +378,7 @@ export const Spark = (props: SparkProps) => {
 
 export type ChipProps = {
   children: JSX.Element;
-  /** The complete wording or a short explanation, as the browser's title hint; never replaces the visible word. */
+  /** The complete visible wording, as a redundant browser title hint. Essential explanations belong in visible text or a Popover. */
   title?: string;
   /** A symbol before the word. With a `status` it takes the place of the state's dot, in the state's colour. */
   icon?: string;

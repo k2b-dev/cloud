@@ -307,6 +307,9 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
+  const shortcut = props.keys ? createUniqueId() : undefined;
+  const shortcutLabel = props.keys ? createUniqueId() : undefined;
+  const namedLabel = () => (props.keys && !props.label && !iconOnly() ? shortcutLabel : undefined);
   // A submit button with its reason is a plain button (a press before the page wakes sends nothing), and a natively
   // disabled submit button stands in its place, unseen. Enter in a field sends nothing only while that stand-in is its
   // form's first submit button in the document: after an enabled submit button of the form (such as this button outside
@@ -327,6 +330,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       disabled={noMemo(() => (href() || reason() !== undefined ? undefined : disabled()))}
       aria-disabled={(props.href && props.disabled) || busy() || elsewhere() || reason() !== undefined ? "true" : undefined}
       aria-description={description()}
+      aria-describedby={!iconOnly() && props.keys ? shortcut : undefined}
       // a disabled link with its reason is an anchor without an address, which takes no focus by itself
       role={props.href !== undefined && reason() !== undefined ? "link" : undefined}
       tabindex={props.href !== undefined && reason() !== undefined ? 0 : undefined}
@@ -334,7 +338,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}
       id={props.about ? self : undefined}
-      aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
+      aria-labelledby={props.about ? `${namedLabel() ?? self} ${props.about}` : namedLabel()}
       title={reason() ?? (iconOnly() ? props.label : props.title)}
       aria-haspopup={props.menu ? "menu" : undefined}
       // a tip that could not load is asked for again by the next focus or press (below)
@@ -379,10 +383,18 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class="k2-btn-label">
+          <span class="k2-btn-label" id={shortcutLabel}>
             {label()}
-            {props.keys?.Caps()}
+            <Show when={props.keys}>{(keys) => <span aria-hidden="true">{keys().Caps()}</span>}</Show>
           </span>
+        </Show>
+        <Show when={!iconOnly() && props.keys}>
+          {(keys) => (
+            <span class="k2-hidden-text" id={shortcut}>
+              {description()}
+              {keys().Caps()}
+            </span>
+          )}
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />

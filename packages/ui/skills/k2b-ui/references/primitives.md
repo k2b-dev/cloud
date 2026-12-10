@@ -10,11 +10,13 @@ reason, it is only dimmed), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
 
-`Chip title` supplies the browser's short hint (or the full wording of a
-truncated chip); the visible word remains its name. `Button keys` takes
+`Chip title` repeats the complete visible wording as a redundant browser
+hint (for example for a truncated chip). It must not carry additional or essential
+explanations: native titles cannot reliably be revealed by keyboard or touch.
+Use visible text or `Popover` for those. The visible word remains its name. `Button keys` takes
 `menuKeys("mod+s")` as `MenuItem keys` does: the shared `Kbd` follows the
 words, localized for the inherited locale and the page's keyboard platform.
-It registers no shortcut. The hint follows the words when a button folds
+It is announced as a separate description, including with an explicit button label. It registers no shortcut. The hint follows the words when a button folds
 into a bar menu and hides on touch screens and icon-only buttons.
 
 `Action busy` uses the shared Button's busy state for Notice actions and

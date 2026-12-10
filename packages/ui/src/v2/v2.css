@@ -15511,14 +15511,14 @@
   font: inherit;
   color: inherit;
 }
-.k2-ui .k2-btn-label > .k2-kbd {
+.k2-ui .k2-btn-label .k2-kbd {
   margin-left: 8px;
 }
 .k2-ui .k2-btn:is([data-variant="primary"], [data-variant="ai"]) .k2-kbd {
   color: inherit;
 }
 @media (hover: none), (pointer: coarse) {
-  .k2-ui .k2-btn-label > .k2-kbd {
+  .k2-ui .k2-btn-label .k2-kbd {
     display: none;
   }
 }

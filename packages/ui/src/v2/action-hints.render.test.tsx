@@ -10,9 +10,7 @@ registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(resolve(tmpdir(), "ui-ac
 const { Button, Chip, menuKeys } = await import("./index");
 
 test("chip titles already accompany the server's visible word", () => {
-  expect(renderToString(() => createComponent(Chip, { status: "ok", title: "All checks complete", children: "Ready" }))).toContain(
-    'title="All checks complete"',
-  );
+  expect(renderToString(() => createComponent(Chip, { status: "ok", title: "Ready", children: "Ready" }))).toContain('title="Ready"');
 });
 
 test("buttons opt into shared keycaps; ordinary and icon-only buttons keep their markup", () => {
