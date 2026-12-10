@@ -31,7 +31,8 @@ export { checkV2Css as v2InStylesheet } from "../../packages/ui/src/v2/testing/c
  * stands in it as its own markup.
  *
  * No stylesheet of an app restyles v2: no selector names a `k2-` class or a `data-k2-` attribute (other than the
- * `data-k2-canvas` scope of a drawing), and no rule sets a `--k2-` token.
+ * `data-k2-canvas` scope of a drawing), and no rule sets a `--k2-` token, except the documented host colours
+ * in a colour-only rule on the `k2-ui` scope. The public checker owns this shared CSS policy.
  *
  * A screen ported from its mockup (the MOCKUP-PORT standard) may split its markup into components: a file named
  * `*.port.tsx`, beside its `*.port.css`, draws the mockup's markup with `class` and `classList` on its own elements and

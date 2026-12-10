@@ -97,7 +97,10 @@ readable by the wrapper check.
 `checkV2Css(source)` returns `{ line, message }[]` with one-based lines.
 Run it on each app stylesheet. The shared static rule flags selectors naming
 `k2-` classes or `data-k2-` attributes, except the `data-k2-canvas` drawing
-scope, and assignments to `--k2-` tokens; it ignores comments. This lexical
+scope, and assignments to `--k2-` tokens. Colour-only rules on the host scope
+may configure the four app and amount colour tokens listed above, including
+for each theme; spacing overrides still fail. Comments and quoted CSS text
+are ignored. This lexical
 check does not validate CSS or inspect JSX, inline styles or app-only wrapper
 selectors. Review JSX attributes and run the browser assertion as well.
 

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { checkV2Css } from "@k2b/ui/v2/testing";
 import { layoutInV2Source, rule, v2InStylesheet } from "./v2-app-layout-css";
 
 const lines = (hits: { line: number; message: string }[]) => hits.map((hit) => [hit.line, hit.message.split(";")[0]]);
@@ -177,6 +178,17 @@ test("red: an app stylesheet that restyles v2; green: its own classes and the ca
     [4, '[data-k2-role="pane"] > div restyles the v2 attribute data-k2-role'],
     [6, "sets the v2 token --k2-edge"],
   ]);
+});
+
+test("Cloud and the public CSS checker keep host colours and quoted text in parity", () => {
+  for (const css of [
+    ".k2-ui { --k2-app: blue; --k2-app-ink: navy; }",
+    '.k2-ui[data-theme="dark"] { --k2-amount-in: teal; --k2-amount-out: violet; }',
+    ".k2-ui { --k2-app: blue; --k2-edge: 24px; }",
+    '.drawing { content: "--k2-edge: 24px"; }',
+    '.drawing { content: "/*"; } .k2-row { margin: 99px; } .drawing { content: "*/"; }',
+  ])
+    expect(v2InStylesheet(css)).toEqual(checkV2Css(css));
 });
 
 const tree = async (files: Record<string, string>) => {

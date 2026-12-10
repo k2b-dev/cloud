@@ -68,7 +68,10 @@ read its selectors. `Canvas` drawings are excluded from measurement.
 Read each app CSS file in the test and pass its contents as `appCss`.
 It shares Cloud’s stylesheet rule: no selector names a `k2-` class or
 `data-k2-` attribute (except the `data-k2-canvas` drawing scope), and no
-rule assigns a `--k2-` token. Comments are ignored. It is a lexical check,
+rule assigns a `--k2-` token. A colour-only rule on the host scope may set
+`--k2-app`, `--k2-app-ink`, `--k2-amount-in` and `--k2-amount-out`, including
+for each theme. Spacing overrides on that scope still fail. Comments and
+quoted CSS text are ignored. It is a lexical check,
 not a CSS validator, and does not inspect JSX, inline styles or wrappers
 named only by app classes; review those and run the browser assertion too.
 `describeV2Page(page)` still gives the outline and structural problems.
