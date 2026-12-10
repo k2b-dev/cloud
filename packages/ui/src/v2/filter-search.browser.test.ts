@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
@@ -120,7 +120,18 @@ for (const width of [375, 768, 1024, 1440])
       if (width < 1024) {
         expect(state.width).toBe(width - 32);
         expect(state.quickTop).toBeGreaterThanOrEqual(state.searchBottom + 8);
+        const dropdown = await page.locator(".k2-fbar-fold > .k2-btn").boundingBox();
+        expect(dropdown!.height).toBe(state.height);
+        expect(
+          await page.locator(".k2-stmt-b").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().height)),
+        ).toEqual([state.height, state.height, state.height, state.height, state.height]);
       } else expect(state.width).toBeGreaterThanOrEqual(420);
+      if (process.env.FILTER_SEARCH_SHOTS && (width === 375 || width === 1440)) {
+        mkdirSync(process.env.FILTER_SEARCH_SHOTS, { recursive: true });
+        // The formerly commented "before" motif now shows the current shared toolbar, with its original data.
+        await page.screenshot({ path: resolve(process.env.FILTER_SEARCH_SHOTS, `06-6244-vorher-light-${width}.png`) });
+        await page.screenshot({ path: resolve(process.env.FILTER_SEARCH_SHOTS, `06-6244-nachher-light-${width}.png`) });
+      }
       await page.getByRole("searchbox", { name: "Search orders" }).fill("oak");
       expect(await page.getByRole("searchbox").inputValue()).toBe("oak");
     });
