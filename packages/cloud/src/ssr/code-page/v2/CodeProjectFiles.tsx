@@ -90,37 +90,42 @@ const allVersionsEntry = (data: CodePageData, text: CodeProjectText, open: boole
 });
 
 /**
- * All versions under the files' bar: the switcher names them and leads back to the running version's files. Readers,
- * who see no files, get the versions alone.
+ * All versions: the switcher heads the versions' column, names them and leads back to the running version's files.
+ * Readers, who see no files, get the versions alone.
  */
 function AllVersions(props: { data: CodePageData; state: CodePageReady; text: CodeProjectText; onActivate: () => void }) {
   const v = props.text.v;
   const editor = () => props.state.permission === "editor";
   return (
     <div class="cp-fileview cp-versions">
-      <Show when={editor()}>
-        <div class="cp-fbar">
-          <Menu
-            variant="secondary"
-            label={v().versionsAll}
-            items={[
-              ...(props.state.active
-                ? [
-                    {
-                      label: v().versionActive({ version: props.state.active.number }),
-                      icon: "file-code",
-                      href: withQuery(props.data.href, { tab: "code" }),
-                    },
-                  ]
-                : []),
-              allVersionsEntry(props.data, props.text, true),
-            ]}
-          >
-            {v().versionsAll}
-          </Menu>
-        </div>
-      </Show>
-      <CodeProjectVersions data={props.data} state={props.state} text={props.text} onActivate={props.onActivate} />
+      <CodeProjectVersions
+        data={props.data}
+        state={props.state}
+        text={props.text}
+        onActivate={props.onActivate}
+        head={
+          editor() ? (
+            <Menu
+              variant="secondary"
+              label={v().versionsAll}
+              items={[
+                ...(props.state.active
+                  ? [
+                      {
+                        label: v().versionActive({ version: props.state.active.number }),
+                        icon: "file-code",
+                        href: withQuery(props.data.href, { tab: "code" }),
+                      },
+                    ]
+                  : []),
+                allVersionsEntry(props.data, props.text, true),
+              ]}
+            >
+              {v().versionsAll}
+            </Menu>
+          ) : undefined
+        }
+      />
     </div>
   );
 }
