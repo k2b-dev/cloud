@@ -229,12 +229,13 @@ export function part<P extends Primitive>(
       watched.attrs();
       const now = current();
       takeOwnId(now, user.id);
-      return toSolidAttrs(
-        wordsOfAuthor(
-          yieldToAuthor(partAttrs(now, now.props), (name) => user[name] != null),
-          user,
-        ),
+      const attrs = wordsOfAuthor(
+        yieldToAuthor(partAttrs(now, now.props), (name) => user[name] != null),
+        user,
       );
+      // Core records authored ids for references, but attrs() still returns its generated element id.
+      // Keep the author's id on the element too, including after a state update.
+      return toSolidAttrs(typeof user.id === "string" ? { ...attrs, id: user.id } : attrs);
     },
     undefined,
     { equals: sameRecord },

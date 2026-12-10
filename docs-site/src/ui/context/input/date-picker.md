@@ -1,5 +1,9 @@
 # Date pickers
 
+In `@k2b/ui/v2`, `DateInput id` addresses the visible date text input. Its
+Field label still names and focuses it, and its hint and error stay connected.
+The form’s `name` continues to send the normalized date separately.
+
 `DatePicker`, `DateTimePicker`, and `DateRangePicker` provide one controlled calendar interaction for date-only values, instants, and ranges. The parent owns the value and any preset choices.
 
 ## Use a date picker

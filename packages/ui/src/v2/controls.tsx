@@ -59,7 +59,7 @@ export type FieldIds = {
   /** A control of several choices (Check, Choice) makes the field a named group instead of a labelled control. */
   group: () => void;
   /**
-   * A control whose id the behaviour layer owns (Select) is named by the label line through `aria-labelledby`, so the
+   * A control with its own id (Select, DateInput) is named by the label line through `aria-labelledby`, so the
    * label line points at no id with `for`; a press on the label line calls `focus`, as a label does for its control.
    */
   named: (focus: () => void) => void;
@@ -689,11 +689,17 @@ export type SelectOption = {
   value: string;
   /** The words shown for it. */
   label: string;
+  /** One quiet line under the label in the open list; the selected field still shows only the label. */
+  description?: string;
+  /** Short supporting words at the end of the option, as in a MenuItem. */
+  meta?: string;
   /** The option cannot be chosen now. */
   disabled?: boolean;
 };
 
 export type SelectProps = {
+  /** A stable id on the visible trigger, before and after the list behaviour loads. */
+  id?: string;
   /** The options: words, or a value with its words. */
   options: readonly (string | SelectOption)[];
   /** The words while nothing is chosen, such as "Kunde wählen". */
@@ -819,6 +825,7 @@ export const Select = (incoming: SelectProps) => {
               trigger = element;
             }}
             type="button"
+            id={props.id}
             class="k2-input"
             data-k2-part="Select"
             data-select=""
@@ -1803,6 +1810,8 @@ const areaPercents = (attrs: Record<string, unknown>) => {
 };
 
 export type DateInputProps = {
+  /** The id of the visible text input, for links and validation targets. */
+  id?: string;
   /** The date as a date key ("2026-12-15") or as the locale writes it ("15.12.2026"); the field shows the second. */
   value?: string;
   /**
@@ -1851,6 +1860,8 @@ export const DateInput = (incoming: DateInputProps) => {
   const [unreadable, setUnreadable] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
+  // An authored id may differ from the Field's generated id; its label still names and focuses this input.
+  field?.named(() => input?.focus());
   const take = (key: string) => {
     setUnreadable(false);
     setOwn(key);
@@ -1886,13 +1897,14 @@ export const DateInput = (incoming: DateInputProps) => {
     <span class="k2-input" data-k2-part="DateInput" data-invalid={invalid() ? "" : undefined}>
       <input
         ref={input}
-        id={field?.control}
+        id={props.id ?? field?.control}
         type="text"
         inputmode="numeric"
         autocomplete="off"
         value={text()}
         placeholder={props.placeholder}
         aria-label={field?.label ? undefined : props.label}
+        aria-labelledby={field?.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={field?.described}
         title={unreadable() ? t().unreadable : undefined}
@@ -2362,6 +2374,8 @@ export type ChoiceOption =
     };
 
 export type ChoiceProps = {
+  /** The id of the visible choice group; individual options keep their native radio or checkbox controls. */
+  id?: string;
   /** The name the choice is sent under in a form. */
   name: string;
   /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
@@ -2468,6 +2482,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both are named
     <div
       ref={group}
+      id={props.id}
       class="k2-choices"
       data-k2-part="Choice"
       role={props.multiple ? "group" : "radiogroup"}
