@@ -456,6 +456,9 @@ period and cancels them when the request disconnects. Once a takeover start
 is accepted, the application owns that work independently of the request.
 Maintenance stage “Ruhe” drains accepted takeovers and pauses new starts; a paused start
 answers `503 switch_unavailable` and can be retried after resume.
+Starting a takeover also bounds database acquisition and the claim transaction
+to the source-call budget (five seconds). A full pool or a claim that exhausts
+this budget answers `503 switch_unavailable`; retry after the database has capacity.
 
 1. Upgrade every instance of Core and of each application to this release
    first. An instance of an earlier release does not know that the

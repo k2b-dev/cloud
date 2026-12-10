@@ -1,6 +1,9 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
+import { createSql, redis } from "@k2b/cloud";
 import { accountSource, oauthTokens, session } from "@k2b/cloud/services";
+import { SOURCE_CALL_BUDGET_MS } from "@k2b/cloud/services/account-source/budget";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
+import { bindPlatformClients, processQuiesce, withRequestSql } from "../../../../scripts/fixtures/platform";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import * as snapshots from "../backend/accounts/snapshot";
 import * as switches from "../backend/accounts/switch";
@@ -91,6 +94,62 @@ suiteFor(
       auth.mockRestore();
     }
   });
+
+  test("a full pool expires admission before answering, drains while still full and never claims later", async () => {
+    const auth = signIn();
+    const reserve = spyOn(accountSource, "reserveTakeover").mockRejectedValue(new Error("Unexpected late takeover"));
+    const pool = createSql({ max: 1 });
+    const lease = await pool.reserve();
+    const restore = bindPlatformClients({ sql: pool, redis });
+    let held = true;
+    const release = () => {
+      if (held) lease.release();
+      held = false;
+    };
+    // Let a missing bound settle too, so teardown never waits on the connection the test holds.
+    const watchdog = setTimeout(release, SOURCE_CALL_BUDGET_MS * 3);
+    let quiet: Promise<unknown[]> | undefined;
+    let stopped: Promise<void> | undefined;
+    switches.sourceSwitchRuntime.start();
+    try {
+      const request = new Request("http://cloud.test/switch", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ ticket: "fixture-ticket-0123456789" }),
+      });
+      const started = performance.now();
+      const response = withRequestSql(request, () => routes.fetch(request));
+      const admissionDeadline = performance.now() + 2_000;
+      while (processQuiesce.inFlight() === 0 && performance.now() < admissionDeadline) await Bun.sleep(5);
+      expect(processQuiesce.inFlight()).toBe(1);
+      quiet = processQuiesce.quiesce();
+      stopped = switches.sourceSwitchRuntime.stop();
+      const answer = await response;
+      expect(answer.status).toBe(503);
+      expect(await answer.json()).toMatchObject({ code: "switch_unavailable", message: expect.stringContaining("Retry") });
+      expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+      expect(await quiet).toEqual([]);
+      await stopped;
+      expect(held).toBe(true);
+      expect(processQuiesce.inFlight()).toBe(0);
+      expect(await lease`SELECT id FROM freeipa.source_switches`).toHaveLength(0);
+      release();
+      await Bun.sleep(20);
+      expect(await pool`SELECT id FROM freeipa.source_switches`).toHaveLength(0);
+      expect(reserve).not.toHaveBeenCalled();
+    } finally {
+      clearTimeout(watchdog);
+      release();
+      await quiet;
+      await stopped;
+      await switches.sourceSwitchRuntime.stop();
+      await processQuiesce.resume();
+      restore();
+      await pool.close();
+      reserve.mockRestore();
+      auth.mockRestore();
+    }
+  }, 30_000);
   test("a real HTTP preview survives directory replies beyond the default idle period", async () => {
     const auth = signIn();
     const methods: string[] = [];

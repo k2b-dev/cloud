@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { AccountSourceTakeoverError, SourcePreview, SourceSyncResult, SourceTakeoverStarter } from "@k2b/cloud/contracts";
-import { accountSource, audit, createRuntimeTaskTracker, logger } from "@k2b/cloud/services";
+import { accountSource, audit, createRuntimeTaskTracker, logger, withBoundedTransaction } from "@k2b/cloud/services";
+import { SOURCE_CALL_BUDGET_MS } from "@k2b/cloud/services/account-source/budget";
 import { TAKEOVER_CALL_MAX_MS, TAKEOVER_MAX_BUDGET_MS } from "@k2b/cloud/services/account-source/takeover-budget";
 import { type DirectoryRead, readSourceSnapshot } from "./snapshot";
 import { accountSyncRuntime } from "./sync";
@@ -17,8 +18,8 @@ export const sourceSwitchRuntime = {
 };
 
 export class SourceSwitchUnavailable extends Error {
-  constructor() {
-    super("Takeovers are paused while the application drains. Retry after it resumes.");
+  constructor(message = "Takeovers are paused while the application drains. Retry after it resumes.") {
+    super(message);
   }
 }
 
@@ -222,21 +223,43 @@ export const readSourceSwitch = async (id: string): Promise<SourceSwitch | null>
  * Starts a switch for this run, or takes over a running one whose lease ended, as `owner`. Null while another run
  * holds a running switch: one switch of the source runs at a time.
  */
-export const claimSourceSwitch = async (owner: string, startedBy: SourceTakeoverStarter | null): Promise<SourceSwitch | null> =>
-  sql.begin(async (tx) => {
-    const userId = startedBy?.userId ?? null;
-    const serviceAccountId = startedBy?.serviceAccountId ?? null;
-    const [expired] = await tx<SwitchRow[]>`UPDATE freeipa.source_switches SET lease_owner = ${owner}::uuid,
+export const claimSourceSwitch = async (owner: string, startedBy: SourceTakeoverStarter | null): Promise<SourceSwitch | null> => {
+  const unavailable = () => new SourceSwitchUnavailable("The takeover could not start within its database budget. Retry shortly.");
+  try {
+    return await withBoundedTransaction(
+      sql,
+      {
+        budgetMs: SOURCE_CALL_BUDGET_MS,
+        errors: {
+          unavailable,
+          expired: unavailable,
+          forbidden: () => new Error("A takeover claim used an unsupported database method"),
+        },
+      },
+      async (tx) => {
+        const userId = startedBy?.userId ?? null;
+        const serviceAccountId = startedBy?.serviceAccountId ?? null;
+        const [expired] = await tx<SwitchRow[]>`UPDATE freeipa.source_switches SET lease_owner = ${owner}::uuid,
         lease_until = ${leaseUntil()}, started_by = ${userId}::uuid, started_by_service_account = ${serviceAccountId}::uuid,
         updated_at = now()
       WHERE state = 'running' AND lease_until < clock_timestamp() RETURNING ${columns()}`;
-    if (expired) return switchOf(expired);
-    const [created] = await tx<SwitchRow[]>`INSERT INTO freeipa.source_switches
+        if (expired) return switchOf(expired);
+        const [created] = await tx<SwitchRow[]>`INSERT INTO freeipa.source_switches
         (state, lease_owner, lease_until, started_by, started_by_service_account)
       VALUES ('running', ${owner}::uuid, ${leaseUntil()}, ${userId}::uuid, ${serviceAccountId}::uuid)
       ON CONFLICT (source) WHERE state = 'running' DO NOTHING RETURNING ${columns()}`;
-    return created ? switchOf(created) : null;
-  });
+        return created ? switchOf(created) : null;
+      },
+    );
+  } catch (error) {
+    if (
+      (error instanceof DOMException && error.name === "TimeoutError") ||
+      (error instanceof Error && "errno" in error && (error.errno === "55P03" || error.errno === "57014" || error.errno === "40P01"))
+    )
+      throw unavailable();
+    throw error;
+  }
+};
 
 /** The preview of a takeover for the directory as it is now: what changes, the fingerprint, and the size limit. */
 export const previewSourceSwitch = async (

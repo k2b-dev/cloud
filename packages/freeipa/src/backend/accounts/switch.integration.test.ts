@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { accountSource } from "@k2b/cloud/services";
+import { SOURCE_CALL_BUDGET_MS } from "@k2b/cloud/services/account-source/budget";
 import { processQuiesce, requestSql, withRequestSql } from "../../../../../scripts/fixtures/platform";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../../migrate";
@@ -111,6 +112,26 @@ suiteFor("database")("takeover runs", () => {
       reserve.mockRestore();
     }
   });
+
+  test("a claim waiting on a locked source expires without changing its lease", async () => {
+    const owner = "00000000-0000-4000-8000-000000000005";
+    const next = "00000000-0000-4000-8000-000000000006";
+    const claimed = await claimSourceSwitch(owner, null);
+    await sql`UPDATE freeipa.source_switches SET lease_until = clock_timestamp() - interval '1 second'`;
+    const holder = await sql.reserve();
+    try {
+      await holder`BEGIN`;
+      await holder`SELECT id FROM freeipa.source_switches WHERE id = ${claimed!.id}::uuid FOR UPDATE`;
+      const started = performance.now();
+      await expect(claimSourceSwitch(next, null)).rejects.toBeInstanceOf(SourceSwitchUnavailable);
+      expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+    } finally {
+      await holder`ROLLBACK`;
+      holder.release();
+    }
+    const [stored] = await sql<{ lease_owner: string }[]>`SELECT lease_owner FROM freeipa.source_switches WHERE id = ${claimed!.id}::uuid`;
+    expect(stored?.lease_owner).toBe(owner);
+  }, 15_000);
 
   test("a finished run keeps its report and never a ticket", async () => {
     const owner = "00000000-0000-4000-8000-000000000004";
