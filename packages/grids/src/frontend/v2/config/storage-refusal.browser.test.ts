@@ -1,0 +1,81 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import type { SchemaPreview } from "../../../engine/schema-change";
+import type { V2TableConfig } from "../../../v2/tables";
+import { TABLE_CONFIGS } from "../_fixtures/werkstatt";
+import { v2Messages } from "../messages";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  origin,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
+
+beforeAll(buildV2Browser, v2BuildMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+test("storage refusals preserve the field draft and show the recovery action at desktop and phone widths", async () => {
+  const config = TABLE_CONFIGS.kunden!;
+  const stored: V2TableConfig = { ...config, recordName: config.recordName, finalised: null, baseSize: config.size, versions: [] };
+  const preview: SchemaPreview = {
+    version: config.schemaVersion + 1,
+    steps: [],
+    destructive: false,
+    blocked: [],
+    trashed: [],
+    trashReferences: [],
+    references: [],
+    conversions: [],
+    violations: [],
+    duplicates: [],
+  };
+  const words = v2Messages.resolve(["de"]).t;
+  for (const [code, message, motif] of [
+    ["BASE_STORAGE_QUOTA", words.storageQuota, "storage-quota"],
+    ["BASE_BACKUP_CAPACITY", words.backupCapacity, "working-capacity"],
+  ] as const) {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, "/app/grids/werkstatt/kunden/konfiguration?field=name&live=1", async (tab) => {
+        await tab.routeWebSocket("**/api/grids/live", (route) =>
+          route.onMessage((raw) => {
+            const message = JSON.parse(String(raw));
+            if (message.t === "sub") route.send(JSON.stringify({ t: "ready", id: message.id, cursor: "0" }));
+          }),
+        );
+        await tab.route(`${origin}/api/grids/bases/**`, (route) => {
+          const path = new URL(route.request().url()).pathname;
+          if (path.endsWith("/fields/preview")) return route.fulfill({ json: { issues: [], preview } });
+          if (route.request().method() === "PUT") return route.fulfill({ status: 409, json: { code } });
+          return route.fulfill({ json: stored });
+        });
+      });
+      try {
+        if (view === wide) {
+          await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Kundenname");
+          await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Vorschau" }).click();
+          const dialog = tab.getByRole("dialog", { name: /Kundenname/ });
+          await dialog.getByRole("button", { name: "Ändern", exact: true }).click();
+          await tab.getByText(message, { exact: true }).waitFor();
+          expect(await tab.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Kundenname");
+        } else {
+          await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
+        }
+        await settled(tab);
+        await shoot(tab, `${motif}-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+}, 120_000);

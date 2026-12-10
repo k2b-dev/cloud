@@ -18,6 +18,7 @@ import { createV2AdminApi } from "../api/v2-admin";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
+import { app } from "../config";
 import { eraseAuditImages } from "../engine/audit-erasure";
 import { auditImageInventory } from "../engine/audit-images";
 import { GridsBase } from "../engine/base";
@@ -459,12 +460,13 @@ describe("Grids v2 retention foundations", () => {
       expect((await addTable(id, { version: 3, name: "later" }, caller)).ok).toBe(true);
       expect((await updateBaseAccess({ baseId: id, accessId: grant.data.id, permission: "read", caller })).ok).toBe(true);
       const hold = holdInput();
-      expect((await createHold(id, hold, caller)).ok).toBe(true);
+      expect(await createHold(id, hold, caller)).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
       const before = await engine.store.query("SELECT * FROM grids_audit");
       const receipts = await engine.store.query("SELECT * FROM grids_audit_erasures");
       expect(await reconcileAuditDestruction(id, selection.jobId, manager)).toMatchObject({ ok: false, error: { status: 403 } });
       expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
       expect(await reconcileAuditDestruction(id, selection.jobId, caller)).toEqual(ok());
+      expect((await createHold(id, hold, caller)).ok).toBe(true);
       expect(await engine.store.query("SELECT * FROM grids_audit")).toEqual(before);
       expect(await engine.store.query("SELECT * FROM grids_audit_erasures")).toEqual(receipts);
       expect(
@@ -641,7 +643,11 @@ describe("Grids v2 retention foundations", () => {
       setSystemTime(new Date(boundary));
       for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: first.tableId! }]) {
         const hold = { ...holdInput(), scope };
-        expect((await createHold(id, hold, caller)).ok).toBe(true);
+        expect(await createHold(id, hold, caller)).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
+        // Simulate existing hold evidence independently of new-Hold admission to pin the erasure's live recheck.
+        await sql`INSERT INTO grids.preservation_holds(id,base_id,table_id,table_name,reason,created_by)
+          VALUES(${hold.id}::uuid,${id}::uuid,${scope.type === "table" ? scope.tableId : null}::uuid,
+            ${scope.type === "table" ? scope.table : null},${hold.reason},${`account:${anna.id}`})`;
         expect(await eraseConfirmedAuditImages(id, selection, caller)).toMatchObject({ ok: false, error: { code: "PURGE_HELD" } });
         expect((await releaseHold(id, hold.id, { reason: "Review finished" }, caller)).ok).toBe(true);
       }
@@ -1032,6 +1038,69 @@ describe("Grids v2 retention foundations", () => {
     const opened = await openBase(id, caller, "admin");
     if (!opened.ok) throw new Error(opened.error.message);
     expect(opened.data.schema.version).toBe(2);
+  });
+
+  retentionTest("retained copies exhaust a combined byte quota, and increasing it allows the exact schema change", async () => {
+    const id = await fixture();
+    const previous = await app.settings.get("grids.retained_bytes");
+    const host = new PlatformHost(async () => 64 * 1024 * 1024);
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    await opened.data.insert({ id: `account:${anna.id}` }, "entry", { body: "Fictional content ".repeat(9000) });
+    const fields = [
+      { id: "body", name: "Body", type: "text" as const },
+      { id: "note", name: "Note", type: "text" as const },
+    ];
+    let version = 2,
+      completed = 0;
+    try {
+      await writeKey("grids.retained_bytes", 1_048_576);
+      await invalidateSettingsCache(["grids.retained_bytes"]);
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const added = await changeFields(id, "entry", { version, fields }, caller);
+        if (!added.ok) throw new Error(added.error.message);
+        version++;
+        const removed = await changeFields(id, "entry", { version, fields: fields.slice(0, 1) }, caller);
+        if (!removed.ok) {
+          expect(removed.error).toMatchObject({ code: "BASE_STORAGE_QUOTA", status: 409 });
+          break;
+        }
+        completed++;
+        version++;
+      }
+      expect(completed).toBeGreaterThan(0);
+      expect(completed).toBeLessThan(12);
+      const current = await openBase(id, caller, "admin");
+      if (!current.ok) throw new Error(current.error.message);
+      expect(current.data.schema.version).toBe(version);
+      expect(current.data.schema.tables.find((table) => table.name === "entry")!.fields).toHaveLength(2);
+      const usage = await host.backupUsage(id, id, AbortSignal.timeout(5000));
+      expect(usage.backupBytesComplete).toBe(true);
+      expect(usage.backupBytes).toBeLessThanOrEqual(1_048_576);
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(() =>
+          new PlatformHost(
+            async () => 1_048_576,
+            undefined,
+            async () => 1_048_576,
+          ).checkCopyQuota(id, id),
+        );
+        expect(statements).toHaveLength(1);
+      } finally {
+        await meter.close();
+      }
+      expect(await restoreBackup(id, { version, before: version - 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "BASE_STORAGE_QUOTA", status: 409 },
+      });
+      await writeKey("grids.retained_bytes", 2_097_152);
+      await invalidateSettingsCache(["grids.retained_bytes"]);
+      expect(await changeFields(id, "entry", { version, fields: fields.slice(0, 1) }, caller)).toMatchObject({ ok: true });
+    } finally {
+      await writeKey("grids.retained_bytes", previous);
+      await invalidateSettingsCache(["grids.retained_bytes"]);
+    }
   });
 
   retentionTest("table Holds expose retained bytes while published history does not consume working-copy admission", async () => {
@@ -3090,8 +3159,16 @@ describe("Grids v2 retention foundations", () => {
       input = holdInput();
     await createHold(id, input, caller);
     const released = await releaseHold(id, input.id, { reason: "Keep the release history" }, caller);
-    await defineRetentionSchema(sql);
-    await defineRetentionSchema(sql);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        await defineRetentionSchema(sql);
+        await defineRetentionSchema(sql);
+      });
+      expect(statements.filter((statement) => /^(ALTER TABLE|CREATE (?:UNIQUE )?INDEX) /i.test(statement))).toEqual([]);
+    } finally {
+      await meter.close();
+    }
     await expect(
       sql.begin(async (tx) => {
         await tx`DELETE FROM grids.bases WHERE id=${id}::uuid`;

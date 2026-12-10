@@ -1,4 +1,4 @@
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 export async function defineRetentionSchema(db: SQL): Promise<void> {
@@ -54,8 +54,10 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
   await createIndexes(db, "grids.content_destructions", [
     { name: "content_destructions_restore", definition: "(base_id,state) WHERE state IN ('pending','unknown','destroyed')" },
   ]);
-  await db`ALTER TABLE grids.content_destructions ADD COLUMN IF NOT EXISTS archived_through bigint NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS archive_complete boolean NOT NULL DEFAULT false`.simple();
+  await addColumns(db, "grids.content_destructions", {
+    archived_through: "bigint NOT NULL DEFAULT 0",
+    archive_complete: "boolean NOT NULL DEFAULT false",
+  });
   // Content-free audit identity outlives retired objects, the base and every restorable file.
   await db`CREATE TABLE IF NOT EXISTS grids.copy_audit_metadata (
     base_id uuid NOT NULL, object text NOT NULL, audit_id bigint NOT NULL,

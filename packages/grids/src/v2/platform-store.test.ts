@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import * as placement from "@k2b/cloud/services/rsql-namespace";
 import * as settings from "@k2b/cloud/services/settings/store";
 import { GridsDbError } from "../engine/store";
-import { PlatformHost } from "./platform-store";
+import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
 let owner: ReturnType<typeof spyOn>;
 let namespace: ReturnType<typeof spyOn>;
@@ -64,4 +65,41 @@ test("erasure completion distinguishes absent targets, protection refusals and r
   }
   reply = () => new Response(null, { status: 204 });
   expect(await host.finishErasure("base", AbortSignal.timeout(5000))).toBeUndefined();
+});
+
+test("copy absence requires the authoritative namespace-not-found code", async () => {
+  const host = new PlatformHost(async () => 1_048_576);
+  reply = () => Response.json({ error: "namespace_not_found", message: "Namespace not found" }, { status: 404 });
+  expect(await host.absent("missing-copy", AbortSignal.timeout(5000))).toBe(true);
+  expect(paths.at(-1)).toBe("/v1/missing-copy/overview");
+  for (const [status, code] of [
+    [404, "not_found"],
+    [503, "database_busy"],
+  ] as const) {
+    reply = () => Response.json({ error: code, message: "Storage unavailable" }, { status });
+    await expect(host.absent("missing-copy", AbortSignal.timeout(5000))).rejects.toMatchObject({ code: "unavailable" });
+  }
+});
+
+test("retained quota maps an abort between inventory pages to a retryable storage refusal", async () => {
+  const controller = new AbortController();
+  const host = new PlatformHost(
+    async () => 1_048_576,
+    controller.signal,
+    async () => 2_097_152,
+  );
+  let pages = 0;
+  const objects = spyOn(connectRsql(GRIDS_RSQL_BUDGETS), "objects").mockImplementation(async () => {
+    pages++;
+    if (pages === 1) return Array.from({ length: 20 }, (_, i) => `base:copy-${i}`);
+    controller.abort(new DOMException("Quota scan deadline", "TimeoutError"));
+    return ["base:copy-20"];
+  });
+  reply = () => Response.json({ storage: { used_bytes: 4096 } });
+  try {
+    await expect(host.checkCopyQuota("base", "base")).rejects.toMatchObject({ code: "unavailable" });
+    expect(pages).toBe(2);
+  } finally {
+    objects.mockRestore();
+  }
 });

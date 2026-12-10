@@ -135,6 +135,27 @@ describe("fields screen store", () => {
         fetch.mockRestore();
       }
     });
+    test(`storage quota has its own ${locale} refusal for field changes and restore`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(Response.json({ code: "BASE_STORAGE_QUOTA" }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ code: "BASE_STORAGE_QUOTA" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.storageQuota });
+        expect(await store.restore(7, 7)).toEqual({ ok: false, reason: words.storageQuota });
+        expect(words.storageQuota).not.toBe(words.changedMeanwhile);
+        expect(words.storageQuota).toContain(locale === "de" ? "Cloud-Administration" : "Cloud administrator");
+        expect(fetch).toHaveBeenCalledTimes(2);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
     test(`backup capacity has its own ${locale} refusal and sends no reload or automatic retry`, async () => {
       const words = v2Messages.resolve([locale]).t;
       const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code: "BASE_BACKUP_CAPACITY" }, { status: 409 }));

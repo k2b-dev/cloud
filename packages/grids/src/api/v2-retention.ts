@@ -39,7 +39,7 @@ const info = (summary: string, schema: z.ZodType) =>
       404: jsonResponse(ErrorResponseSchema, "Not visible, not found, or preview disabled"),
       409: jsonResponse(
         ErrorResponseSchema,
-        "Changed generation, hold ID conflict or PURGE_IN_PROGRESS; restart review or retry the pending removal",
+        "Changed generation, hold ID conflict or PURGE_IN_PROGRESS; restart review, retry the removal or reconcile its job item",
       ),
       503: jsonResponse(ErrorResponseSchema, "Storage or guard unavailable; retry the same selection"),
     },

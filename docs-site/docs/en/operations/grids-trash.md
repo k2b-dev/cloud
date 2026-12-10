@@ -178,6 +178,14 @@ explicit confirmed destruction, subject to storage quotas. They do not consume
 the three-object working budget. Normal field removals and type changes can
 therefore continue while published history is retained.
 
+`grids.retained_bytes` limits their combined bytes per base (default 2 GiB),
+separately from the active file's quota. Admission scans storage in pages of
+20 objects under the base lock and a 30-second deadline. It reserves the new
+copy's bytes, then checks the actual result before publishing. Failed or
+incomplete accounting refuses admission. Raising the budget permits retry;
+lowering it keeps existing content and refuses further copies until space
+is available. A restore also needs room for the generation it retires.
+
 Automatic cleanup removes only provably unpublished working copies, using
 the current directory and schema under the base lock. Future restore attempts
 and the next schema attempt's backup can be discarded; existing published
@@ -199,9 +207,13 @@ confirmation cancellable; an interrupted or ambiguous removal stays locked.
 An authorized retry can confirm absence and record completion. Another
 current manager can also reconcile absence when the archive is complete,
 even if the original actor lost access. Presence alone proves no outcome.
+Namespace absence is checked at storage itself; a stale placement entry
+does not prevent recovery. While content destruction is unknown, new Holds
+return `PURGE_IN_PROGRESS`; establish that outcome before requesting a Hold.
 Use `POST /api/grids/bases/:id/retention/jobs/:jobId/items/:index/reconcile`
 for the zero-based copy item in a failed or cancelled job. It checks current
-Manage and records evidence without requesting removal. Other unfinished
+Manage, records absence evidence and clears any stale storage placement. It
+does not remove an existing copy. Other unfinished
 items remain unfinished; only completion of every item settles the whole job.
 
 Trash lifecycle markers contain only record identity, revision and deletion

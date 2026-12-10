@@ -144,7 +144,11 @@ const PAGE = 100;
 const PAGE_MAX = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")));
+const host = new PlatformHost(
+  async () => Number(await app.settings.get("grids.base_bytes")),
+  undefined,
+  async () => Number(await app.settings.get("grids.retained_bytes")),
+);
 /** One deadline spans every object page and all later table reads in the guard's inventory. */
 const contentsWithin =
   (id: string, createdAt: string, signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs)) =>
@@ -942,6 +946,7 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
           if (allowed.error.code === "CONTENT_CONFIRMATION_REQUIRED" || allowed.error.code === "PURGE_HELD") {
             // Unpublished work has never been a retained backup or current generation. Its exact future names
             // are proven against the locked directory; removing it grants no authority over published content.
+            await paused?.();
             for (const name of await host.unpublishedCopies(id, { generation: row.generation, object: row.object ?? id }, signal))
               await host.remove(name, { backup: false, signal });
           }
@@ -1089,6 +1094,7 @@ export const restoreBackup = async (
       drained = { store: current, batch: await drainChanges(tx, id, current) };
       const [head] = await current.query(RESTORE_HEAD_SQL);
       await continueAuditAfter(next, Number(head!.id), Number(head!.record_id));
+      await host.checkCopyQuota(attempt.next, attempt.next);
       const switched = await tx`
         UPDATE grids.bases SET generation = ${generation + 1}, object = ${attempt.next}
         WHERE id = ${id}::uuid AND generation = ${generation} RETURNING id`;
@@ -1130,6 +1136,12 @@ export const restoreBackup = async (
     if (error instanceof DestructionStateUnavailable)
       return fail({ code: "DESTRUCTION_STATE_UNAVAILABLE", message: error.message, status: 503 });
     if (error instanceof GridsDbError) {
+      if (error.code === "storage_quota")
+        return fail({
+          code: "BASE_STORAGE_QUOTA",
+          message: "The retained storage quota is full. Ask a Cloud administrator to increase storage, then retry the restore.",
+          status: 409,
+        });
       log.warn("Backup restore failed", {
         baseId: id,
         before: input.before,

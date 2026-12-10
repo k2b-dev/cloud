@@ -181,7 +181,8 @@ async function destroyCopy(
     }
     if (intent && !["pending", "unknown"].includes(intent.state)) return changed();
     const present = await storage.exists(target.object, signal);
-    if (intent?.state === "unknown" && intent.archive_complete && !present) {
+    if (intent?.state === "unknown" && intent.archive_complete && (await storage.absent(target.object, signal))) {
+      await storage.remove(target.object, { backup: false, signal });
       await completeCopy(tx, baseId, target, caller);
       return ok(true);
     }
@@ -265,7 +266,8 @@ async function destroyCopy(
       if (!allowed.ok) return allowed;
       const state = await copyDestructionState(tx, baseId, target, generation, actorIdOf(caller.actor));
       if (state !== "unknown") return changed();
-      if (!(await storage.exists(target.object, signal))) {
+      if (await storage.absent(target.object, signal)) {
+        await storage.remove(target.object, { backup: false, signal });
         await completeCopy(tx, baseId, target, caller);
         return ok(true);
       }
@@ -303,7 +305,7 @@ async function copyDestructionState(tx: SQL, baseId: string, target: CopyTarget,
   return row?.state;
 }
 
-/** Any current manager can record absence evidence after the original principal loses access. No removal occurs. */
+/** Any current manager can record absence evidence and clean its stale placement. Existing content is never removed. */
 export async function reconcileCopyDestruction(
   baseId: string,
   target: CopyTarget,
@@ -317,8 +319,10 @@ export async function reconcileCopyDestruction(
       if (base.generation !== generation) return changed();
       const state = await copyDestructionState(tx, baseId, target, generation, confirmedBy);
       if (state === "destroyed") return ok();
-      if (state !== "unknown" || (await host(signal).exists(target.object, signal)))
+      if (state !== "unknown" || !(await host(signal).absent(target.object, signal)))
         return fail(err.conflict("The copy destruction is unresolved. Keep the copy locked and retry its job."));
+      // Physical absence also permits idempotent cleanup of a placement left by an interrupted removal.
+      await host(signal).remove(target.object, { backup: false, signal });
       await completeCopy(tx, baseId, target, caller);
       return ok();
     });

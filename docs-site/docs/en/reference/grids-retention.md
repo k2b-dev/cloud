@@ -105,7 +105,8 @@ request, including a different table UUID, returns 409. Table scopes contain
 both `tableId` and the table name; creating one verifies the active UUID under
 the base lock. Replaying a historical hold retains its original incarnation.
 A new Hold is refused with `PURGE_IN_PROGRESS` (409) while the base purge
-or an affected record-purge intent is pending. This check and the Hold write
+or an affected record-purge intent is pending, or any content destruction
+of the base has an unknown outcome. This check and the Hold write
 share the base lock. The refused Hold has not taken effect; finish the removal
 and then request the Hold again. A table Hold conservatively includes unresolved
 record-removal intents for an older incarnation with the same name.
@@ -324,6 +325,14 @@ restore copies can return `BASE_BACKUP_CAPACITY` (409); cleanup and retry
 recover the working slots. Retained objects remain subject to storage quotas.
 `BASE_STORAGE_QUOTA` (409) asks a Cloud administrator to increase storage
 before retrying a schema change.
+`grids.retained_bytes` (default 2 GiB) bounds the combined bytes of backups
+and old generations per base, separately from the active namespace quota.
+The next copy admission observes changes to this setting on existing bases;
+lowering it preserves existing history. Admission and the actual new copy
+are checked under the base lock, in pages of 20 and within 30 seconds.
+An incomplete inventory refuses admission. Restore reserves space for the
+retiring generation too. Working copies may exist temporarily under their
+individual namespace quotas before their final admission check.
 
 Deferred cleanup warnings report listing counts only, without byte inspections.
 The administrator report includes copy count and storage bytes with completeness

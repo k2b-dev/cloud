@@ -316,7 +316,8 @@ describe("Grids durable destruction jobs", () => {
           expect(response.status).toBe(200);
           expect(await response.json()).toMatchObject({ status: "done", items: [{ state: "done" }] });
         });
-        expect(statements).toHaveLength(38);
+        // Includes namespace resolution and idempotent placement deletion after physical absence is proven.
+        expect(statements).toHaveLength(40);
       } finally {
         await routeMeter.close();
       }
@@ -412,7 +413,7 @@ describe("Grids durable destruction jobs", () => {
     }
   });
 
-  jobTest("an uncertain copy stays visibly unknown after a later Hold refuses replay", async () => {
+  jobTest("an uncertain copy refuses new Holds and stays locked when its outcome cannot be established", async () => {
     const f = await fixture(1),
       copy = await copyTarget(f);
     setSystemTime(new Date("2026-12-12T12:00:00Z"));
@@ -427,12 +428,11 @@ describe("Grids durable destruction jobs", () => {
     } finally {
       refused.mockRestore();
     }
-    await createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional later Hold" }, caller);
-    await retryDestruction(f.id, selection.id, caller);
-    expect(await finishSteps(selection.id, 2)).toMatchObject({
-      status: "failed",
-      results: [{ state: "unknown", error: { code: "PURGE_HELD" } }],
+    expect(await createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional later Hold" }, caller)).toMatchObject({
+      ok: false,
+      error: { code: "PURGE_IN_PROGRESS" },
     });
+    expect(await loadDestruction(selection.id)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
     expect(await sql.begin((tx) => checkDestructionRestore(f.id, tx))).toMatchObject({
       ok: false,
       error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
@@ -441,6 +441,81 @@ describe("Grids durable destruction jobs", () => {
       ok: false,
       error: { status: 409 },
     });
+  });
+
+  jobTest("a timed-out copy removal that commits later cannot be overtaken by a successful Hold", async () => {
+    const f = await fixture(1),
+      copy = await copyTarget(f);
+    setSystemTime(new Date("2026-12-12T12:00:00Z"));
+    const selection = { ...f.input, items: [copy] };
+    await createDestruction(f.id, selection, caller);
+    for (let step = 0; step < 3; step++) await runDestruction(selection.id, 1, context());
+    const release = Promise.withResolvers<void>();
+    let delayed: Promise<void> | undefined;
+    const original = PlatformHost.prototype.remove;
+    const timeout = spyOn(PlatformHost.prototype, "remove").mockImplementation(async function (this: PlatformHost, name, options) {
+      if (name !== copy.object) return original.call(this, name, options);
+      // The server accepted removal but the client timed out before it commits.
+      delayed = release.promise.then(() => original.call(this, name, { backup: false }));
+      throw new GridsDbError("Copy removal response timed out", "unavailable");
+    });
+    try {
+      await runDestruction(selection.id, 1, context());
+      expect(await loadDestruction(selection.id)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
+      for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: f.input.items[0]!.tableId }])
+        expect(await createHold(f.id, { id: testUuid(), scope, reason: "Fictional preservation" }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "PURGE_IN_PROGRESS" },
+        });
+      expect(await new PlatformHost(async () => 1_048_576).exists(copy.object)).toBe(true);
+      release.resolve();
+      await delayed;
+      timeout.mockRestore();
+      expect(await new PlatformHost(async () => 1_048_576).exists(copy.object)).toBe(false);
+      expect(await reconcileCopyDestruction(f.id, copy, 0, caller, `account:${anna.id}`)).toMatchObject({ ok: true });
+      expect((await createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional preservation" }, caller)).ok).toBe(true);
+    } finally {
+      release.resolve();
+      await delayed;
+      timeout.mockRestore();
+    }
+  });
+
+  jobTest("copy absence recovers when namespace deletion succeeds before placement cleanup fails", async () => {
+    for (const reconcile of [false, true]) {
+      const f = await fixture(1),
+        copy = await copyTarget(f);
+      setSystemTime(new Date("2026-12-12T12:00:00Z"));
+      const selection = { ...f.input, items: [copy] };
+      await createDestruction(f.id, selection, caller);
+      for (let step = 0; step < 3; step++) await runDestruction(selection.id, 1, context());
+      await sql`CREATE FUNCTION grids.refuse_placement_cleanup() RETURNS trigger LANGUAGE plpgsql AS
+        'BEGIN RAISE EXCEPTION ''placement cleanup unavailable''; END'`;
+      await sql`CREATE TRIGGER refuse_placement_cleanup BEFORE DELETE ON rsql.namespaces
+        FOR EACH ROW EXECUTE FUNCTION grids.refuse_placement_cleanup()`.simple();
+      try {
+        await runDestruction(selection.id, 1, context());
+      } finally {
+        await sql`DROP TRIGGER refuse_placement_cleanup ON rsql.namespaces`.simple();
+        await sql`DROP FUNCTION grids.refuse_placement_cleanup()`.simple();
+      }
+      expect(await loadDestruction(selection.id)).toMatchObject({ status: "failed", results: [{ state: "unknown" }] });
+      const host = new PlatformHost(async () => 1_048_576);
+      expect(await host.exists(copy.object)).toBe(true);
+      expect(await host.absent(copy.object, AbortSignal.timeout(5000))).toBe(true);
+      if (reconcile) {
+        const path = `/bases/${f.id}/retention/jobs/${selection.id}/items/0/reconcile`;
+        expect((await retentionApi(caller).request(path, { method: "POST" })).status).toBe(200);
+      } else {
+        expect((await retryDestruction(f.id, selection.id, caller)).ok).toBe(true);
+        expect(await finishSteps(selection.id, 2)).toMatchObject({ status: "done", results: [{ state: "done" }] });
+      }
+      expect([...(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid`)]).toMatchObject([
+        { state: "destroyed" },
+      ]);
+      expect(await host.exists(copy.object)).toBe(false);
+      expect(await reviewRetainedCopies(f.id, caller)).toMatchObject({ ok: true });
+    }
   });
 
   jobTest("a superseded audit confirmation resolves an earlier uncertain worker item as failed", async () => {
