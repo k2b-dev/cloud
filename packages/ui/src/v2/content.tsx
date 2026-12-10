@@ -297,6 +297,8 @@ export type FactsProps = {
   items: readonly Fact[];
   /** All facts on one line, labels quiet before their values. */
   inline?: boolean;
+  /** Labels above their values, for long labels in narrow columns. Inline lists and calculations keep their own layout. */
+  stacked?: boolean;
   /**
    * One label column for every `Facts` of a record (116 px, 104 px on the phone; a longer label wraps), so the values
    * of several sections stand on one edge, such as "Angaben" and "Eingaben". Without it the column takes its longest
@@ -305,7 +307,8 @@ export type FactsProps = {
   fixedLabels?: boolean;
   /**
    * A hairline between the rows (never under the last) and 40 px a row, for facts that each hold a list, such as what
-   * a template makes: its tables, its views and its rules. Not with `inline`.
+   * a template makes: its tables, its views and its rules. With `stacked`, it separates whole pairs with 10 px above
+   * and below each. Not with `inline`.
    */
   lines?: boolean;
   /**
@@ -334,6 +337,7 @@ export const Facts = (props: FactsProps) => {
   const t = useUiMessages();
   // read once: the sum is told from the items by identity
   const total = createMemo(() => (props.inline ? undefined : props.total));
+  const stacked = () => props.stacked && !props.inline && !total();
   const pairs = createMemo((): readonly Fact[] => {
     const sum = total();
     return sum ? [...props.items, sum] : props.items;
@@ -347,7 +351,8 @@ export const Facts = (props: FactsProps) => {
       class="k2-facts"
       data-k2-part={part}
       data-inline={props.inline ? "" : undefined}
-      data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      data-fixed={props.fixedLabels && !props.inline && !stacked() ? "" : undefined}
+      data-stacked={stacked() ? "" : undefined}
       data-lines={props.lines && !props.inline ? "" : undefined}
       data-total={total() ? "" : undefined}
       data-ends={ends() ? "" : undefined}
