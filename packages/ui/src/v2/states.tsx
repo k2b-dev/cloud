@@ -210,6 +210,8 @@ export const LoadingStatus = () => {
  */
 export const HeldValue = (props: {
   loading?: boolean;
+  /** Rich flow content, such as a figure meta path, needs a flow wrapper. */
+  block?: boolean;
   /** `false`: no words for assistive technology, for a second line of the same value (a cell's meta). */
   said?: boolean;
   /** The value counts as not there yet although it renders something, such as an empty figure with a target. */
@@ -232,10 +234,10 @@ export const HeldValue = (props: {
   return (
     <>
       {/* one place for the value in both states; unseen while loading, so the bar lies over its first line */}
-      <span class="k2-held" aria-hidden={props.loading && holds() ? "true" : undefined}>
+      <Dynamic component={props.block ? "div" : "span"} class="k2-held" aria-hidden={props.loading && holds() ? "true" : undefined}>
         {/* an empty value with a target is only its bar while loading: taken out and put back in the same place */}
         {props.loading && props.empty ? undefined : held()}
-      </span>
+      </Dynamic>
       <Show when={props.loading}>
         <span class="k2-skel" data-over={holds() ? "" : undefined} aria-hidden="true" />
         <Show when={props.said !== false}>

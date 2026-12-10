@@ -19,6 +19,7 @@ const catalogs = {
   Chat: (await import("../chat/chat-messages")).checkChatMessages,
   Install: (await import("../feedback/install-messages")).checkInstallMessages,
   Qr: (await import("../inputs/qr-messages")).checkQrMessages,
+  Figures: (await import("../v2/figure-messages")).checkFigureMessages,
   Button: (await import("../v2/button-messages")).checkButtonMessages,
   Emoji: (await import("../inputs/emoji/emoji-messages")).checkEmojiMessages,
   Signature: (await import("../inputs/signature-messages")).checkSignatureMessages,

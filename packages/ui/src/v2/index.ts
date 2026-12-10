@@ -162,7 +162,7 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
-export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
+export { type Figure, type FigureListProps, Figures, type FiguresProps, type FigureValue } from "./figures";
 // A place to drop or pick files, and the whole page as one: a module of its own
 export { type DroppedFolders, FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.

@@ -83,6 +83,22 @@ Two to four key statements side by side, with the area's colour; one under the o
 
 `href` and `onNavigate` on `Figures` or a side figure link the number itself with a quiet “›”. A side figure with `status` keeps its state look and stays plain; `href` takes precedence over its separate `link`. Leave out `href` for a target already visible on this page, and link each target only once.
 
+Add `whole` with `href` to make the entire main or side figure the target,
+including a side figure with a state. Its focus ring spans the figure;
+links in rich `meta` remain independent. While loading, targets rest and
+the figure retains its geometry.
+
+Main and side figures take a decorative `icon`, or a named `sign: { icon,
+label }`, beside the label. `direction="up"` or `"down"` adds an arrow with
+localized spoken words before the value; it does not assign a success or
+failure colour. `meta` may contain `Text`, a path or links.
+
+`value` accepts a string, a number, or exact money `{ amount, currency }`.
+`amount` is a signed safe integer in minor units: `{ amount: 123456,
+currency: "EUR" }` means 1,234.56 euros. Money uses the inherited UI locale,
+including grouping and the currency's precision. Strings and numbers keep
+their supplied form.
+
 The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). The figures stand 24 px on each side of the line between them, their label 12/20 above their value 18/24, as the approved statements draw them. A figure marked `wide` leaves in a pane narrower than 1180 px, where the figures move to 16 px and the lines stay between the figures shown. In a pane narrower than 600 px (the phone, or a narrow column beside a sidebar) the others stand under the main figure in equal columns, and a unit that does not fit beside its value goes under it. A value too long for its column breaks between its words there, and a state's dot stays before its first word.
 
 `Figures.List` is the same figures on their own, for a statement that a screen ported from its mockup draws itself in a `Canvas` (its own main figure and words): place it at the end of the statement's row.

@@ -2178,6 +2178,9 @@
   margin: 0 0 0 auto;
   min-width: 0;
 }
+.k2-ui :is(.k2-band, .k2-sec, .k2-sec-body, .k2-scroll) > .k2-figures-list {
+  padding-inline: var(--k2-edge);
+}
 .k2-ui .k2-figure {
   display: flex;
   flex-direction: column;
@@ -2255,20 +2258,61 @@
   color: var(--k2-text);
   text-decoration: underline;
 }
+/* Symbols share the label's line; a direction carries its own spoken meaning without assigning success or failure. */
+.k2-ui :is(.k2-figures-label, .k2-figure > dt) > .k2-icon,
+.k2-ui :is(.k2-figures-value, .k2-figure > dd > b) > .k2-held > .k2-icon {
+  margin-inline-end: 6px;
+}
+.k2-ui .k2-figure-chevron {
+  font: var(--k2-t-body);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+}
+.k2-ui .k2-figure > dd.k2-figure-meta {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  min-height: 1lh;
+}
+/* A whole figure has one real sibling link, so its meta can contain independent links without nested anchors. */
+.k2-ui :is(.k2-figures-main, .k2-figure)[data-whole] {
+  position: relative;
+}
+.k2-ui .k2-figure-target {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.k2-ui .k2-figure-target:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.k2-ui :is(.k2-figures-main, .k2-figure):has(.k2-figure-target:hover) :is(.k2-figures-label, dt) {
+  text-decoration: underline;
+}
+.k2-ui :is(.k2-figures-meta, .k2-figure-meta) :is(a, button, input, select, textarea, [tabindex]) {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui :is(.k2-figures, .k2-figures-list)[aria-busy="true"] .k2-figure-target {
+  visibility: hidden;
+}
 /* Figures on their way (Figures loading, as Cells and Facts): a bar on each value and on the quiet line, the labels
    stay. A value not there yet holds a short bar of its line; one that is there keeps its room unseen under the bar, and
    so do its unit, its link, its state's dot and the short history, so setting or clearing `loading` moves nothing. */
-.k2-ui :is(.k2-figures-value, .k2-figures-meta, .k2-figure > dd > b):has(> .k2-skel[data-over]) {
+.k2-ui :is(.k2-figures-value, .k2-figures-meta, .k2-figure-meta, .k2-figure > dd > b):has(> .k2-skel[data-over]) {
   position: relative;
 }
 .k2-ui .k2-figures-value > .k2-skel:not([data-over]) {
   width: 64px;
 }
-.k2-ui :is(.k2-figures-meta, .k2-figure > dd > b) > .k2-skel:not([data-over]) {
+.k2-ui :is(.k2-figures-meta, .k2-figure-meta, .k2-figure > dd > b) > .k2-skel:not([data-over]) {
   width: 48px;
 }
 /* the bar over a value or a quiet line that is there lies on each of its lines, as a row's bar of several lines does */
-.k2-ui :is(.k2-figures-value, .k2-figures-meta, .k2-figure > dd > b) > .k2-skel[data-over] {
+.k2-ui :is(.k2-figures-value, .k2-figures-meta, .k2-figure-meta, .k2-figure > dd > b) > .k2-skel[data-over] {
   height: 100%;
   background-repeat: repeat-y;
   background-position-y: calc((1lh - 12px) / 2);
