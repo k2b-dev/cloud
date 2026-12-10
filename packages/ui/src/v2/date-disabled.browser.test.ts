@@ -163,6 +163,7 @@ for (const width of [1440, 390])
         await code.scrollIntoViewIfNeeded();
         await code.focus();
         await page.getByRole("option", { name: "total", exact: true }).waitFor();
+        await settled(page);
         if (!dark && process.env.UI_FEATURE_SHOTS)
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `completion-enabled-light-${width}.png`) });
         await page.evaluate(() => window.__setDateDisabled?.(true));
