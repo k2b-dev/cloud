@@ -41,6 +41,7 @@ import {
   publishRestore,
   wakeChanges,
 } from "./change-delivery";
+import { checkDestructionRestore, DestructionStateUnavailable } from "./destruction-state";
 import { gridsLive, gridsLiveKey } from "./live";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
@@ -1043,6 +1044,8 @@ export const restoreBackup = async (
       const permission = row ? await basePermission(id, caller, tx) : "none";
       if (!row || permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const destruction = await checkDestructionRestore(id, tx);
+      if (!destruction.ok) return destruction;
       const [purging] = await tx`SELECT 1 FROM grids.record_purges
         WHERE base_id=${id}::uuid AND generation=${row.generation} AND completed_at IS NULL LIMIT 1`;
       if (purging) return fail(err.conflict("A record deletion is in progress. Retry it before restoring a backup."));
@@ -1117,6 +1120,8 @@ export const restoreBackup = async (
     return restored;
   } catch (error) {
     if (attempt) await letGo(id, attempt, token);
+    if (error instanceof DestructionStateUnavailable)
+      return fail({ code: "DESTRUCTION_STATE_UNAVAILABLE", message: error.message, status: 503 });
     if (error instanceof GridsDbError) {
       log.warn("Backup restore failed", {
         baseId: id,

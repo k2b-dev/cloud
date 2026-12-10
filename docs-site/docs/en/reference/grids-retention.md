@@ -218,12 +218,44 @@ the same job selection preserves its receipt; changing a receipt's selection
 or actor is refused. Export/import preserves these receipts.
 
 This entry does not remove attachment bytes, backups or other generations,
-or confirm physical storage cleanup. Product access waits for the external
-destruction state, restore checks and durable job integration. Ordinary trash
-removal continues to preserve audit images.
-Before a future job invokes this entry, it must commit its PostgreSQL intent
-and platform audit record. The receipt inside the base cannot replace that
-external record or the restore checks.
+or confirm physical storage cleanup. Product access waits for
+durable job integration. Ordinary trash removal continues to preserve audit images.
+
+Before a future job invokes this entry, it commits the exact image selection
+and platform audit record in PostgreSQL. The confirmation starts as `pending`.
+Start checks current Holds, the elapsed period and superseding event, and the
+reviewed schema and image selection while cancellation is still possible. Before the external
+step starts, a separate commit marks it `unknown`.
+Only a confirmed engine result marks it `destroyed`. If the engine commits
+but its completion cannot be recorded, `unknown` remains durable. Every
+destructive attempt still checks current Manage, generation, policies and
+Holds. Stored confirmation does not grant permission to continue.
+
+A separate internal reconciliation entry only reads engine evidence. Any
+current manager can record matching receipts as `destroyed`, even after a
+schema change or the confirming actor's loss of access. This records the
+completion audit without destroying anything again. With no receipts, a
+strictly newer schema version proves that the old selection never committed
+and cannot commit later, provided the engine's schema guard is present and matches
+its supported definition; reconciliation records it as `superseded`. Schema versions
+only increase, including during backup restoration, and the engine checks the
+expected version atomically when writing. Missing files, partial receipts and
+an unchanged schema prove neither outcome and remain `unknown`.
+For that ambiguous case, the confirming actor may retry the exact destructive
+selection while still authorized and while all guards pass. Alternatively,
+after a real schema change, a current manager may reconcile against the newer
+version fence. Without either proof, backup restoration remains blocked.
+
+Backup restoration checks this external state under the base lock before
+opening or changing any base file. A `pending` confirmation must finish or be
+cancelled before restore. Only a confirmation that never started can become
+`cancelled`. A proven `superseded` confirmation also permits restore. An
+`unknown` result blocks restore until it is resolved. Any
+`destroyed` selection blocks backup restoration for the whole base: this
+contract does not filter individual images out of a backup. Each refusal
+returns its reason. If the external state cannot be read, restore stays
+unavailable. The state survives file replacement and base removal; in-file
+receipts do not replace it.
 
 The internal `v2/retention.ts` services own validation and authorization.
 Changes lock platform authority first, then `grids.bases`, then their
