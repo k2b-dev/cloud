@@ -94,6 +94,25 @@ for (const width of [1440, 390])
             await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `action-hints-light-${width}.png`) });
           }
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+          const dynamic = [
+            page.getByRole("button", { name: "Apply", exact: true }),
+            page.getByRole("button", { name: "Apply changes", exact: true }),
+          ];
+          for (const enabled of [false, true, false]) {
+            await page.evaluate((enabled) => window.__setHintsKeys?.(enabled), enabled);
+            await settled(page);
+            for (const [index, button] of dynamic.entries()) {
+              expect(await button.count()).toBe(1);
+              expect((await button.getAttribute("aria-describedby")) !== null).toBe(enabled);
+              expect((await button.getAttribute("aria-labelledby")) !== null).toBe(enabled && index === 0);
+              const snapshot = await button.ariaSnapshot();
+              expect(snapshot).toContain(index === 0 ? "Apply" : "Apply changes");
+              if (enabled) {
+                const id = await button.getAttribute("aria-describedby");
+                expect(await page.locator(`[id="${id}"]`).ariaSnapshot()).toContain("Befehlstaste");
+              }
+            }
+          }
           expect(errors).toEqual([]);
         } finally {
           await page.close();

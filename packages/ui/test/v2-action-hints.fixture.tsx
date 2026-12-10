@@ -4,12 +4,17 @@ import { Bar, Button, Chip, Inline, menuKeys, Pane, Section, Text, Tools, Worksp
 
 declare global {
   interface Window {
+    __setHintsKeys?: (enabled: boolean) => void;
     __setHintsBusy?: (busy: boolean) => void;
   }
 }
 export const ActionHintsFixture = () => {
+  const [keys, setKeys] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
-  if (typeof window !== "undefined") window.__setHintsBusy = setBusy;
+  if (typeof window !== "undefined") {
+    window.__setHintsBusy = setBusy;
+    window.__setHintsKeys = setKeys;
+  }
   return (
     <LocaleProvider locale="de">
       <Workspace>
@@ -52,6 +57,16 @@ export const ActionHintsFixture = () => {
                 Exportieren
               </Button>
               <Button variant="ghost" icon="copy" label="Kopieren" keys={menuKeys("mod+c")} />
+            </Tools>
+          </Section>
+          <Section title="Dynamic hints">
+            <Tools>
+              <Button variant="text" keys={keys() ? menuKeys("mod+s") : undefined}>
+                Apply
+              </Button>
+              <Button variant="text" label="Apply changes" keys={keys() ? menuKeys("mod+s") : undefined}>
+                Apply now
+              </Button>
             </Tools>
           </Section>
         </Pane>

@@ -307,8 +307,8 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
-  const shortcut = props.keys ? createUniqueId() : undefined;
-  const shortcutLabel = props.keys ? createUniqueId() : undefined;
+  const shortcut = createUniqueId();
+  const shortcutLabel = createUniqueId();
   const namedLabel = () => (props.keys && !props.label && !iconOnly() ? shortcutLabel : undefined);
   // A submit button with its reason is a plain button (a press before the page wakes sends nothing), and a natively
   // disabled submit button stands in its place, unseen. Enter in a field sends nothing only while that stand-in is its
