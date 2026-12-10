@@ -1321,6 +1321,14 @@ screens. Compact buttons keep 28 px.
   `amount` is the one amount of a dialog (a payment's sum): 24 px figures
   at the end of a field of 48 px at every width, the unit (`end="€"`)
   quiet in 18 px; once per dialog, other amounts keep `align="end"`.
+  `format={{ currency: "EUR" }}` formats a single-line text amount with
+  the inherited locale and that currency’s precision. `value` and `onCommit`
+  use canonical major-unit strings ("1234.56"); `onInput` still reports typed
+  text. Blur or Enter normalises a valid amount. Invalid grouping, excess
+  fraction digits or unsafe amounts stay visible and prevent native submission;
+  no rounding is implicit. The form sends canonical units even before blur.
+  Empty stays empty. Name the unit in the label or `end`; `amount` only sets size.
+  Ordinary Input and multiline Input also support `onCommit` on blur.
   `mono` sets a code value (a key, a token, a secret's name) in the
   monospace font. `type="password"` with `reveal` adds an eye at the end
   that shows the value as text and hides it (one name, `aria-pressed`;

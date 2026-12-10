@@ -19,6 +19,8 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
+import { useInputMessages } from "../inputs/input-messages";
+import { formatMoneyInput, parseMoneyInput } from "../inputs/money-text";
 import { useLocale } from "../intl/locale";
 import { addressKey, scanAddresses } from "./addresses";
 import { useCode } from "./behavior/code";
@@ -382,6 +384,8 @@ type InputBase = {
   label?: string;
   /** Called with the new text on every change. */
   onInput?: (value: string) => void;
+  /** Called on blur or Enter with the text, or canonical major units for a money format. */
+  onCommit?: (value: string) => void;
   /**
    * A key in the field, such as Enter to search or Escape to clear; the handler may call `preventDefault`. While
    * `isComposingKey(event)` (`@k2b/stdlib/browser`) is true the key belongs to an input method (Japanese, Chinese, …):
@@ -471,6 +475,18 @@ export type InputSend = {
 
 export type InputProps = InputBase &
   (
+    | { format?: undefined }
+    | {
+        /** Locale-formatted money in major units; value and onCommit use canonical decimal strings. The label/end names the currency. Excess fraction digits are refused. */
+        format: { currency: string };
+        type?: "text";
+        multiline?: false;
+        send?: undefined;
+        min?: never;
+        max?: never;
+      }
+  ) &
+  (
     | { send?: undefined }
     | {
         /**
@@ -537,6 +553,19 @@ export const Input = (incoming: InputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const locale = useLocale();
+  const messages = useInputMessages();
+  const currency = () => props.format?.currency;
+  const display = (value: string) => (currency() ? formatMoneyInput(value, currency()!, locale()) : value);
+  const [draft, setDraft] = createSignal(display(props.value ?? ""));
+  createRenderEffect(
+    on(
+      () => [props.value, currency(), locale()],
+      () => setDraft(display(props.value ?? "")),
+    ),
+  );
+  const parsed = () => (currency() ? parseMoneyInput(draft(), currency()!, locale()) : draft());
+  const invalidMoney = () => Boolean(currency()) && parsed() === undefined;
   let input: HTMLInputElement | undefined;
   const hosted = useHostedHeadSearch(
     () => input,
@@ -562,22 +591,22 @@ export const Input = (incoming: InputProps) => {
   });
   const shared = () => ({
     id: field?.control,
-    name: props.name ?? field?.name,
+    name: currency() ? undefined : (props.name ?? field?.name),
     form: props.form,
     // in the server's markup only: a browser that honours a late attribute itself (WebKit) would take the focus from
     // where the person put it; a field made in the browser focuses itself on mount (below)
     autofocus: isServer ? props.autofocus : undefined,
     placeholder: props.placeholder,
-    value: props.value ?? "",
+    value: currency() ? draft() : (props.value ?? ""),
     "aria-label": field?.label ? undefined : props.label,
-    "aria-invalid": field?.invalid ? ("true" as const) : undefined,
+    "aria-invalid": field?.invalid || invalidMoney() ? ("true" as const) : undefined,
     "aria-describedby": field?.described,
     required: field?.required || undefined,
     disabled: props.disabled,
     // written as attributes, so the first markup from the server already carries them (password managers read it)
     autocomplete: props.autocomplete,
     maxlength: props.maxLength,
-    inputmode: props.inputMode,
+    inputmode: props.inputMode ?? (currency() ? "decimal" : undefined),
     // a password shown as text is no text to check, correct or capitalise: the browser would send it to its spelling
     // service, and a phone's keyboard (or a form's `autocorrect="on"`) would change it as it is typed
     spellcheck: revealed()
@@ -590,6 +619,28 @@ export const Input = (incoming: InputProps) => {
     autocapitalize: revealed() ? ("off" as const) : props.autocapitalize,
     autocorrect: revealed() ? ("off" as const) : undefined,
   });
+  let committedOnEnter = false;
+  const updateText = (value: string) => {
+    committedOnEnter = false;
+    if (currency()) setDraft(value);
+    props.onInput?.(value);
+  };
+  const commitText = (value: string) => {
+    if (input?.disabled) return;
+    if (!currency()) return props.onCommit?.(value);
+    const next = parsed();
+    if (next === undefined) return;
+    setDraft(display(next));
+    props.onCommit?.(next);
+  };
+  let validatingMoney = false;
+  const validateMoney = () => {
+    if (!currency() && !validatingMoney) return;
+    validatingMoney = Boolean(currency());
+    const message = invalidMoney() ? messages().notANumber({ example: display("1234.56") }) : "";
+    input?.setCustomValidity(message);
+  };
+  createRenderEffect(validateMoney);
   // a search sent to the server is its own GET form, with the same class and marks, so every rule of a head holds
   const send = () => (props.type === "search" ? props.send : undefined);
   const kept = () => {
@@ -613,7 +664,7 @@ export const Input = (incoming: InputProps) => {
       }}
       class="k2-input"
       data-k2-part="Input"
-      data-invalid={field?.invalid ? "" : undefined}
+      data-invalid={field?.invalid || invalidMoney() ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-multiline={props.multiline ? "" : undefined}
       data-align={props.amount && !props.multiline ? "end" : props.align}
@@ -624,6 +675,9 @@ export const Input = (incoming: InputProps) => {
       style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
+      <Show when={currency()}>
+        <input type="hidden" name={props.name ?? field?.name} form={props.form} value={parsed() ?? ""} disabled={shared().disabled} />
+      </Show>
       <For each={kept()}>{([name, value]) => <input type="hidden" name={name} value={value} />}</For>
       <Show
         when={props.multiline}
@@ -632,6 +686,7 @@ export const Input = (incoming: InputProps) => {
             {...shared()}
             ref={(element) => {
               input = element;
+              validateMoney();
               control = element;
               forwardRef(props.ref, element);
             }}
@@ -639,9 +694,17 @@ export const Input = (incoming: InputProps) => {
             type={revealed() ? "text" : (props.type ?? "text")}
             min={props.min}
             max={props.max}
-            onInput={(event) => props.onInput?.(event.currentTarget.value)}
+            onInput={(event) => updateText(event.currentTarget.value)}
+            onBlur={(event) => {
+              if (!committedOnEnter) commitText(event.currentTarget.value);
+              committedOnEnter = false;
+            }}
             onKeyDown={(event) => {
               props.onKeyDown?.(event);
+              if (event.key === "Enter" && !event.defaultPrevented && !isComposingKey(event)) {
+                commitText(event.currentTarget.value);
+                committedOnEnter = true;
+              }
               if (props.type === "search") foldHeadSearch(event);
             }}
           />
@@ -659,6 +722,9 @@ export const Input = (incoming: InputProps) => {
             if (!sizesToText()) followText(element, () => props.value);
           }}
           onInput={(event) => props.onInput?.(event.currentTarget.value)}
+          onBlur={(event) => {
+            if (!event.currentTarget.disabled) props.onCommit?.(event.currentTarget.value);
+          }}
           onKeyDown={(event) => props.onKeyDown?.(event)}
         >
           {isServer ? `\n${props.value ?? ""}` : undefined}
