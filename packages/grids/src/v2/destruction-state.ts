@@ -11,6 +11,7 @@ import { schemaGuard } from "../engine/ddl";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission } from "./access";
 import { checkAuditImageRetention } from "./audit-retention";
+import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
@@ -26,19 +27,25 @@ export class DestructionStateUnavailable extends Error {
 }
 
 /** State writes use the same authority/base lock order as the eventual destructive step. No stored grant authorizes work. */
-async function mutate(
+async function mutate<T>(
   baseId: string,
   caller: BaseCaller,
-  run: (tx: SQL, generation: number, object: string) => Promise<Result<void>>,
-): Promise<Result<void>> {
+  run: (tx: SQL, generation: number, object: string) => Promise<Result<T>>,
+  claim?: DestructionClaim,
+): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
-  return sql.begin(async (tx): Promise<Result<void>> => {
+  return sql.begin(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-    const [base] = await tx<{ generation: number; object: string | null }[]>`
-      SELECT generation,object FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    const [base] = await tx<{ generation: number; object: string | null; purge_started_at: Date | null }[]>`
+      SELECT generation,object,purge_started_at FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
     const permission = base ? await basePermission(baseId, caller, tx) : "none";
     if (permission === "none") return fail(err.notFound("Base"));
     if (permission !== "admin") return fail(err.forbidden("This needs Manage."));
+    if (base!.purge_started_at) return fail(err.conflict("The base is being removed."));
+    if (claim) {
+      const allowed = await checkDestructionClaim(tx, baseId, claim);
+      if (!allowed.ok) return allowed;
+    }
     return run(tx, base!.generation, base!.object ?? baseId);
   });
 }
@@ -47,84 +54,107 @@ async function mutate(
  * Commit the exact, bounded confirmation and audit before queue submission or external effects. This internal
  * entry grants no ongoing permission: the worker and erasure service must recheck current authority and guards.
  */
-export async function prepareAuditDestruction(baseId: string, input: AuditDestructionInput, caller: BaseCaller): Promise<Result<void>> {
+export async function prepareAuditDestruction(
+  baseId: string,
+  input: AuditDestructionInput,
+  caller: BaseCaller,
+  claim?: DestructionClaim,
+): Promise<Result<void>> {
   const { generation, ...selection } = input;
   const parsed = AuditErasureInputSchema.safeParse(selection);
   if (!parsed.success || !Number.isSafeInteger(generation) || generation < 0) return fail(err.badInput("Invalid image selection."));
-  return mutate(baseId, caller, async (tx, current) => {
-    if (current !== generation) return changed();
-    const actor = actorIdOf(caller.actor);
-    const value = JSON.stringify(parsed.data);
-    const [inserted] = await tx`INSERT INTO grids.content_destructions(base_id,job_id,generation,selection,state,created_by)
+  return mutate(
+    baseId,
+    caller,
+    async (tx, current) => {
+      if (current !== generation) return changed();
+      const actor = actorIdOf(caller.actor);
+      const value = JSON.stringify(parsed.data);
+      const [inserted] = await tx`INSERT INTO grids.content_destructions(base_id,job_id,generation,selection,state,created_by)
       VALUES(${baseId}::uuid,${selection.jobId}::uuid,${generation},${value}::text::jsonb,'pending',${actor})
       ON CONFLICT (base_id,job_id) DO NOTHING RETURNING job_id`;
-    if (!inserted) {
-      const [same] = await tx`SELECT 1 FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${selection.jobId}::uuid
+      if (!inserted) {
+        const [same] = await tx`SELECT 1 FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${selection.jobId}::uuid
         AND generation=${generation} AND selection=${value}::text::jsonb AND created_by=${actor}`;
-      return same ? ok() : changed();
-    }
-    await audit.record(
-      {
-        action: "grids.content_destruction.confirm",
-        outcome: "allowed",
-        actor: { userId: userFromActor(caller.actor)?.id },
-        target: { type: "grids_v2_base", id: baseId },
-        metadata: { jobId: selection.jobId, generation, actor, images: selection.items.length },
-      },
-      tx,
-    );
-    return ok();
-  });
+        if (same && claim)
+          await tx`UPDATE grids.content_destructions SET state='pending',resolved_by=NULL,updated_at=clock_timestamp()
+        WHERE base_id=${baseId}::uuid AND job_id=${selection.jobId}::uuid AND state='cancelled'`;
+        return same ? ok() : changed();
+      }
+      await audit.record(
+        {
+          action: "grids.content_destruction.confirm",
+          outcome: "allowed",
+          actor: { userId: userFromActor(caller.actor)?.id },
+          target: { type: "grids_v2_base", id: baseId },
+          metadata: { jobId: selection.jobId, generation, actor, images: selection.items.length },
+        },
+        tx,
+      );
+      return ok();
+    },
+    claim,
+  );
 }
 
 /** Commit unknown before invoking a destructive step: a lost answer can never reopen restore. */
-export async function beginAuditDestruction(baseId: string, jobId: string, caller: BaseCaller): Promise<Result<void>> {
+export async function beginAuditDestruction(
+  baseId: string,
+  jobId: string,
+  caller: BaseCaller,
+  claim?: DestructionClaim,
+): Promise<Result<boolean>> {
   if (!z.uuid().safeParse(jobId).success) return fail(err.badInput("Invalid destruction job."));
   const budget = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
   const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")), budget);
   try {
-    return await mutate(baseId, caller, async (tx, generation, object) => {
-      const [confirmation] = await tx<{ state: State; selection: unknown }[]>`SELECT state,selection
+    return await mutate(
+      baseId,
+      caller,
+      async (tx, generation, object) => {
+        const [confirmation] = await tx<{ state: State; selection: unknown }[]>`SELECT state,selection
         FROM grids.content_destructions WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid
           AND generation=${generation} AND created_by=${actorIdOf(caller.actor)} AND state IN ('pending','unknown','destroyed')`;
-      if (!confirmation) return changed();
-      if (confirmation.state !== "pending") return ok();
-      const parsed = AuditErasureInputSchema.safeParse(confirmation.selection);
-      if (!parsed.success) return changed();
-      const selection = parsed.data;
-      const store = await host.open(object, budget);
-      const [schema] = await store.query("SELECT json_extract(value,'$.version') AS version FROM grids_meta WHERE key='schema'");
-      if (schema?.version !== selection.schemaVersion) return changed();
-      const inventory = await auditImageInventory(store, {
-        binding: selection.binding,
-        throughAuditId: selection.throughAuditId,
-        auditIds: selection.items.map((item) => item.auditId),
-        limit: selection.items.length,
-      });
-      if (
-        !inventory.complete ||
-        inventory.entries.length !== selection.items.length ||
-        selection.items.some((item) => {
-          const event = inventory.entries.find((entry) => entry.auditId === item.auditId);
-          return (
-            event?.tableId !== item.tableId.toLowerCase() || (item.before && !event.images.before) || (item.after && !event.images.after)
-          );
-        })
-      )
-        return changed();
-      const targets = selection.items.map((item) => ({
-        ...item,
-        event: inventory.entries.find((entry) => entry.auditId === item.auditId)!,
-      }));
-      const allowed = await checkAuditImageRetention(tx, baseId, targets, new Date().toISOString(), budget);
-      if (!allowed.ok) return allowed;
-      const [row] = await tx`UPDATE grids.content_destructions SET
+        if (!confirmation) return changed();
+        if (confirmation.state !== "pending") return ok(false);
+        const parsed = AuditErasureInputSchema.safeParse(confirmation.selection);
+        if (!parsed.success) return changed();
+        const selection = parsed.data;
+        const store = await host.open(object, budget);
+        const [schema] = await store.query("SELECT json_extract(value,'$.version') AS version FROM grids_meta WHERE key='schema'");
+        if (schema?.version !== selection.schemaVersion) return changed();
+        const inventory = await auditImageInventory(store, {
+          binding: selection.binding,
+          throughAuditId: selection.throughAuditId,
+          auditIds: selection.items.map((item) => item.auditId),
+          limit: selection.items.length,
+        });
+        if (
+          !inventory.complete ||
+          inventory.entries.length !== selection.items.length ||
+          selection.items.some((item) => {
+            const event = inventory.entries.find((entry) => entry.auditId === item.auditId);
+            return (
+              event?.tableId !== item.tableId.toLowerCase() || (item.before && !event.images.before) || (item.after && !event.images.after)
+            );
+          })
+        )
+          return changed();
+        const targets = selection.items.map((item) => ({
+          ...item,
+          event: inventory.entries.find((entry) => entry.auditId === item.auditId)!,
+        }));
+        const allowed = await checkAuditImageRetention(tx, baseId, targets, new Date().toISOString(), budget);
+        if (!allowed.ok) return allowed;
+        const [row] = await tx`UPDATE grids.content_destructions SET
       updated_at=CASE WHEN state='pending' THEN clock_timestamp() ELSE updated_at END,
       state=CASE WHEN state='pending' THEN 'unknown' ELSE state END
       WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND generation=${generation}
         AND created_by=${actorIdOf(caller.actor)} AND state IN ('pending','unknown','destroyed') RETURNING job_id`;
-      return row ? ok() : changed();
-    });
+        return row ? ok(true) : changed();
+      },
+      claim,
+    );
   } catch (error) {
     if (error instanceof GridsDbError) {
       if (["range", "schema_changed", "table_identity"].includes(error.code)) return changed();
@@ -133,6 +163,17 @@ export async function beginAuditDestruction(baseId: string, jobId: string, calle
     if (budget.aborted) return fail(err.unavailable("The confirmed images could not be checked. The destruction has not started."));
     throw error;
   }
+}
+
+/** Correct evidence only when this delivery knows it never sent an external effect. */
+export async function resetUnstartedContent(baseId: string, jobId: string, generation: number, claim: DestructionClaim) {
+  await sql.begin(async (tx) => {
+    await tx`SELECT id FROM grids.bases WHERE id=${baseId}::uuid FOR UPDATE`;
+    const allowed = await checkDestructionClaim(tx, baseId, claim);
+    if (allowed.ok)
+      await tx`UPDATE grids.content_destructions SET state='pending',updated_at=clock_timestamp()
+      WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid AND generation=${generation} AND state='unknown'`;
+  });
 }
 
 /** Only a never-started confirmation can be cancelled without retaining the restore barrier. */

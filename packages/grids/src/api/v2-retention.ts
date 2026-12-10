@@ -3,8 +3,9 @@ import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { reviewAuditImages, reviewRetainedCopies } from "../v2/content-destruction";
 import { DestructionInputSchema, DestructionSchema } from "../v2/destruction-contracts";
-import { cancelDestruction, createDestruction, getDestruction, retryDestruction } from "../v2/destruction-jobs";
+import { cancelDestruction, createDestruction, getDestruction, reconcileDestructionCopy, retryDestruction } from "../v2/destruction-jobs";
 import { createHold, listHolds, readTableRetention, releaseHold, setRetentionPolicy } from "../v2/retention";
 import {
   DestroyRecordsInputSchema,
@@ -47,9 +48,63 @@ const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubj
 
 /** Mounted under /bases/:id/retention, inheriting authentication. */
 const v2RetentionApi = new Hono<AuthContext>()
+  .get(
+    "/copies",
+    info(
+      "Review retained copies; current content and the required backup cannot be selected (Manage)",
+      z.object({
+        generation: z.number(),
+        entries: z.array(
+          z.object({ object: z.string(), createdAt: z.string().nullable(), complete: z.boolean(), selectable: z.boolean() }),
+        ),
+        next: z.string().nullable(),
+      }),
+    ),
+    v("param", Id),
+    v("query", z.object({ after: z.string().max(512).optional() }).strict()),
+    async (c) => respond(c, await reviewRetainedCopies(c.req.valid("param").id, caller(c), c.req.valid("query").after)),
+  )
+  .get(
+    "/audit-images",
+    info(
+      "Review audit-image identities and superseding events without returning content (Manage)",
+      z.object({
+        generation: z.number(),
+        schemaVersion: z.number(),
+        complete: z.boolean(),
+        binding: z.string(),
+        throughAuditId: z.number(),
+        next: z.number().nullable(),
+        entries: z.array(
+          z.object({
+            auditId: z.number(),
+            table: z.string(),
+            tableId: z.string().nullable(),
+            recordId: z.number(),
+            at: z.string(),
+            operation: z.string(),
+            images: z.object({ before: z.boolean(), after: z.boolean() }),
+            successor: z.object({ auditId: z.number(), at: z.string(), operation: z.string() }).nullable(),
+          }),
+        ),
+      }),
+    ),
+    v("param", Id),
+    v(
+      "query",
+      z
+        .object({
+          after: z.coerce.number().int().nonnegative().optional(),
+          throughAuditId: z.coerce.number().int().nonnegative().optional(),
+          binding: z.string().max(1_048_576).optional(),
+        })
+        .strict(),
+    ),
+    async (c) => respond(c, await reviewAuditImages(c.req.valid("param").id, caller(c), c.req.valid("query"))),
+  )
   .post(
     "/jobs",
-    info("Queue up to 20 reviewed draft removals; audit images and backups remain (Manage)", DestructionSchema),
+    info("Queue up to 20 explicitly reviewed row, audit-image or retained-copy targets (Manage)", DestructionSchema),
     v("param", Id),
     v("json", DestructionInputSchema),
     async (c) => respond(c, await createDestruction(c.req.valid("param").id, c.req.valid("json"), caller(c))),
@@ -70,6 +125,15 @@ const v2RetentionApi = new Hono<AuthContext>()
     async (c) => {
       const { id, jobId } = c.req.valid("param");
       return respond(c, await cancelDestruction(id, jobId, caller(c)));
+    },
+  )
+  .post(
+    "/jobs/:jobId/items/:index/reconcile",
+    info("Resolve a terminal copy item from archived metadata and storage absence; performs no removal (Manage)", DestructionSchema),
+    v("param", Id.extend({ jobId: z.uuid(), index: z.coerce.number().int().min(0).max(19) })),
+    async (c) => {
+      const { id, jobId, index } = c.req.valid("param");
+      return respond(c, await reconcileDestructionCopy(id, jobId, index, caller(c)));
     },
   )
   .post(

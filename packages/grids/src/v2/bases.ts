@@ -780,7 +780,8 @@ export async function checkBaseBackupCapacity(id: string, object: string, versio
   return fail({
     code: "BASE_BACKUP_CAPACITY",
     status: 409,
-    message: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
+    message:
+      "Unpublished working copies fill the backup budget. Retry after cleanup finishes, or ask a Cloud administrator to check storage.",
   });
 }
 
@@ -938,6 +939,12 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
           caller,
         );
         if (!allowed.ok) {
+          if (allowed.error.code === "CONTENT_CONFIRMATION_REQUIRED" || allowed.error.code === "PURGE_HELD") {
+            // Unpublished work has never been a retained backup or current generation. Its exact future names
+            // are proven against the locked directory; removing it grants no authority over published content.
+            for (const name of await host.unpublishedCopies(id, { generation: row.generation, object: row.object ?? id }, signal))
+              await host.remove(name, { backup: false, signal });
+          }
           const usage = await host.backupCounts(id, row.object ?? id, signal);
           cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code, ...usage });
           return;

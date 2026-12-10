@@ -17,6 +17,7 @@ import { z } from "zod";
 import { app } from "../config";
 import { advanceDestructionFence } from "../engine/destruction-fence";
 import { type BaseCaller, basePermission, basePermissionIncludingTrash } from "./access";
+import { destroyContentTarget, reconcileCopyDestruction } from "./content-destruction";
 import {
   DESTRUCTION_LEASE_MS,
   DESTRUCTION_MAX_RECOVERIES,
@@ -135,7 +136,7 @@ const recordAudit = (tx: SQL, base: string, id: string, caller: BaseCaller, acti
       outcome: "allowed",
       actor: { userId: userFromActor(caller.actor)?.id },
       target: { type: "grids_v2_base", id: base },
-      metadata: { jobId: id, actor: actorIdOf(caller.actor), scope: "trash_rows" },
+      metadata: { jobId: id, actor: actorIdOf(caller.actor), scope: "confirmed_targets" },
     },
     tx,
   );
@@ -143,7 +144,7 @@ const recordAudit = (tx: SQL, base: string, id: string, caller: BaseCaller, acti
 /** The PG selection and audit commit before NATS receives an ID-only wakeup. Idempotency outlives queue retention. */
 export async function createDestruction(baseId: string, input: DestructionInput, caller: BaseCaller): Promise<Result<Destruction>> {
   const parsed = DestructionInputSchema.safeParse(input);
-  if (!parsed.success) return fail(err.badInput("Select 1–20 distinct reviewed drafts and a job UUID."));
+  if (!parsed.success) return fail(err.badInput("Select 1–20 distinct reviewed targets and a job UUID."));
   const authority: Authority = {
     actor:
       caller.actor.kind === "user"
@@ -187,6 +188,42 @@ export async function getDestruction(baseId: string, id: string, caller: BaseCal
   if (permission !== "admin") return fail(err.forbidden("This needs Manage."));
   const row = await loadDestruction(id);
   return row?.base_id === baseId.toLowerCase() ? ok(view(row)) : fail(err.notFound("Destruction job"));
+}
+
+/** Record absence evidence for one terminal copy item. A current manager resolves facts, never retries an effect. */
+export async function reconcileDestructionCopy(
+  baseId: string,
+  id: string,
+  index: number,
+  caller: BaseCaller,
+): Promise<Result<Destruction>> {
+  if (!Number.isSafeInteger(index) || index < 0 || index >= 20) return fail(err.badInput("Invalid destruction item."));
+  const found = await getDestruction(baseId, id, caller);
+  if (!found.ok) return found;
+  if (!["failed", "cancelled", "done"].includes(found.data.status))
+    return fail(err.conflict("Stop the active job before reconciling its copy."));
+  const item = found.data.items[index];
+  if (!item || !("kind" in item) || item.kind !== "copy") return fail(err.badInput("Select a retained-copy item."));
+  const target = { kind: item.kind, jobId: item.jobId, object: item.object, createdAt: item.createdAt };
+  const original = await loadDestruction(id);
+  if (!original || original.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
+  const reconciled = await reconcileCopyDestruction(baseId, target, found.data.generation, caller, original.created_by);
+  if (!reconciled.ok) return reconciled;
+  return managed(baseId, caller, async (tx, base) => {
+    const row = await loadDestruction(id, tx);
+    if (!row || row.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
+    if (base.generation !== row.generation || !["failed", "cancelled", "done"].includes(row.status))
+      return fail(err.conflict("The job changed. Read its current result."));
+    if (row.results[index]!.state === "done") return ok(view(row));
+    const results = interruptedResults(row.results).map((current, position) =>
+      position === index ? { ...current, state: "done" as const, error: null } : current,
+    );
+    const complete = results.every((result) => result.state === "done");
+    const [saved] = await tx<DestructionRow[]>`UPDATE grids.destruction_jobs SET results=${JSON.stringify(results)}::text::jsonb,
+      status=${complete ? "done" : row.status},error=${complete ? null : row.error},updated_at=clock_timestamp() WHERE id=${id}::uuid RETURNING *`;
+    await recordAudit(tx, baseId, id, caller, complete ? "complete" : "reconcile");
+    return ok(view(saved!));
+  });
 }
 
 /** Cancellation first commits its PG fence, then fences the external object before reporting a settled cancellation. */
@@ -283,7 +320,32 @@ async function finishCancellation(id: string): Promise<void> {
       // fences delayed envelopes; a removed base also cannot admit another step. Preserve uncertain results.
       if (base && base.generation === current.generation)
         await advanceDestructionFence(await openObject(base.object), { id, fence: Number(current.fence) });
-      const results = interruptedResults(current.results);
+      const children = JSON.stringify(
+        current.selection.items.flatMap((item) =>
+          "kind" in item
+            ? [
+                {
+                  job_id: item.kind === "copy" ? item.jobId : item.selection.jobId,
+                  selection: item.kind === "copy" ? item : item.selection,
+                },
+              ]
+            : [],
+        ),
+      );
+      await tx`UPDATE grids.content_destructions d SET state='cancelled',resolved_by=${`job:${id}`},updated_at=clock_timestamp()
+        FROM jsonb_to_recordset(${children}::text::jsonb) AS t(job_id uuid,selection jsonb)
+        WHERE d.base_id=${current.base_id}::uuid AND d.job_id=t.job_id AND d.selection=t.selection
+        AND d.created_by=${current.created_by} AND d.generation=${current.generation} AND d.state='pending'`;
+      const states = await tx<{ job_id: string; state: string }[]>`SELECT d.job_id,d.state FROM grids.content_destructions d
+        JOIN jsonb_to_recordset(${children}::text::jsonb) AS t(job_id uuid,selection jsonb) ON d.job_id=t.job_id AND d.selection=t.selection
+        WHERE d.base_id=${current.base_id}::uuid AND d.created_by=${current.created_by} AND d.generation=${current.generation}`;
+      const results = interruptedResults(current.results).map((item) => {
+        if (!("kind" in item) || item.state === "done") return item;
+        const child = item.kind === "copy" ? item.jobId : item.selection.jobId;
+        return states.some((row) => row.job_id === child.toLowerCase() && ["unknown", "destroyed"].includes(row.state))
+          ? { ...item, state: "unknown" as const }
+          : item;
+      });
       await tx`UPDATE grids.destruction_jobs SET status='cancelled',results=${JSON.stringify(results)}::text::jsonb,
         error=NULL,updated_at=clock_timestamp() WHERE id=${id}::uuid AND status='cancelling' AND fence=${Number(current.fence)}`;
     });
@@ -337,21 +399,44 @@ export async function runDestruction(id: string, attempt: number, context: Conte
       if (!started.length) return;
       const caller = await currentCaller(authority);
       const result = caller
-        ? await purgeRecord(
-            row.base_id,
-            item.table,
-            item.recordId,
-            {
-              revision: item.revision,
-              review: { generation: row.generation, tableId: item.tableId, deletionId: item.deletionId },
-            },
-            caller,
-            { id, attempt, fence, item: index },
-          )
+        ? "kind" in item
+          ? await destroyContentTarget(row.base_id, row.generation, item, caller, { id, attempt, fence, item: index }, signal)
+          : await purgeRecord(
+              row.base_id,
+              item.table,
+              item.recordId,
+              {
+                revision: item.revision,
+                review: { generation: row.generation, tableId: item.tableId, deletionId: item.deletionId },
+              },
+              caller,
+              { id, attempt, fence, item: index },
+            )
         : fail(err.forbidden("The confirming identity is no longer available."));
+      // The external ledger can cross unknown after the worker's running checkpoint. A later refusal never
+      // resolves it. Superseded is positive non-execution evidence, so it may settle an earlier unknown item.
+      const child = "kind" in item ? (item.kind === "copy" ? item.jobId : item.selection.jobId) : null;
+      const childSelection = "kind" in item ? (item.kind === "copy" ? item : item.selection) : null;
+      const external = child
+        ? (
+            await sql<{ state: string }[]>`SELECT state FROM grids.content_destructions
+        WHERE base_id=${row.base_id}::uuid AND job_id=${child}::uuid AND generation=${row.generation}
+          AND created_by=${row.created_by} AND selection=${JSON.stringify(childSelection)}::text::jsonb`
+          )[0]?.state
+        : undefined;
+      const uncertain = external === "unknown" || external === "destroyed" || (unresolved && external !== "superseded");
+      if (result.ok && result.data === false) {
+        // Content metadata is archived one bounded page per delivery. No incomplete sub-target is done.
+        results[index] = { ...item, state: uncertain ? "unknown" : "pending", error: null };
+        await sql`UPDATE grids.destruction_jobs SET status='queued',results=${JSON.stringify(results)}::text::jsonb,
+          dispatched_at=NULL,updated_at=clock_timestamp() WHERE id=${id}::uuid AND status='running' AND attempt=${attempt} AND fence=${fence}`;
+        // A new durable wakeup/key also bounds broker attempts independently for each archive page.
+        await submitDestruction(id);
+        return;
+      }
       results[index] = {
         ...item,
-        state: result.ok ? "done" : unresolved || result.error.status >= 500 ? "unknown" : "failed",
+        state: result.ok ? "done" : uncertain || result.error.status >= 500 ? "unknown" : "failed",
         error: result.ok ? null : result.error,
       };
       const saved = await sql`UPDATE grids.destruction_jobs SET results=${JSON.stringify(results)}::text::jsonb,
@@ -368,7 +453,7 @@ export async function runDestruction(id: string, attempt: number, context: Conte
             action: "grids.destruction.complete",
             outcome: "allowed",
             target: { type: "grids_v2_base", id: row.base_id },
-            metadata: { jobId: id, confirmedBy: row.created_by, scope: "trash_rows", items: results.length },
+            metadata: { jobId: id, confirmedBy: row.created_by, scope: "confirmed_targets", items: results.length },
           },
           tx,
         );

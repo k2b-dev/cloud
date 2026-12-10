@@ -99,10 +99,10 @@ erasure or replace the retention checks. The storage-completion contract uses
 RSQL's bounded `purge()` operation; retained audit images and backups remain.
 New base files also contain an append-only, content-free receipt table for
 the internal audit-image destruction entry. That entry upgrades older audit
-guards atomically when invoked. It has no product route or scheduled worker;
-this upgrade starts no destruction. Receipts survive export/import, but do
+guards atomically when invoked by a confirmed audit-image job target. The
+guard upgrade alone starts no destruction. Receipts survive export/import, but do
 not establish deletion across copies or physical storage completion. See the
-[retention reference](/en/docs/reference/grids-retention#authorization-and-guard-checks).
+[retention reference](/en/docs/reference/grids-retention#confirmed-content-targets).
 Earlier bases may contain FTS residue from before this setting was enabled.
 Imported FTS contents have
 unverified protection history; storage completion refuses them with
@@ -133,17 +133,8 @@ read the inventory returns `PURGE_GUARD_UNAVAILABLE` (503). Retention services
 return 404 for a trashed base, so changing a period or a Hold needs a restore
 first.
 
-The runtime backup guard checks holds for restoration and cleanup while the
-base lock is held, including cleanup without a request caller. An unbound
-or unavailable guard returns `PURGE_GUARD_UNAVAILABLE` (503) for restore and
-keeps every copy during cleanup. With the guard installed, any active Hold
-refuses restore with `PURGE_HELD` (409), including backups with complete
-incarnation catalogs. Hold-free cleanup keeps its existing behavior.
-A selected batch containing a held copy is preserved as a whole, including
-unrelated copies. Cleanup does not advance past that batch while the Hold
-lasts. The `grids:v2-backup-cleanup` warning reports the base ID and refusal
-or failure code when cleanup is deferred. Holds now cover restore and backup
-cleanup; retention deadlines for backups follow separately.
+The runtime backup guard checks Holds for restoration under the base lock. Automatic cleanup retains copies, including those without a Hold: it cannot supply an explicit destruction confirmation. `CONTENT_CONFIRMATION_REQUIRED` explains this refusal. Managers review exact obsolete copies and submit confirmed targets to the durable destruction job. Current content and its required backup remain protected. Copy removal requires complete attribution, an elapsed period for every contained table, and no matching Hold.
+
 
 Backup restore also checks `grids.content_destructions` in PostgreSQL before
 touching the current file or a backup. A pending confirmation returns
@@ -157,13 +148,15 @@ unresolved; an absent file alone never clears the barrier. The confirming actor
 may retry the exact destructive selection while authorized and while all
 guards pass, or a current manager may reconcile after a real schema change
 provides a newer version fence. Without conclusive evidence, restore stays blocked.
-Confirmed image destruction returns `RESTORE_CONTENT_DESTROYED` and blocks
-restoration of the whole base. No backup content is silently excluded or
-restored. An unavailable state read returns `DESTRUCTION_STATE_UNAVAILABLE`
+Confirmed image or copy destruction returns `RESTORE_CONTENT_DESTROYED` and blocks
+restoration of the whole base. This includes destruction of an unrelated old
+copy: backup restore remains blocked until restoration can exclude destroyed
+content. This is a known limitation. No backup content is silently excluded
+or restored. An unavailable state read returns `DESTRUCTION_STATE_UNAVAILABLE`
 (503). Preserve this table with the application's PostgreSQL data: its
 records outlive base removal and cannot be reconstructed from a restorable
 SQLite file. The internal image entry requires this intent-first ordering;
-it is not exposed as a product command or background worker yet.
+the durable job invokes it only for explicitly confirmed image targets.
 
 Deferred cleanup warnings expose `backupCopies` and `backupCopiesComplete`,
 excluding the active object. This is one listing of at most 200 objects within
@@ -171,7 +164,7 @@ the existing cleanup deadline; it performs no per-copy storage-size requests.
 Cloud administrators can inspect copy counts and bytes through
 `GET /api/grids/admin/bases/:baseId/backup-usage`, including for trashed bases.
 The response adds `activeHolds` and
-`maxObjects` (3), `backupBytes` and `backupBytesComplete`. Byte accounting runs
+`maxObjects` (3, the working budget), `backupBytes` and `backupBytesComplete`. Byte accounting runs
 only for this explicit inspection, within five seconds and at most 200 listed
 objects. A false completeness flag means the corresponding value is a lower
 bound; zero measured bytes with `backupBytesComplete: false` is not zero usage.
@@ -180,19 +173,36 @@ restores or cleanup may change the objects while it reads them. Completeness
 describes coverage of that listing, not a frozen snapshot.
 Base Manage alone does not grant this operator access. Invalid base IDs return 400.
 
-Destructive schema changes reserve space for their new backup under the base
-lock. The existing budget is three full objects: the active base, its previous
-backup and the new backup during a change. If retained copies would exceed that
-budget, the change returns `BASE_BACKUP_CAPACITY` (409) before creating another
-copy or changing data. A retry of the same failed backup version may replace
-its existing copy. Additions and label edits remain available. Existing copies
-above the budget are preserved; the bound refuses further growth through
-destructive schema changes, including when copies remain for reasons other than
-a Hold. Fields and rules show a localized capacity message directing the person
-to a Cloud administrator who can review kept copies and preservation Holds.
-The capacity listing shares the existing five-second cleanup deadline.
-A refused capacity check also
-tries cleanup after releasing the lock; if it frees space, repeat the change.
+Published backups and old generations are kept until retention policy permits
+explicit confirmed destruction, subject to storage quotas. They do not consume
+the three-object working budget. Normal field removals and type changes can
+therefore continue while published history is retained.
+
+Automatic cleanup removes only provably unpublished working copies, using
+the current directory and schema under the base lock. Future restore attempts
+and the next schema attempt's backup can be discarded; existing published
+copies stay protected. A pending reusable backup name is never offered as a
+destruction target.
+
+`BASE_BACKUP_CAPACITY` (409) means unpublished restore work fills the working
+slots. Cleanup runs after the refusal; retry when it finishes. If storage
+itself is full, `BASE_STORAGE_QUOTA` (409) asks a Cloud administrator to
+increase storage before retrying. Do not remove published copies manually
+to bypass retention or Holds.
+
+Before removing an explicitly confirmed copy, the job archives its audit
+identities and event facts in PostgreSQL, without record values or images.
+It commits one page of at most 1,000 rows per delivery. Only a complete archive
+permits removal. The same delivery commits the unknown result before sending
+the removal request. A refusal before any request keeps a newly started
+confirmation cancellable; an interrupted or ambiguous removal stays locked.
+An authorized retry can confirm absence and record completion. Another
+current manager can also reconcile absence when the archive is complete,
+even if the original actor lost access. Presence alone proves no outcome.
+Use `POST /api/grids/bases/:id/retention/jobs/:jobId/items/:index/reconcile`
+for the zero-based copy item in a failed or cancelled job. It checks current
+Manage and records evidence without requesting removal. Other unfinished
+items remain unfinished; only completion of every item settles the whole job.
 
 Trash lifecycle markers contain only record identity, revision and deletion
 stamps; historical record images remain separately stored.
@@ -206,7 +216,7 @@ label edits remain available. A refused change leaves data and backups intact.
 The guard checks base and affected table Holds under the same base lock as
 the change; it uses the supplied transaction rather than another connection.
 
-## Recover draft-removal jobs
+## Recover destruction jobs
 
 Grids starts the `grids:v2-destruction` Sync job consumer and a bounded
 recovery scan with its runtime. PostgreSQL keeps the confirmed selection
@@ -216,7 +226,7 @@ Maintenance stops new deliveries and drains accepted steps. An independent
 heartbeat renews an in-flight claim even while a storage request is waiting.
 
 The consumer processes one delivery globally at a time, with up to 20
-selected records. Each claim lasts three 30-second storage budgets and is
+selected targets. Each claim lasts three 30-second storage budgets and is
 renewed every third of that lease. Recovery reads at most 20 jobs per tick.
 Three interrupted recoveries leave a visible failure rather than retrying
 forever. A manual retry starts another attempt and keeps completed items.
@@ -236,5 +246,4 @@ visible. Start a fresh review for that generation.
 A committed record-purge intent can still block backup restoration after
 job cancellation; retry that exact removal to establish its outcome.
 
-A successful job confirms removal of its selected trash rows. It does not
-confirm destruction of audit images or copies in backups or old generations.
+A successful job confirms completion of every selected target. Row targets cover only trash rows. Audit-image targets also require storage completion; copy targets archive content-free audit metadata in PostgreSQL before removing that exact obsolete object. Unselected copies, images, attachments and external exports remain. Keep `grids.copy_audit_metadata` and `grids.content_destructions` in PostgreSQL backups along with job state. Metadata archival advances at most 1,000 rows per delivery. An unknown copy result stays locked until a retry proves completion; cancellation does not declare it absent.
