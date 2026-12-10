@@ -3034,10 +3034,21 @@
 /* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
    dashed edge rounded like a control, "Drag files here" and a quiet "or Choose files · hint", evenly apart. While
    files are dragged over it its edge is whole in the app's colour over its tint and it says "Release to attach". Its
-   one button is a link in the note; on a touch screen, where nothing is dragged, the framed button above the hint. */
+   one button is a link in the note; on a touch screen, where nothing is dragged, a quiet action above the hint. */
 .k2-ui .k2-file-drop {
   margin: 0 var(--k2-edge);
   min-width: 0;
+}
+.k2-ui .k2-field > .k2-file-drop {
+  margin-inline: 0;
+}
+.k2-ui .k2-file-drop[data-invalid] > .k2-file-drop-zone {
+  border-color: var(--k2-bad);
+}
+.k2-ui .k2-file-drop[data-disabled] > .k2-file-drop-zone {
+  background: var(--k2-n100);
+  border-color: var(--k2-line);
+  color: var(--k2-subtle);
 }
 .k2-ui .k2-file-drop-zone {
   display: flex;
@@ -3116,12 +3127,12 @@
     flex-direction: column;
     gap: 6px;
   }
-  /* the framed button of any v2 Button again */
+  /* A full-height target, with the quiet action used in content rather than a framed secondary. */
   .k2-ui .k2-file-drop-note > .k2-btn {
     height: var(--k2-h-control);
     padding: 0 12px;
-    border-color: var(--k2-line-control);
-    background: var(--k2-surface);
+    border-color: transparent;
+    background: none;
     font: var(--k2-t-row);
     font-weight: 500;
   }

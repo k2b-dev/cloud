@@ -53,6 +53,8 @@ export type FieldIds = {
   label?: string;
   invalid: boolean;
   required: boolean;
+  /** A shared field lock, when the enclosing field provides one. */
+  disabled?: boolean;
   name?: string;
   /** The id of the hint or error, while there is one. */
   described?: string;
@@ -91,7 +93,7 @@ export type FieldProps = {
    * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
-  /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider` or `ColorInput`. */
+  /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider`, `ColorInput` or `FileDrop`. */
   children: JSX.Element;
 };
 

@@ -1375,8 +1375,12 @@ screens. Compact buttons keep 28 px.
   default), `hint` ("bis 50 MB je Datei"), `disabled`. A thin dashed edge on
   the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
   hint"; dragged files turn the edge whole in the app's colour and say
-  "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
-  auswählen" and the hint. `choose` (an app's own chooser, such as Cloud's
+  "Zum Anhängen loslassen". On a touch screen it is a quiet "Dateien
+  auswählen" action and the hint, with a full-height touch target. Inside
+  `Field`, its label focuses the picker, its hint and error describe the
+  button, and the drop surface aligns with the field control. A shared
+  field lock also disables drops, pastes and choosing; a pending custom
+  choice is discarded if the control is locked meanwhile. `choose` (an app's own chooser, such as Cloud's
   `chooseFiles` for this device or another app) takes the place of the
   device's file dialog: its files pass `accept`, `maxSize` and `single` as
   picked ones do, a cancel (`[]`) changes nothing, a second press while it
