@@ -415,6 +415,11 @@ its outcome. Queue failure, cancellation or a later refusal keeps that
 uncertainty visible until completion is proven. It does not prove that the
 selected content is still present.
 
+Within the recovery budget, an orderly worker shutdown requeues the same
+attempt and preserves completed and unknown items, including an interrupted
+storage request. Recovery resumes it without a manual retry. A storage timeout
+or refusal without worker shutdown remains a failed result requiring review.
+
 `POST …/retention/jobs/:jobId/cancel` stops new steps and fences older
 claims. Cancellation before content preparation or during metadata archival
 leaves the unstarted item `pending`, with no uncertainty. An admitted step can

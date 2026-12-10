@@ -459,6 +459,7 @@ export async function runDestruction(id: string, attempt: number, context: Conte
       if (result.ok && result.data === false) {
         // Content metadata is archived one bounded page per delivery. No incomplete sub-target is done.
         results[index] = { ...item, state: uncertain ? "unknown" : "pending", error: null };
+        signal.throwIfAborted();
         await sql`UPDATE grids.destruction_jobs SET status='queued',results=${JSON.stringify(results)}::text::jsonb,
           dispatched_at=NULL,updated_at=clock_timestamp() WHERE id=${id}::uuid AND status='running' AND attempt=${attempt} AND fence=${fence}`;
         // A new durable wakeup/key also bounds broker attempts independently for each archive page.
@@ -470,11 +471,15 @@ export async function runDestruction(id: string, attempt: number, context: Conte
         state: result.ok ? "done" : uncertain || result.error.status >= 500 ? "unknown" : "failed",
         error: result.ok ? null : result.error,
       };
+      // Lower services may turn an interrupted transport into a normal refusal. Shutdown must requeue
+      // through the catch below; retain any confirmed success and uncertainty before that checkpoint.
+      signal.throwIfAborted();
       const saved = await sql`UPDATE grids.destruction_jobs SET results=${JSON.stringify(results)}::text::jsonb,
         status=${result.ok ? "running" : "failed"},error=${result.ok ? null : result.error.code},updated_at=clock_timestamp()
         WHERE id=${id}::uuid AND status='running' AND attempt=${attempt} AND fence=${fence} RETURNING id`;
       if (!saved.length || !result.ok) return;
     }
+    signal.throwIfAborted();
     await sql.begin(async (tx) => {
       const completed = await tx`UPDATE grids.destruction_jobs SET status='done',error=NULL,updated_at=clock_timestamp()
         WHERE id=${id}::uuid AND status='running' AND attempt=${attempt} AND fence=${fence} RETURNING id`;

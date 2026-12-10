@@ -394,6 +394,8 @@ export async function destroyContentTarget(
     const erased = await eraseConfirmedAuditImages(baseId, input, caller, budget, claim, begun.data);
     return erased.ok ? ok(true) : erased;
   } catch (error) {
+    // The worker owns shutdown recovery. Only this operation's own deadline is a storage refusal.
+    signal.throwIfAborted();
     if (error instanceof GridsDbError || error instanceof z.ZodError || budget.aborted)
       return fail(err.unavailable("The content destruction result could not be established. Read the job result before retrying."));
     throw error;

@@ -11,7 +11,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import api from "../api/v2-retention";
 import { gridsCapabilities } from "../capabilities";
-import { eraseAuditImages } from "../engine/audit-erasure";
+import * as auditErasureEngine from "../engine/audit-erasure";
 import { auditImageInventory } from "../engine/audit-images";
 import { GridsBase } from "../engine/base";
 import { advanceDestructionFence } from "../engine/destruction-fence";
@@ -1017,7 +1017,7 @@ describe("Grids durable destruction jobs", () => {
     await advanceDestructionFence(f.base.store, { id: selection.id, fence: 1 });
     await cancelDestruction(f.id, selection.id, caller);
     await expect(
-      eraseAuditImages(f.base.store, images.selection, {
+      auditErasureEngine.eraseAuditImages(f.base.store, images.selection, {
         actor: `account:${anna.id}`,
         now: new Date().toISOString(),
         authorize: async () => {},
@@ -1539,6 +1539,59 @@ describe("Grids durable destruction jobs", () => {
     await runDestruction(f.input.id, 1, context());
     expect((await loadDestruction(f.input.id))!.status).toBe("done");
   });
+
+  for (const kind of ["copy", "images"] as const)
+    jobTest(`an orderly worker abort during ${kind} destruction preserves uncertainty and resumes the same attempt`, async () => {
+      const f = await fixture(1);
+      const target = kind === "copy" ? await copyTarget(f) : await imageTarget(f);
+      const child = target.kind === "copy" ? target.jobId : target.selection.jobId;
+      const selection = { ...f.input, items: [target] };
+      setSystemTime(new Date("2026-12-12T12:00:00Z"));
+      await createDestruction(f.id, selection, caller);
+      // Copy admission and metadata paging finish before the delivery that sends removal.
+      if (kind === "copy") for (let step = 0; step < 3; step++) await runDestruction(selection.id, 1, context());
+      const stop = new AbortController();
+      const interrupted = () => {
+        stop.abort(new Error("Worker draining during storage"));
+        // Transport layers can map an interrupted request to a storage refusal. It is still shutdown.
+        throw new GridsDbError("Interrupted storage response", "unavailable");
+      };
+      const remove = PlatformHost.prototype.remove;
+      const erase = auditErasureEngine.eraseAuditImages;
+      const abort =
+        kind === "copy"
+          ? spyOn(PlatformHost.prototype, "remove").mockImplementation(async function (this: PlatformHost, ...args) {
+              await remove.apply(this, args);
+              return interrupted();
+            })
+          : spyOn(auditErasureEngine, "eraseAuditImages").mockImplementation(async (...args) => {
+              await erase(...args);
+              return interrupted();
+            });
+      try {
+        await expect(runDestruction(selection.id, 1, context(stop.signal))).rejects.toThrow("Worker draining during storage");
+        expect(await loadDestruction(selection.id)).toMatchObject({
+          status: "queued",
+          attempt: 1,
+          error: "worker_stopped",
+          dispatched_at: null,
+          results: [{ state: "unknown" }],
+        });
+        expect([
+          ...(await sql`SELECT state FROM grids.content_destructions WHERE base_id=${f.id}::uuid AND job_id=${child}::uuid`),
+        ]).toMatchObject([{ state: "unknown" }]);
+        expect(await sql.begin((tx) => checkDestructionRestore(f.id, tx))).toMatchObject({
+          ok: false,
+          error: { code: "RESTORE_DESTRUCTION_UNKNOWN" },
+        });
+      } finally {
+        abort.mockRestore();
+      }
+      await reconcileDestructions();
+      expect((await loadDestruction(selection.id))!.dispatched_at).not.toBeNull();
+      // No manual retry or new attempt: recovery resubmits the interrupted attempt.
+      expect(await finishSteps(selection.id)).toMatchObject({ status: "done", attempt: 1, results: [{ state: "done" }] });
+    });
 
   jobTest("cancellation settles queued and failed jobs after restore, without fencing the new generation", async () => {
     for (const failed of [false, true]) {

@@ -249,6 +249,10 @@ selected targets. Each claim lasts three 30-second storage budgets and is
 renewed every third of that lease. Recovery reads at most 20 jobs per tick.
 Three interrupted recoveries leave a visible failure rather than retrying
 forever. A manual retry starts another attempt and keeps completed items.
+Within that budget, an orderly shutdown requeues the same attempt even when
+it interrupts storage. Recovery resumes it automatically; unknown items keep
+their restore barrier until completion is proven. Storage failures without
+worker shutdown remain failed and need an authorized retry or reconciliation.
 Both PostgreSQL admission and the SQLite mutation check a per-job fence;
 a delayed older claim cannot lower a newer fence.
 
