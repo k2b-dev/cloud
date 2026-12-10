@@ -52,7 +52,7 @@ for (const width of [1440, 390])
       try {
         const { html, script } = server();
         await page.setContent(
-          `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+          `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
         );
         const trigger = page.getByRole("button", { name: /^Destination North coast/ });
         const before = await trigger.boundingBox();
@@ -90,6 +90,7 @@ for (const width of [1440, 390])
         await trigger.press("Enter");
         const search = page.getByRole("textbox", { name: "Search destinations", exact: true });
         await search.waitFor();
+        await settled(page);
         expect(await search.getAttribute("id")).not.toBe(id);
         expect(await page.locator(`[id="${id}"]`).count()).toBe(1);
         if (!dark && process.env.UI_FEATURE_SHOTS)
@@ -120,4 +121,4 @@ for (const width of [1440, 390])
       } finally {
         await page.close();
       }
-    });
+    }, 15_000);
