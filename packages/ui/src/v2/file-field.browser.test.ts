@@ -115,6 +115,19 @@ for (const width of [1440, 390])
           .setInputFiles([{ name: "native.pdf", mimeType: "application/pdf", buffer: Buffer.from("Example") }]);
         await page.waitForFunction(() => window.__fileChosen?.length === 2);
         expect(await page.evaluate(() => window.__fileChosen)).toEqual(["project-brief.pdf", "native.pdf"]);
+        // A shared lock also cancels a pending custom choice, even across a lock/unlock cycle.
+        await page.evaluate(() => window.__setInheritedFileDisabled?.(false));
+        await locked.press("Enter");
+        await page.evaluate(() => window.__setInheritedFileDisabled?.(true));
+        expect(await locked.isDisabled()).toBe(true);
+        await page.evaluate(() => window.__setInheritedFileDisabled?.(false));
+        await page.evaluate(() => window.__fileAnswer?.());
+        await settled(page);
+        expect(await page.evaluate(() => window.__fileChosen)).toEqual(["project-brief.pdf", "native.pdf"]);
+        await locked.press("Enter");
+        await page.evaluate(() => window.__fileAnswer?.());
+        await settled(page);
+        expect(await page.evaluate(() => window.__fileChosen)).toEqual(["project-brief.pdf", "native.pdf", "inherited.pdf"]);
         expect(errors).toEqual([]);
       } finally {
         await page.close();

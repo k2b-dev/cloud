@@ -52,9 +52,9 @@ export type FieldIds = {
   /** The id of the label line, when the field has a label. */
   label?: string;
   invalid: boolean;
-  required: boolean;
-  /** A shared field lock, when the enclosing field provides one. */
+  /** Whether the field locks its control, in addition to the control's own disabled state. */
   disabled?: boolean;
+  required: boolean;
   name?: string;
   /** The id of the hint or error, while there is one. */
   described?: string;
