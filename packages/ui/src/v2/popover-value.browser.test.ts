@@ -54,6 +54,7 @@ for (const width of [1440, 390])
         await page.setContent(
           `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
         );
+        await settled(page);
         const trigger = page.getByRole("button", { name: /^Destination North coast/ });
         const before = await trigger.boundingBox();
         expect(before?.height).toBeCloseTo(width === 390 ? 44 : 36, 2);
