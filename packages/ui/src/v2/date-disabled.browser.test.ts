@@ -32,6 +32,59 @@ afterAll(async () => {
 });
 
 for (const width of [1440, 390])
+  test(`${width}: inline lookup edges align and embedded calendar focus belongs to the field`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+    try {
+      const { html, script } = server();
+      await page.setContent(
+        `<!doctype html><html lang="en"><head>${script}<style>${css}\n${fonts}</style><style>body{margin:0}#root{display:flex;height:100vh}#root>form{display:contents}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      );
+      await page.addScriptTag({ content: bundle });
+      await settled(page);
+      const lookup = page.locator('[data-k2-part="Lookup"]');
+      const field = lookup.locator("..");
+      const search = lookup.locator(".k2-lookup-search");
+      const label = field.locator(".k2-field-label");
+      expect((await search.boundingBox())!.x).toBeCloseTo((await label.boundingBox())!.x, 1);
+      expect((await search.boundingBox())!.width).toBeCloseTo((await lookup.boundingBox())!.width, 1);
+      const date = page.locator('[data-k2-part="DateInput"]').nth(2);
+      const button = date.getByRole("button");
+      await button.focus();
+      const focus = await button.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const parent = getComputedStyle(element.closest(".k2-input")!);
+        return {
+          shadow: style.boxShadow,
+          outline: style.outlineStyle,
+          border: style.borderColor,
+          color: style.color,
+          parentShadow: parent.boxShadow,
+        };
+      });
+      expect(focus.shadow).toBe("none");
+      expect(focus.outline).toBe("none");
+      expect(focus.border).toBe("rgba(0, 0, 0, 0)");
+      expect(focus.parentShadow).not.toBe("none");
+      if (process.env.UI_FEATURE_SHOTS) {
+        mkdirSync(process.env.UI_FEATURE_SHOTS, { recursive: true });
+        await page
+          .locator(".k2-scroll")
+          .first()
+          .evaluate((element) => {
+            element.scrollTop = 0;
+          });
+        await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `04-6240-datum-light-${width}.png`) });
+        await lookup.scrollIntoViewIfNeeded();
+        await settled(page);
+        await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `04-6240-weitere-light-${width}.png`) });
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const width of [1440, 390])
   test(`${width}: unlocking reconciles an interrupted date draft before an immediate form submission`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = pageErrors(page);
