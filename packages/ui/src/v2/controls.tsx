@@ -773,6 +773,9 @@ export const Select = (incoming: SelectProps) => {
   const [Live, setLive] = createSignal<typeof import("./select-live").SelectLive>();
   const [pending, setPending] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
+  createEffect(() => {
+    if (disabled()) setPending(false);
+  });
   let focused = false;
   let input: HTMLInputElement | undefined;
   // the value it began with is the input's default too, which a form's reset puts back
@@ -1114,7 +1117,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
   // Sending while the focus is still in the field takes the typed addresses first, as leaving it would; a text that
   // is no address then keeps the form from being sent, with its sentence.
   const onSubmit = (event: Event) => {
-    if (!email() || !ours(event) || !query().trim()) return;
+    if (disabled() || !email() || !ours(event) || !query().trim()) return;
     take(query(), true);
     if (!rejected()) return;
     event.preventDefault();

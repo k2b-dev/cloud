@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
@@ -18,7 +19,12 @@ const fonts = ["onest.css", "tabler.css"]
   .join("\n");
 let browser: Browser;
 let bundle: string;
+let server: () => { html: string; script: string };
+const temp = mkdtempSync(resolve(tmpdir(), "ui-date-hydration-"));
 beforeAll(async () => {
+  const serverFile = resolve(temp, "server.js");
+  await Bun.write(serverFile, await bundleV2Entry("v2-date-disabled.server.tsx", "ssr"));
+  ({ render: server } = await import(serverFile));
   [browser, bundle] = await Promise.all([launchBrowser(), bundleV2Entry("v2-date-disabled.client.tsx", "dom")]);
 }, launchHookMs);
 afterAll(async () => {
@@ -33,11 +39,15 @@ for (const width of [1440, 390])
       await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
       const errors = pageErrors(page);
       try {
+        const { html, script } = server();
         await page.setContent(
-          `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}#root>form{display:contents}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+          `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}#root>form{display:contents}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
         );
+        await settled(page);
+        const before = await page.getByRole("textbox", { name: "Delivery date" }).boundingBox();
         await page.addScriptTag({ content: bundle });
         await settled(page);
+        expect(await page.getByRole("textbox", { name: "Delivery date" }).boundingBox()).toEqual(before);
         const delivery = page.getByRole("textbox", { name: "Delivery date" });
         expect(await delivery.isDisabled()).toBe(true);
         expect(await page.getByRole("textbox", { name: "Locked date" }).isDisabled()).toBe(true);
@@ -67,6 +77,12 @@ for (const width of [1440, 390])
         expect(await page.getByRole("checkbox", { name: "Send updates" }).isDisabled()).toBe(true);
         const names = () => page.evaluate(() => [...new FormData(document.querySelector<HTMLFormElement>("#dates")!).keys()]);
         expect(await names()).toEqual(["start"]);
+        // Tab reaches only the page action, label action and the enabled start date/calendar.
+        await page.getByRole("button", { name: "Toggle availability" }).focus();
+        for (let step = 0; step < 8; step++) {
+          await page.keyboard.press("Tab");
+          expect(await page.evaluate(() => document.activeElement?.closest("[data-disabled], [aria-disabled=true]") !== null)).toBe(false);
+        }
         if (!dark && process.env.UI_FEATURE_SHOTS) {
           mkdirSync(process.env.UI_FEATURE_SHOTS, { recursive: true });
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `date-disabled-light-${width}.png`) });
@@ -94,9 +110,28 @@ for (const width of [1440, 390])
         }
         expect(await page.getByRole("radio", { name: "PDF", exact: true }).isEnabled()).toBe(true);
         expect(await page.getByRole("link", { name: "Email", exact: true }).getAttribute("href")).toBe("#email");
+        const regions = page.getByRole("combobox", { name: "Regions", exact: true });
+        // A lock arriving before lazy activation cancels the queued opening too.
+        await regions.evaluate((el) => {
+          (el as HTMLButtonElement).click();
+          window.__setDateDisabled?.(true);
+        });
+        expect(await regions.isDisabled()).toBe(true);
+        await page.locator("[role=listbox]").waitFor({ state: "hidden" });
+        await page.evaluate(() => window.__setDateDisabled?.(false));
+        await regions.click();
+        await page.getByRole("listbox").waitFor();
+        await page.keyboard.press("Escape");
         const enabledPair = page.getByRole("group", { name: "Appointment", exact: true }).last();
         expect(await enabledPair.getByRole("textbox", { name: "Day", exact: true }).isEnabled()).toBe(true);
         expect(await enabledPair.getByRole("textbox", { name: "Time", exact: true }).isEnabled()).toBe(true);
+        const recipients = page.getByRole("combobox", { name: "Recipients", exact: true });
+        await recipients.fill("unfinished-address");
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        await page.evaluate(() => document.querySelector<HTMLFormElement>("#dates")!.requestSubmit());
+        expect(await page.evaluate(() => window.__dateSubmits)).toBe(1);
+        await page.evaluate(() => window.__setDateDisabled?.(false));
+        await recipients.fill("");
         expect(await names()).toContain("delivery");
         expect(await names()).toContain("appointment");
         expect(await names()).toContain("time");
@@ -114,6 +149,7 @@ for (const width of [1440, 390])
         await page.locator(".k2-dpop").waitFor({ state: "hidden" });
         expect(await delivery.isDisabled()).toBe(true);
         expect(await page.getByRole("combobox", { name: "Priority", exact: true }).isDisabled()).toBe(true);
+        expect(await regions.isDisabled()).toBe(true);
         expect(await names()).toEqual(["start"]);
         expect(errors).toEqual([]);
       } finally {
