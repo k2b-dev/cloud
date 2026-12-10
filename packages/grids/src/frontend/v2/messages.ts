@@ -229,7 +229,14 @@ export const v2Messages = i18n.define({
       referenceTargetMissing: "Some linked records are missing from the new table. Keep the current table or adjust the references first.",
       referenceTargetTrashed:
         "Deleted records in the trash still refer to the current table. Restore them first or permanently remove them.",
-      backupCapacity: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
+      backupCapacity:
+        "Unpublished working copies fill the backup budget. Retry after cleanup, or ask a Cloud administrator to check storage.",
+      storageQuota: "The storage quota is full. Ask a Cloud administrator to increase storage, then retry the change.",
+      restoreContentDestroyed:
+        "Content was permanently destroyed in this base. Backup restore is unavailable for this base. Reloading will not enable it.",
+      restoreDestructionPending: "Content destruction is pending. Finish or cancel the destruction job before restoring a backup.",
+      restoreDestructionUnknown:
+        "The destruction outcome is unresolved. Ask a base manager to retry or reconcile the affected job item before restoring a backup.",
       backupHeld: "A preservation hold protects tables in this base. The backup cannot be restored.",
       changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
       fieldsNeedManage: "Changing fields needs Manage on the base.",
@@ -426,7 +433,15 @@ export const v2Messages = i18n.define({
       referenceTargetTrashed:
         "Gelöschte Datensätze im Papierkorb verweisen noch auf die bisherige Tabelle. Stelle sie zuerst wieder her oder entferne sie endgültig.",
       backupCapacity:
-        "Die aufbewahrten Kopien der Base füllen das Sicherungsbudget. Die Cloud-Administration kann die Kopien und Aufbewahrungssperren prüfen.",
+        "Unveröffentlichte Arbeitskopien füllen das Sicherungsbudget. Versuche es nach dem Aufräumen erneut oder bitte die Cloud-Administration, den Speicher zu prüfen.",
+      storageQuota:
+        "Das Speicherbudget ist voll. Bitte die Cloud-Administration, den Speicher zu erhöhen, und versuche die Änderung danach erneut.",
+      restoreContentDestroyed:
+        "In dieser Base wurden Inhalte endgültig vernichtet. Sicherungen lassen sich für diese Base nicht mehr zurückholen. Neuladen ändert daran nichts.",
+      restoreDestructionPending:
+        "Eine Vernichtung von Inhalten steht noch aus. Schließe den Löschauftrag ab oder brich ihn ab, bevor du eine Sicherung zurückholst.",
+      restoreDestructionUnknown:
+        "Das Ergebnis einer Vernichtung ist ungeklärt. Bitte eine Person mit Verwaltungszugriff, den betroffenen Auftragsschritt erneut auszuführen oder sein Ergebnis zu klären, bevor du eine Sicherung zurückholst.",
       backupHeld: "Eine Aufbewahrungssperre schützt Tabellen dieser Base. Die Sicherung lässt sich nicht zurückholen.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
       fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",

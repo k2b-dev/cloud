@@ -2,6 +2,7 @@ import { z } from "zod";
 import { auditErasureDdl, auditNoUpdate } from "./audit-erasure-ddl";
 import { AUDIT_EVENT_METADATA_SQL } from "./audit-event";
 import { type AuditImageEntry, auditImageInventory } from "./audit-images";
+import { type DestructionFence, destructionFenceGuard } from "./destruction-fence";
 import { checkSchemaTransaction, writeEnvelope } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError } from "./store";
 
@@ -54,7 +55,13 @@ export const AuditErasureReceiptSchema = z.object({
 export async function eraseAuditImages(
   store: BaseStore,
   input: AuditErasureInput,
-  context: { actor: string; now: string; authorize: (targets: AuditErasureTarget[]) => Promise<void> },
+  context: {
+    actor: string;
+    now: string;
+    authorize: (targets: AuditErasureTarget[]) => Promise<void>;
+    claim?: DestructionFence;
+    beforeWrite?: () => void;
+  },
 ): Promise<void> {
   const parsed = AuditErasureInputSchema.safeParse(input);
   if (
@@ -80,6 +87,7 @@ export async function eraseAuditImages(
   // A replay still requires live authorization, including after a later policy extension or Hold.
   await context.authorize(targets);
   const statements = writeEnvelope(selection.schemaVersion, context.actor, context.now, [
+    ...(context.claim ? [destructionFenceGuard(context.claim)] : []),
     ...auditErasureDdl.map((sql) => ({ sql })),
     // Atomically upgrade an older object's unconditional guard. No unguarded commit is possible.
     { sql: "DROP TRIGGER grids_audit_no_update" },
@@ -125,5 +133,6 @@ export async function eraseAuditImages(
     { sql: "DELETE FROM grids_meta WHERE key='audit_erasure'" },
   ]);
   checkSchemaTransaction(statements);
+  context.beforeWrite?.();
   await store.transaction(statements);
 }

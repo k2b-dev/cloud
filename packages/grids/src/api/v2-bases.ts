@@ -261,7 +261,14 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Bring back the newest schema backup after checking holds and destruction state (Manage)",
-      responses: { 200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"), ...errors },
+      responses: {
+        200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"),
+        ...errors,
+        409: jsonResponse(
+          ErrorResponseSchema,
+          "Changed version, Hold, destruction state or BASE_STORAGE_QUOTA; resolve the reason and retry",
+        ),
+      },
     }),
     v("param", Id),
     v("json", z.object({ version: z.number().int().min(0), before: z.number().int().min(1) }).strict()),

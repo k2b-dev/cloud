@@ -3,7 +3,10 @@ import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
+import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
+import * as placement from "@k2b/cloud/services/rsql-namespace";
 import * as storedSettings from "@k2b/cloud/services/settings";
+import * as settingStore from "@k2b/cloud/services/settings/store";
 import type { SQL } from "bun";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../migrate/core/audit";
@@ -14,7 +17,7 @@ import { migrate as migrateSettings } from "../migrate/core/settings";
 import type { CodeContext } from "./access";
 import { readCodeDatabaseUsage } from "./database";
 import { codeDatabaseOwnerCapacity } from "./database-budget";
-import type { CodeDatabaseClient } from "./database-client";
+import { CODE_RSQL_BUDGETS, type CodeDatabaseClient } from "./database-client";
 import { DATABASE_EXPIRY_NOTICE_MS, readDatabaseDeadline } from "./database-deadline";
 import {
   deleteUnusedCodeDatabase,
@@ -51,6 +54,7 @@ const context: CodeContext = {
   authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: owner }, credentialKind: "session", scopes: [] },
 };
 const signal = () => new AbortController().signal;
+const realConnectRsql = rsqlConnection.connectRsql;
 
 databaseSuite()("Unused Code database retention", () => {
   let db: Awaited<ReturnType<typeof useFreshDatabase>>;
@@ -111,6 +115,7 @@ databaseSuite()("Unused Code database retention", () => {
   beforeAll(async () => {
     setSystemTime(fixed);
     db = await useFreshDatabase("core_code_database_retention");
+    await sql.begin(migrateRsqlSchema);
     await migrateAuth();
     await migrateAudit();
     await migrateCode();
@@ -279,6 +284,53 @@ databaseSuite()("Unused Code database retention", () => {
     expect(removed).toEqual([`code_${id}`]);
     expect(await codeDatabaseOwnerCapacity(sql, id)).toBe(104857600);
     expect(await sql`SELECT id FROM audit.events WHERE action='core.code.database.deleted'`).toHaveLength(1);
+  });
+  test.each([
+    ["namespace_not_found", 404, true],
+    ["not_found", 404, false],
+    ["table_not_found", 404, false],
+    ["unauthorized", 401, false],
+    ["namespace_not_found", 500, false],
+  ] as const)("remote deletion with %s (%i) completes only on confirmed namespace absence", async (error, status, complete) => {
+    const id = await fixture();
+    expect(await expireUnusedCodeDatabases(fixed, signal())).toBe(1);
+    const requests: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        requests.push(`${request.method} ${new URL(request.url).pathname}`);
+        return Response.json({ error, message: "Storage response" }, { status });
+      },
+    });
+    const serverUrl = server.url.toString().replace(/\/+$/, "");
+    const owner = spyOn(placement, "rsqlApplicationId").mockReturnValue("core");
+    const values = spyOn(settingStore, "bulkRead").mockResolvedValue(
+      new Map<string, unknown>([
+        ["rsql.url", serverUrl],
+        ["rsql.api_token", "fixture"],
+        ["rsql.allowed_targets", ["127.0.0.1"]],
+      ]),
+    );
+    try {
+      await sql`UPDATE code.database_deletions SET server_url=${serverUrl} WHERE code_id=${id}`;
+      const [job] = await sql<
+        { id: string; attempts: number; code_id: string; namespace: string; server_url: string }[]
+      >`SELECT * FROM code.database_deletions WHERE code_id=${id}`;
+      await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+        VALUES('core',${job!.namespace},${job!.namespace},${serverUrl})`;
+      connection.mockReturnValueOnce(realConnectRsql(CODE_RSQL_BUDGETS));
+      if (complete) await processDatabaseDeletion(job!);
+      else await expect(processDatabaseDeletion(job!)).rejects.toThrow("code_db_unavailable");
+      expect(requests).toEqual([`DELETE /v1/namespaces/${job!.namespace}`]);
+      expect(await sql`SELECT id FROM code.database_deletions WHERE id=${job!.id}::uuid`).toHaveLength(complete ? 0 : 1);
+      expect(await sql`SELECT id FROM audit.events WHERE action='core.code.database.deleted'`).toHaveLength(complete ? 1 : 0);
+      expect(await sql`SELECT namespace FROM rsql.namespaces WHERE object_id=${job!.namespace}`).toHaveLength(complete ? 0 : 1);
+    } finally {
+      values.mockRestore();
+      owner.mockRestore();
+      await server.stop(true);
+    }
   });
   test("a concurrent activation wins before deletion and an old confirmation cannot delete after a new grace period", async () => {
     const id = await fixture();

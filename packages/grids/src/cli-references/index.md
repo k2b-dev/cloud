@@ -53,6 +53,7 @@ Platform administrators read and change these through `/api/grids/admin/settings
 `cld api-docs show grids GET /admin/settings --json`.
 
 - `grids.base_bytes` (default 1 GiB): the rsql storage a new base gets.
+- `grids.retained_bytes` (default 2 GiB): the combined storage budget of backups and old generations per base. Changes apply to the next copy admission, including existing bases; retained contents are never removed to meet a lowered budget.
 - `grids.max_file_size_mb`: the largest file a record may hold.
 - `grids.query_pool_size`, `grids.query_concurrency`, `grids.query_queue_limit`, `grids.query_queue_timeout_ms`: the
   read-query pool of the SQL console. Changes need a restart of the Grids instances.

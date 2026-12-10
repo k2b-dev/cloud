@@ -5,10 +5,12 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import { app } from "../config";
 import { AuditErasureInputSchema, eraseAuditImages } from "../engine/audit-erasure";
+import { advanceDestructionFence } from "../engine/destruction-fence";
 import { GridsDbError } from "../engine/store";
 import { type BaseCaller, basePermission } from "./access";
 import { checkAuditImageRetention } from "./audit-retention";
-import { auditDestructionState } from "./destruction-state";
+import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
+import { auditDestructionState, resetUnstartedContent } from "./destruction-state";
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 
@@ -29,6 +31,8 @@ export async function eraseConfirmedAuditImages(
   input: z.infer<typeof AuditErasureInputSchema> & { generation: number },
   caller: BaseCaller,
   signal?: AbortSignal,
+  claim?: DestructionClaim,
+  freshStart = false,
 ): Promise<Result<void>> {
   // Parse the additional directory fence independently: the engine input is strict.
   const { generation, ...selection } = input;
@@ -38,6 +42,7 @@ export async function eraseConfirmedAuditImages(
   const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
   const budget = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")), budget);
+  let effectAttempted = false;
   try {
     return await sql.begin(async (tx): Promise<Result<void>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
@@ -47,6 +52,10 @@ export async function eraseConfirmedAuditImages(
       if (permission === "none") return fail(err.notFound("Base"));
       if (permission !== "admin") return fail(err.forbidden("Destroying audit images needs Manage."));
       if (directory!.generation !== generation) return fail(err.conflict("The base changed. Review the images again."));
+      if (claim) {
+        const allowed = await checkDestructionClaim(tx, baseId, claim);
+        if (!allowed.ok) return allowed;
+      }
       const state = await auditDestructionState(tx, baseId, { ...parsed.data, generation }, actorIdOf(caller.actor));
       if (state !== "unknown" && state !== "destroyed")
         return fail({
@@ -55,15 +64,22 @@ export async function eraseConfirmedAuditImages(
           status: 409,
         });
       const store = await host.open(directory!.object ?? baseId, budget);
+      if (claim) await advanceDestructionFence(store, claim);
       const now = new Date().toISOString();
       await eraseAuditImages(store, parsed.data, {
         actor: actorIdOf(caller.actor),
         now,
+        claim,
+        beforeWrite: () => {
+          effectAttempted = true;
+        },
         authorize: async (targets) => {
           const allowed = await checkAuditImageRetention(tx, baseId, targets, now, budget);
           if (!allowed.ok) throw new Refused(allowed.error);
         },
       });
+      // Receipt creation proves logical erasure; storage completion is a separate required effect.
+      await host.finishErasure(directory!.object ?? baseId, budget);
       if (state === "unknown") {
         await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp(),resolved_by=${actorIdOf(caller.actor)}
           WHERE base_id=${baseId}::uuid AND job_id=${parsed.data.jobId}::uuid AND state='unknown'`;
@@ -93,5 +109,7 @@ export async function eraseConfirmedAuditImages(
     }
     if (budget.aborted) return fail(err.unavailable("Image destruction stopped. Retry the same selection."));
     throw error;
+  } finally {
+    if (freshStart && claim && !effectAttempted) await resetUnstartedContent(baseId, parsed.data.jobId, generation, claim);
   }
 }

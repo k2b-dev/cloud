@@ -1492,8 +1492,8 @@ describe("Grids v2 base directory", () => {
       expect((await old.query("SELECT count(*) AS n FROM grids_audit"))[0]!.n).toBe(2);
       must(await changeFields(id, "kunden", { version: version + 1, fields: [fields.name] }, anna.caller));
       await cleanBaseBackups(id);
-      // Once no longer the backup, its committed drain is authoritative despite the stale acknowledgement.
-      await expect(old.query("SELECT count(*) AS n FROM grids_audit")).rejects.toThrow();
+      // Its committed drain remains authoritative; published history still requires confirmed destruction.
+      expect((await old.query("SELECT count(*) AS n FROM grids_audit"))[0]!.n).toBe(2);
       expect((await restoreEvents(id)).map((row) => row.payload.type)).toEqual([
         "grids.record.saved",
         "grids.record.saved",
@@ -1559,11 +1559,11 @@ describe("Grids v2 base directory", () => {
     const [audited] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM audit.events WHERE action = 'grids.base.restore' AND target_id = ${id}`;
     expect(audited!.n).toBe(1);
-    // The generation the restore replaced is the backup now; the backup it brought back went with the cleanup.
+    // Both the replaced generation and the published source backup remain retained.
     const first = await object();
     expect(first).toStartWith(`${id}:g1.`);
     expect(await currentBackup(await current())).toBe(id);
-    expect(await host.copies(id)).toEqual([first]);
+    expect(await host.copies(id)).toEqual([`${id}:backup:v${version}`, first]);
 
     // Undoing the restore brings that generation back as the next one, and removes the field again.
     const undone = must(await restoreBackup(id, { version: version + 1, before: version + 1 }, anna.caller));
@@ -1572,8 +1572,8 @@ describe("Grids v2 base directory", () => {
     expect(await generation()).toBe(2);
     expect(await object()).toStartWith(`${id}:g2.`);
     expect(await currentBackup(await current())).toBe(first);
-    expect(await host.copies(id)).toEqual([first, await object()]);
-    await expect((await host.open(id)).query("SELECT 1")).rejects.toThrow();
+    expect(await host.copies(id)).toEqual([`${id}:backup:v${version}`, first, await object()]);
+    expect(await (await host.open(id)).query("SELECT 1 AS n")).toEqual([{ n: 1 }]);
     const retained = await host.copies(id);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     expect(await host.copies(id)).toEqual(retained);
@@ -2474,7 +2474,7 @@ describe("Grids v2 base directory", () => {
   });
 
   baseTest(
-    "a change waits for a cleanup that already chose which backup to keep, so its own backup survives",
+    "a change waits for working-copy cleanup while both published backups survive",
     async () => {
       const created = await createBase({ name: "Gleichzeitig" }, anna.caller);
       if (!created.ok) throw new Error(created.error.message);
@@ -2522,11 +2522,11 @@ describe("Grids v2 base directory", () => {
       must(await changing);
       const newer = await currentBackup(await host.open(id));
       expect(newer).not.toBe(older);
-      expect(await host.copies(id)).toEqual([newer!]);
+      expect(await host.copies(id)).toEqual([older!, newer!].sort());
 
       // A cleanup never waits for a base someone else holds: it leaves its copies for the next one.
       await sql`INSERT INTO rsql.namespaces(app_id, object_id, namespace, server_url)
-      SELECT 'grids', ${`${id}:backup:left`}, ${`left_${id.slice(0, 8)}`}, server_url
+      SELECT 'grids', ${`${id}:backup:v${version + 2}`}, ${`left_${id.slice(0, 8)}`}, server_url
       FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${id}`;
       let free!: () => void;
       let holding!: () => void;
@@ -2542,7 +2542,7 @@ describe("Grids v2 base directory", () => {
       });
       await held;
       await cleanBaseBackups(id);
-      expect((await host.copies(id)).sort()).toEqual([`${id}:backup:left`, newer!].sort());
+      expect((await host.copies(id)).sort()).toEqual([`${id}:backup:v${version + 2}`, older!, newer!].sort());
       free();
       await holder;
 
@@ -2553,7 +2553,7 @@ describe("Grids v2 base directory", () => {
         placementHeld = resolve;
       });
       const placementHolder = sql.begin(async (tx) => {
-        await tx`SELECT 1 FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:left`} FOR UPDATE`;
+        await tx`SELECT 1 FROM rsql.namespaces WHERE app_id = 'grids' AND object_id = ${`${id}:backup:v${version + 2}`} FOR UPDATE`;
         placementHeld();
         await new Promise<void>((resolve) => {
           freePlacement = resolve;
@@ -2570,7 +2570,7 @@ describe("Grids v2 base directory", () => {
       freePlacement();
       await placementHolder;
       await cleanBaseBackups(id);
-      expect(await host.copies(id)).toEqual([newer!]);
+      expect(await host.copies(id)).toEqual([older!, newer!].sort());
       expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     },
     30_000,

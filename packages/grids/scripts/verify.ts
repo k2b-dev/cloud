@@ -20,7 +20,7 @@
  *                      split the phases across n jobs; combines with --phase
  *   --bootstrap        internal: migrate and seed the database named by DATABASE_URL
  *
- * Phases in order: views-route, entry-route, database-and-standard, files, transfers.
+ * Phases in order: views-route, entry-route, database-and-standard, files, transfers, destruction.
  * Every Grids test file runs in exactly one phase; see `verificationPhases` in ./verification-phases.ts.
  */
 import { closeSync, openSync } from "node:fs";

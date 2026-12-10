@@ -17,8 +17,9 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
   const ownSync = grids("src/v2/file-sweep.integration.test.ts", "src/v2/file-capabilities.integration.test.ts");
   const transfers = grids("src/v2/transfers.integration.test.ts");
+  const destructions = grids("src/v2/destruction-jobs.integration.test.ts");
   const all = (await listTestFiles(packageRoot)).map((file) => join(packageRoot, file));
-  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers]);
+  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...destructions]);
   const phases: VerificationPhase[] = [
     // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
     { name: "views-route", files: viewsRoute, flags: ["--timeout", "30000"] },
@@ -35,6 +36,8 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     { name: "files", files: ownSync, flags: ["--timeout", "30000"] },
     // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
     { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
+    // Destruction jobs own their worker and Sync lifecycle, including queue-outage fixtures.
+    { name: "destruction", files: destructions, flags: ["--timeout", "30000"] },
   ];
   for (const phase of phases) phase.flags.unshift("--preload", "./packages/grids/test/app-events-preload.ts");
   assertPhaseCoverage(all, phases);

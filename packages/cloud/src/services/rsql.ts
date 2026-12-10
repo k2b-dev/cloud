@@ -202,7 +202,7 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
         },
         async remove() {
           const result = await client.namespaces.delete(namespace);
-          if (result.ok || result.status === 404) {
+          if (result.ok || (result.status === 404 && result.error.error === "namespace_not_found")) {
             try {
               await withinSignal(
                 sql`DELETE FROM rsql.namespaces WHERE app_id=${appId} AND object_id=${objectId} AND namespace=${namespace}`,
