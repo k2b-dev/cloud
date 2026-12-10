@@ -14,7 +14,8 @@ Tabler names without `ti-` (`plus`, `package`).
 `Section.actions` and icon-only actions. `Menu pressed` (also `Action` with
 `items`) shows whether the setting its menu changes is on: it keeps
 `aria-pressed` independently of `aria-expanded`. Leave it out for ordinary
-menus. As with `Button pressed`, it is not for links or primary actions.
+menus. When a menu action folds into overflow, its submenu entry keeps a check
+and a localized on/off description; changes elsewhere update that entry too. As with `Button pressed`, it is not for links or primary actions.
 
 `Action busy` uses the shared Button's busy state for Notice actions and
 primary, Row actions, Empty actions, StatusRow deeds, `Section.actions`,

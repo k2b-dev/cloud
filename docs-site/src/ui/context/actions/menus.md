@@ -378,3 +378,5 @@ const actions: DropdownItem[] = [
   </Dropdown.Trigger>
 </Dropdown.Root>;
 ```
+
+A pressed menu action keeps its check and localized accessible on/off description when a narrow bar folds it into an overflow submenu. Opening its submenu does not toggle that state.

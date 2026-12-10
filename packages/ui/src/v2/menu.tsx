@@ -107,7 +107,7 @@ export type MenuItem = {
    * of `meta`, which does not show beside it.
    */
   current?: string;
-  /** An entry that toggles: `onClick` flips it. */
+  /** An entry that toggles: `onClick` flips it. With `items`, the state of the submenu trigger. */
   checked?: boolean;
   /** The entry leads to the page that is open (`aria-current`): it keeps its link and carries the app's tint. */
   page?: boolean;
@@ -724,6 +724,7 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
   const kind = props.kind;
   if (kind === "submenu") {
     const sub = props.level.useSubmenu();
+    const t = useOverlayMessages();
     let trigger: HTMLElement | undefined;
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
     const side = () => (trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined);
@@ -731,11 +732,27 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
       <>
         <sub.Trigger
           {...shared}
+          aria-description={props.item.checked === undefined ? undefined : props.item.checked ? t().stateOn : t().stateOff}
           ref={(element: HTMLElement) => {
             trigger = element;
           }}
         >
-          <EntryFace item={props.item} lead={props.lead} end={<Icon name="chevron-right" />} />
+          <EntryFace
+            item={props.item}
+            lead={props.lead}
+            end={
+              <>
+                <Show when={props.item.checked !== undefined}>
+                  <span class="k2-mi-tick">
+                    <Show when={props.item.checked}>
+                      <Icon name="check" />
+                    </Show>
+                  </span>
+                </Show>
+                <Icon name="chevron-right" />
+              </>
+            }
+          />
         </sub.Trigger>
         <sub.Popup class="k2-menu" data-k2-part="Menu" side={side()} sideOffset={4} collisionPadding={edgeRoom}>
           <Entries level={sub} entries={props.item.items ?? []} />
