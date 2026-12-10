@@ -1378,6 +1378,8 @@ type TableBase<T> = {
     mark?: MarkProps;
     time?: JSX.Element;
     marks?: JSX.Element;
+    /** States below the main lines, as Row states. */
+    states?: JSX.Element;
   };
   /**
    * While the rows load: the head stays and square placeholders hold the place of the rows, so nothing moves when they
@@ -1404,6 +1406,8 @@ type KeyedTable<T> = {
     /** The name of the box of all rows and of one row, such as "Alle Aufträge" and the row's title. */
     all: string;
     row: (row: T) => string;
+    /** A plain press on the row background toggles its box; links and controls keep their own actions. */
+    byRow?: boolean;
     /** A reason why this row cannot be selected; select-all skips it. The app removes keys that become unavailable. */
     unavailable?: (row: T) => string | undefined;
   };
@@ -1785,6 +1789,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const PhonePlaceholder = (shape: { form?: ReturnType<NonNullable<TableProps<T>["phone"]>> }) => {
     const time = resolveChildren(() => shape.form?.time);
     const marks = resolveChildren(() => shape.form?.marks);
+    const states = resolveChildren(() => shape.form?.states);
     return (
       <PlaceholderRows
         rows={1}
@@ -1792,6 +1797,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         lead={selection() ? undefined : shape.form?.avatar ? "avatar" : shape.form?.mark ? "mark" : undefined}
         time={time() !== undefined}
         marks={marks() === undefined ? false : marks}
+        states={states() === undefined ? undefined : states}
       />
     );
   };
@@ -2158,8 +2164,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   // Non-virtual tables inspect every cell to determine their line count. Keep those same cells for rendering;
   // mapArray owns their computations until the keyed item leaves, including when tree rows move around it.
+  // Loading rows render placeholders, so their cells must not create browser-only hydration nodes.
   const made = mapArray(
-    () => (virtualized() ? [] : items().filter((item) => "row" in item)),
+    () => (virtualized() || loading() ? [] : items().filter((item) => "row" in item)),
     (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
   );
   const values = createMemo(() => new Map(made().map(({ item, cells }) => [item, cells()])));
@@ -2370,11 +2377,47 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         1,
     ),
   );
+  let phoneDrawn = new WeakMap<TableItem<T>, number>();
+  let phoneDrawnWidth: number | undefined;
+  const [phoneDrawnVersion, setPhoneDrawnVersion] = createSignal(0);
+  const phoneHeight = (item: TableItem<T>) => {
+    phoneDrawnVersion();
+    return "more" in item
+      ? moreHeight(item.more, true)
+      : "group" in item
+        ? 36
+        : "detail" in item
+          ? (detailHeights().phone ?? 3 * 56)
+          : (phoneDrawn.get(item) ?? 56);
+  };
+  const measurePhoneDrawn = () => {
+    const root = phoneRoot();
+    if (!root || !virtualized()) return;
+    const width = root.getBoundingClientRect().width;
+    if (!width) return;
+    let changed = false;
+    if (phoneDrawnWidth !== width) {
+      changed = phoneDrawnWidth !== undefined;
+      phoneDrawn = new WeakMap();
+      phoneDrawnWidth = width;
+    }
+    const all = phoneItems();
+    for (const element of root.querySelectorAll<HTMLElement>(":scope > .k2-list > .k2-virtual-item[data-virtual-index]")) {
+      const item = all[Number(element.dataset.virtualIndex)];
+      if (!item || !("row" in item)) continue;
+      const height = element.getBoundingClientRect().height;
+      if (!height) continue;
+      const previous = untrack(() => phoneHeight(item));
+      phoneDrawn.set(item, height);
+      if (Math.abs(previous - height) >= 0.5) changed = true;
+    }
+    if (changed) setPhoneDrawnVersion((value) => value + 1);
+  };
   const phoneMoreStart = createMemo(() => {
     let start = 0;
     for (const item of phoneItems()) {
       if ("more" in item) return start;
-      start += "group" in item ? 36 : "detail" in item ? (detailHeights().phone ?? 3 * 56) : 56;
+      start += phoneHeight(item);
     }
     return Number.POSITIVE_INFINITY;
   });
@@ -2382,16 +2425,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const phoneWindow = useVirtualRows({
     count: () => phoneItems().length,
     key: (index) => phoneItems()[index],
-    height: (index) => {
-      const item = phoneItems()[index]!;
-      return "more" in item
-        ? moreHeight(item.more, true)
-        : "group" in item
-          ? 36
-          : "detail" in item
-            ? (detailHeights().phone ?? 3 * 56)
-            : 56;
-    },
+    height: (index) => phoneHeight(phoneItems()[index]!),
+    measure: measurePhoneDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(56, paging.failed()) : 0),
     root: phoneRoot,
     enabled: virtualized,
@@ -2425,6 +2460,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         if (next) loadMore(next.more);
       } else void paging.load();
     },
+  });
+  createEffect(() => {
+    phoneWindow.indices();
+    untrack(measurePhoneDrawn);
   });
   // The app's way to a row by its key: into view first (in a window, from wherever it is), then the focus as a row that
   // stays takes it.
@@ -2701,6 +2740,29 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     else event.currentTarget.querySelector<HTMLElement>(".k2-row-open")?.click();
   };
   const selected = (row: T, index: number) => selection()?.selected.includes(key(row, index)) ?? false;
+  // Row selection is a pointer shortcut to its checkbox, never a second interactive control.
+  const chooseRow = (event: MouseEvent, element: Element, rowKey: string) => {
+    if (!selection()?.byRow) return false;
+    if (event.defaultPrevented) return true;
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof Element))
+      return false;
+    const control = event.target.closest(
+      "a, button, input, label, select, textarea, [role=menu], [popover], [contenteditable], [tabindex]",
+    );
+    if (control && !control.contains(element)) return false;
+    if (!pressUnfolds(event, element)) return true;
+    event.preventDefault();
+    const row = rowsByKey().get(rowKey);
+    if (row !== undefined && selection()?.unavailable?.(row) === undefined) {
+      toggle(rowKey, !selection()?.selected.includes(rowKey));
+      const focus =
+        element instanceof HTMLElement && element.hasAttribute("data-tree-row")
+          ? element
+          : element.querySelector<HTMLElement>("[data-k2-slot=select] input");
+      focus?.focus({ preventScroll: true });
+    }
+    return true;
+  };
   // A click anywhere on a row that opens something opens it, unless it was meant for a control in the row.
   const openRow = (event: MouseEvent & { currentTarget: HTMLTableRowElement }) => {
     // A control in the row, and a menu or popover that opened from one, keeps its click: choosing an entry in a row's
@@ -3327,7 +3389,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-unfolded={unfolded() ? "" : undefined}
                               data-selected={selection() && selected(current(), item.index) ? "" : undefined}
                               aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
-                              onClick={openRow}
+                              onClick={(event) => {
+                                if (!chooseRow(event, event.currentTarget, rowKey)) openRow(event);
+                              }}
                               data-tree-row={inTree ? "" : undefined}
                               ref={(element) => {
                                 if (props.menu) showsRow(rowKey, element);
@@ -3469,7 +3533,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               closeOnEscape(event, true);
               virtualKey(event, true);
             }}
-            onClick={unfoldPhoneRow}
+            onClick={(event) => {
+              const found = event.target instanceof Element ? rowOf(event.target) : undefined;
+              if (!found || !chooseRow(event, found.element, found.key)) unfoldPhoneRow(event);
+            }}
+            data-select-row={selection()?.byRow ? "" : undefined}
             data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}
             data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
@@ -3599,14 +3667,24 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                         : undefined
                                     }
                                     ref={(element) => {
-                                      if (props.menu) showsRow(key(current(), item.index), element);
+                                      if (props.menu || selection()?.byRow) showsRow(key(current(), item.index), element);
                                     }}
-                                    lines={form().lines}
+                                    lines={
+                                      selection()?.byRow && target()
+                                        ? [
+                                            <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen}>
+                                              {form().lines[0]}
+                                            </RowOpen>,
+                                            form().lines[1],
+                                          ]
+                                        : form().lines
+                                    }
                                     // with a selection the box takes the face's place, as before: the phone's boxes always show
                                     avatar={selection() ? undefined : form().avatar}
                                     mark={selection() ? undefined : form().mark}
                                     time={form().time}
                                     marks={form().marks}
+                                    states={form().states}
                                     titleId={nameId()}
                                     end={
                                       unfolds() ? (
@@ -3621,9 +3699,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                       ) : undefined
                                     }
                                     strong
-                                    href={target()?.href}
-                                    onNavigate={target()?.onNavigate}
-                                    onOpen={target()?.onOpen}
+                                    href={selection()?.byRow ? undefined : target()?.href}
+                                    onNavigate={selection()?.byRow ? undefined : target()?.onNavigate}
+                                    onOpen={selection()?.byRow ? undefined : target()?.onOpen}
                                     current={props.current !== undefined && props.current === key(current(), item.index)}
                                     select={
                                       selection()
@@ -3655,7 +3733,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                             ? -1
                                             : shownRows().length
                                       }
-                                      style={{ height: "56px" }}
+                                      style={{ "min-height": "56px" }}
                                     >
                                       {row()}
                                     </div>

@@ -879,15 +879,17 @@ a `Menu` in a cell of its own: that stands on every row and reaches neither
 keys nor long press.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
-for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
+for the next three), `select: { selected, onChange, all, row, unavailable?, byRow? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
 `action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
-`aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?
+`aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?, states?
 }` (on the phone each row becomes a two-line row instead: `time` top right,
 `marks` at the end of the second line, such as the entry's state chip).
+
+`select.byRow` also toggles a row on a plain press on its background. The checkbox remains the keyboard and accessible selection control. Direct title links, cell controls, modified clicks and text selections keep their own behavior. On the phone the title becomes a direct link while the rest of the row selects. Unavailable rows never toggle. `phone.states` passes the existing Row states slot through: states stay on the text edge and wrap whole below the main lines.
 
 `select.unavailable(row)` returns a reason or `undefined`. Its disabled
 box has that reason as a tip and accessible description. Select-all

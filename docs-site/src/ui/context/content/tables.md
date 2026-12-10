@@ -1,5 +1,7 @@
 # DataTable
 
+For `@k2b/ui/v2` Table, `select.byRow` makes a plain press on the row background toggle its checkbox. Links and controls keep their own actions, and the checkbox stays the keyboard selection control. Modified clicks, selected text and unavailable rows never toggle. On the phone, the title stays a direct link while the background selects; `phone.states` carries wrapping states beneath the main lines using Row’s existing slot.
+
 `DataTable` renders typed rows and columns. The server owns filtering, sorting, pagination, aggregation, and permission checks; the component owns table presentation and row interaction.
 
 ## Use DataTable

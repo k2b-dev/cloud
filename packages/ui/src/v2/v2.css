@@ -3750,12 +3750,20 @@
   min-width: 0;
 }
 /* a chip longer than the row breaks its own words onto a second line rather than leaving the row */
-.k2-ui .k2-row-states > .k2-chip {
+.k2-ui .k2-row-states > .k2-chip,
+.k2-ui .k2-row-states > .k2-held > .k2-chip {
   max-width: 100%;
   height: auto;
   min-height: 24px;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.k2-ui .k2-row-states:has(> .k2-skel[data-over]) {
+  position: relative;
+}
+.k2-ui .k2-row-states > .k2-skel[data-over] {
+  top: 6px;
+  max-width: 100%;
 }
 .k2-ui .k2-row-marks .k2-icon {
   font-size: 14px;
@@ -4117,6 +4125,15 @@
   content: none;
 }
 .k2-ui .k2-table .k2-row-open:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* Row selection keeps the phone title as a direct link rather than stretching it over the selectable background. */
+.k2-ui .k2-table-phone[data-select-row] .k2-row-title .k2-row-open::after {
+  content: none;
+}
+.k2-ui .k2-table-phone[data-select-row] .k2-row-title .k2-row-open:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
   border-radius: 2px;
@@ -4560,7 +4577,7 @@
   }
 }
 .k2-ui .k2-table-phone[data-virtual] .k2-row {
-  height: 56px;
+  height: auto;
   min-height: 56px;
 }
 .k2-ui .k2-table-phone[data-virtual] [data-group] {
