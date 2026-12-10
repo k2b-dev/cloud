@@ -63,6 +63,8 @@ export type FieldIds = {
    * label line points at no id with `for`; a press on the label line calls `focus`, as a label does for its control.
    */
   named: (focus: () => void) => void;
+  /** A native control with an authored id keeps the label association before hydration too. */
+  labelFor?: (id: () => string) => void;
 };
 /** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
 export const FieldContext = createContext<FieldIds>();
@@ -184,6 +186,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   // order is the same on the server and in the browser.
   let grouped = false;
   let named: (() => void) | undefined;
+  let nativeId: (() => string) | undefined;
   const content = (
     <FieldContext.Provider
       value={{
@@ -208,6 +211,9 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
         },
         named: (focus) => {
           named = focus;
+        },
+        labelFor: (id) => {
+          nativeId = id;
         },
       }}
     >
@@ -311,7 +317,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-was={props.was ? "" : undefined}
     >
       <Show when={hasLabel()}>
-        <label class="k2-field-label" id={label} for={control} title={labelText()}>
+        <label class="k2-field-label" id={label} for={nativeId?.() ?? control} title={labelText()}>
           {labelLine()}
         </label>
       </Show>
@@ -1860,8 +1866,8 @@ export const DateInput = (incoming: DateInputProps) => {
   const [unreadable, setUnreadable] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
-  // An authored id may differ from the Field's generated id; its label still names and focuses this input.
-  field?.named(() => input?.focus());
+  // Keep native label activation for both authored and generated ids, even without browser code.
+  field?.labelFor?.(() => props.id ?? field.control);
   const take = (key: string) => {
     setUnreadable(false);
     setOwn(key);

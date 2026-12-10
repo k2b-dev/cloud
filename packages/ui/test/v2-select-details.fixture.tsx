@@ -1,4 +1,4 @@
-import { Bar, Button, Choice, DateInput, Field, Pane, Section, Select, Workspace } from "../src/v2";
+import { Bar, Button, Choice, DateInput, Field, Lookup, Pane, Section, Select, Workspace } from "../src/v2";
 
 export const SelectDetailsFixture = () => (
   <form id="delivery-form">
@@ -47,6 +47,16 @@ export const SelectDetailsFixture = () => (
           <Field label="Reference day">
             <DateInput id="reference-day" name="reference" label="Reference day" value="2026-12-16" />
           </Field>
+          <Field label="Review day">
+            <DateInput value="2026-12-17" />
+          </Field>
+          <Lookup
+            label="Reviewers"
+            value={["mira"]}
+            known={[{ value: "mira", label: "Mira Chen" }]}
+            onChange={() => {}}
+            load={async () => ({ items: [{ value: "noah", label: "Noah Reed" }] })}
+          />
           <Choice id="delivery-notices" name="notices" label="Notices" multiple options={["Email", "Text message"]} value={["Email"]} />
         </Section>
       </Pane>

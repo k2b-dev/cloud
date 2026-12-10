@@ -378,7 +378,8 @@ export function slotComponent<P extends Primitive>(
   return (props) => {
     const ids: Props = {};
     for (const name of made) ids[name] = partId();
-    const [, element] = splitProps(props, own);
+    // A schema string id keys an internal part (such as a group label), not its DOM element.
+    const [, element] = splitProps(props, names.includes("id") && kindOf(spec.id) !== "id" ? names : own);
     const partProps = () => {
       const named: Props = { ...ids, ...fixed() };
       for (const name of names) if (props[name] !== undefined) named[name] = props[name];

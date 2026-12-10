@@ -49,6 +49,16 @@ for (const width of [1440, 390])
         expect(await page.getByRole("textbox", { name: "Delivery day", exact: true }).getAttribute("id")).toBe("delivery-day");
         expect(await page.getByRole("radiogroup", { name: "Handover", exact: true }).getAttribute("id")).toBe("delivery-handover");
         expect(await page.getByRole("textbox", { name: "Reference day", exact: true }).getAttribute("id")).toBe("reference-day");
+        for (const name of ["Delivery day", "Reference day", "Review day"]) {
+          const input = page.getByRole("textbox", { name, exact: true });
+          const label = input.locator("xpath=ancestor::div[@data-k2-part='Field']").locator("label.k2-field-label");
+          expect(await label.getAttribute("for")).toBe(await input.getAttribute("id"));
+          await label.click();
+          expect(await input.evaluate((el) => el === document.activeElement)).toBe(true);
+        }
+        const uniqueIds = () =>
+          page.locator("[id]").evaluateAll((els) => els.map((el) => el.id).filter((id, i, all) => all.indexOf(id) !== i));
+        expect(await uniqueIds()).toEqual([]);
         await page.addScriptTag({ content: bundle });
         await settled(page);
         expect(await Promise.all(ids.map((id) => page.locator(`#${id}`).boundingBox()))).toEqual(before);
@@ -92,6 +102,8 @@ for (const width of [1440, 390])
         await page.keyboard.press("Enter");
         expect(await service.innerText()).toBe("Express");
         expect(await service.getAttribute("id")).toBe("delivery-service");
+        await settled(page);
+        expect(await Promise.all(ids.map((id) => page.locator(`#${id}`).boundingBox()))).toEqual(before);
         const formData = () => page.evaluate(() => [...new FormData(document.querySelector<HTMLFormElement>("#delivery-form")!).entries()]);
         expect(await formData()).toContainEqual(["service", "express"]);
         await page.locator("#delivery-extras").click();
@@ -105,6 +117,18 @@ for (const width of [1440, 390])
         await page.locator("#delivery-handover").getByRole("radio", { name: "At reception", exact: true }).check();
         expect(await formData()).toContainEqual(["handover", "At reception"]);
         expect(await page.locator("#delivery-notices").getAttribute("role")).toBe("group");
+        await page.getByRole("option", { name: "Noah Reed", exact: true }).waitFor();
+        expect(await uniqueIds()).toEqual([]);
+        const groups = await page
+          .locator(".k2-lookup [role=group]")
+          .evaluateAll((els) =>
+            els.map((el) => ({ label: el.getAttribute("aria-labelledby"), heading: el.querySelector(".k2-opt-head")?.id })),
+          );
+        expect(groups.length).toBe(2);
+        for (const group of groups) {
+          expect(group.label).toBe(group.heading ?? null);
+          expect(group.heading).toBeTruthy();
+        }
         expect(errors).toEqual([]);
       } finally {
         await page.close();
