@@ -188,7 +188,7 @@ const errors = {
   404: jsonResponse(ErrorResponseSchema, "Not found"),
   409: jsonResponse(
     ErrorResponseSchema,
-    "The schema changed meanwhile, stored records or preservation holds refuse the change, or BASE_BACKUP_CAPACITY means kept copies fill the backup budget; a Cloud administrator can review copies and holds",
+    "The schema changed meanwhile, stored records or preservation holds refuse the change, or BASE_BACKUP_CAPACITY means unpublished work fills the backup budget; BASE_STORAGE_QUOTA needs more storage from a Cloud administrator",
   ),
   503: jsonResponse(ErrorResponseSchema, "The base or the schema Hold guard is unavailable"),
 };

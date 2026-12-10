@@ -135,6 +135,53 @@ describe("fields screen store", () => {
         fetch.mockRestore();
       }
     });
+    test(`destruction barriers give distinct ${locale} restore guidance without offering a reload or blind retry`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      for (const [code, reason] of [
+        ["RESTORE_CONTENT_DESTROYED", words.restoreContentDestroyed],
+        ["RESTORE_DESTRUCTION_PENDING", words.restoreDestructionPending],
+        ["RESTORE_DESTRUCTION_UNKNOWN", words.restoreDestructionUnknown],
+      ] as const) {
+        const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code }, { status: 409 }));
+        try {
+          const store = apiFieldsStore(
+            "base",
+            "kunden",
+            () => words,
+            () => locale,
+          );
+          expect(await store.restore(7, 7)).toEqual({ ok: false, reason });
+          expect(reason).not.toBe(words.changedMeanwhile);
+          expect(fetch).toHaveBeenCalledTimes(1);
+        } finally {
+          fetch.mockRestore();
+        }
+      }
+      expect(words.restoreContentDestroyed).toContain(locale === "de" ? "nicht mehr" : "unavailable");
+      expect(words.restoreDestructionPending).toContain(locale === "de" ? "brich" : "cancel");
+      expect(words.restoreDestructionUnknown).toContain(locale === "de" ? "klären" : "reconcile");
+    });
+    test(`storage quota has its own ${locale} refusal for field changes and restore`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(Response.json({ code: "BASE_STORAGE_QUOTA" }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ code: "BASE_STORAGE_QUOTA" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.storageQuota });
+        expect(await store.restore(7, 7)).toEqual({ ok: false, reason: words.storageQuota });
+        expect(words.storageQuota).not.toBe(words.changedMeanwhile);
+        expect(words.storageQuota).toContain(locale === "de" ? "Cloud-Administration" : "Cloud administrator");
+        expect(fetch).toHaveBeenCalledTimes(2);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
     test(`backup capacity has its own ${locale} refusal and sends no reload or automatic retry`, async () => {
       const words = v2Messages.resolve([locale]).t;
       const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code: "BASE_BACKUP_CAPACITY" }, { status: 409 }));

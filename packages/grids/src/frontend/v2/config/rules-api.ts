@@ -12,6 +12,7 @@ export type RulesRefusal =
   | "rowsBreak"
   | "finalisedBlock"
   | "backupCapacity"
+  | "storageQuota"
   | "refused"
   | "failed";
 
@@ -27,6 +28,8 @@ const reasonOf = (status: number, code: string | undefined): RulesRefusal => {
       return "restoring";
     case "BASE_BACKUP_CAPACITY":
       return "backupCapacity";
+    case "BASE_STORAGE_QUOTA":
+      return "storageQuota";
     case "SCHEMA_SCHEMA_ROWS":
       return "rowsBreak";
     case "SCHEMA_BLOCKED":
