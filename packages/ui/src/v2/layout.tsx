@@ -656,6 +656,7 @@ type SplitEntry = {
   readonly need: number;
   /** What the workspace reserves before its sidebar gives way; never a grip's minimum. */
   readonly preferred: number;
+  readonly hasPreference: boolean;
   /** A detail (`Pane detail`): its room is the workspace's declared `detail`, open or closed. */
   readonly detail: boolean;
   element?: HTMLElement;
@@ -666,7 +667,7 @@ type SplitEntry = {
   persistence?: ReturnType<typeof widthCookieAttrs>;
 };
 /** The place of a declared detail while none is open: a pane without a width, which needs no room of its own. */
-const emptyDetail: SplitEntry = { need: 0, preferred: 0, detail: true };
+const emptyDetail: SplitEntry = { need: 0, preferred: 0, hasPreference: false, detail: true };
 /** A pane inside a split registers its width and name for the seam beside it, for as long as it exists. */
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
@@ -880,12 +881,14 @@ const PaneColumn = (incoming: PaneProps) => {
   const [size, setSize] = createSignal<number>();
   // what a split inside this column needs beside each other (see `InnerContext`); the column needs the larger of that
   // and its own minimum, and says so to the split it stands in or to the workspace, at any depth
-  const [inner, setInner] = createSignal<readonly { need: Accessor<number>; preferred: Accessor<number> }[]>([]);
+  const [inner, setInner] = createSignal<
+    readonly { need: Accessor<number>; preferred: Accessor<number>; hasPreference: Accessor<boolean> }[]
+  >([]);
   // the split that stands in this column's content, at any depth; `splitOnly` below asks whether it is all the column
   // holds, by its box, so a split that has gone (`Show`) no longer counts
   const [hosted, hostSplit] = createSignal<HostedSplit>();
-  const registerInner = (need: Accessor<number>, preferred: Accessor<number>) => {
-    const entry = { need, preferred };
+  const registerInner = (need: Accessor<number>, preferred: Accessor<number>, hasPreference: Accessor<boolean>) => {
+    const entry = { need, preferred, hasPreference };
     setInner((list) => [...list, entry]);
     onCleanup(() => setInner((list) => list.filter((other) => other !== entry)));
     return hostSplit;
@@ -893,6 +896,7 @@ const PaneColumn = (incoming: PaneProps) => {
   // a fixed column needs its one width; one that can be dragged, its minimum
   const own = () => (props.width === undefined ? flexibleMin : draggable(props.width) ? props.width.min : columnPx(props.width));
   const need = () => Math.max(own(), ...inner().map((each) => each.need()));
+  const hasPreference = () => props.preferredWidth !== undefined || inner().some((each) => each.hasPreference());
   const preferred = () => Math.max(need(), props.preferredWidth ?? 0, ...inner().map((each) => each.preferred()));
   const narrow = () => (draggable(props.width) ? props.width.narrow : undefined);
   const entry: SplitEntry = {
@@ -913,6 +917,9 @@ const PaneColumn = (incoming: PaneProps) => {
     },
     get preferred() {
       return preferred();
+    },
+    get hasPreference() {
+      return hasPreference();
     },
     get detail() {
       return props.detail === true;
@@ -1227,11 +1234,12 @@ const PaneSplit = (props: {
           // counts. Only its optional side column gives way. With no preference the old room stays unchanged.
           if (contextual()) {
             const main = entries()[0];
-            return main && main.preferred > main.need ? main.preferred : 0;
+            return main?.hasPreference ? main.preferred : 0;
           }
           const beside = entries().filter((entry) => !entry.detail);
           return beside.reduce((sum, entry) => sum + entry.preferred, 0) + Math.max(0, beside.length - 1);
         },
+        () => entries().some((entry) => !entry.detail && (!contextual() || !entry.side) && entry.hasPreference),
       );
   return (
     <SplitContext.Provider value={register}>

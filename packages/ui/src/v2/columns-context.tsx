@@ -27,7 +27,10 @@ export const ColumnsContext = createContext<Columns | undefined>();
  * every change (shell-restyle.browser.test).
  */
 export type HostedSplit = { box: unknown; styled: Accessor<unknown> };
-export const InnerContext = createContext<(need: Accessor<number>, preferred: Accessor<number>) => (split: HostedSplit) => unknown>();
+export const InnerContext =
+  createContext<
+    (need: Accessor<number>, preferred: Accessor<number>, hasPreference: Accessor<boolean>) => (split: HostedSplit) => unknown
+  >();
 
 /**
  * What stands over the page (a dialog, a popover's panel) is no column of the workspace behind it: a pane or a split in

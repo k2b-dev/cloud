@@ -1,8 +1,8 @@
 import { createSignal } from "solid-js";
 import { Nav, navRail, Pane, Text, Workspace } from "../src/v2";
 
-export function Demo() {
-  const [preferred, setPreferred] = createSignal<number | undefined>(1126);
+export function Demo(props: { minimum?: number; preferred?: number } = {}) {
+  const [preferred, setPreferred] = createSignal<number | undefined>(props.preferred ?? 1126);
   if (typeof window !== "undefined") window.__panePreference = setPreferred;
   return (
     <Workspace
@@ -11,7 +11,7 @@ export function Demo() {
     >
       <Pane label="Order workspace">
         <Pane.Split>
-          <Pane label="Orders" width={{ min: 640, default: 1126 }} preferredWidth={preferred()}>
+          <Pane label="Orders" width={{ min: props.minimum ?? 640, default: 1126 }} preferredWidth={preferred()}>
             <Text>Order A-1042</Text>
           </Pane>
           <Pane side label="Notes" width={{ fixed: 200 }}>

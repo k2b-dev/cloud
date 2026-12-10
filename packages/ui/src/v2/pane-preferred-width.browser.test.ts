@@ -15,13 +15,21 @@ let bundle: string;
 let markup: string;
 let sideBundle: string;
 let sideMarkup: string;
+let equalBundle: string;
+let equalMarkup: string;
+let belowBundle: string;
+let belowMarkup: string;
 beforeAll(async () => {
-  [browser, bundle, markup, sideBundle, sideMarkup] = await Promise.all([
+  [browser, bundle, markup, sideBundle, sideMarkup, equalBundle, equalMarkup, belowBundle, belowMarkup] = await Promise.all([
     launchBrowser(),
     demoBundle("../v2-pane-preferred-width"),
     serverMarkup("../v2-pane-preferred-width"),
     demoBundle("../v2-pane-side-preferred-width"),
     serverMarkup("../v2-pane-side-preferred-width"),
+    demoBundle("../v2-pane-equal-preferred-width"),
+    serverMarkup("../v2-pane-equal-preferred-width"),
+    demoBundle("../v2-pane-below-preferred-width"),
+    serverMarkup("../v2-pane-below-preferred-width"),
   ]);
 }, launchHookMs);
 afterAll(async () => {
@@ -44,18 +52,20 @@ const read = (page: Page) =>
 const withPage = async (
   width: number,
   run: (page: Page, initial: Awaited<ReturnType<typeof read>>) => Promise<void>,
-  contextual = false,
+  contextual: boolean | "equal" | "below" = false,
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const errors = pageErrors(page);
   page.setDefaultTimeout(2000);
+  const selectedMarkup = contextual === "equal" ? equalMarkup : contextual === "below" ? belowMarkup : contextual ? sideMarkup : markup;
+  const selectedBundle = contextual === "equal" ? equalBundle : contextual === "below" ? belowBundle : contextual ? sideBundle : bundle;
   try {
     await page.setContent(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}${contextual ? "#root { inset: 0; }" : ""}</style></head><body class="k2-ui"><div id="root">${contextual ? sideMarkup : markup}</div></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}${contextual ? "#root { inset: 0; }" : ""}</style></head><body class="k2-ui"><div id="root">${selectedMarkup}</div></body></html>`,
     );
     await settled(page);
     const initial = await read(page);
-    await page.addScriptTag({ content: contextual ? sideBundle : bundle });
+    await page.addScriptTag({ content: selectedBundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     expect(await read(page)).toEqual(initial);
@@ -150,5 +160,17 @@ for (const [width, side] of [
         expect(await read(page)).toMatchObject({ room: 649, side: 248, overflow: false });
       },
       true,
+    );
+  }, 30_000);
+
+for (const preference of ["equal", "below"] as const)
+  test(`an explicit preference ${preference} the minimum still counts through an initially nested side split`, async () => {
+    await withPage(
+      1200,
+      async (_page, initial) => {
+        expect(initial).toMatchObject({ room: 1375, side: 56, overflow: false });
+        expect(initial.list).toBeGreaterThanOrEqual(1126);
+      },
+      preference,
     );
   }, 30_000);
