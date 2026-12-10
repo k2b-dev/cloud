@@ -201,6 +201,8 @@ A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or pic
 
 A time of day, in the size of an `Input`. People type it as they write it: "9", "930", "9:30", "14 Uhr" or "2:30 pm". It applies on Enter or when the field is left, and shows as the locale writes it. Up and Down move it by `step` minutes, a quarter by default. With `dayEnd`, the end of a span such as opening hours may be "24", the midnight that ends the day. The form gets "HH:MM". Text that is no time marks the field and keeps the form from sending.
 
+If disabling interrupts an edit, enabling applies the typed time before the form can submit. Invalid text remains visible and blocks submission. This also applies to the time inside `DateTimeInput`.
+
 <Props of="TimeInput" />
 
 ### DateTimeInput

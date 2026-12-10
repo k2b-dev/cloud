@@ -2050,12 +2050,14 @@ export const TimeInput = (incoming: TimeInputProps) => {
   const [unreadable, setUnreadable] = createSignal(false);
   let input: HTMLInputElement | undefined;
   const take = (value: string) => {
+    if (disabled()) return;
     setUnreadable(false);
     setOwn(value);
     setText(shown(value));
     props.onInput?.(value);
   };
   const commit = (typed: string) => {
+    if (disabled()) return;
     if (!typed.trim()) {
       if (own()) take("");
       setUnreadable(false);
@@ -2069,6 +2071,16 @@ export const TimeInput = (incoming: TimeInputProps) => {
       setText(shown(value));
     }
   };
+  // A lock may interrupt typing before change/blur. Reconcile before an immediate submission on unlock.
+  createRenderEffect(
+    on(
+      disabled,
+      (now, before) => {
+        if (before && !now) commit(untrack(text));
+      },
+      { defer: true },
+    ),
+  );
   /** Up and Down: the next line of the grid of `step` minutes, within the day; the end of the day only with `dayEnd`. */
   const move = (direction: 1 | -1) => {
     const from = keyOf(text()) ?? (own() || undefined);

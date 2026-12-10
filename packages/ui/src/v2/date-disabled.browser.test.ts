@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-date-disabled.client";
@@ -31,10 +31,26 @@ afterAll(async () => {
   await browser?.close();
 });
 
+const pinDate = (page: Page) =>
+  page.evaluate(() => {
+    const RealDate = Date;
+    const at = Date.UTC(2026, 11, 10, 12);
+    class FixedDate extends RealDate {
+      constructor(...args: ConstructorParameters<DateConstructor> | []) {
+        if (args.length === 0) super(at);
+        else super(...(args as ConstructorParameters<DateConstructor>));
+      }
+      static override now() {
+        return at;
+      }
+    }
+    globalThis.Date = FixedDate as DateConstructor;
+  });
+
 for (const width of [1440, 390])
   test(`${width}: inline lookup edges align and embedded calendar focus belongs to the field`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
-    await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+    await pinDate(page);
     try {
       const { html, script } = server();
       await page.setContent(
@@ -51,6 +67,7 @@ for (const width of [1440, 390])
       const date = page.locator('[data-k2-part="DateInput"]').nth(2);
       const button = date.getByRole("button");
       await button.focus();
+      await settled(page);
       const focus = await button.evaluate((element) => {
         const style = getComputedStyle(element);
         const parent = getComputedStyle(element.closest(".k2-input")!);
@@ -88,7 +105,7 @@ for (const width of [1440, 390])
   test(`${width}: unlocking reconciles an interrupted date draft before an immediate form submission`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = pageErrors(page);
-    await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+    await pinDate(page);
     try {
       const { html, script } = server();
       await page.setContent(
@@ -134,11 +151,60 @@ for (const width of [1440, 390])
   }, 30000);
 
 for (const width of [1440, 390])
+  test(`${width}: unlocking reconciles interrupted standalone and appointment time drafts before submission`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const errors = pageErrors(page);
+    await pinDate(page);
+    try {
+      const { html, script } = server();
+      await page.setContent(
+        `<!doctype html><html lang="en"><head>${script}<style>${css}</style><style>body{margin:0}#root{display:flex;height:100vh}#root>form{display:contents}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      );
+      await page.addScriptTag({ content: bundle });
+      await settled(page);
+      await page.evaluate(() => window.__setDateDisabled?.(false));
+      let submitted = 0;
+      for (const [name, expected] of [
+        ["time", "14:45"],
+        ["appointment", "2026-12-18T14:45"],
+      ]) {
+        const input =
+          name === "time"
+            ? page.getByRole("textbox", { name: "Dispatch time", exact: true })
+            : page.getByRole("group", { name: "Appointment", exact: true }).last().getByRole("textbox", { name: "Time", exact: true });
+        await input.fill("2:45 pm");
+        expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        await page.evaluate(() => {
+          window.__setDateDisabled?.(false);
+          document.querySelector<HTMLFormElement>("#dates")!.requestSubmit();
+        });
+        expect(await page.evaluate(() => window.__dateSubmits)).toBe(++submitted);
+        expect(await page.locator(`input[type=hidden][name=${name}]`).inputValue()).toBe(expected!);
+        await input.fill("not a time");
+        await page.evaluate(() => window.__setDateDisabled?.(true));
+        await page.evaluate(() => {
+          window.__setDateDisabled?.(false);
+          document.querySelector<HTMLFormElement>("#dates")!.requestSubmit();
+        });
+        expect(await page.evaluate(() => window.__dateSubmits)).toBe(submitted);
+        expect(await input.inputValue()).toBe("not a time");
+        expect(await input.evaluate((element) => (element as HTMLInputElement).validity.valid)).toBe(false);
+        await input.fill("2:45 pm");
+        await input.press("Tab");
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+for (const width of [1440, 390])
   for (const dark of [false, true])
     test(`${width} ${dark ? "dark" : "light"}: field locks controls and date submission; enabling restores the calendar`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: dark ? "dark" : "light" });
       page.setDefaultTimeout(3000);
-      await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
+      await pinDate(page);
       const errors = pageErrors(page);
       try {
         const { html, script } = server();
