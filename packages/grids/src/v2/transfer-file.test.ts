@@ -14,6 +14,9 @@ for (const generation of ["current", "original", "changed-original"] as const) {
       if (generation !== "current") {
         database.run("DROP TRIGGER grids_audit_no_update");
         database.run(generation === "original" ? originalAuditGuard : originalAuditGuard.replace("audit_append_only", "changed"));
+        database.run("DROP TRIGGER grids_audit_event_insert");
+        database.run("DROP TRIGGER grids_audit_event_update");
+        database.run("DROP TRIGGER grids_audit_event_delete");
         database.run("DROP TABLE grids_audit_erasures");
       }
       const file = new Uint8Array(database.serialize());

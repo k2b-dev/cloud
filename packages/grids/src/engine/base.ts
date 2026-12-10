@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { AuditErasureReceiptSchema } from "./audit-erasure";
+import { AuditEventMetadataSchema } from "./audit-event";
 import {
   AUDIT_ID,
   bootstrap,
@@ -767,7 +768,11 @@ export class GridsBase {
   }
 
   /** Stored snapshots in either direction with an exclusive cursor, using grids_audit_row and the platform page cap. */
-  async audit(table: string, id: number, opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number } = {}) {
+  async audit(
+    table: string,
+    id: number,
+    opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number; metadata?: boolean } = {},
+  ) {
     const newest = opts.order === "newest";
     const cursor = newest ? opts.before : (opts.after ?? 0);
     const limit = opts.limit ?? PAGE;
@@ -780,8 +785,11 @@ export class GridsBase {
     )
       throw new GridsDbError("invalid history page", "range");
     const object = ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"].map((name) => `'${name}', ${q(name)}`).join(", ");
+    const metadata = opts.metadata
+      ? ", 'event_metadata', json((SELECT value FROM grids_meta WHERE key='audit_event:'||grids_audit.id))"
+      : "";
     const rows = await this.store.query(
-      `SELECT json_object(${object}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
+      `SELECT json_object(${object}${metadata}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
       [table, id, ...(cursor === undefined ? [] : [cursor]), limit],
     );
     return rows.map((row): Row => JSON.parse(String(row.entry)));
@@ -1164,6 +1172,18 @@ export async function rebuildImport(
         copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
         copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
         copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+        for (const metadata of out.query<Row, []>("SELECT key,value FROM grids_meta WHERE key GLOB 'audit_event:*'").iterate()) {
+          const key = String(metadata.key);
+          const id = Number(key.slice("audit_event:".length));
+          if (
+            !Number.isSafeInteger(id) ||
+            id < 1 ||
+            key !== `audit_event:${id}` ||
+            !AuditEventMetadataSchema.safeParse(JSON.parse(String(metadata.value))).success ||
+            !out.query("SELECT 1 FROM grids_audit WHERE id=?").get(id)
+          )
+            throw new GridsDbError("invalid imported audit event metadata", "import");
+        }
         if (isTable("grids_audit_erasures")) {
           copy("grids_audit_erasures", ["job_id", "audit_id", "table_id", "actor", "at", "erase_before", "erase_after"]);
           for (const receipt of out.query<Row, []>("SELECT * FROM grids_audit_erasures").iterate())

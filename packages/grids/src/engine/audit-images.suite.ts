@@ -62,6 +62,9 @@ export function auditImagesSuite(host: Host) {
         bytes: 64 * 1024 * 1024,
       });
       expect(await imported.store.query("SELECT * FROM grids_audit_erasures")).toEqual(trace);
+      expect(await imported.store.query("SELECT * FROM grids_meta WHERE key GLOB 'audit_event:*'")).toEqual(
+        await base.store.query("SELECT * FROM grids_meta WHERE key GLOB 'audit_event:*'"),
+      );
       await expect(imported.store.transaction([{ sql: "DELETE FROM grids_audit_erasures" }])).rejects.toMatchObject({
         code: "audit_append_only",
       });
@@ -119,6 +122,9 @@ export function auditImagesSuite(host: Host) {
         "UPDATE grids_audit SET before=NULL,after=NULL",
         "UPDATE grids_audit_erasures SET actor='forged'",
         "DELETE FROM grids_audit_erasures",
+        "UPDATE grids_meta SET value='{}' WHERE key='audit_event:1'",
+        "DELETE FROM grids_meta WHERE key='audit_event:1'",
+        "INSERT OR REPLACE INTO grids_meta(key,value) VALUES('audit_event:1','{}')",
       ]) {
         await expect(base.store.transaction([{ sql }])).rejects.toMatchObject({ code: "audit_append_only" });
       }
@@ -133,6 +139,35 @@ export function auditImagesSuite(host: Host) {
         code: "statement",
       });
       expect(await base.store.query("SELECT value FROM grids_meta WHERE key='audit_erasure'")).toEqual([]);
+    });
+
+    test("a maximum erasure batch retains event metadata within the transaction budget", async () => {
+      const base = await fresh();
+      const id = await base.insert(anna, "entry", { body: "Version zero" });
+      for (let index = 1; index <= 20; index++) await base.update(anna, "entry", id, { body: `Version ${index}` });
+      const page = await auditImageInventory(base.store);
+      const writing = spyOn(base.store, "transaction");
+      try {
+        await eraseAuditImages(
+          base.store,
+          {
+            jobId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+            schemaVersion: 1,
+            throughAuditId: page.throughAuditId,
+            binding: page.binding,
+            items: page.entries
+              .slice(0, 20)
+              .map((event) => ({ auditId: event.auditId, tableId: event.tableId!, before: false, after: true })),
+          },
+          { actor: anna.id, now: "2026-12-10T12:00:00.000Z", authorize: async () => {} },
+        );
+        expect(writing.mock.calls).toHaveLength(1);
+        expect(writing.mock.calls[0]![0]).toHaveLength(95);
+      } finally {
+        writing.mockRestore();
+      }
+      expect(await base.store.query("SELECT key FROM grids_meta WHERE key GLOB 'audit_event:*'")).toHaveLength(20);
+      expect(await base.store.query("SELECT audit_id FROM grids_audit_erasures")).toHaveLength(20);
     });
 
     test("import refuses malformed or misattributed image-erasure receipts", async () => {
@@ -185,6 +220,9 @@ export function auditImagesSuite(host: Host) {
         {
           sql: "CREATE TRIGGER grids_audit_no_update BEFORE UPDATE ON grids_audit BEGIN SELECT RAISE(ABORT,'grids:audit_append_only'); END",
         },
+        { sql: "DROP TRIGGER grids_audit_event_insert" },
+        { sql: "DROP TRIGGER grids_audit_event_update" },
+        { sql: "DROP TRIGGER grids_audit_event_delete" },
         { sql: "DROP TABLE grids_audit_erasures" },
       ]);
       const page = await auditImageInventory(base.store);

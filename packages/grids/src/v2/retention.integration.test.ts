@@ -18,6 +18,7 @@ import { createV2AdminApi } from "../api/v2-admin";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
+import { eraseAuditImages } from "../engine/audit-erasure";
 import { auditImageInventory } from "../engine/audit-images";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
@@ -40,8 +41,10 @@ import {
   restoreBackup,
   restoreTrashedBase,
 } from "./bases";
+import { publishStoreChanges } from "./change-delivery";
 import * as peopleModule from "./people";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { readChanges } from "./record-views";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
 import {
   createHold,
@@ -157,6 +160,85 @@ describe("Grids v2 retention foundations", () => {
   const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
   const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
+
+  retentionTest("audit-image erasure preserves history and pending event semantics independently of image contents", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    await applySchema(
+      opened.data,
+      { id: `account:${anna.id}` },
+      {
+        ...opened.data.schema,
+        tables: opened.data.schema.tables.map((table) =>
+          table.name === "entry"
+            ? {
+                ...table,
+                fields: [...table.fields, { name: "number", type: "sequence" as const, prefix: "E-", width: 4 }],
+                rules: { finalise: { sequenceField: "number", requires: ["body"] } },
+              }
+            : table,
+        ),
+      },
+      { expectVersion: 2, backupName: "retention-event-metadata" },
+    );
+    const engine = await GridsBase.open(opened.data.store, frozenClock());
+    const actor = { id: `account:${anna.id}` };
+    const record = await engine.insert(actor, "entry", { body: "First retained value" });
+    await engine.delete(actor, "entry", record);
+    await engine.restore(actor, "entry", record, { expectRevision: 1 });
+    await engine.update(actor, "entry", record, { body: "Second retained value" });
+    await engine.update(actor, "entry", record, {}, { finalize: true });
+    const beforeHistory = await recordHistory(id, "entry", String(record), {}, caller);
+    if (!beforeHistory.ok) throw new Error(beforeHistory.error.message);
+    const beforeSummary = await readChanges(engine, "entry", record, { limit: 100 });
+    // Publication uses the database clock; compare the stable event identity and semantics across the two deliveries.
+    const events = (tx: SQL) => tx`SELECT id,payload-'time' AS payload FROM events.outbox
+      WHERE app_id='grids' AND kind='event' AND payload->'place'->>'id'=${id} ORDER BY seq`;
+    const rollback = new Error("baseline only");
+    let expected: Awaited<ReturnType<typeof events>> = [];
+    try {
+      setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+      await expect(
+        sql.begin(async (tx) => {
+          await publishStoreChanges(tx, id, engine.store, 0);
+          expected = await events(tx);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      const page = await auditImageInventory(engine.store);
+      // This engine test's trusted authorizer selects all images, including the finalisation event.
+      await eraseAuditImages(
+        engine.store,
+        {
+          jobId: testUuid(),
+          schemaVersion: engine.schema.version,
+          throughAuditId: page.throughAuditId,
+          binding: page.binding,
+          items: page.entries.map((event) => ({
+            auditId: event.auditId,
+            tableId: event.tableId!,
+            before: event.images.before,
+            after: event.images.after,
+          })),
+        },
+        { actor: actor.id, now: new Date().toISOString(), authorize: async () => {} },
+      );
+      const history = await recordHistory(id, "entry", String(record), {}, caller);
+      if (!history.ok) throw new Error(history.error.message);
+      expect(history.data.entries).toEqual(beforeHistory.data.entries.map((entry) => ({ ...entry, before: null, after: null })));
+      expect(history.data.entries.map((entry) => entry.action)).toEqual([undefined, "trash", "restore", undefined, undefined]);
+      expect(await readChanges(engine, "entry", record, { limit: 100 })).toEqual(beforeSummary);
+      await sql.begin((tx) => publishStoreChanges(tx, id, engine.store, 0));
+      expect(await events(sql)).toEqual(expected);
+      expect(expected).toHaveLength(6);
+      expect(JSON.stringify(await engine.store.query("SELECT value FROM grids_meta WHERE key GLOB 'audit_event:*'"))).not.toContain(
+        "retained value",
+      );
+    } finally {
+      setSystemTime();
+    }
+  });
 
   retentionTest("audit-image erasure checks the live policy, exact expiry and Holds under the base lock", async () => {
     const id = await fixture();

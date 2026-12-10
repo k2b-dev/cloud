@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auditErasureDdl, auditNoUpdate } from "./audit-erasure-ddl";
+import { AUDIT_EVENT_METADATA_SQL } from "./audit-event";
 import { type AuditImageEntry, auditImageInventory } from "./audit-images";
 import { checkSchemaTransaction, writeEnvelope } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError } from "./store";
@@ -109,6 +110,11 @@ export async function eraseAuditImages(
         sql: `INSERT INTO grids_meta(key,value) SELECT NULL,'invalid replay' WHERE NOT EXISTS (
           SELECT 1 FROM grids_audit_erasures WHERE job_id=? AND audit_id=? AND table_id=? AND actor=? AND erase_before=? AND erase_after=?)`,
         params: [selection.jobId, item.auditId, item.tableId.toLowerCase(), context.actor, Number(item.before), Number(item.after)],
+      },
+      {
+        sql: `INSERT INTO grids_meta(key,value) SELECT 'audit_event:'||id,${AUDIT_EVENT_METADATA_SQL} FROM grids_audit
+          WHERE id=? AND NOT EXISTS (SELECT 1 FROM grids_meta WHERE key='audit_event:'||grids_audit.id)`,
+        params: [item.auditId],
       },
       {
         sql: `UPDATE grids_audit SET before=CASE WHEN ? THEN NULL ELSE before END, after=CASE WHEN ? THEN NULL ELSE after END

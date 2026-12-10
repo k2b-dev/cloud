@@ -5,7 +5,7 @@ section: Reference
 order: 549
 description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # Grids v2 retention
@@ -209,7 +209,10 @@ A before image's period starts at its event; an after image's period starts
 at the next event for that record and incarnation within the confirmed head.
 An after image without that evidence remains blocked. Only the selected
 images become null. Audit IDs, times, actors, actions, tables and record IDs
-remain unchanged. A separate append-only receipt records image directions,
+remain unchanged. Before an image is cleared, its event action, revision,
+finalization flags and changed field names are retained as immutable metadata.
+History summaries and pending event delivery keep the same meaning after erasure.
+A separate append-only receipt records image directions,
 audit and table IDs, job, actor and time, without retaining content. Repeating
 the same job selection preserves its receipt; changing a receipt's selection
 or actor is refused. Export/import preserves these receipts.

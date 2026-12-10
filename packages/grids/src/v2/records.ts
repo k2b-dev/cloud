@@ -315,6 +315,10 @@ const AuditRow = z.object({
   op: z.enum(["insert", "update", "delete"]),
   before: z.string().nullable(),
   after: z.string().nullable(),
+  event_metadata: z
+    .object({ action: z.enum(["trash", "restore", "purge"]).nullable() })
+    .nullable()
+    .optional(),
 });
 
 /** How a page of a record's history is read: from the oldest on (`after`), or from the newest back (`before`). */
@@ -336,7 +340,7 @@ export const recordHistory = async (
   if (!opened.ok) return opened;
   try {
     const { base } = opened.data;
-    const read = base.audit(table, Number(record), query);
+    const read = base.audit(table, Number(record), { ...query, metadata: true });
     const rows = z.array(AuditRow).parse(await read);
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
@@ -344,8 +348,15 @@ export const recordHistory = async (
       entries: rows.map((row) => {
         const before = snapshot(row.before);
         const after = snapshot(row.after);
-        const action: RecordHistoryEntry["action"] =
-          row.op === "delete" && after?._trash ? "trash" : before?._trash ? (row.op === "insert" ? "restore" : "purge") : undefined;
+        const action: RecordHistoryEntry["action"] = row.event_metadata
+          ? (row.event_metadata.action ?? undefined)
+          : row.op === "delete" && after?._trash
+            ? "trash"
+            : before?._trash
+              ? row.op === "insert"
+                ? "restore"
+                : "purge"
+              : undefined;
         return { id: row.id, at: row.at, by: names.get(row.actor)!, op: row.op, ...(action ? { action } : {}), before, after };
       }),
       next: rows.length === (query.limit ?? 100) ? rows.at(-1)!.id : null,

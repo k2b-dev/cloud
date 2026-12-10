@@ -27,4 +27,14 @@ export const auditErasureDdl = [
     BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER IF NOT EXISTS grids_audit_erasures_delete BEFORE DELETE ON grids_audit_erasures
     BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  `CREATE TRIGGER IF NOT EXISTS grids_audit_event_insert BEFORE INSERT ON grids_meta WHEN NEW.key GLOB 'audit_event:*'
+    AND (EXISTS (SELECT 1 FROM grids_meta WHERE key=NEW.key) OR NOT EXISTS (SELECT 1 FROM grids_audit_erasures e WHERE NEW.key='audit_event:'||e.audit_id
+      AND e.job_id=(SELECT value FROM grids_meta WHERE key='audit_erasure')
+      AND e.actor=(SELECT actor FROM grids_context WHERE id=1) AND e.at=(SELECT now FROM grids_context WHERE id=1)))
+    BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  `CREATE TRIGGER IF NOT EXISTS grids_audit_event_update BEFORE UPDATE ON grids_meta
+    WHEN OLD.key GLOB 'audit_event:*' OR NEW.key GLOB 'audit_event:*'
+    BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
+  `CREATE TRIGGER IF NOT EXISTS grids_audit_event_delete BEFORE DELETE ON grids_meta WHEN OLD.key GLOB 'audit_event:*'
+    BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
 ];
