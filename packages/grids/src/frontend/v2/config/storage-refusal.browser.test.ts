@@ -149,14 +149,21 @@ test("opening and closing a field at 1024px preserves the workspace sidebar mode
 });
 
 test("tablet configuration hides field creation with the editor and save controls", async () => {
-  const { context, tab, errors } = await openV2({ ...wide, width: 900 }, "/app/grids/werkstatt/rechnungen/konfiguration?field=positionen");
+  const { context, tab, errors } = await openV2(wide, "/app/grids/werkstatt/rechnungen/konfiguration?field=positionen");
   try {
+    const name = tab.getByRole("textbox", { name: "Name", exact: true });
+    const save = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+    await name.fill("Positionen Entwurf");
+    await save.waitFor();
+    await tab.setViewportSize({ width: 900, height: wide.height });
     await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
     await tab.locator(".gv-editor").waitFor({ state: "hidden" });
     await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).waitFor({ state: "hidden" });
     await tab.getByRole("button", { name: "Feld", exact: true }).waitFor({ state: "hidden", timeout: 2000 });
     await tab.setViewportSize({ width: 1440, height: wide.height });
     await tab.getByRole("button", { name: "Feld", exact: true }).waitFor();
+    await save.waitFor();
+    expect(await name.inputValue()).toBe("Positionen Entwurf");
     expect(errors).toEqual([]);
   } finally {
     await context.close();
