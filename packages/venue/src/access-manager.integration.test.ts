@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { resolvePermissionSet } from "@k2b/cloud/server";
 import { inLockOrder } from "../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
@@ -60,20 +61,26 @@ const expectLastManager = (result: { ok: boolean; error?: { code: string; status
   expect(result.error).toMatchObject({ code: "LAST_MANAGER", status: 409 });
 };
 
+const permissionsFor = (venueId: string, user: { id: string }) =>
+  resolvePermissionSet(
+    { accessSubject: { type: "user", userId: user.id } },
+    { venue: sql`SELECT access_id FROM venue.venue_access WHERE venue_id = ${venueId}::uuid` },
+  );
+
 suite("Venue keeps a manager", () => {
   test("the last manager can neither be lowered nor removed, even next to a venue-bound key", async () => {
     const venueId = await insertVenue();
     const own = await bindAdmin(venueId, "user");
     await bindAdmin(venueId, "key");
 
-    const lowered = await venueService.access.update(venueId, own.access, "write", own, "de");
+    const lowered = await venueService.access.update(venueId, await permissionsFor(venueId, own), own.access, "write", own, "de");
     expectLastManager(lowered);
     expect(lowered.ok === false && lowered.error.message).toContain("„Admin“");
-    expectLastManager(await venueService.access.revoke(venueId, own.access, own));
+    expectLastManager(await venueService.access.revoke(venueId, await permissionsFor(venueId, own), own.access, own));
 
     const second = await bindAdmin(venueId, "user");
-    expect((await venueService.access.update(venueId, own.access, "write", own)).ok).toBe(true);
-    expectLastManager(await venueService.access.revoke(venueId, second.access, second));
+    expect((await venueService.access.update(venueId, await permissionsFor(venueId, own), own.access, "write", own)).ok).toBe(true);
+    expectLastManager(await venueService.access.revoke(venueId, await permissionsFor(venueId, second), second.access, second));
   });
 
   test("ordinary venue sharing switches Code View/Edit and refuses Manage", async () => {
@@ -82,18 +89,29 @@ suite("Venue keeps a manager", () => {
     const codeId = crypto.randomUUID();
     await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${codeId}::uuid, ${`code:venue:${venueId}`}, 'code')`;
     created.serviceAccounts.push(codeId);
-    const createdGrant = await venueService.access.grant(venueId, { type: "service_account", serviceAccountId: codeId }, "read", manager);
+    const createdGrant = await venueService.access.grant(
+      venueId,
+      await permissionsFor(venueId, manager),
+      { type: "service_account", serviceAccountId: codeId },
+      "read",
+      manager,
+    );
     expect(createdGrant.ok).toBe(true);
     if (!createdGrant.ok) throw new Error(createdGrant.error.message);
     const access = createdGrant.data;
     for (const permission of ["read", "write"] as const) {
-      expect((await venueService.access.update(venueId, access.id, permission, manager)).ok).toBe(true);
+      expect((await venueService.access.update(venueId, await permissionsFor(venueId, manager), access.id, permission, manager)).ok).toBe(
+        true,
+      );
       expect(await sql<{ permission: string }[]>`SELECT permission FROM auth.access WHERE id = ${access.id}::uuid`).toEqual([
         { permission },
       ]);
     }
-    expect(await venueService.access.update(venueId, access.id, "admin", manager)).toMatchObject({ ok: false, error: { status: 400 } });
-    expect((await venueService.access.revoke(venueId, access.id, manager)).ok).toBe(true);
+    expect(await venueService.access.update(venueId, await permissionsFor(venueId, manager), access.id, "admin", manager)).toMatchObject({
+      ok: false,
+      error: { status: 400 },
+    });
+    expect((await venueService.access.revoke(venueId, await permissionsFor(venueId, manager), access.id, manager)).ok).toBe(true);
   });
 
   test("of two managers removing themselves at once, exactly one succeeds", async () => {
@@ -102,24 +120,32 @@ suite("Venue keeps a manager", () => {
     const second = await bindAdmin(venueId, "user");
 
     const results = await inLockOrder(holdVenue(venueId), [
-      () => venueService.access.revoke(venueId, first.access, first),
-      () => venueService.access.revoke(venueId, second.access, second),
+      async () => venueService.access.revoke(venueId, await permissionsFor(venueId, first), first.access, first),
+      async () => venueService.access.revoke(venueId, await permissionsFor(venueId, second), second.access, second),
     ]);
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expectLastManager(results.find((result) => !result.ok)!);
-    expect((await venueService.access.list(venueId)).filter((entry) => entry.permission === "admin")).toHaveLength(1);
+    expect(
+      (
+        await sql<
+          { permission: string }[]
+        >`SELECT a.permission FROM auth.access a JOIN venue.venue_access va ON va.access_id = a.id WHERE va.venue_id = ${venueId}::uuid`
+      ).filter((entry) => entry.permission === "admin"),
+    ).toHaveLength(1);
   });
 
-  test("a manager lowered while their own change waits for the venue no longer passes", async () => {
+  test("a request authorized before its manager is lowered can finish", async () => {
     const venueId = await insertVenue();
     const [first, second, third] = [await bindAdmin(venueId, "user"), await bindAdmin(venueId, "user"), await bindAdmin(venueId, "user")];
 
     const [lowered, stale] = await inLockOrder(holdVenue(venueId), [
-      () => venueService.access.update(venueId, second.access, "read", first),
-      () => venueService.access.update(venueId, third.access, "read", second),
+      async () => venueService.access.update(venueId, await permissionsFor(venueId, first), second.access, "read", first),
+      async () => venueService.access.update(venueId, await permissionsFor(venueId, second), third.access, "read", second),
     ]);
     expect(lowered!.ok).toBe(true);
-    expect(stale).toMatchObject({ ok: false, error: { status: 403 } });
-    expect((await venueService.access.list(venueId)).find((entry) => entry.id === third.access)?.permission).toBe("admin");
+    expect(stale!.ok).toBe(true);
+    expect((await sql<{ permission: string }[]>`SELECT permission FROM auth.access WHERE id = ${third.access}::uuid`)[0]?.permission).toBe(
+      "read",
+    );
   });
 });

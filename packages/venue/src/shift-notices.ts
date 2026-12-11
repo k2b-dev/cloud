@@ -41,9 +41,6 @@ export const isInNoticeWindow = (startsAt: string, window: NoticeWindow): boolea
 };
 
 const dayNumber = (dateKey: string): number => Date.parse(`${dateKey}T00:00:00Z`) / 86_400_000;
-/** Date keys name a day, so plain UTC arithmetic counts them exactly. */
-const dateKeyAfter = (dateKey: string, days: number): string =>
-  new Date((dayNumber(dateKey) + days) * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * The local days of the venue that the window touches, for the slot computation. A window that crosses a
@@ -261,26 +258,23 @@ const scanReminders = async (venue: Venue, venueId: string, closedDates: Set<str
   }
 };
 
-const scanGaps = async (venue: Venue, venueId: string, overrides: DateOverride[], scan: ScanState) => {
-  // Where staff only add free time, planned shifts take no sign-ups and would always miss people.
-  if (venue.signupMode === "free") return;
-  const { startDate, days } = noticeWindowDays(scan.window, venue.timezone);
-  // The schedule's own slot computation: paused shifts plan no slots.
-  const slots = await venueService.shifts.listSummary(venue, { startDate, days });
-  const closedDates = closedDatesOf(overrides);
-  const gaps = slots.filter(
-    (slot) => slot.missingPeople > 0 && !closedDates.has(slot.date) && isInNoticeWindow(slot.startsAt, scan.window),
-  );
+const scanGaps = async (
+  venue: Venue,
+  venueId: string,
+  overrides: DateOverride[],
+  gaps: UpcomingSlotSummary[],
+  openingRules: OpeningRule[],
+  scan: ScanState,
+) => {
   if (gaps.length === 0) return;
   // This phase projects its bounded admin audience once, using current links rather than the reminder phase's grants.
   const accessIds = await venueAccessIds(venue.id);
-  const [admins, templateIds, openingRules] = await Promise.all([
+  const [admins, templateIds] = await Promise.all([
     venueAdmins(accessIds),
     publicIds(
       "templates",
       gaps.map((slot) => slot.template.id),
     ),
-    venueService.openingRules.list(venue.id),
   ]);
   const recipients = noticeRecipients(admins, null);
   let sent = 0;
@@ -318,13 +312,12 @@ const scanGaps = async (venue: Venue, venueId: string, overrides: DateOverride[]
 };
 
 const scanVenue = async (id: string, venueId: string, scan: ScanState) => {
-  const venue = await venueService.venues.getSummary(id);
-  if (!venue) return;
-  const { startDate, days } = noticeWindowDays(scan.window, venue.timezone);
-  const overrides = await venueService.overrides.listRange(venue.id, startDate, dateKeyAfter(startDate, days));
+  const schedule = await venueService.notificationSchedule(id, scan.window);
+  if (!schedule) return;
+  const { venue, overrides, gaps, openingRules } = schedule;
   scan.summary.venues++;
   await scanReminders(venue, venueId, closedDatesOf(overrides), scan);
-  await scanGaps(venue, venueId, overrides, scan);
+  await scanGaps(venue, venueId, overrides, gaps, openingRules, scan);
 };
 
 /**

@@ -9,7 +9,7 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import { hasPermission } from "@k2b/cloud/server";
+import { requirePermission } from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
 import type { z } from "zod";
 import { type VenueAccessScope, venueAccessScopeFor } from "./access-control";
@@ -40,9 +40,10 @@ import {
 import { venueCapabilityPresentation } from "./capability-presentation";
 import type { ShiftAssignment, Venue } from "./contracts";
 import { venueMessages } from "./messages";
+import { resolveVenuePermissions } from "./permissions";
 import { type UpcomingSlotSummary, venueService } from "./service";
 import { notifyShiftCancelled } from "./shift-notices";
-import { TODAY_SHIFTS_LIMIT, TODAY_SHIFTS_READ, todayHours, venueTodayAnswer } from "./today-view";
+import { TODAY_SHIFTS_LIMIT, todayHours, venueTodayAnswer } from "./today-view";
 
 const venueTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "venue.venue" ? context.target.id : "");
 
@@ -99,14 +100,26 @@ const mapVenue = (venue: CapabilityVenue) => ({
   updatedAt: venue.updatedAt,
 });
 
-const requireVenue = async (venueId: string, scope: VenueAccessScope, permission: "read" | "write", allowPublic = false) => {
+const requireVenue = async (
+  venueId: string | { id: string },
+  scope: VenueAccessScope,
+  permission: "read" | "write",
+  allowPublic = false,
+) => {
   // Capabilities also read public Venues and answer "not found" when a grant is missing, so they authorize here.
-  const venue = await venueService.venues.resolve(venueId, scope, "none", { summary: true });
-  if (!venue.ok) return venue;
+  const resolved = await resolveVenuePermissions(venueId, scope, "none");
+  if (!resolved.ok) return resolved;
+  const venue = await venueService.venues.read(resolved.data, {
+    summary: true,
+    allowPublic: allowPublic && !scope.serviceAccountResourceId,
+  });
+  if (!venue.ok) return typeof venueId === "string" && venue.error.status === 403 ? fail(err.notFound("Venue")) : venue;
   const allowed =
-    hasPermission(venue.data.permission ?? "none", permission) ||
+    requirePermission(resolved.data.permissions, "venue", permission).ok ||
     (allowPublic && venue.data.publicEnabled && !scope.serviceAccountResourceId);
-  return allowed ? ok({ ...venue.data, publicId: venueId }) : fail(err.notFound("Venue"));
+  if (!allowed) return fail(err.notFound("Venue"));
+  const publicId = typeof venueId === "string" ? venueId : (await venueService.publicResources.projectVenues([venue.data]))[0]!.id;
+  return ok({ ...venue.data, publicId, permissions: resolved.data.permissions });
 };
 
 const runVenueSearch = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
@@ -187,7 +200,9 @@ const runVenueStatus = async (input: z.infer<typeof VenueTargetInputSchema>, con
   if (!scope.ok) return scope;
   const venue = await requireVenue(input.venueId, scope.data, "read", true);
   if (!venue.ok) return venue;
-  const status = await venueService.status(venue.data, new Date(), false, context.locale);
+  const result = await venueService.status(venue.data, venue.data.permissions, new Date(), false, context.locale);
+  if (!result.ok) return result;
+  const status = result.data;
   return ok({
     data: {
       venueId: venue.data.publicId,
@@ -235,30 +250,12 @@ const runVenueToday = async (
   if (!context.user || context.accessSubject.type !== "user") return fail(err.forbidden("The venue of today belongs to a person"));
   const scope = scopeFor(context);
   if (!scope.ok) return scope;
-  const [venue] = await venueService.venues.discover(scope.data, { limit: 1 });
-  if (!venue) return ok({ data: null });
   const size = context.widget?.size ?? "large";
   const now = new Date();
-  const [[published], status, slots, mine] = await Promise.all([
-    venueService.publicResources.projectVenues([venue]),
-    venue.publicEnabled ? venueService.status(venue, now, false, context.locale) : null,
-    size === "small"
-      ? []
-      : // as Venue shift lists, the tile reads at most 100 configured shifts; with more it says so instead of a partial sum
-        venueService.templates
-          .listRange(venue, { days: 14, limit: TODAY_SHIFTS_READ + 1 })
-          .then((templates) =>
-            templates.length > TODAY_SHIFTS_READ ? null : venueService.shifts.listSummary(venue, { days: 14, templates }),
-          ),
-    size === "large"
-      ? venueService.assignments.mine(context.user.id, {
-          venueId: venue.id,
-          from: now,
-          to: new Date(now.getTime() + 30 * 86_400_000),
-          limit: 1,
-        })
-      : [],
-  ]);
+  const found = await venueService.discoverToday(scope.data, context.user.id, { size, now, locale: context.locale });
+  if (!found) return ok({ data: null });
+  const { venue, status, slots, mine } = found;
+  const [published] = await venueService.publicResources.projectVenues([venue]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(now);
   const shifts = (slots ?? [])
     .filter((slot) => slot.date === today && slot.minPeople > 0)
@@ -306,15 +303,22 @@ const runShiftList = async (input: z.infer<typeof ShiftListInputSchema>, context
   if (!scope.ok) return scope;
   const venue = await requireVenue(input.venueId, scope.data, "read");
   if (!venue.ok) return venue;
-  const templates = await venueService.templates.listRange(venue.data, { startDate: input.startDate, days: input.days, limit: 101 });
+  const templatesResult = await venueService.templates.listRange(venue.data, venue.data.permissions, {
+    startDate: input.startDate,
+    days: input.days,
+    limit: 101,
+  });
+  if (!templatesResult.ok) return templatesResult;
+  const templates = templatesResult.data;
   if (templates.length > 100) return fail(err.badInput("This Venue has more than 100 active shifts in this range; request fewer days"));
-  const internalSlots = await venueService.shifts.listSummary(venue.data, {
+  const internalSlots = await venueService.shifts.listSummary(venue.data, venue.data.permissions, {
     startDate: input.startDate,
     days: input.days,
     templates,
     currentUserId: context.user?.id ?? null,
   });
-  const slots = await venueService.publicResources.projectSlotSummaries(internalSlots);
+  if (!internalSlots.ok) return internalSlots;
+  const slots = await venueService.publicResources.projectSlotSummaries(internalSlots.data);
   const page = pageResult(slots.slice(cursor.data, cursor.data + input.limit + 1).map(mapShift), cursor.data, input.limit);
   return ok({
     ...page,
@@ -362,16 +366,11 @@ const runAssignmentMine = async (input: z.infer<typeof AssignmentMineInputSchema
   if (!context.user) return fail(err.forbidden("Venue assignments require a user-backed actor"));
   const scope = scopeFor(context);
   if (!scope.ok) return scope;
-  const selectedVenue = input.venueId ? await requireVenue(input.venueId, scope.data, "read") : null;
+  const selectedId = input.venueId ?? (scope.data.serviceAccountResourceId ? { id: scope.data.serviceAccountResourceId } : null);
+  const selectedVenue = selectedId ? await requireVenue(selectedId, scope.data, "read") : null;
   if (selectedVenue && !selectedVenue.ok) return selectedVenue;
-  const venueId = scope.data.serviceAccountResourceId ?? selectedVenue?.data.id;
-  let publicVenueId = selectedVenue?.data.publicId;
-  if (scope.data.serviceAccountResourceId) {
-    const internalVenue = await venueService.venues.getSummary(scope.data.serviceAccountResourceId, scope.data);
-    if (!internalVenue) return fail(err.notFound("Venue"));
-    if (!hasPermission(internalVenue.permission ?? "none", "read")) return fail(err.forbidden("You do not have access to this venue"));
-    publicVenueId = (await venueService.publicResources.projectVenues([internalVenue]))[0]!.id;
-  }
+  const venueId = selectedVenue?.data.id;
+  const publicVenueId = selectedVenue?.data.publicId;
   const cursor = decodeCursor(input.cursor);
   if (!cursor.ok) return cursor;
   const from = input.from ? new Date(input.from) : new Date();
@@ -406,7 +405,9 @@ const runFeedbackSummary = async (input: z.infer<typeof VenueTargetInputSchema>,
   const venue = await requireVenue(input.venueId, scope.data, "read");
   if (!venue.ok) return venue;
   if (!venueService.canSeeInternal(venue.data)) return fail(err.forbidden(t.capabilityFeedbackForbidden));
-  const feedback = await venueService.feedback.summary(venue.data, { days: 30 });
+  const result = await venueService.feedback.summary(venue.data, venue.data.permissions, { days: 30 });
+  if (!result.ok) return result;
+  const feedback = result.data;
   return ok({
     data: {
       venueId: venue.data.publicId,
@@ -453,15 +454,18 @@ const runShiftRead = async (input: z.infer<typeof ShiftReadInputSchema>, context
   if (!venue.ok) return venue;
   const templateId = await venueService.publicResources.resolveOwned("templates", venue.data.id, input.templateId);
   if (!templateId) return fail(err.notFound("Shift"));
-  const template = await venueService.templates.get(templateId);
-  if (!template || !template.active) return fail(err.notFound("Shift"));
-  const slots = await venueService.shifts.listSummary(venue.data, {
+  const templateResult = await venueService.templates.get(venue.data.id, venue.data.permissions, templateId);
+  if (!templateResult.ok) return templateResult;
+  const template = templateResult.data;
+  if (!template.active) return fail(err.notFound("Shift"));
+  const slots = await venueService.shifts.listSummary(venue.data, venue.data.permissions, {
     startDate: input.date,
     days: 1,
     templates: [template],
     currentUserId: context.user?.id ?? null,
   });
-  const projected = await venueService.publicResources.projectSlotSummaries(slots);
+  if (!slots.ok) return slots;
+  const projected = await venueService.publicResources.projectSlotSummaries(slots.data);
   const shift = projected.find((slot) => slot.template.id === input.templateId && slot.date === input.date);
   return shift
     ? ok({
@@ -492,9 +496,17 @@ const runAssignmentSignup = async (input: z.infer<typeof AssignmentSignupInputSc
   if (actor.data.venue.signupMode === "free") return fail(err.badInput("Template shift signup is disabled for this Venue"));
   const templateId = await venueService.publicResources.resolveOwned("templates", actor.data.venue.id, input.templateId);
   if (!templateId) return fail(err.notFound("Shift"));
-  const template = await venueService.templates.get(templateId);
-  if (!template || !template.active) return fail(err.notFound("Shift"));
-  const result = await venueService.assignments.signupTemplate(actor.data.venue, templateId, { date: input.date }, actor.data.user);
+  const templateResult = await venueService.templates.get(actor.data.venue.id, actor.data.venue.permissions, templateId);
+  if (!templateResult.ok) return templateResult;
+  const template = templateResult.data;
+  if (!template.active) return fail(err.notFound("Shift"));
+  const result = await venueService.assignments.signupTemplate(
+    actor.data.venue,
+    actor.data.venue.permissions,
+    templateId,
+    { date: input.date },
+    actor.data.user,
+  );
   if (!result.ok) return result;
   const assignment = (await venueService.publicResources.projectAssignments([result.data]))[0]!;
   return ok({
@@ -515,7 +527,7 @@ const runAssignmentFreeSignup = async (input: z.infer<typeof AssignmentFreeSignu
   if (actor.data.venue.signupMode === "templates") return fail(err.badInput("Free shift signup is disabled for this Venue"));
   const window = validateFreeSignupWindow(input);
   if (!window.ok) return window;
-  const result = await venueService.assignments.signupFree(actor.data.venue.id, input, actor.data.user);
+  const result = await venueService.assignments.signupFree(actor.data.venue.id, actor.data.venue.permissions, input, actor.data.user);
   if (!result.ok) return result;
   const assignment = (await venueService.publicResources.projectAssignments([result.data]))[0]!;
   return ok({
@@ -535,7 +547,13 @@ const runAssignmentCancel = async (input: z.infer<typeof AssignmentCancelInputSc
   if (!actor.ok) return actor;
   const assignmentId = await venueService.publicResources.resolveOwned("assignments", actor.data.venue.id, input.assignmentId);
   if (!assignmentId) return fail(err.notFound("Shift assignment"));
-  const result = await venueService.assignments.cancel(actor.data.venue.id, assignmentId, actor.data.user, false);
+  const result = await venueService.assignments.cancel(
+    actor.data.venue.id,
+    actor.data.venue.permissions,
+    assignmentId,
+    actor.data.user,
+    true,
+  );
   if (!result.ok) return result;
   await notifyShiftCancelled({ venue: actor.data.venue, cancelled: result.data, actor: actor.data.user });
   return ok({
@@ -673,15 +691,22 @@ export const venueCapabilities = defineCapabilities({
         if (actor.data.venue.signupMode === "free") return fail(err.badInput("Template shift signup is disabled for this Venue"));
         const templateId = await venueService.publicResources.resolveOwned("templates", actor.data.venue.id, input.templateId);
         if (!templateId) return fail(err.notFound("Shift"));
-        const templates = await venueService.templates.listRange(actor.data.venue, { startDate: input.date, days: 1, limit: 101 });
+        const templatesResult = await venueService.templates.listRange(actor.data.venue, actor.data.venue.permissions, {
+          startDate: input.date,
+          days: 1,
+          limit: 101,
+        });
+        if (!templatesResult.ok) return templatesResult;
+        const templates = templatesResult.data;
         if (templates.length > 100) return fail(err.badInput("This Venue has more than 100 active shifts on this date"));
-        const internalShifts = await venueService.shifts.listSummary(actor.data.venue, {
+        const internalShifts = await venueService.shifts.listSummary(actor.data.venue, actor.data.venue.permissions, {
           startDate: input.date,
           days: 1,
           templates,
           currentUserId: actor.data.user.id,
         });
-        const shifts = await venueService.publicResources.projectSlotSummaries(internalShifts);
+        if (!internalShifts.ok) return internalShifts;
+        const shifts = await venueService.publicResources.projectSlotSummaries(internalShifts.data);
         const shift = shifts.find((entry) => entry.template.id === input.templateId && entry.date === input.date);
         if (!shift) return fail(err.notFound("Shift"));
         if (shift.currentUserAssignmentId) return fail(err.badInput("You are already signed up for this shift"));
@@ -746,14 +771,19 @@ export const venueCapabilities = defineCapabilities({
         if (!actor.ok) return actor;
         const assignmentId = await venueService.publicResources.resolveOwned("assignments", actor.data.venue.id, input.assignmentId);
         if (!assignmentId) return fail(err.notFound("Shift assignment"));
-        const assignment = await venueService.assignments.getPersonal(actor.data.venue.id, assignmentId, actor.data.user.id);
-        if (!assignment) return fail(err.notFound("Shift assignment"));
+        const assignment = await venueService.assignments.getPersonal(
+          actor.data.venue.id,
+          actor.data.venue.permissions,
+          assignmentId,
+          actor.data.user.id,
+        );
+        if (!assignment.ok) return assignment;
         return ok({
           message: t.capabilityCancelReview({ venue: actor.data.venue.name }),
           details: [
             { label: t.venueFallbackTitle, value: actor.data.venue.name },
-            { label: t.starts, value: assignment.startsAt, format: "date-time" },
-            { label: t.ends, value: assignment.endsAt, format: "date-time" },
+            { label: t.starts, value: assignment.data.startsAt, format: "date-time" },
+            { label: t.ends, value: assignment.data.endsAt, format: "date-time" },
           ],
           links: [{ rel: "open" as const, href: myShiftsHref(actor.data.venue.publicId) }],
         });

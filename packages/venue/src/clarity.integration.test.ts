@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
+import { resolvePermissionSet } from "@k2b/cloud/server";
 import { coreSettings, settings } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { dates } from "@k2b/stdlib";
@@ -150,8 +151,15 @@ suite("Venue sections and feedback say what they do", () => {
     });
 
     // Capabilities read shifts through the summary, which builds the same window.
-    const venue = await venueService.venues.get(row!.venue_id);
-    const summaries = await venueService.shifts.listSummary(venue!, { startDate: "2025-10-13", days: 14 });
+    const permissions = await resolvePermissionSet(
+      { accessSubject: { type: "user", userId: admin.id } },
+      { venue: sql`SELECT access_id FROM venue.venue_access WHERE venue_id=${row!.venue_id}::uuid` },
+    );
+    const venue = await venueService.venues.read({ id: row!.venue_id, permissions });
+    if (!venue.ok) throw new Error(venue.error.message);
+    const result = await venueService.shifts.listSummary(venue.data, permissions, { startDate: "2025-10-13", days: 14 });
+    if (!result.ok) throw new Error(result.error.message);
+    const summaries = result.data;
     expect(summaries.find((slot) => slot.template.title === "Late close" && slot.date === "2025-10-26")).toMatchObject({
       assignedCount: 1,
       full: true,
