@@ -78,7 +78,8 @@ type NavEntryBase = {
 /**
  * An entry of the sidebar: a place to go (`icon`, `href` or `onClick`), or, with `items`, entries tucked away under
  * one entry that folds open, such as "Mehr" with the archive, the bin and spam. A folding entry has a chevron in the
- * place of the symbol and starts open for a current descendant. A manual close lasts until another entry becomes current.
+ * place of the symbol and starts open for a current descendant or with `open`. A manual close lasts until another entry
+ * becomes current.
  */
 export type NavItem = NavEntryBase &
   (
@@ -109,10 +110,16 @@ export type NavItem = NavEntryBase &
          */
         menu?: readonly MenuEntry[];
         items?: undefined;
+        open?: undefined;
       }
     | {
         /** The entries it folds away; they stand one level further in. */
         items: readonly NavItem[];
+        /**
+         * Starts open, also in the server's markup, such as the folds a person works in every day; like a current
+         * descendant, it decides only the start, so the person can still close it.
+         */
+        open?: boolean;
         /**
          * Its symbol in the rail, where the entry opens its entries as a menu beside it (`navRail`). A fold
          * without one keeps its sidebar from the rail.
@@ -368,7 +375,7 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
   const id = createUniqueId();
   const current = createMemo(() => JSON.stringify(currentNavPath(props.items)));
   const holdsCurrent = () => current() !== undefined;
-  const [open, setOpen] = createSignal(untrack(holdsCurrent));
+  const [open, setOpen] = createSignal(untrack(() => props.item.open === true || holdsCurrent()));
   // Only navigation reopens a manually closed fold; fresh objects for the same page do not.
   createComputed(() => {
     if (current() !== undefined) setOpen(true);

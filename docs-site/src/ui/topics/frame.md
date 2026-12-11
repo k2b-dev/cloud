@@ -130,7 +130,7 @@ The app's places in the sidebar: groups with a heading and a deed, counts, dots,
 
 <Props of="Nav NavGroup NavItem" />
 
-An entry with `items` starts open for a current descendant at any depth, including on the server; a manual close lasts through model refreshes until another descendant becomes current, while unrelated folds keep their visit state.
+An entry with `items` starts open for a current descendant at any depth, including on the server; `open: true` also starts it open without one, for folds a person works in every day. A manual close lasts through model refreshes until another descendant becomes current, while unrelated folds keep their visit state.
 
 Set an entry's `hint` to a short explanation under its label, including on a folding entry. The quiet meta text wraps in full and stays visible while the fold is closed; entries without a hint keep their usual height. The hint uses the full row width beneath counts and status marks. It hides with the sidebar and shows in the drawer. Assistive technology reads the hint as the entry's description through `aria-describedby`; `spokenLabel` still supplies only the entry's name, so leave the hint out of it.
 

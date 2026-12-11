@@ -58,12 +58,14 @@ test("NavFold: every ancestor of the current page is open in server markup and h
     expect(await fold(page, "Rechnungen").getAttribute("aria-expanded")).toBe("true");
     expect(await page.getByRole("link", { name: /^Offen/ }).getAttribute("aria-current")).toBe("page");
     expect(await fold(page, "Archiv").getAttribute("aria-expanded")).toBe("false");
+    expect(await fold(page, "Belege").getAttribute("aria-expanded")).toBe("true");
     const sent = await geometry(page);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__navFoldHydrated === true);
     await settled(page);
     expect(await geometry(page)).toEqual(sent);
     expect(await fold(page, "Mehr").getAttribute("aria-expanded")).toBe("true");
+    expect(await fold(page, "Belege").getAttribute("aria-expanded")).toBe("true");
   }, false);
 });
 
@@ -89,5 +91,17 @@ test("NavFold: manual closure survives model refreshes, another active entry reo
     expect(await archive.getAttribute("aria-expanded")).toBe("true");
     await page.getByRole("button", { name: "Offene öffnen" }).click();
     expect(await more.getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+test("NavFold: a fold with open starts open and stays closed after a manual close through model refreshes", async () => {
+  await withPage(async (page) => {
+    const receipts = fold(page, "Belege");
+    expect(await receipts.getAttribute("aria-expanded")).toBe("true");
+    await receipts.click();
+    await page.getByRole("button", { name: "Anzahl aktualisieren" }).click();
+    expect(await receipts.getAttribute("aria-expanded")).toBe("false");
+    await receipts.click();
+    expect(await receipts.getAttribute("aria-expanded")).toBe("true");
   });
 });
