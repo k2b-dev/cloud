@@ -2087,6 +2087,55 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     expect(await approvals.get(submission.approvalId!)).toMatchObject({ status: "pending" });
     expect(await sql`SELECT * FROM code.version_decisions WHERE version_id=${submission.version.id}::uuid`).toHaveLength(0);
   });
+  test.each([true, false])("admin HTTP pause=%s preserves browser access and rejects phone sessions", async (paused) => {
+    const code = await newCode();
+    const submission = await submitCodeVersion(
+      input(code, "HTTP execution policy", null, ["read"]),
+      await resolveCodePermissions(code.id, author, "write"),
+    );
+    await activate(code, submission);
+    const before = paused ? "active" : "paused";
+    await sql`UPDATE code.codes SET state=${before} WHERE id=${code.id}`;
+    expect(await sql`SELECT access_id FROM code.shares WHERE code_id=${code.id}`).toHaveLength(0);
+    expect(code.owner).toEqual({ kind: "person", userId: authorId });
+    // Supply authenticated authority at the transport seam; the HTTP handler, entry adapter and mutation are real.
+    const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+    const scope = spyOn(auth, "requireOAuthScope").mockReturnValue(async (_c, next) => next());
+    const authority = spyOn(auth, "getAuthority").mockReturnValue({
+      ...reviewer.authority,
+      actor: { kind: "user", user: person(reviewerId), sessionKind: "app" },
+    });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createCodeAdminRoutes().fetch });
+    const post = () =>
+      fetch(new URL("/pause", server.url), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ codeId: code.id, paused }),
+      });
+    const meter = await meterSql();
+    try {
+      const denied = await post();
+      expect({ status: denied.status, body: await denied.json() }).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
+      expect((await findCode(code.id))?.state).toBe(before);
+      authority.mockReturnValue(reviewer.authority);
+      const statements = await meter.during(async () => {
+        const allowed = await post();
+        expect({ status: allowed.status, body: await allowed.json() }).toEqual({
+          status: 200,
+          body: { data: { state: paused ? "paused" : "active" } },
+        });
+      });
+      expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      expect((await findCode(code.id))?.state).toBe(paused ? "paused" : "active");
+    } finally {
+      await meter.close();
+      await server.stop(true);
+      authority.mockRestore();
+      scope.mockRestore();
+      role.mockRestore();
+    }
+  });
+
   test("the admin decision route preserves each platform refusal reason", async () => {
     const code = await newCode();
     const submission = await submitCodeVersion(

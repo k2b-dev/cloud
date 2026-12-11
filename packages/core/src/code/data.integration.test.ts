@@ -1038,7 +1038,7 @@ databaseSuite()("Core Code data and Query authorization", () => {
           }
           let after = false;
           try {
-            const resolved = await resolveCodePermissions(target.id, subject, operation === "database" ? "execution" : operation);
+            const resolved = await resolveCodePermissions(target.id, subject, operation);
             after = requirePermission(resolved.permissions, "code", "write").ok;
           } catch (error) {
             if (!(error instanceof access.CodeDataError)) throw error;

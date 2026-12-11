@@ -170,7 +170,7 @@ export function createCodeAuthoringRoutes() {
                 locale: getLocale(c),
                 signal: c.req.raw.signal,
               },
-              "execution",
+              "database",
             ),
           ),
         });

@@ -40,7 +40,7 @@ async function previewOwner(owner: Parameters<typeof readCodeOwner>[0], context:
 export async function resolveCodePermissions(
   codeId: string,
   context: CodeContext,
-  operation: "read" | "source" | "write" | "execution" | "activation" | "activationPreview",
+  operation: "read" | "source" | "write" | "execution" | "database" | "activation" | "activationPreview",
   ownerReader: typeof readCodeOwner = readCodeOwner,
 ): Promise<CodeResourceContext> {
   const person = codePerson(context, operation !== "read" && operation !== "source");
@@ -64,7 +64,9 @@ export async function resolveCodePermissions(
   const administrator =
     person.roles.includes("admin") &&
     canRepairAppAccess(context.authority) &&
-    (operation === "execution" || ((operation === "activation" || operation === "activationPreview") && owner.kind !== "person"));
+    (operation === "execution" ||
+      operation === "database" ||
+      ((operation === "activation" || operation === "activationPreview") && owner.kind !== "person"));
   const app = owner.kind === "app" ? await getApp(owner.appId) : null;
   const ownerAppId = app?.access?.kind === "grants" ? app.id : null;
   let presentation: Awaited<ReturnType<typeof readCodeOwner>> = app ? { title: app.name, admin: false } : null;

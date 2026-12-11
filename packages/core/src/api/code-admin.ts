@@ -154,8 +154,8 @@ export const createCodeAdminRoutes = () => {
         const input = c.req.valid("json");
         return run<{ state: "paused" | "active" }>(async () =>
           input.paused
-            ? setCodePaused(input.codeId, true, await resolveCodePermissions(input.codeId, context(c), "read"))
-            : setCodePaused(input.codeId, false, await resolveCodePermissions(input.codeId, context(c), "read")),
+            ? setCodePaused(input.codeId, true, await resolveCodePermissions(input.codeId, context(c), "execution"))
+            : setCodePaused(input.codeId, false, await resolveCodePermissions(input.codeId, context(c), "execution")),
         );
       },
     )
