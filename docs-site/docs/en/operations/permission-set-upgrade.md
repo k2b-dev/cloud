@@ -20,6 +20,11 @@ Venue uses this contract across its API, SSR pages and capabilities. Other
 built-in applications migrate separately. The existing permission
 evaluator remains available for SQL-backed record and recipient filtering.
 
+Chat also uses request snapshots for conversation reads and mutations. System
+conversations continue to use their owning application's permissions. Live
+delivery and notification recipients retain batched filtering. Revoking a grant
+does not interrupt an admitted request; its next request resolves access again.
+
 When adopting it:
 
 1. Keep route policy, credential scope ceilings, exact resource bindings and

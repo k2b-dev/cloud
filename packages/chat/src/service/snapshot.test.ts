@@ -1,5 +1,7 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { UserSchema } from "@k2b/cloud/contracts";
+import * as cloudServer from "@k2b/cloud/server";
+import * as entry from "../conversation-entry";
 import type { ChatRequestContext } from "../request-context";
 import { ConversationSchema } from "./contracts";
 import { conversations } from "./conversations";
@@ -63,10 +65,21 @@ const conversation = ConversationSchema.parse({
   lastActivityAt: "2026-10-12T00:00:00.000Z",
 });
 const page = { items: [], rev: 0, seqHead: 0, from: 1, to: 0 };
+beforeEach(() => {
+  spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["admin", "none"]);
+  spyOn(entry, "resolveConversation").mockImplementation(async (input) => ({
+    ok: true,
+    data: { ...input, permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [] }) },
+  }));
+});
 afterEach(() => mock.restore());
 
 test("SSR reads cursor, sidebar, then the same focused snapshot as the browser", async () => {
   const order: string[] = [];
+  spyOn(entry, "resolveConversation").mockImplementation(async (input) => {
+    order.push("admission");
+    return { ok: true, data: { ...input, permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [] }) } };
+  });
   spyOn(chatLive, "cursor").mockImplementation(async () => {
     order.push("cursor");
     return "before-reads";
@@ -80,8 +93,8 @@ test("SSR reads cursor, sidebar, then the same focused snapshot as the browser",
     return { ok: true, data: { threads: noThreads, conversation, page, focus: "message001" } };
   });
   const result = await loadChatView(context, { conversationId: "abcdef", messageId: "message001" });
-  expect(order).toEqual(["cursor", "sidebar", "snapshot"]);
-  expect(snapshot).toHaveBeenCalledWith({ ...context, conversationId: "abcdef", messageId: "message001" });
+  expect(order).toEqual(["cursor", "sidebar", "admission", "snapshot"]);
+  expect(snapshot).toHaveBeenCalledWith(expect.objectContaining({ ...context, conversationId: "abcdef", messageId: "message001" }));
   expect(result).toEqual({
     cursor: "before-reads",
     sidebar: { items: [conversation], nextCursor: null },

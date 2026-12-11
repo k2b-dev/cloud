@@ -4,7 +4,6 @@ import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { z } from "zod";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
-import { requireConversation } from "../service/access";
 import {
   ChatSnapshotSchema,
   CONVERSATION_PAGE_SIZE,
@@ -17,7 +16,7 @@ import {
 } from "../service/contracts";
 import { appendMessage } from "../service/message-store";
 import { unreadQuery } from "../service/read-state";
-import { messageFixtures, type Person } from "./messages.test-fixture";
+import { authorizedConversation, messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(120_000);
 const suite = suiteFor("database", "nats", "valkey");
@@ -42,7 +41,7 @@ suite("personal read state", () => {
   const fill = (person: Person, id: string, count: number) =>
     sql.begin(async (db) => {
       await db`SELECT id FROM chat.conversations WHERE short_id = ${id} FOR UPDATE`;
-      const allowed = await requireConversation({ ...person.context, conversationId: id, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...person.context, conversationId: id, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       const rows = [];
       for (let i = 0; i < count; i++)

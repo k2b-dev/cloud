@@ -9,13 +9,16 @@ import {
   hasPermission,
   ok,
   type PermissionLevel,
+  type PermissionSet,
   type RequestActor,
   type Result,
+  requirePermission,
 } from "@k2b/cloud/server";
+import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
 import { app } from "../config";
 import { chatMessages } from "../messages";
-import { type ResourceDecision, type ResourceRef, readResource } from "./resource-access";
+import type { ResourceDecision, ResourceRef } from "./resource-access";
 
 export type ChatContext = {
   actor: RequestActor;
@@ -47,6 +50,10 @@ export type ConversationRow = {
   last_activity_at: Date;
 };
 export type AuthorizedConversation = ConversationRow & { permission: Exclude<PermissionLevel, "none"> };
+export type ConversationContext = ChatContext & {
+  conversationId: string;
+  permissions: PermissionSet<"member" | "discovery">;
+};
 export const messages = (context: Pick<ChatContext, "locale">) => chatMessages.resolve(context.locale ? [context.locale] : []).t;
 export const actingPrincipal = (actor: RequestActor) =>
   actor.kind === "user" ? { type: "user" as const, id: actor.user.id } : { type: "service_account" as const, id: actor.serviceAccount.id };
@@ -107,41 +114,49 @@ export const discoveryGroupCondition = (subject: AccessSubject, db: typeof sql =
     ? db`(a.group_id IS NULL OR EXISTS(SELECT 1 FROM auth.users u WHERE u.id = ${subject.userId}::uuid AND u.profile <> 'guest'))`
     : db`a.group_id IS NULL`;
 
-/** The production permission query is also the integration EXPLAIN seam. */
-export const conversationAccessQuery = (db: typeof sql, input: ChatContext & { conversationId: string }, allowAuthenticated: boolean) => {
-  return db<(ConversationRow & { permission_rank: number })[]>`
-    SELECT c.*, COALESCE((
-      SELECT MAX(CASE WHEN ca.role = 'discoverable' THEN 1 ELSE CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END END)
+/** Collection filtering, including creation-intent reuse; never one resolver per row. */
+export const readableConversationsQuery = (
+  db: typeof sql,
+  input: ChatContext & { conversationIds: readonly string[] },
+  allowAuthenticated: boolean,
+) => {
+  const bound = boundConversation(input.actor);
+  const ceiling = capPermission("admin", input.actor);
+  return db<AuthorizedConversation[]>`
+    SELECT c.*, LEAST(grants.permission, ${ceiling}::auth.permission_level) AS permission
+    FROM chat.conversations c
+    CROSS JOIN LATERAL (SELECT COALESCE((
+      SELECT MAX(CASE WHEN ca.role = 'discoverable' THEN 'read'::auth.permission_level ELSE a.permission END)
       FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
       WHERE ca.conversation_id = c.id AND ${principalCondition(input.accessSubject, db)}
         AND a.permission IN ('read', 'write', 'admin')
         AND (ca.role = 'member' OR (${discoveryGroupCondition(input.accessSubject, db)} AND (NOT a.authenticated_only OR ${allowAuthenticated})))
-    ), 0)::int AS permission_rank
-    FROM chat.conversations c WHERE c.short_id = ${input.conversationId}
+    ), 'none'::auth.permission_level) AS permission) grants
+    WHERE c.short_id = ANY(${toPgTextArray([...input.conversationIds])}::text[]) AND c.kind = 'chat'
+      AND ${bound.ok && ceiling !== "none"} AND ${bound.ok && bound.data !== null ? db`c.short_id = ${bound.data}` : db`true`}
+      AND grants.permission <> 'none'
   `;
 };
 
-/** One SQL query resolves the resource and highest matching grant; credential checks precede it. */
-export const requireConversation = async (
-  input: ChatContext & { conversationId: string; required: PermissionLevel },
+/** Read the entry's snapshot without consulting grants or the owner again. */
+export const conversationAccess = (input: ConversationContext, required: PermissionLevel): Result<Exclude<PermissionLevel, "none">> => {
+  const member = requirePermission(input.permissions, "member", "read");
+  const discovery = requirePermission(input.permissions, "discovery", "read");
+  const granted = member.ok ? member.data : discovery.ok ? "read" : "none";
+  const permission = conversationPermission(input.conversationId, granted, input.actor);
+  if (permission === "none") return fail({ code: "NOT_FOUND", message: messages(input).notFound, status: 404 });
+  return hasPermission(permission, required) ? ok(permission) : fail(err.forbidden(messages(input).forbidden));
+};
+
+/** Load domain state only after the required snapshot admits the caller. */
+export const readConversation = async (
+  input: ConversationContext & { required: PermissionLevel },
   db: typeof sql = sql,
 ): Promise<Result<AuthorizedConversation>> => {
-  const t = messages(input);
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok || (bound.data !== null && bound.data !== input.conversationId)) return fail(err.forbidden(t.forbidden));
-  const allowAuthenticated = await discoveryAllowed(db);
-  const [row] = await conversationAccessQuery(db, input, allowAuthenticated);
-  const granted =
-    row?.kind === "system"
-      ? row.resource_type && row.resource_id
-        ? ((await readResource(input, { type: row.resource_type, id: row.resource_id }))?.permission ?? "none")
-        : "none"
-      : permissionFromRank(row?.permission_rank ?? 0);
-  const permission = conversationPermission(input.conversationId, granted, input.actor);
-
-  if (!row || permission === "none") return fail({ code: "NOT_FOUND", message: t.notFound, status: 404 });
-  if (!hasPermission(permission, input.required)) return fail(err.forbidden(t.forbidden));
-  return ok({ ...row, permission });
+  const access = conversationAccess(input, input.required);
+  if (!access.ok) return access;
+  const [row] = await db<ConversationRow[]>`SELECT * FROM chat.conversations WHERE short_id = ${input.conversationId}`;
+  return row ? ok({ ...row, permission: access.data }) : fail({ code: "NOT_FOUND", message: messages(input).notFound, status: 404 });
 };
 
 export const memberUsers = (conversationId: string | SQLQuery, db: typeof sql = sql) => db`

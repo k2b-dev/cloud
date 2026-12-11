@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { redis } from "@k2b/cloud";
 import { ServiceAccountCredentialSchema, ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
+import * as cloudServer from "@k2b/cloud/server";
 import * as platform from "@k2b/cloud/services";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import * as entry from "../conversation-entry";
 import { chatService } from "../service";
 import { ConversationSchema, ReadAllSchema } from "../service/contracts";
 import { chatLive } from "../service/live";
@@ -72,6 +74,11 @@ const post = (path: string, body: unknown, locale = "en") =>
     body: JSON.stringify(body),
   });
 beforeEach(() => {
+  spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["admin", "none"]);
+  spyOn(entry, "resolveConversation").mockImplementation(async (input) => ({
+    ok: true,
+    data: { ...input, permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [] }) },
+  }));
   spyOn(platform, "get").mockResolvedValue(60);
   spyOn(redis, "send").mockResolvedValue([1, 0, "1"]);
   spyOn(platform.serviceAccountCredentials, "isApiToken").mockReturnValue(true);
@@ -274,6 +281,10 @@ test("snapshot reads the cursor before history and tolerates invalid message lin
   });
   const data = { threads: noThreads, conversation, page: { items: [textMessage], rev: 1, seqHead: 1, from: 1, to: 1 }, focus: null };
   const order: string[] = [];
+  spyOn(entry, "resolveConversation").mockImplementation(async (input) => {
+    order.push("admission");
+    return { ok: true, data: { ...input, permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [] }) } };
+  });
   spyOn(chatLive, "cursor").mockImplementation(async () => {
     order.push("cursor");
     return "before-snapshot";
@@ -289,7 +300,7 @@ test("snapshot reads the cursor before history and tolerates invalid message lin
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ cursor: "before-snapshot", ...data });
   }
-  expect(order).toEqual(["cursor", "snapshot", "cursor", "snapshot"]);
+  expect(order).toEqual(["cursor", "admission", "snapshot", "cursor", "admission", "snapshot"]);
   expect(snapshot).toHaveBeenNthCalledWith(1, expect.objectContaining({ conversationId: "abcdef", messageId: "bad!" }));
   expect(snapshot).toHaveBeenNthCalledWith(2, expect.objectContaining({ conversationId: "abcdef", messageId: undefined }));
 });

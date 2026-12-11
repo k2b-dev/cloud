@@ -1,5 +1,6 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { UserSchema } from "@k2b/cloud/contracts";
+import * as cloudServer from "@k2b/cloud/server";
 import type { sql } from "bun";
 import * as access from "./access";
 import { MAX_THREADS } from "./contracts";
@@ -36,6 +37,11 @@ const context: access.ChatContext = {
   accessSubject: { type: "user", userId },
 };
 const at = new Date("2026-10-24T12:00:00Z");
+let permissions: cloudServer.PermissionSet<"member" | "discovery">;
+beforeEach(async () => {
+  spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["read", "none"]);
+  permissions = await cloudServer.resolvePermissionSet(context, { member: [], discovery: [] });
+});
 afterEach(() => mock.restore());
 
 for (const selectedOld of [true, false])
@@ -52,7 +58,7 @@ for (const selectedOld of [true, false])
       created_at: at,
       last_activity_at: selectedOld && i === 0 ? new Date("2020-01-01T00:00:00Z") : at,
     }));
-    spyOn(access, "requireConversation").mockResolvedValue({
+    spyOn(access, "readConversation").mockResolvedValue({
       ok: true,
       data: {
         id: userId,
@@ -104,7 +110,10 @@ for (const selectedOld of [true, false])
         },
       };
     }) as unknown as typeof sql;
-    const result = await threads.list({ ...context, conversationId: "Chat01", query: { short: "true", selected: "OldOne" } }, db);
+    const result = await threads.list(
+      { ...context, permissions, conversationId: "Chat01", query: { short: "true", selected: "OldOne" } },
+      db,
+    );
     expect(result.ok).toBe(true);
     // No directory-wide state query may hide inside the bounded candidate query.
     expect(states.mock.calls.length).toBeGreaterThan(0);

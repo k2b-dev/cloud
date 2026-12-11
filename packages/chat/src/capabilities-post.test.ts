@@ -1,7 +1,9 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { assertCapabilityReview, compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import * as cloudServer from "@k2b/cloud/server";
 import { chatCapabilities } from "./capabilities";
+import * as entry from "./conversation-entry";
 import * as access from "./service/access";
 import { messages } from "./service/messages";
 
@@ -54,6 +56,11 @@ const conversation: access.AuthorizedConversation = {
 };
 const action = chatCapabilities.actions["message.post"];
 const input = { conversation: "Chat01", body: "Today's summary" };
+beforeEach(async () => {
+  spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["write", "none"]);
+  const permissions = await cloudServer.resolvePermissionSet(context, { member: [], discovery: [] });
+  spyOn(entry, "resolveConversation").mockImplementation(async (input) => ({ ok: true, data: { ...input, permissions } }));
+});
 afterEach(() => {
   mock.restore();
 });
@@ -69,7 +76,7 @@ test("chat post declares explicit background policy, bounded content and require
 });
 
 test("chat post reviews the full proposed text in English and German", async () => {
-  const allowed = spyOn(access, "requireConversation").mockResolvedValue({ ok: true, data: conversation });
+  const allowed = spyOn(access, "readConversation").mockResolvedValue({ ok: true, data: conversation });
   for (const locale of ["en", "de-CH"]) {
     const result = await action.review({ ...input, body: "🦋".repeat(20_000) }, { ...context, locale });
     expect(result.ok).toBeTrue();
@@ -92,7 +99,7 @@ test("chat post reviews the full proposed text in English and German", async () 
 });
 
 test("chat post refuses denied access in both review and execution, and cannot bypass item discussions", async () => {
-  const allowed = spyOn(access, "requireConversation").mockResolvedValue({
+  const allowed = spyOn(access, "readConversation").mockResolvedValue({
     ok: false,
     error: { code: "FORBIDDEN", status: 403, message: "Denied" },
   });
@@ -106,7 +113,7 @@ test("chat post refuses denied access in both review and execution, and cannot b
 });
 
 test("chat post preserves service errors and gives the send service stable retry identity", async () => {
-  spyOn(access, "requireConversation").mockResolvedValue({ ok: true, data: conversation });
+  spyOn(access, "readConversation").mockResolvedValue({ ok: true, data: conversation });
   const send = spyOn(messages, "send").mockResolvedValue({
     ok: false,
     error: { code: "IDEMPOTENCY_CONFLICT", status: 409, message: "Changed body" },
@@ -126,7 +133,7 @@ test("chat post preserves service errors and gives the send service stable retry
 });
 
 test("chat post returns the stored message and a canonical open link", async () => {
-  spyOn(access, "requireConversation").mockResolvedValue({ ok: true, data: conversation });
+  spyOn(access, "readConversation").mockResolvedValue({ ok: true, data: conversation });
   spyOn(messages, "send").mockResolvedValue({
     ok: true,
     data: {
@@ -181,7 +188,7 @@ test("chat post checks a delegated credential before review or dispatch and carr
       scopes: ["read"],
     },
   } satisfies CapabilityExecutionContext;
-  const allowed = spyOn(access, "requireConversation");
+  const allowed = spyOn(access, "readConversation");
   const send = spyOn(messages, "send");
   expect((await action.review(input, delegated)).ok).toBeFalse();
   expect((await action.run(input, delegated)).ok).toBeFalse();

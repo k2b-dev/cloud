@@ -11,16 +11,18 @@ import {
   respond,
   validator,
 } from "@k2b/cloud/server";
-import { settingsService } from "@k2b/cloud/services";
+import { audit, settingsService } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { ChatComposeInputSchema } from "../commands";
+import { resolveConversation } from "../conversation-entry";
 import { chatMessages } from "../messages";
 import { chatRequestContext as context, oauthAllowsWrites } from "../request-context";
 import { ChatHealthSchema, chatService } from "../service";
+import { auditActor, conversationAccess, messages } from "../service/access";
 import { attachmentHeaders } from "../service/attachment-content";
 import { BadgeSchema, badgeCount } from "../service/badge";
 import {
@@ -103,6 +105,7 @@ import {
 } from "../service/contracts";
 import { chatLive } from "../service/live";
 import { chatLiveChannels } from "../service/live-channels";
+import { allowedPersonal } from "../service/personal";
 import { SearchQuerySchema, SearchResultSchema } from "../service/search-contracts";
 
 const invalidInput = (c: Context) => ({ code: "BAD_INPUT", message: chatMessages.resolve([getLocale(c)]).t.invalidInput });
@@ -231,11 +234,13 @@ const app = new Hono<AuthContext>()
     description("Archive or order your pinned chat", ConversationSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", PersonalConversationSchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.personal.update({ ...context(c), conversationId: c.req.valid("param").conversation, input: c.req.valid("json") }),
-      ),
+    async (c) => {
+      const input = context(c);
+      if (!allowedPersonal(input)) return respond(c, fail(err.forbidden(messages(input).forbidden)));
+      const admission = await resolveConversation({ ...input, conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.personal.update({ ...admission.data, input: c.req.valid("json") }));
+    },
   )
   .get(
     "/search",
@@ -284,7 +289,10 @@ const app = new Hono<AuthContext>()
       },
     }),
     validator("param", SystemChatParamSchema, invalidInput),
-    async (c) => respond(c, chatService.systemChats.open({ ...context(c), ...c.req.valid("param") })),
+    async (c) => {
+      const result = await chatService.systemChats.open({ ...context(c), ...c.req.valid("param") });
+      return respond(c, result.ok ? ok(result.data.conversation) : result);
+    },
   )
   .get(
     "/system-chats/for-resource",
@@ -352,11 +360,12 @@ const app = new Hono<AuthContext>()
     }),
     validator("query", ConversationParamSchema.partial(), invalidInput),
     validator("json", DiscoveryEntriesSchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.channels.preview({ ...context(c), conversationId: c.req.valid("query").conversation, input: c.req.valid("json") }),
-      ),
+    async (c) => {
+      const conversationId = c.req.valid("query").conversation;
+      if (conversationId === undefined) return respond(c, chatService.channels.preview({ ...context(c), input: c.req.valid("json") }));
+      const admission = await resolveConversation({ ...context(c), conversationId });
+      return respond(c, admission.ok ? chatService.channels.preview({ ...admission.data, input: c.req.valid("json") }) : admission);
+    },
   )
   .get(
     "/conversations/:conversation/discovery",
@@ -368,7 +377,11 @@ const app = new Hono<AuthContext>()
       responses: { 200: jsonResponse(DiscoveryStateSchema, "Discovery settings"), 503: audienceUnavailableResponse },
     }),
     validator("param", ConversationParamSchema, invalidInput),
-    async (c) => respond(c, chatService.channels.get({ ...context(c), conversationId: c.req.valid("param").conversation })),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.channels.get(admission.data));
+    },
   )
   .put(
     "/conversations/:conversation/discovery",
@@ -376,18 +389,22 @@ const app = new Hono<AuthContext>()
     description("Change channel discovery settings", ConversationSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", DiscoveryUpdateSchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.channels.update({ ...context(c), conversationId: c.req.valid("param").conversation, input: c.req.valid("json") }),
-      ),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.channels.update({ ...admission.data, input: c.req.valid("json") }));
+    },
   )
   .post(
     "/conversations/:conversation/join",
     auth.requireRole("authenticated"),
     description("Join a discoverable channel", ConversationSchema),
     validator("param", ConversationParamSchema, invalidInput),
-    async (c) => respond(c, chatService.channels.join({ ...context(c), conversationId: c.req.valid("param").conversation })),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.channels.join(admission.data));
+    },
   )
   .use("/conversations", auth.requireRole("authenticated"))
   .use("/conversations/*", auth.requireRole("authenticated"))
@@ -395,7 +412,11 @@ const app = new Hono<AuthContext>()
     "/conversations/:conversation/notifications",
     description("Read your effective chat notification level", NotificationsSchema),
     validator("param", ConversationParamSchema, invalidInput),
-    async (c) => respond(c, chatService.notificationPreferences.get({ ...context(c), conversationId: c.req.valid("param").conversation })),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.notificationPreferences.get(admission.data));
+    },
   )
   .put(
     "/conversations/:conversation/notifications",
@@ -413,45 +434,51 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", NotificationUpdateSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.notificationPreferences.set({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .put(
     "/conversations/:conversation/threads/:thread/follow",
     description("Follow an item discussion in a system chat", FollowingSchema),
     validator("param", ThreadParamSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.threadFollows.set({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           threadId: c.req.valid("param").thread,
           following: true,
         }),
-      ),
+      );
+    },
   )
   .delete(
     "/conversations/:conversation/threads/:thread/follow",
     description("Stop following an item discussion in a system chat", FollowingSchema),
     validator("param", ThreadParamSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.threadFollows.set({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           threadId: c.req.valid("param").thread,
           following: false,
         }),
-      ),
+      );
+    },
   )
   .post(
     "/conversations",
@@ -526,33 +553,39 @@ const app = new Hono<AuthContext>()
     description("Advance your read position", ReadUpdateSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", ReadSchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.readState.read({ ...context(c), conversationId: c.req.valid("param").conversation, input: c.req.valid("json") }),
-      ),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.readState.read({ ...admission.data, input: c.req.valid("json") }));
+    },
   )
   .post(
     "/conversations/:conversation/unread",
     description("Mark a chat unread for yourself", ReadUpdateSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", MarkUnreadSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
-        chatService.readState.markUnread({ ...context(c), conversationId: c.req.valid("param").conversation, input: c.req.valid("json") }),
-      ),
+        chatService.readState.markUnread({
+          ...admission.data,
+          input: c.req.valid("json"),
+        }),
+      );
+    },
   )
   .get(
     "/conversations/:conversation",
     description("Read a chat and one bounded summary page", ConversationSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", SummaryQuerySchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.conversations.get({ ...context(c), ...c.req.valid("query"), conversationId: c.req.valid("param").conversation }),
-      ),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.conversations.get({ ...admission.data, ...c.req.valid("query") }));
+    },
   )
   .get(
     "/conversations/:conversation/snapshot",
@@ -569,9 +602,10 @@ const app = new Hono<AuthContext>()
     validator("query", SnapshotQuerySchema, invalidInput),
     async (c) => {
       const cursor = await chatLive.cursor();
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const result = await chatService.messages.snapshot({
-        ...context(c),
-        conversationId: c.req.valid("param").conversation,
+        ...admission.data,
         messageId: c.req.valid("query").message,
         thread: c.req.valid("query").thread,
       });
@@ -583,15 +617,17 @@ const app = new Hono<AuthContext>()
     description("Change chat details", ConversationSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", UpdateConversationSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.conversations.update({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .get(
     "/conversations/:conversation/threads",
@@ -608,11 +644,11 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", ThreadQuerySchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.threads.list({ ...context(c), conversationId: c.req.valid("param").conversation, query: c.req.valid("query") }),
-      ),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.threads.list({ ...admission.data, query: c.req.valid("query") }));
+    },
   )
   .post(
     "/conversations/:conversation/threads",
@@ -633,9 +669,10 @@ const app = new Hono<AuthContext>()
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", CreateThreadSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const result = await chatService.threads.create({
-        ...context(c),
-        conversationId: c.req.valid("param").conversation,
+        ...admission.data,
         input: c.req.valid("json"),
       });
       return result.ok ? respond(c, ok(result.data.thread), result.data.created ? 201 : 200) : respond(c, result);
@@ -661,9 +698,10 @@ const app = new Hono<AuthContext>()
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", ForResourceSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const result = await chatService.threads.forResource({
-        ...context(c),
-        conversationId: c.req.valid("param").conversation,
+        ...admission.data,
         input: c.req.valid("json"),
       });
       return result.ok ? respond(c, ok(result.data.thread)) : respond(c, result);
@@ -687,16 +725,18 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ThreadParamSchema, invalidInput),
     validator("json", UpdateThreadSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.threads.update({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           threadId: c.req.valid("param").thread,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .post(
     "/conversations/:conversation/attachments",
@@ -732,11 +772,12 @@ const app = new Hono<AuthContext>()
     },
     validator("form", UploadAttachmentSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const { file, thread } = c.req.valid("form");
       if (file.size > MAX_ATTACHMENT_BYTES) return attachmentTooLarge(c);
       const result = await chatService.attachments.upload({
-        ...context(c),
-        conversationId: c.req.valid("param").conversation,
+        ...admission.data,
         thread,
         filename: file.name,
         mimeType: file.type,
@@ -771,9 +812,11 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", AttachmentParamSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const param = c.req.valid("param");
       const result = await chatService.attachments.download({
-        ...context(c),
+        ...admission.data,
         conversationId: param.conversation,
         attachmentId: param.attachment,
       });
@@ -801,10 +844,12 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", AttachmentParamSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const param = c.req.valid("param");
       return respond(
         c,
-        await chatService.attachments.discard({ ...context(c), conversationId: param.conversation, attachmentId: param.attachment }),
+        await chatService.attachments.discard({ ...admission.data, conversationId: param.conversation, attachmentId: param.attachment }),
       );
     },
   )
@@ -834,9 +879,10 @@ const app = new Hono<AuthContext>()
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", SendMessageSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const result = await chatService.messages.send({
-        ...context(c),
-        conversationId: c.req.valid("param").conversation,
+        ...admission.data,
         input: c.req.valid("json"),
       });
       if (!result.ok) {
@@ -862,15 +908,17 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", SharedQuerySchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.shared.list({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           query: c.req.valid("query"),
         }),
-      ),
+      );
+    },
   )
   .get(
     "/conversations/:conversation/events",
@@ -888,59 +936,65 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", ItemEventsQuerySchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.itemEvents.list({
-          ...context(c),
+          ...admission.data,
           timeZone: getTimeZone(c),
-          conversationId: c.req.valid("param").conversation,
           query: c.req.valid("query"),
         }),
-      ),
+      );
+    },
   )
   .get(
     "/conversations/:conversation/messages",
     description("Page through chat history", MessagePageSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", MessageQuerySchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.messages.list({ ...context(c), conversationId: c.req.valid("param").conversation, query: c.req.valid("query") }),
-      ),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.messages.list({ ...admission.data, query: c.req.valid("query") }));
+    },
   )
   .patch(
     "/conversations/:conversation/messages/:message",
     description("Edit your own message within ten minutes", MessageViewSchema),
     validator("param", MessageParamSchema, invalidInput),
     validator("json", EditMessageSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.messages.edit({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           messageId: c.req.valid("param").message,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .delete(
     "/conversations/:conversation/messages/:message",
     description("Delete your own message within ten minutes", MessageViewSchema),
     validator("param", MessageParamSchema, invalidInput),
     validator("json", DeleteMessageSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.messages.delete({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           messageId: c.req.valid("param").message,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .get(
     "/conversations/:conversation/messages/:message/reactions",
@@ -955,15 +1009,17 @@ const app = new Hono<AuthContext>()
       },
     }),
     validator("param", MessageParamSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.reactions.list({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           messageId: c.req.valid("param").message,
         }),
-      ),
+      );
+    },
   )
   .put(
     "/conversations/:conversation/messages/:message/reactions/:emoji",
@@ -989,9 +1045,11 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ReactionParamSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const param = c.req.valid("param");
       const result = await chatService.reactions.set({
-        ...context(c),
+        ...admission.data,
         conversationId: param.conversation,
         messageId: param.message,
         emoji: param.emoji,
@@ -1028,9 +1086,11 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ReactionParamSchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const param = c.req.valid("param");
       const result = await chatService.reactions.set({
-        ...context(c),
+        ...admission.data,
         conversationId: param.conversation,
         messageId: param.message,
         emoji: param.emoji,
@@ -1047,15 +1107,17 @@ const app = new Hono<AuthContext>()
     "/conversations/:conversation/messages/:message",
     description("Read a message and its sequence position", MessageViewSchema),
     validator("param", MessageParamSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.messages.get({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           messageId: c.req.valid("param").message,
         }),
-      ),
+      );
+    },
   )
   .get(
     "/conversations/:conversation/changes",
@@ -1073,11 +1135,11 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", ChangesQuerySchema, invalidInput),
-    async (c) =>
-      respond(
-        c,
-        chatService.messages.changes({ ...context(c), conversationId: c.req.valid("param").conversation, query: c.req.valid("query") }),
-      ),
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(c, chatService.messages.changes({ ...admission.data, query: c.req.valid("query") }));
+    },
   )
   .get(
     "/conversations/:conversation/mention-candidates",
@@ -1095,15 +1157,17 @@ const app = new Hono<AuthContext>()
     }),
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", MentionCandidateQuerySchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.mentions.candidates({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           query: c.req.valid("query"),
         }),
-      ),
+      );
+    },
   )
   .get(
     "/conversations/:conversation/members",
@@ -1111,12 +1175,13 @@ const app = new Hono<AuthContext>()
     validator("param", ConversationParamSchema, invalidInput),
     validator("query", MemberQuerySchema, invalidInput),
     async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
       const { q, cursor } = c.req.valid("query");
       return respond(
         c,
         chatService.conversations.members.list({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           query: { q, ...(cursor ? { cursor: JSON.stringify(cursor) } : {}) },
         }),
       );
@@ -1128,71 +1193,118 @@ const app = new Hono<AuthContext>()
     description("Preview people joining a chat through people and groups", MemberPreviewSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", AddMembersSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
         chatService.conversations.members.preview({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .post(
     "/conversations/:conversation/members",
     description("Add people and groups to a chat", ChangeSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", AddMembersSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      const management = conversationAccess(admission.data, "admin");
+      if (!management.ok) {
+        await audit.recordResult({
+          action: "chat.member.add",
+          actor: auditActor(admission.data.actor),
+          target: { type: "chat_conversation", id: admission.data.conversationId },
+          requestId: admission.data.requestId,
+          result: management,
+        });
+        return respond(c, management);
+      }
+      return respond(
         c,
         chatService.conversations.members.add({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .patch(
     "/conversations/:conversation/members/:accessId",
     description("Change a direct member's permission", SuccessSchema),
     validator("param", MemberParamSchema, invalidInput),
     validator("json", UpdateMemberSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      const management = conversationAccess(admission.data, "admin");
+      if (!management.ok) {
+        await audit.recordResult({
+          action: "chat.member.update",
+          actor: auditActor(admission.data.actor),
+          target: { type: "chat_conversation", id: admission.data.conversationId },
+          requestId: admission.data.requestId,
+          result: management,
+        });
+        return respond(c, management);
+      }
+      return respond(
         c,
         chatService.conversations.members.update({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           accessId: c.req.valid("param").accessId,
           input: c.req.valid("json"),
         }),
-      ),
+      );
+    },
   )
   .delete(
     "/conversations/:conversation/members/:accessId",
     description("Remove a person or group member", MemberRemovalSchema),
     validator("param", MemberParamSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      const management = conversationAccess(admission.data, "admin");
+      if (!management.ok) {
+        await audit.recordResult({
+          action: "chat.member.remove",
+          actor: auditActor(admission.data.actor),
+          target: { type: "chat_conversation", id: admission.data.conversationId },
+          requestId: admission.data.requestId,
+          result: management,
+        });
+        return respond(c, management);
+      }
+      return respond(
         c,
         chatService.conversations.members.remove({
-          ...context(c),
-          conversationId: c.req.valid("param").conversation,
+          ...admission.data,
           accessId: c.req.valid("param").accessId,
         }),
-      ),
+      );
+    },
   )
   .post(
     "/conversations/:conversation/leave",
     description("Leave a chat, handing over management when needed", LeaveResultSchema),
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", LeaveSchema, invalidInput),
-    async (c) =>
-      respond(
+    async (c) => {
+      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      if (!admission.ok) return respond(c, admission);
+      return respond(
         c,
-        chatService.conversations.leave({ ...context(c), conversationId: c.req.valid("param").conversation, input: c.req.valid("json") }),
-      ),
+        chatService.conversations.leave({
+          ...admission.data,
+          input: c.req.valid("json"),
+        }),
+      );
+    },
   );
 
 export default app;

@@ -5,12 +5,15 @@ import type { z } from "zod";
 import {
   boundConversation,
   type ChatContext,
+  type ConversationContext,
   capPermission,
+  conversationAccess,
+  conversationPermission,
   messages,
   personalChannelKey,
   principalCondition,
   readableMemberCondition,
-  requireConversation,
+  readConversation,
   subjectPrincipal,
 } from "./access";
 import {
@@ -27,6 +30,7 @@ import {
 } from "./contracts";
 import { chatLive } from "./live";
 import { publishForYouRead } from "./mention-store";
+import { readResource } from "./resource-access";
 import { canReadThread, messageCondition, SUMMARY_TRAVERSAL_BUDGET, visibleThreadIdPage } from "./thread-access";
 import { threadStates } from "./thread-state";
 import { findThread } from "./threads";
@@ -201,7 +205,7 @@ const parse = <T>(schema: z.ZodType<T>, input: unknown, context: ChatContext): R
   const parsed = schema.safeParse(input);
   return parsed.success ? ok(parsed.data) : fail(err.badInput(messages(context).invalidInput));
 };
-type Input = ChatContext & { conversationId: string };
+type Input = ConversationContext;
 const advanceThreads = async (db: typeof sql, context: ChatContext, id: string, seq: number, thread: string, ids?: string[]) => {
   const self = subjectPrincipal(context.accessSubject);
   return db<
@@ -217,11 +221,13 @@ const advanceThreads = async (db: typeof sql, context: ChatContext, id: string, 
     RETURNING thread_id`;
 };
 const read = async (input: Input & { input: unknown }) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   const parsed = parse(ReadSchema, input.input, input);
   if (!parsed.ok) return parsed;
   let published = false;
   const result = await sql.begin(async (db) => {
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await readConversation({ ...input, required: "read" }, db);
     if (!allowed.ok) return allowed;
     const selector = parsed.data.thread;
     const selected = selector !== "general" && selector !== "all" ? await findThread(db, allowed.data.id, selector, input) : null;
@@ -262,11 +268,13 @@ const read = async (input: Input & { input: unknown }) => {
   return result;
 };
 const markUnread = async (input: Input & { input: unknown }) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   const parsed = parse(MarkUnreadSchema, input.input, input);
   if (!parsed.ok) return parsed;
   let published = false;
   const result = await sql.begin(async (db) => {
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await readConversation({ ...input, required: "read" }, db);
     if (!allowed.ok) return allowed;
     const self = subjectPrincipal(input.accessSubject);
     const page = await visibleThreadIdPage(db, input, allowed.data.id);
@@ -317,9 +325,11 @@ const markUnread = async (input: Input & { input: unknown }) => {
   return result;
 };
 export const openParticipant = async (input: Input) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   let published = false;
   const result = await sql.begin(async (db) => {
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await readConversation({ ...input, required: "read" }, db);
     if (!allowed.ok) return allowed;
     const created = await createParticipant(db, input, allowed.data.id);
     if (created && allowed.data.kind !== "system") published = await publish(db, input, await update(db, input, allowed.data.id));
@@ -337,7 +347,9 @@ const readAll = async (input: ChatContext & { input: unknown }): Promise<Result<
   const result = await sql.begin(async (db): Promise<Result<z.infer<typeof ReadAllOutcomeSchema>>> => {
     const self = subjectPrincipal(input.accessSubject);
     const after = parsed.data.cursor;
-    const rows = await db<{ id: string; short_id: string; kind: string; cursor_at: string }[]>`SELECT c.id, c.short_id, c.kind,
+    const rows = await db<
+      { id: string; short_id: string; kind: string; cursor_at: string; resource_type: string; resource_id: string }[]
+    >`SELECT c.id, c.short_id, c.kind, c.resource_type, c.resource_id,
       to_char(c.last_activity_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at FROM chat.conversations c
       JOIN chat.participants p ON p.conversation_id = c.id AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
       WHERE ${
@@ -361,8 +373,8 @@ const readAll = async (input: ChatContext & { input: unknown }): Promise<Result<
       const position = { at: row.cursor_at, id: row.short_id };
       nextCursor = index + 1 < rows.length ? JSON.stringify(position) : null;
       if (row.kind === "system") {
-        const allowed = await requireConversation({ ...input, conversationId: row.short_id, required: "read" }, db);
-        if (!allowed.ok) continue;
+        const resource = await readResource(input, { type: row.resource_type, id: row.resource_id });
+        if (conversationPermission(row.short_id, resource?.permission ?? "none", input.actor) === "none") continue;
       }
       const page = await visibleThreadIdPage(db, input, row.id, after?.id === row.short_id ? after.thread : undefined, budget);
       const states = await threadStates(db, input.accessSubject, row.id, page.ids);

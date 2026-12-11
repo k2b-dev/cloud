@@ -4,7 +4,7 @@ import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { decodeHTML } from "entities";
 import type { z } from "zod";
 import { quoteExcerpt } from "../system-messages";
-import { type ChatContext, messages as catalog, requireConversation, subjectPrincipal } from "./access";
+import { type ConversationContext, messages as catalog, conversationAccess, readConversation, subjectPrincipal } from "./access";
 import {
   DeleteMessageSchema,
   EditMessageSchema,
@@ -20,7 +20,7 @@ import { type MessageRow, messageViews } from "./message-store";
 import { canReadThread } from "./thread-access";
 import { checkWriteRate, type RateLimited } from "./write-rate";
 
-type Input = ChatContext & { conversationId: string; messageId: string; input: unknown };
+type Input = ConversationContext & { messageId: string; input: unknown };
 
 type QuotingRow = { id: string; quotes: MessageQuote[] };
 /**
@@ -55,12 +55,14 @@ const retireQuotes = async (db: typeof sql, conversationId: string, source: Mess
 export const mutateMessage =
   (operation: "edit" | "delete") =>
   async (input: Input): Promise<Result<z.infer<typeof MessageViewSchema>> | RateLimited> => {
+    const admission = conversationAccess(input, "write");
+    if (!admission.ok) return admission;
     const parsed = (operation === "edit" ? EditMessageSchema : DeleteMessageSchema).safeParse(input.input);
     const t = catalog(input);
     if (!parsed.success || !MessageIdSchema.safeParse(input.messageId).success) return fail(err.badInput(t.invalidInput));
     const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
     if (scopes && !scopes.some((scope) => scope === "write" || scope === "admin")) return fail(err.forbidden(t.forbidden));
-    const allowed = await requireConversation({ ...input, required: "write" });
+    const allowed = await readConversation({ ...input, required: "write" });
     if (!allowed.ok) return allowed;
     const limited = await checkWriteRate(input);
     const self = subjectPrincipal(input.accessSubject);
@@ -69,8 +71,8 @@ export const mutateMessage =
     const hash = body === null ? null : new Bun.CryptoHasher("sha256").update(body).digest("hex");
     const result = await sql.begin(async (db): Promise<Result<z.infer<typeof MessageViewSchema>> | RateLimited> => {
       await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-      const current = await requireConversation({ ...input, required: "write" }, db);
-      if (!current.ok) return current;
+      // Resource identity is immutable; the locked message below supplies mutable content and revision.
+      const current = allowed;
       const [row] = await db<(MessageRow & { id: string; database_now: Date })[]>`SELECT *,
       clock_timestamp() AS database_now
       FROM chat.messages WHERE conversation_id = ${current.data.id}::uuid AND short_id = ${input.messageId}`;

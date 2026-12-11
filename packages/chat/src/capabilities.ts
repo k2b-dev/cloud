@@ -21,8 +21,9 @@ import {
 } from "./capability-contracts";
 import { discussionApprovalScope, discussionReview } from "./capability-reviews";
 import { ChatComposeInputSchema } from "./commands";
+import { resolveConversation } from "./conversation-entry";
 import { threadHref } from "./frontend/threads";
-import { type ChatContext, messages as catalog, requireConversation, subjectPrincipal } from "./service/access";
+import { type ChatContext, messages as catalog, readConversation as loadConversation, subjectPrincipal } from "./service/access";
 import { readConversation, readMessage } from "./service/capability-reads";
 import {
   ConversationParamSchema,
@@ -209,8 +210,10 @@ export const chatCapabilities = defineCapabilities({
       input: NotificationReadInput,
       data: NotificationsSchema,
       openWorld: false,
-      run: async ({ conversation }, context) =>
-        envelope(await notificationPreferences.get({ ...contextFor(context), conversationId: conversation })),
+      run: async ({ conversation }, context) => {
+        const admission = await resolveConversation({ ...contextFor(context), conversationId: conversation });
+        return admission.ok ? envelope(await notificationPreferences.get(admission.data)) : admission;
+      },
     },
   },
   actions: {
@@ -227,7 +230,9 @@ export const chatCapabilities = defineCapabilities({
       review: async (input, context) => {
         const scope = checkDiscussionCredentialScope(context, true);
         if (!scope.ok) return scope;
-        const allowed = await requireConversation({ ...contextFor(context), conversationId: input.conversation, required: "write" });
+        const admission = await resolveConversation({ ...contextFor(context), conversationId: input.conversation });
+        if (!admission.ok) return admission;
+        const allowed = await loadConversation({ ...admission.data, required: "write" });
         if (!allowed.ok) return allowed;
         // Item discussions retain their provider-owned authorization and exact-ref Action.
         if (allowed.data.kind !== "chat") return fail(err.forbidden(catalog(context).forbidden));
@@ -256,8 +261,10 @@ export const chatCapabilities = defineCapabilities({
         if (!context.idempotencyKey) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
         const scope = checkDiscussionCredentialScope(context, true);
         if (!scope.ok) return scope;
-        const bound = { ...contextFor(context), conversationId: input.conversation };
-        const allowed = await requireConversation({ ...bound, required: "write" });
+        const admission = await resolveConversation({ ...contextFor(context), conversationId: input.conversation });
+        if (!admission.ok) return admission;
+        const bound = admission.data;
+        const allowed = await loadConversation({ ...bound, required: "write" });
         if (!allowed.ok) return allowed;
         if (allowed.data.kind !== "chat") return fail(err.forbidden(catalog(context).forbidden));
         const result = await messages.send({
@@ -357,14 +364,13 @@ export const chatCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "none",
-      run: async ({ notifications }, context) =>
-        envelope(
-          await notificationPreferences.set({
-            ...contextFor(context),
-            conversationId: context.target?.type === "chat.conversation" ? context.target.id : "",
-            input: notifications,
-          }),
-        ),
+      run: async ({ notifications }, context) => {
+        const admission = await resolveConversation({
+          ...contextFor(context),
+          conversationId: context.target?.type === "chat.conversation" ? context.target.id : "",
+        });
+        return admission.ok ? envelope(await notificationPreferences.set({ ...admission.data, input: notifications })) : admission;
+      },
     },
     "thread.follow": {
       target: "conversation",
@@ -378,15 +384,13 @@ export const chatCapabilities = defineCapabilities({
       openWorld: false,
       idempotency: "none",
       approval: "none",
-      run: async ({ thread, following }, context) =>
-        envelope(
-          await threadFollows.set({
-            ...contextFor(context),
-            conversationId: context.target?.type === "chat.conversation" ? context.target.id : "",
-            threadId: thread,
-            following,
-          }),
-        ),
+      run: async ({ thread, following }, context) => {
+        const admission = await resolveConversation({
+          ...contextFor(context),
+          conversationId: context.target?.type === "chat.conversation" ? context.target.id : "",
+        });
+        return admission.ok ? envelope(await threadFollows.set({ ...admission.data, threadId: thread, following })) : admission;
+      },
     },
   },
   commands: {

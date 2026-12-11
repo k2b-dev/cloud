@@ -1,13 +1,14 @@
 import { sql } from "@k2b/cloud";
-import { err, fail, ok } from "@k2b/cloud/server";
+import { err, fail, ok, requirePermission } from "@k2b/cloud/server";
 import {
   boundConversation,
   type ChatContext,
+  type ConversationContext,
   capPermission,
+  conversationAccess,
   messages,
   personalChannelKey,
-  principalCondition,
-  requireConversation,
+  readConversation,
   subjectPrincipal,
 } from "./access";
 import { PersonalConversationSchema, SidebarPreferencesSchema } from "./contracts";
@@ -23,7 +24,7 @@ const lock = async (context: ChatContext, db: typeof sql) => {
 const publish = async (context: ChatContext, db: typeof sql) => {
   await chatLive.publish(db, { key: personalChannelKey(context.accessSubject), data: { type: "personal" } });
 };
-const allowedPersonal = (context: ChatContext) => {
+export const allowedPersonal = (context: ChatContext) => {
   const bound = boundConversation(context.actor);
   return bound.ok && bound.data === null && capPermission("read", context.actor) !== "none";
 };
@@ -49,22 +50,20 @@ const savePreferences = async (input: ChatContext & { input: unknown }) => {
   chatLive.wake();
   return result;
 };
-const update = async (input: ChatContext & { conversationId: string; input: unknown }) => {
+const update = async (input: ConversationContext & { input: unknown }) => {
   if (!allowedPersonal(input)) return fail(err.forbidden(messages(input).forbidden));
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  if (!requirePermission(input.permissions, "member", "read").ok) return fail(err.forbidden(messages(input).forbidden));
   const parsed = PersonalConversationSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   const data = parsed.data;
   const result = await sql.begin(async (db) => {
     const self = await lock(input, db);
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await readConversation({ ...input, required: "read" }, db);
     if (!allowed.ok) return allowed;
     const row = allowed.data;
     if (row.kind === "system") return fail(err.forbidden(messages(input).forbidden));
-    const [membership] = await db<{ member: boolean }[]>`SELECT EXISTS(
-      SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-      WHERE ca.conversation_id = ${row.id}::uuid AND ca.role = 'member' AND ${principalCondition(input.accessSubject, db)}
-      AND a.permission IN ('read', 'write', 'admin')) AS member`;
-    if (!membership?.member) return fail(err.forbidden(messages(input).forbidden));
     // Validate the relative target before making any write. Archived pins keep their position in this same order.
     const target = data.before ?? data.after;
     const [neighbor] = target

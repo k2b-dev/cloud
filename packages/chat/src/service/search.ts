@@ -3,9 +3,19 @@ import { DISCUSSION_PAGE_LIMIT } from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
-import { boundConversation, type ChatContext, capPermission, messages, readableMemberCondition, subjectPrincipal } from "./access";
+import {
+  boundConversation,
+  type ChatContext,
+  type ConversationRow,
+  capPermission,
+  discoveryAllowed,
+  messages,
+  readableConversationsQuery,
+  readableMemberCondition,
+  subjectPrincipal,
+} from "./access";
 import { conversationSearchTitle } from "./conversation-titles";
-import { conversations } from "./conversations";
+import { projectConversation } from "./conversations";
 import { DiscussionReadStopped, discussionRead } from "./discussion-read";
 import { readContainers, readerBatch, readResource, resourceDeferred } from "./resource-access";
 import { SEARCH_LIMIT, type SearchHit, SearchQuerySchema, type SearchResult } from "./search-contracts";
@@ -62,11 +72,25 @@ const ordinary = (context: ChatContext, q: string, bound: string | null): Promis
       context.caller?.signal,
     );
     const candidates: Candidate[] = [];
+    const conversations = new Map(
+      (
+        await readableConversationsQuery(
+          db,
+          {
+            ...context,
+            conversationIds: rows.filter((row) => row.kind === "chat").map((row) => row.conversation_id),
+          },
+          await discoveryAllowed(db),
+        )
+      ).map((row) => [row.short_id, row]),
+    );
     for (const row of rows) {
       context.caller?.signal?.throwIfAborted();
       let hit: SearchHit;
       if (row.kind === "chat") {
-        const result = await conversations.get({ ...context, conversationId: row.conversation_id }, db);
+        const conversation = conversations.get(row.conversation_id);
+        if (!conversation) continue;
+        const result = await projectConversation({ ...context, conversationId: row.conversation_id }, conversation, db);
         if (!result.ok) continue;
         hit = { kind: "chat", conversation: result.data };
       } else {
@@ -269,7 +293,16 @@ export const search = async (input: ChatContext & { query: unknown }): Promise<R
       const id = resources.conversationIds.get(`${hit.ref.type}:${hit.ref.id}`);
       if (id) {
         // Search spends its item-reader budget on matching; summaries explicitly remain partial.
-        const result = await conversations.get({ ...input, conversationId: id, threadBudget: { remaining: 0 } });
+        const permission = capPermission(resource.permission, input.actor);
+        if (permission === "none") continue;
+        const [row] = await sql<ConversationRow[]>`SELECT * FROM chat.conversations
+          WHERE short_id = ${id} AND kind = 'system' AND resource_type = ${hit.ref.type} AND resource_id = ${hit.ref.id}`;
+        if (!row) continue;
+        const result = await projectConversation(
+          { ...input, conversationId: id, threadBudget: { remaining: 0 } },
+          { ...row, permission },
+          sql,
+        );
         if (!result.ok) continue;
         hit.conversation = result.data;
       }

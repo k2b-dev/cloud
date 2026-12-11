@@ -6,7 +6,6 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { loadChatView } from "../service";
-import { requireConversation } from "../service/access";
 import {
   ConversationPageSchema,
   ConversationSchema,
@@ -21,7 +20,7 @@ import { appendMessage } from "../service/message-store";
 import { accessKey, readResource, resourceReaderDependencies } from "../service/resource-access";
 import { systemNotificationDependencies } from "../service/system-notification-access";
 import chatApi from ".";
-import { messageFixtures, type Person } from "./messages.test-fixture";
+import { authorizedConversation, messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(120_000);
 const suite = suiteFor("database", "nats", "valkey");
@@ -293,7 +292,7 @@ suite("mentions and For you", () => {
     await sql`UPDATE chat.messages SET created_at = '2026-10-24T12:00:00Z' WHERE short_id = ${message.id}`;
     await sql.begin(async (db) => {
       await db`SELECT id FROM chat.conversations WHERE id = ${hidden.id}::uuid FOR UPDATE`;
-      const allowed = await requireConversation({ ...owner.context, conversationId: hidden.shortId, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...owner.context, conversationId: hidden.shortId, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       for (let index = 0; index < 31; index++)
         await appendMessage(db, allowed.data, owner.context, {
@@ -320,7 +319,7 @@ suite("mentions and For you", () => {
     const chat = await f.fixture(owner, [{ person: mara, permission: "write" }]);
     await sql.begin(async (db) => {
       await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
-      const allowed = await requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       for (let index = 0; index < 101; index++)
         await appendMessage(db, allowed.data, owner.context, {

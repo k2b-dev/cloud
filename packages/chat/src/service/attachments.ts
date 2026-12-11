@@ -3,7 +3,15 @@ import { err, fail, ok, type Result, ratelimit } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { ImageMetadataError } from "@k2b/cloud/services/image-metadata";
 import { crypto } from "@k2b/stdlib";
-import { auditActor, type ChatContext, messages, requireConversation, subjectPrincipal } from "./access";
+import {
+  auditActor,
+  type ChatContext,
+  type ConversationContext,
+  conversationAccess,
+  messages,
+  readConversation,
+  subjectPrincipal,
+} from "./access";
 import { prepareAttachmentContent } from "./attachment-content";
 import { type AttachmentRow, projectAttachment } from "./attachment-store";
 import {
@@ -19,7 +27,7 @@ import { findThread, threadNotFound } from "./threads";
 import type { RateLimited } from "./write-rate";
 
 const uploadLimit = ratelimit({ id: "chat.attachment.upload", limit: UPLOAD_LIMIT, windowSecs: UPLOAD_WINDOW_SECONDS });
-type Input = ChatContext & { conversationId: string };
+type Input = ConversationContext;
 const notFound = (input: ChatContext) => fail({ code: "NOT_FOUND", status: 404, message: messages(input).attachmentNotFound });
 type UploadError = { ok: false; error: string; code: "ATTACHMENT_TOO_LARGE" | "MALFORMED_IMAGE"; status: 413 | 422 };
 const upload = async (
@@ -30,7 +38,9 @@ const upload = async (
     thread?: string;
   },
 ): Promise<Result<AttachmentView> | RateLimited | UploadError> => {
-  const allowed = await requireConversation({ ...input, required: "write" });
+  const admission = conversationAccess(input, "write");
+  if (!admission.ok) return admission;
+  const allowed = await readConversation({ ...input, required: "write" });
   if (!allowed.ok) return allowed;
   if (input.content.byteLength > MAX_ATTACHMENT_BYTES)
     return { ok: false, code: "ATTACHMENT_TOO_LARGE", status: 413, error: messages(input).attachmentTooLarge };
@@ -73,8 +83,7 @@ const upload = async (
     return { ok: false, code: "ATTACHMENT_TOO_LARGE", status: 413, error: messages(input).attachmentTooLarge };
   return sql.begin(async (db): Promise<Result<AttachmentView>> => {
     await db`SELECT id FROM chat.conversations WHERE id = ${allowed.data.id}::uuid FOR UPDATE`;
-    const current = await requireConversation({ ...input, required: "write" }, db);
-    if (!current.ok) return current;
+    const current = allowed;
     if (input.thread) {
       const thread = await findThread(db, current.data.id, input.thread, input);
       if (!thread) return threadNotFound(input);
@@ -111,7 +120,9 @@ const upload = async (
 
 const SLICE_BYTES = 256 * 1024;
 const download = async (input: Input & { attachmentId: string }) => {
-  const allowed = await requireConversation({ ...input, required: "read" });
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  const allowed = await readConversation({ ...input, required: "read" });
   if (!allowed.ok) return allowed;
   const [row] = await sql<
     (AttachmentRow & {
@@ -163,7 +174,9 @@ const download = async (input: Input & { attachmentId: string }) => {
  * else, a sent file or someone else's upload included, answers as already gone; nobody learns that it exists.
  */
 const discard = async (input: Input & { attachmentId: string }): Promise<Result<{ success: true }>> => {
-  const allowed = await requireConversation({ ...input, required: "read" });
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  const allowed = await readConversation({ ...input, required: "read" });
   if (!allowed.ok) return allowed;
   const subject = subjectPrincipal(input.accessSubject);
   const deleted = await sql<{ short_id: string }[]>`DELETE FROM chat.attachments

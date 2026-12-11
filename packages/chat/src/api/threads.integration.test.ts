@@ -4,7 +4,6 @@ import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { z } from "zod";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { requireConversation } from "../service/access";
 import {
   ChatLiveEventSchema,
   ChatSnapshotSchema,
@@ -21,7 +20,7 @@ import {
   ThreadSchema,
 } from "../service/contracts";
 import { appendMessage } from "../service/message-store";
-import { messageFixtures, type Person } from "./messages.test-fixture";
+import { authorizedConversation, messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(120_000);
 const suite = suiteFor("database", "nats", "valkey");
@@ -330,7 +329,7 @@ suite("chat threads API", () => {
     const [dbThread] = await sql<{ id: string }[]>`SELECT id FROM chat.threads WHERE short_id = ${thread.id}`;
     await sql.begin(async (db) => {
       await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
-      const allowed = await requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       for (let i = 0; i < 120; i++)
         await appendMessage(db, allowed.data, owner.context, {
@@ -465,7 +464,7 @@ suite("chat threads API", () => {
     const ids = new Map(threadRows.map((row) => [row.short_id, row.id]));
     await sql.begin(async (db) => {
       await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
-      const allowed = await requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
+      const allowed = await authorizedConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       for (let i = 0; i < 240; i++)
         await appendMessage(db, allowed.data, owner.context, {

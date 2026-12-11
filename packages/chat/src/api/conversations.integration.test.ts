@@ -13,7 +13,7 @@ import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { app as chatApp } from "../config";
 import { migrate } from "../migrate";
-import { conversationAccessQuery, requireConversation } from "../service/access";
+import { readableConversationsQuery } from "../service/access";
 import {
   ChangesPageSchema,
   ChatSnapshotSchema,
@@ -32,6 +32,7 @@ import {
 import { chatLiveChannels } from "../service/live-channels";
 import { systemNotificationDependencies } from "../service/system-notification-access";
 import chatApi from ".";
+import { authorizedConversation } from "./messages.test-fixture";
 
 // Core triggers enqueue live events during fixture cleanup; keep them out of the shared database.
 if (testInfra.database && testInfra.nats && testInfra.valkey) {
@@ -1204,7 +1205,7 @@ suite("chat conversations, people, and directory groups", () => {
     });
   }
 
-  test("a grant waiting on group revocation rechecks the current manager without changing membership", async () => {
+  test("an admitted grant may finish during revocation, and the next request denies", async () => {
     const owner = await user();
     const manager = await user();
     const recipient = await user();
@@ -1212,7 +1213,7 @@ suite("chat conversations, people, and directory groups", () => {
     const groupId = await group([manager]);
     await groupGrant(chat, groupId, owner, "admin");
     const headers = await cookie(manager);
-    expect((await requireConversation({ ...userContext(manager), conversationId: chat.shortId, required: "admin" })).ok).toBe(true);
+    expect((await authorizedConversation({ ...userContext(manager), conversationId: chat.shortId, required: "admin" })).ok).toBe(true);
     const state = () => sql<{ grants: number; participants: number; messages: number; audits: number }[]>`SELECT
       (SELECT count(*)::int FROM chat.conversation_access WHERE conversation_id = ${chat.id}::uuid) AS grants,
       (SELECT count(*)::int FROM chat.participants WHERE conversation_id = ${chat.id}::uuid) AS participants,
@@ -1230,8 +1231,18 @@ suite("chat conversations, people, and directory groups", () => {
       pending = Promise.resolve(request(headers, `/${chat.shortId}/members`, "POST", { members: [{ type: "user", userId: recipient }] }));
       await waitForBlockedGrant(backend!.pid, pending);
       await writer`COMMIT`;
-      expect((await pending).status).toBe(403);
-      expect(await state()).toEqual([{ ...baseline, audits: baseline.audits + 1 }]);
+      expect((await pending).status).toBe(200);
+      expect(await state()).toEqual([
+        {
+          grants: baseline.grants + 1,
+          participants: baseline.participants + 1,
+          messages: baseline.messages + 1,
+          audits: baseline.audits + 1,
+        },
+      ]);
+      expect((await request(headers, `/${chat.shortId}/members`, "POST", { members: [{ type: "user", userId: recipient }] })).status).toBe(
+        403,
+      );
       const [denial] = await sql<{ outcome: string }[]>`SELECT outcome FROM audit.events
         WHERE target_type = 'chat_conversation' AND target_id = ${chat.shortId} AND action = 'chat.member.add' ORDER BY id DESC LIMIT 1`;
       expect(denial?.outcome).toBe("denied");
@@ -2333,11 +2344,11 @@ suite("chat conversations, people, and directory groups", () => {
     // Bulk-loading outruns auto-analyze on a fresh CI database. Measure with current statistics,
     // including the member-count query in the join transaction.
     await sql`ANALYZE auth.users, auth.groups, auth.user_groups_v2, auth.group_groups_v2, auth.service_accounts, auth.access, chat.conversations, chat.conversation_access`;
-    const allowed = await requireConversation({ ...userContext(member), conversationId: chat.shortId, required: "write" });
+    const allowed = await authorizedConversation({ ...userContext(member), conversationId: chat.shortId, required: "write" });
     expect(allowed.ok && allowed.data.member_count).toBe(5000);
-    const denied = await requireConversation({ ...userContext(outside), conversationId: chat.shortId, required: "write" });
+    const denied = await authorizedConversation({ ...userContext(outside), conversationId: chat.shortId, required: "write" });
     expect(!denied.ok && denied.error.status).toBe(403);
-    // Explain the exact predicate used by requireConversation, without expanding 5000 IDs in JavaScript.
+    // Explain the exact predicate used by authorizedConversation, without expanding 5000 IDs in JavaScript.
     type PlanNode = {
       "Node Type": string;
       "Relation Name"?: string;
@@ -2348,7 +2359,7 @@ suite("chat conversations, people, and directory groups", () => {
       Plans?: PlanNode[];
     };
     const plan = await sql<{ "QUERY PLAN": { Plan: PlanNode }[] }[]>`
-      EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${conversationAccessQuery(sql, { ...userContext(member), conversationId: chat.shortId }, true)}`;
+      EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${readableConversationsQuery(sql, { ...userContext(member), conversationIds: [chat.shortId] }, true)}`;
     const root = plan[0]!["QUERY PLAN"][0]!.Plan;
     const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
     const executed = nodes(root);

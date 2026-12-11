@@ -1,8 +1,9 @@
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { fail, ok } from "@k2b/cloud/server";
+import { resolveConversation } from "../conversation-entry";
 import { threadHref } from "../frontend/threads";
-import { type ChatContext, messages as catalog, requireConversation } from "./access";
+import { type ChatContext, messages as catalog, readConversation as loadConversation } from "./access";
 import { titles } from "./conversation-titles";
 import { checkDiscussionCredentialScope } from "./discussion-access";
 import { readDiscussionMessage } from "./discussions";
@@ -21,7 +22,9 @@ const contextFor = (context: CapabilityExecutionContext): ChatContext => ({
 export const readConversation = async ({ id }: { id: string }, context: CapabilityExecutionContext) => {
   const scope = checkDiscussionCredentialScope(context, false);
   if (!scope.ok) return scope;
-  const allowed = await requireConversation({ ...contextFor(context), conversationId: id, required: "read" });
+  const admission = await resolveConversation({ ...contextFor(context), conversationId: id });
+  if (!admission.ok) return admission;
+  const allowed = await loadConversation({ ...admission.data, required: "read" });
   if (!allowed.ok) return allowed;
   // A container read alone cannot authorize its individual item discussions.
   if (allowed.data.kind !== "chat") return fail({ code: "NOT_FOUND", status: 404, message: catalog(context).notFound });
@@ -40,7 +43,9 @@ export const readMessage = async (input: { id: string }, context: CapabilityExec
     SELECT c.short_id AS conversation, c.kind FROM chat.messages m
     JOIN chat.conversations c ON c.id = m.conversation_id WHERE m.short_id = ${input.id} AND m.kind = 'text'`;
   if (!location || location.kind === "system") return readDiscussionMessage(input, context);
-  const loaded = await messages.get({ ...contextFor(context), conversationId: location.conversation, messageId: input.id });
+  const admission = await resolveConversation({ ...contextFor(context), conversationId: location.conversation });
+  if (!admission.ok) return admission;
+  const loaded = await messages.get({ ...admission.data, messageId: input.id });
   if (!loaded.ok) return loaded;
   const message = loaded.data;
   return ok({

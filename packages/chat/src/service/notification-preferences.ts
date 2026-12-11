@@ -1,20 +1,25 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok } from "@k2b/cloud/server";
-import { type ChatContext, messages, requireConversation, subjectPrincipal } from "./access";
+import { type ConversationContext, conversationAccess, messages, readConversation, subjectPrincipal } from "./access";
 import { NotificationUpdateSchema } from "./contracts";
 import { record } from "./conversations";
 import { chatLive } from "./live";
 import { publishNotificationPreferences } from "./live-updates";
 import { notificationProjection } from "./notification-projection";
 
-const get = async (input: ChatContext & { conversationId: string }) =>
-  sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+const get = async (input: ConversationContext) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
+    const allowed = await readConversation({ ...input, required: "read" }, db);
     if (!allowed.ok) return allowed;
     const projection = await notificationProjection(db, input, allowed.data);
     return projection ? ok(projection) : fail(err.forbidden(messages(input).notificationMembershipRequired));
   });
-const set = async (input: ChatContext & { conversationId: string; input: unknown }) => {
+};
+const set = async (input: ConversationContext & { input: unknown }) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
   if (scopes && !scopes.some((scope) => scope === "write" || scope === "admin")) return fail(err.forbidden(messages(input).forbidden));
 
@@ -23,7 +28,7 @@ const set = async (input: ChatContext & { conversationId: string; input: unknown
   const result = await sql.begin(async (db) => {
     // Match message and membership lock order; leaving cannot race a personal write.
     await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+    const allowed = await readConversation({ ...input, required: "read" }, db);
     if (!allowed.ok) return allowed;
     const self = subjectPrincipal(input.accessSubject);
     const data = parsed.data;
