@@ -14,7 +14,7 @@ A customer file: `RecordHead` in the head, the areas as `Tabs` over the pane, a 
 
 ## A tab with groups
 
-The deliveries of the same customer. A `Band` in a tone carries the one statement of the tab; each delivery is a `Group` with its way as `Steps`, a small table and its facts. A finished delivery is folded to its head.
+The deliveries of the same customer. A `Band` in a tone carries the one statement of the tab; each delivery is a `Group` with its way as `Steps`, a small table and its facts. A finished delivery is folded to its head. `Steps compact` keeps the same readable labels and state words with smaller marks and gaps; it folds automatically and also supports `vertical` runs.
 
 <Example recipe="record-groups" height="640" default="Deliveries" />
 
