@@ -184,6 +184,7 @@ test("without the top layer, a menu's portal opens and closes repeatedly and ret
     markup,
     before: "Object.defineProperty(HTMLElement.prototype, 'showPopover', { value: undefined, configurable: true })",
   });
+  const errors = pageErrors(page);
   try {
     const trigger = page.getByTestId("menu-trigger");
     for (let turn = 0; turn < 2; turn++) {
@@ -194,7 +195,7 @@ test("without the top layer, a menu's portal opens and closes repeatedly and ret
       expect(await closed(page, menu)).toBe(true);
       expect(await focusedName(page)).toBe("menu-trigger");
     }
-    expect(pageErrors(page)).toEqual([]);
+    expect(errors).toEqual([]);
   } finally {
     await page.close();
   }

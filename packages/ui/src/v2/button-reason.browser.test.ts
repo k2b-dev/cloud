@@ -208,7 +208,6 @@ for (const open of [false, true])
         const selection = page.getByRole("checkbox", { name: "Choose item", exact: true });
         await selection.check();
         await settled(page);
-        expect(pageErrors(page)).toEqual([]);
         expect(await selection.isChecked()).toBe(true);
         expect(await apply.isEnabled()).toBe(true);
         await apply.click();
