@@ -128,7 +128,7 @@ import {
   TaskFocusInputSchema,
 } from "./capability-work-contracts";
 import { boundedWorkPage, runEventAgenda, runTaskFocus } from "./capability-work-queries";
-import { SpaceComposeInputSchema, SpaceInvitationInputSchema } from "./commands";
+import { SpaceComposeInputSchema } from "./commands";
 import {
   isPlayableVideoType,
   type MutationResult,
@@ -2521,13 +2521,6 @@ export const spacesCapabilities = defineCapabilities({
   calendarSource: { calendars: "calendar.list", events: "calendar.events" },
   presentation: spacesCapabilityPresentation,
   commands: {
-    "event.invite": {
-      title: "Prepare event invitation",
-      description: "Open sender and recipient selection for an event invitation, update or cancellation. Nothing is sent.",
-      icon: "ti ti-calendar-share",
-      input: SpaceInvitationInputSchema,
-      path: "/app/spaces",
-    },
     "task.compose": {
       title: "New task",
       description: "Create a task in Spaces.",

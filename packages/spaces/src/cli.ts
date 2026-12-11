@@ -42,7 +42,6 @@ import type {
   SpaceTaskDependent,
 } from "./contracts";
 import { CreateItemTemplateSchema, DeadlineInputSchema, TemplateWeekdaySchema } from "./contracts";
-import type { EventInvitationContext, EventInvitationDraft } from "./integration";
 import { hasEscapedLineBreak } from "./lib/escaped-line-break";
 import { describeTemplateDateRule, formatTemplateDate, localNow, proposeTemplateDates } from "./presentation/item-templates";
 import type { TaskWork } from "./work-contracts";
@@ -436,7 +435,6 @@ function spacesCommands(locale?: string) {
       checklist: t({ en: "Manage a task checklist", de: "Die Checkliste einer Aufgabe pflegen" }),
       references: t({ en: "Link Cloud resources to an item", de: "Cloud-Ressourcen mit einem Eintrag verknüpfen" }),
       links: t({ en: "External links on an item, with GitHub previews", de: "Externe Links an einem Eintrag, mit GitHub-Vorschau" }),
-      invitation: t({ en: "Prepare Mail invitations for an event", de: "Mail-Einladungen für einen Termin vorbereiten" }),
       templates: t({ en: "Task and event templates of a space", de: "Aufgaben- und Terminvorlagen eines Space" }),
     },
     commands: [
@@ -1726,83 +1724,6 @@ function spacesCommands(locale?: string) {
               { key: "endsAt", label: t({ en: "END", de: "ENDE" }) },
             ],
           );
-        },
-      }),
-      command("invitation context", {
-        summary: t({ en: "Show Mail senders and attendees for an event", de: "Mail-Absender und Teilnehmende eines Termins zeigen" }),
-        args: itemArg,
-        async run({ ctx, args }) {
-          const value = await readApi<EventInvitationContext>(ctx, itemApi(await resolveItem(ctx, args.item), "/invitation-context"));
-          if (
-            printStructured(ctx, {
-              ...value,
-              mailboxes: value.mailboxes.map((mailbox) => withCloudResourcePermalink(ctx, "mail.mailbox", mailbox)),
-            })
-          )
-            return;
-          ctx.table(
-            value.mailboxes.flatMap((mailbox) =>
-              mailbox.identities.map((identity) => ({
-                mailbox: mailbox.name,
-                from: identity.from.address,
-                identity: identity.id,
-                id: mailbox.id,
-              })),
-            ),
-            [
-              { key: "mailbox", label: t({ en: "MAILBOX", de: "POSTFACH" }) },
-              { key: "from", label: t({ en: "FROM", de: "VON" }) },
-              { key: "identity", label: t({ en: "IDENTITY", de: "IDENTITÄT" }) },
-              { key: "id", label: "ID" },
-            ],
-          );
-          if (value.attendees.length > 0)
-            ctx.print(`${t({ en: "Attendees", de: "Teilnehmende" })}: ${value.attendees.map((attendee) => attendee.address).join(", ")}`);
-          if (value.lastDelivery)
-            ctx.print(
-              `${t({ en: "Latest delivery", de: "Letzte Zustellung" })}: ${value.lastDelivery.state} ${value.lastDelivery.method} #${value.lastDelivery.sequence}${
-                value.lastDelivery.errorMessage ? ` · ${value.lastDelivery.errorMessage}` : ""
-              }`,
-            );
-        },
-      }),
-      command("invitation draft", {
-        summary: t({
-          en: "Create an editable Mail invitation or cancellation draft",
-          de: "Einen bearbeitbaren Mail-Entwurf für Einladung oder Absage anlegen",
-        }),
-        args: itemArg,
-        flags: {
-          mailbox: flag.string({
-            required: true,
-            description: t({ en: "Writable Mail mailbox ID", de: "Beschreibbare Mail-Postfach-ID" }),
-          }),
-          identity: flag.string({
-            required: true,
-            description: t({ en: "Verified sender identity ID", de: "Verifizierte Absenderidentitäts-ID" }),
-          }),
-          to: flag.stringList({ description: t({ en: "Attendee address; repeatable", de: "Teilnehmeradresse; wiederholbar" }) }),
-          cancel: flag.boolean({ description: t({ en: "Create a cancellation", de: "Eine Absage anlegen" }) }),
-          idempotencyKey: flag.string({
-            name: "idempotency-key",
-            description: t({ en: "Stable retry key", de: "Stabiler Wiederholungsschlüssel" }),
-          }),
-        },
-        async run({ ctx, args, flags }) {
-          if (flags.to.length === 0)
-            throw new Error(t({ en: "Pass at least one --to attendee.", de: "Übergib mindestens eine --to-Adresse." }));
-          const item = await resolveItem(ctx, args.item);
-          const value = await send<EventInvitationDraft>(ctx, "POST", itemApi(item, "/invitation-draft"), {
-            idempotencyKey: flags.idempotencyKey ?? crypto.randomUUID(),
-            mailboxId: flags.mailbox,
-            senderIdentityId: flags.identity,
-            attendees: flags.to.map((address) => ({ name: null, address })),
-            method: flags.cancel ? "cancel" : "request",
-          });
-          if (!printStructured(ctx, { ...value, permalink: cloudResourceUrl(ctx, { type: "mail.draft", id: value.draftId }) }))
-            ctx.print(
-              `${t({ en: "Created Mail draft", de: "Mail-Entwurf angelegt" })} ${value.draftId}: ${cloudResourceUrl(ctx, { type: "mail.draft", id: value.draftId })}`,
-            );
         },
       }),
       ...spaceAccessCommands,

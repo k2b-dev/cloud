@@ -280,7 +280,6 @@
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/calendar/calendar-month.browser.test.ts": 94.9,
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/calendar/calendar-tray.browser.test.ts": 67.4,
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/detail/attachments.browser.test.ts": 4.7,
-    "@k2b/cloud-app-spaces src/frontend/[id]/_components/detail/invitations.browser.test.ts": 5.4,
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/edit/settings-actions.browser.test.ts": 7.7,
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/edit/settings.browser.test.ts": 86.8,
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/kanban/kanban-board.browser.test.ts": 31.5,

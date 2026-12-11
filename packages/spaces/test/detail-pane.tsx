@@ -60,7 +60,6 @@ export function DetailPaneFixture(props: {
             steppable={false}
             currentUserId={props.currentUserId}
             canWrite={props.canWrite}
-            mailIntegrationAvailable={false}
             now={props.now}
             dateConfig={props.dateConfig}
           />

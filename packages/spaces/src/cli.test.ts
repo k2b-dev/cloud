@@ -295,8 +295,6 @@ beforeAll(async () => {
                 ? { deleted: true }
                 : { ...(body as object), createdAt: "2026-08-11T08:00:00.000Z", preview: null },
           );
-        if (suffix === "/invitation-context") return json({ mailboxes: [], attendees: [], lastDelivery: null });
-        if (suffix === "/invitation-draft") return json({ draftId: "d1", href: "/mail/d1" });
       }
       return Response.json({ message: `Unexpected ${request.method} ${path}` }, { status: 404 });
     },
@@ -778,7 +776,14 @@ describe("secondary resources", () => {
     expect(removed.json).toEqual({ deleted: true });
   });
 
-  test("calendar, overlap and invitations", async () => {
+  test("retired invitation commands fail before making an API request", async () => {
+    for (const command of ["context", "draft"]) {
+      const result = await failing(["invitation", command, "Item01"]);
+      expect(result.requests).toEqual([]);
+    }
+  });
+
+  test("calendar and overlap", async () => {
     const calendar = await run(["calendar", "2026-10-01", "2026-10-31", "--space", "Roadmap"]);
     expect(calendar.json).toEqual([
       {
@@ -807,9 +812,6 @@ describe("secondary resources", () => {
     );
     const overlap = await run(["overlap", "2026-10-20T10:00:00Z", "2026-10-20T11:00:00Z", "--exclude", "Item01"]);
     expect(overlap.requests.at(-1)?.path).toContain("excludeItemId=Item01");
-    expect((await run(["invitation", "context", "Item01"])).json).toEqual({ mailboxes: [], attendees: [], lastDelivery: null });
-    const draft = await run(["invitation", "draft", "Item01", "--mailbox", "m1", "--identity", "i1", "--to", "a@example.org"]);
-    expect(writes(draft.requests)[0]?.body).toMatchObject({ mailboxId: "m1", senderIdentityId: "i1", method: "request" });
   });
 });
 

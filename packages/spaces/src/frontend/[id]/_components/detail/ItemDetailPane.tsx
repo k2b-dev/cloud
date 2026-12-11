@@ -68,7 +68,6 @@ import {
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
-import EventInvitations from "./EventInvitations.port";
 import ItemHead from "./ItemHead.port";
 import ItemHistorySection from "./ItemHistorySection.port";
 import ItemLinksSection from "./ItemLinksSection.port";
@@ -82,7 +81,6 @@ type Shared = {
   currentUserId: string;
   dateConfig?: DateContext;
   canWrite: boolean;
-  mailIntegrationAvailable: boolean;
   /** Whether the edit form asks the assistant for a task estimate; decided on the server for this person. */
   estimateSuggestions?: boolean;
   /**
@@ -1411,10 +1409,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               canWrite={canEditItem()}
               onChanged={reconcileAfterWrite}
             />
-          </Show>
-
-          <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
-            <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} initial={props.detail.invitationContext} />
           </Show>
 
           <Show when={!isEvent() && props.detail.work?.progress}>

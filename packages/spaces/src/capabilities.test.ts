@@ -829,6 +829,7 @@ describe("spaces capabilities", () => {
     expect(manifest.queries.some((query) => query.localId === "calendar-invitation.preview")).toBeTrue();
     expect(manifest.actions.some((action) => action.localId === "calendar-invitation.import")).toBeTrue();
     expect(manifest.actions.some((action) => action.localId === "event.invitation.prepare")).toBeTrue();
+    expect(manifest.commands?.some((command) => command.localId === "event.invite")).toBeFalse();
   });
 
   test("lists only writable calendar destinations without accepting Mail ownership state", async () => {

@@ -38,7 +38,6 @@ export type SpaceScreenProps = {
   people: SpaceAssignableUser[];
   state: OkWorkspaceState;
   dateConfig?: DateContext;
-  mailIntegrationAvailable: boolean;
   /** Whether the edit form asks the assistant for a task estimate; decided on the server for this person. */
   estimateSuggestions?: boolean;
 };
@@ -448,7 +447,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
             currentUserId={state.currentUserId}
             dateConfig={props.dateConfig}
             canWrite={state.canWrite}
-            mailIntegrationAvailable={props.mailIntegrationAvailable}
             estimateSuggestions={props.estimateSuggestions}
             now={state.snapshotAt}
           />

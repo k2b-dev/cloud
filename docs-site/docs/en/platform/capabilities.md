@@ -2731,13 +2731,12 @@ chat, but the target app decides whether and when to use it and may ignore it.
 
 ### Calendar Command entry points
 
-Mail and Spaces expose two context-dependent Commands. Neither accepts an
-empty input, so they do not crowd the global action catalog.
+Mail exposes a context-dependent Command. It requires an existing draft, so
+it does not appear in the global action catalog.
 
 | Command | Input | Interface |
 | --- | --- | --- |
 | `mail.draft.calendar` | `{ mailboxId, draftId }` | Attach an event to this existing Mail draft |
-| `spaces.event.invite` | `{ itemId, method?: "request" \| "cancel" }` | Prepare an invitation, update or cancellation for this event |
 
 IDs are public resource IDs. Opening a Command checks access and opens the
 existing form; it does not send mail. Mail keeps the same draft, recipients and

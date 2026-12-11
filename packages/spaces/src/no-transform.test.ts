@@ -19,8 +19,6 @@ describe("compression boundaries", () => {
     "/space/items/item",
     "/space/items/item/__new_route__",
     "/space/items/item/comments",
-    "/space/items/item/invitation-context",
-    "/space/items/item/invitation-context/__new_route__",
     "/space/settings-context",
     "/space/settings-context/__new_route__",
     "/workspace/view",

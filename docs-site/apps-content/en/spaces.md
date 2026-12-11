@@ -318,7 +318,7 @@ while any remain. The description, checklist, and attachments follow; then
 **Assigned**, **Latest status**, and **Last result**; then **Blocked by**,
 **Blocks**, **Related tasks**, and **Links & resources**; then reactions, comments, and the
 collapsed **Details**. An event shows its schedule under **Planning**, then its
-location, link, and invitations, its content, the assignees, links,
+location and link, its content, the assignees, links,
 comments, and details. Parts without content stay hidden unless you can edit
 them.
 
@@ -570,7 +570,7 @@ UUID, a username, or a service account name with access to the Space. Repeat
 The commands follow the shared `cld` verbs: `ls`, `show`, `add`, `set`, `mv`,
 and `rm`, the quick actions `done`, `reopen`, `assign`, and `due`, `deps` for
 blockers, and the groups `reactions`, `comments`, `attachments`, `checklist`, `references`, `links`,
-`invitation`, and `access`. `calendar` and `overlap` query a time range across
+and `access`. `calendar` and `overlap` query a time range across
 spaces. Every command supports `--json`; destructive commands need `--yes`,
 and long text comes from `--from <file|->`. Run `cld spaces help` for the
 full list. The API behind item addresses is `GET /api/spaces/items/:itemId`

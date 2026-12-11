@@ -13,7 +13,6 @@ import type {
   SpaceTag,
   SpaceWormhole,
 } from "@/contracts";
-import type { EventInvitationContext } from "@/integration";
 import { defaultCalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { calendarWindow } from "../calendar/range";
 import type { KanbanBucketInitial } from "../kanban/types";
@@ -92,7 +91,6 @@ const usualItems: SpaceItem[] = [
     startsAt: "2026-10-15T14:00:00+02:00",
     endsAt: "2026-10-15T15:00:00+02:00",
     location: "Hall 2",
-    // The people the invitations go to take part; the facts and the invitations name the same people.
     assignees: [kim, robin],
   }),
   item("Item07", "Col003", "Check the September delivery notes", { activeBlockerCount: 1, priority: "urgent" }),
@@ -298,68 +296,6 @@ const calendarItemOf = (space: Pick<SpaceDetail, "id" | "name" | "color">, sourc
   activeBlockerCount: source.activeBlockerCount,
 });
 
-/** What `GET …/items/:id/invitation-context` answers: verified senders, earlier attendees and the last draft. */
-export const invitationContext = (state: SpaceFixtureState = "usual"): EventInvitationContext => {
-  const worst = state === "worst";
-  return {
-    mailboxes: [
-      {
-        id: "Mbox01",
-        name: worst ? "Lagerlogistik Nord – Disposition, Wareneingang und Retouren (gemeinsames Postfach)" : "Logistics team",
-        identities: [
-          {
-            id: "Iden01",
-            label: worst ? "Disposition" : "Team",
-            from: {
-              name: worst ? "Aleksandra Wiśniewska-Kowalczyk" : "Logistics team",
-              address: worst
-                ? "disposition.wareneingang+kalender@lagerlogistik-nord-hamburg-billbrook.example.com"
-                : "logistics@example.com",
-            },
-            isDefault: true,
-          },
-        ],
-      },
-      {
-        id: "Mbox02",
-        name: "Robin Example",
-        identities: [{ id: "Iden02", label: "Robin", from: { name: null, address: "robin@example.com" }, isDefault: true }],
-      },
-    ],
-    attendees: worst
-      ? [
-          { name: null, address: "bartholomew.fitzgerald@northwind-industries-holdings.example.com" },
-          { name: null, address: "a@b.test" },
-          { name: null, address: "first.last+billing-notifications@example.com" },
-          ...worstPeople.slice(0, 20).map((person, index) => ({ name: person.displayName, address: `member${index}@example.com` })),
-        ]
-      : [
-          { name: "Kim Example", address: "kim@example.com" },
-          { name: "Robin Example", address: "robin@example.com" },
-          { name: "Sam Example", address: "sam@example.org" },
-          { name: null, address: "dispatch@forwarder.example.com" },
-        ],
-    canCancel: worst,
-    lastDelivery: worst
-      ? {
-          sequence: 3,
-          method: "request",
-          state: "failed",
-          draftId: null,
-          errorMessage: "The mailbox Lagerlogistik Nord rejected the draft: quota exceeded (2.0 GB of 2.0 GB used)",
-          updatedAt: "2026-10-15T06:40:00.000Z",
-        }
-      : {
-          sequence: 1,
-          method: "request",
-          state: "drafted",
-          draftId: "Draft1",
-          errorMessage: null,
-          updatedAt: "2026-10-14T15:20:00.000Z",
-        },
-  };
-};
-
 const result = (items: SpaceItem[], total = items.length): ItemListResult => ({
   items,
   page: 1,
@@ -555,7 +491,5 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     // test file that runs after it in the same process.
     state: structuredClone(okState),
     dateConfig: SPACE_DATES,
-    // The invitations section of an event shows only where Mail can take a draft; `?mail` turns it on.
-    mailIntegrationAvailable: url.searchParams.has("mail"),
   };
 };

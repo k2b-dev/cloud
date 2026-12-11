@@ -113,7 +113,6 @@ import {
   SpaceItemDetailSchema,
   SpacesViewSnapshotSchema,
 } from "../frontend/[id]/_components/workspace/workspace-types";
-import { CreateEventInvitationDraftInputSchema, EventInvitationContextSchema, EventInvitationDraftSchema } from "../integration";
 import { OverviewSidebarSchema, OverviewViewSchema, OverviewWorkSchema } from "../overview-contracts";
 import { myTasksMessages } from "../pwa/messages";
 import { spacesService } from "../service";
@@ -135,7 +134,6 @@ import type { CommentAuthor } from "../service/comments";
 import { suggestEstimate } from "../service/estimate-suggestion";
 import { spacesLive } from "../service/live";
 import { spacesLiveChannels } from "../service/live-channels";
-import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
 import { type SpacesMessages, spacesApiErrorMessage, spacesMessages } from "../service/messages";
 import { loadOverviewCounts, loadOverviewWork, loadSpacesSidebar } from "../service/overview";
 import {
@@ -442,15 +440,6 @@ const getScopedSpaceAccess = (c: Context<AuthContext>): Result<ScopedSpaceAccess
     boundSpaceId: null,
   });
 };
-
-const mailIntegrationRequest = (c: Context<AuthContext>) => ({
-  cookie: c.req.header("Cookie"),
-  authorization: c.req.header("Authorization"),
-  requestId: c.req.header("X-Request-Id") ?? null,
-  traceparent: c.req.header("traceparent"),
-  tracestate: c.req.header("tracestate"),
-  signal: c.req.raw.signal,
-});
 
 /**
  * Middleware to check space access with permission level.
@@ -1066,8 +1055,6 @@ const app = new Hono<AuthContext>()
       const itemId = await resolvePublicId("items", c.req.param("itemId") ?? "");
       if (!spaceId || !itemId) return respond(c, fail(err.notFound("Item")));
       const result = await loadSpaceItemDetail({
-        mailIntegrationAvailable: isMailInvitationIntegrationAvailable(auth.getAuthority(c)),
-        mailRequest: mailIntegrationRequest(c),
         user: userResult.data,
         spaceId,
         itemId,
@@ -1597,72 +1584,6 @@ const app = new Hono<AuthContext>()
         url: c.req.valid("json").url,
       });
       return respond(c, ok({ deleted }));
-    },
-  )
-
-  .get(
-    "/:id/items/:itemId/invitation-context",
-    describeRoute({
-      tags: ["Spaces:Invitations"],
-      summary: "Get event invitation context",
-      description: "Lists authorized Mail senders and the event's current invitation recipients.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(EventInvitationContextSchema, "Event invitation context"),
-        400: jsonResponse(ErrorResponseSchema, "Item is not an event"),
-        403: jsonResponse(ErrorResponseSchema, "Write access required"),
-        404: jsonResponse(ErrorResponseSchema, "Event not found"),
-      },
-    }),
-    async (c) => {
-      const access = await checkSpaceAccess(c, c.req.param("id") ?? "", "write");
-      if (access.error) return access.error;
-      const spaceId = access.internalId!;
-      const item = await requireItemInSpace(spaceId, c.req.param("itemId") ?? "");
-      if (!item.ok) return respond(c, item);
-      return respond(
-        c,
-        spacesService.calendarInvitations.getEventInvitationContext({
-          spaceId,
-          itemId: item.data.id,
-          subject: getSpaceAccessSubject(c).subject,
-          request: mailIntegrationRequest(c),
-        }),
-      );
-    },
-  )
-
-  .post(
-    "/:id/items/:itemId/invitation-draft",
-    describeRoute({
-      tags: ["Spaces:Invitations"],
-      summary: "Create an event invitation draft",
-      description: "Builds iTIP from the canonical Space event and asks Mail for one idempotent editable draft.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(EventInvitationDraftSchema, "Event invitation draft"),
-        400: jsonResponse(ErrorResponseSchema, "Invalid invitation"),
-        403: jsonResponse(ErrorResponseSchema, "Write or Mail send access required"),
-        404: jsonResponse(ErrorResponseSchema, "Event not found"),
-      },
-    }),
-    v("json", CreateEventInvitationDraftInputSchema),
-    async (c) => {
-      const access = await checkSpaceAccess(c, c.req.param("id") ?? "", "write");
-      if (access.error) return access.error;
-      const spaceId = access.internalId!;
-      const item = await requireItemInSpace(spaceId, c.req.param("itemId") ?? "");
-      if (!item.ok) return respond(c, item);
-      return respond(
-        c,
-        spacesService.calendarInvitations.createEventInvitationDraft({
-          spaceId,
-          itemId: item.data.id,
-          subject: getSpaceAccessSubject(c).subject,
-          input: c.req.valid("json"),
-          request: mailIntegrationRequest(c),
-        }),
-      );
     },
   )
 
