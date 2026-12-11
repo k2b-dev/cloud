@@ -98,6 +98,17 @@
         "An optimistic change uses optimistic.create and is used only because the server can reverse the action.",
         "After a refused change the row returns to its place with the reason, and one failure has one report."
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "Add a reusable async combobox to Cloud and use it in Contacts.",
+      "expected_output": "Searches the UI collection, assigns portable behavior to packages/ui and domain composition to Contacts, covers SSR and hydration behavior, updates Markdown context and a representative live state, and verifies public imports.",
+      "files": [],
+      "expectations": [
+        "The response searches the UI documentation before creating a primitive.",
+        "Portable behavior belongs to shared UI while Contacts owns domain composition.",
+        "The change covers accessibility, SSR, hydration, Markdown context, and a representative live state."
+      ]
     }
   ]
 }

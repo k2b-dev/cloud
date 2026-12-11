@@ -25,17 +25,6 @@
       ]
     },
     {
-      "id": 3,
-      "prompt": "Add a reusable async combobox to Cloud and use it in Contacts.",
-      "expected_output": "Searches the UI collection, assigns portable behavior to packages/ui and domain composition to Contacts, covers SSR and hydration behavior, updates Markdown context and a representative live state, and verifies public imports.",
-      "files": [],
-      "expectations": [
-        "The response searches the UI documentation before creating a primitive.",
-        "Portable behavior belongs to shared UI while Contacts owns domain composition.",
-        "The change covers accessibility, SSR, hydration, Markdown context, and a representative live state."
-      ]
-    },
-    {
       "id": 4,
       "prompt": "After an invoice is committed, send a retry-safe notification and start a durable follow-up workflow.",
       "expected_output": "Keeps the invoice transaction authoritative, performs effects after commit, uses stable event or effect keys, derives recipients from trusted state, and verifies notification and workflow recovery seams.",
