@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.83.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.82.0...npm-cloud-v0.83.0) (2026-12-11)
+
+
+### Features
+
+* **cloud:** a group's members and a Code's version history draw only the rows in view ([#6228](https://github.com/k2b-dev/cloud/issues/6228)) ([edfc68a](https://github.com/k2b-dev/cloud/commit/edfc68a0d6dc3aaa72c1fa5886094b1800280e79))
+* **cloud:** resolve resource permissions once at entry ([#6262](https://github.com/k2b-dev/cloud/issues/6262)) ([113f25a](https://github.com/k2b-dev/cloud/commit/113f25a03f53b7dfaabf8b58a2460841a8a58d8f))
+* **grids:** complete confirmed destruction across retained content ([#6256](https://github.com/k2b-dev/cloud/issues/6256)) ([b4660ba](https://github.com/k2b-dev/cloud/commit/b4660ba06dfeddfc42d151dd931b99cb7f048a81))
+* **ui:** the v2 layout check flags an app wrapper that breaks the spacing between v2 parts ([#6230](https://github.com/k2b-dev/cloud/issues/6230)) ([bf8d641](https://github.com/k2b-dev/cloud/commit/bf8d641ca6154ba3fc9b7d1a561f932b72745d5b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.70.0 to 0.71.0
+    * @k2b/editor bumped from 0.19.0 to 0.19.1
+
 ## [0.82.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.81.0...npm-cloud-v0.82.0) (2026-12-09)
 
 
