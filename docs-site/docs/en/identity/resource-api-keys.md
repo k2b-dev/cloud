@@ -177,7 +177,7 @@ credential scope. Scopes never create access.
 
 Use the canonical
 [resource-credential authorization recipe](/en/docs/identity/authorization#limit-resource-bound-credentials)
-inside the permission-aware application service.
+at entry, then pass the resolved `PermissionSet` to the application service.
 
 ## Add the API-key UI
 

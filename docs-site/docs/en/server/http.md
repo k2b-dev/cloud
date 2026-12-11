@@ -75,8 +75,9 @@ Input that fails the schema returns status `400` with `{ message }`, or
 The handler does not run. A JSON or form body that cannot be parsed never
 reaches the schema: it returns `400` with a plain-text message.
 
-Validation checks the wire shape. The service checks resource access, existing
-state, and business rules.
+Validation checks the wire shape. The entry resolves resource permissions once
+and passes its `PermissionSet` to the service, which requires the operation's
+level without SQL and checks domain state and business invariants.
 
 ## Write the service operation
 

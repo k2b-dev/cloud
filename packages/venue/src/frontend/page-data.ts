@@ -4,8 +4,10 @@ import { logger } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
+import { venueAccessScopeFor } from "../access-control";
 import type { PublicStatus } from "../contracts";
 import { SHORT_ID_REGEX } from "../lib/short-id";
+import { resolveVenuePermissions } from "../permissions";
 import { venueService } from "../service";
 import { loadVenueSettingsContext } from "../service/settings-context";
 import type { VenueView, VenueWorkspaceProps } from "./_components/venue-workspace/types";
@@ -108,7 +110,11 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
   if (!id) return { kind: "error", status: 404 };
   const url = new URL(c.req.raw.url);
   const user = expectUserBackedActor(c);
-  const venueResult = await venueService.venues.resolve(id, user, "read");
+  const scope = venueAccessScopeFor(c.get("actor"), c.get("accessSubject"));
+  if (!scope.ok) return { kind: "error", status: scope.error.status };
+  const resolvedPermissions = await resolveVenuePermissions(id, scope.data);
+  if (!resolvedPermissions.ok) return { kind: "error", status: resolvedPermissions.error.status };
+  const venueResult = await venueService.venues.read(resolvedPermissions.data);
   if (!venueResult.ok) return { kind: "error", status: venueResult.error.status };
   const venue = venueResult.data;
 
@@ -153,12 +159,13 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
     }
   };
   const [internalDashboard, calendarUrl, accessEntries, publicPreview] = await Promise.all([
-    venueService.dashboard(venue, user, dashboardScope.options),
+    venueService.dashboard(venue, resolvedPermissions.data.permissions, user, dashboardScope.options),
     venueService.ical.getOrCreateToken(user.id).then(venueService.ical.url),
     venue.permission === "admin" ? venueService.access.list(venue.id, venue.permission) : Promise.resolve([]),
     resolved.initialView === "public" ? loadPreview() : Promise.resolve(null),
   ]);
-  const dashboard = await venueService.publicResources.projectDashboard(internalDashboard);
+  if (!internalDashboard.ok) return { kind: "error", status: internalDashboard.error.status };
+  const dashboard = await venueService.publicResources.projectDashboard(internalDashboard.data);
   // `?section=` marks one section in the Public page view; a deleted or unknown one marks nothing.
   const sectionParam = url.searchParams.get("section") ?? "";
   const initialSectionId =

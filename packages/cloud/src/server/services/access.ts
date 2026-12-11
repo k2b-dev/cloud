@@ -654,18 +654,37 @@ const uuidArrayWithNulls = (values: readonly (string | null)[]): string => `{${v
  * argument to read its current grants and memberships; results are never cached.
  */
 export const getEffectivePermissions = async (
-  params: {
-    /** Grant IDs, or a subquery selecting one uuid column from the resource's junction table. */
-    accessIds: string[] | SQLQuery;
-    subjects: readonly AccessSubject[];
-  },
+  params:
+    | {
+        /** Grant IDs, or a subquery selecting one uuid column from the resource's junction table. */
+        accessIds: readonly string[] | SQLQuery;
+        subjects: readonly AccessSubject[];
+      }
+    | {
+        /** One independent subject/resource decision per position, evaluated in one statement. */
+        resources: readonly { accessIds: readonly string[] | SQLQuery; subject: AccessSubject | null }[];
+      },
   db: AccessDb = sql,
 ): Promise<PermissionLevel[]> => {
-  const { accessIds, subjects } = params;
-  if (subjects.length === 0) return [];
-  if (Array.isArray(accessIds) && accessIds.length === 0) return subjects.map(() => "none");
-  const userIds = subjects.map((subject) => (subject.type === "user" ? subject.userId : null));
-  const serviceAccountIds = subjects.map((subject) => (subject.type === "service_account" ? subject.serviceAccountId : null));
+  const resources = "resources" in params ? params.resources : params.subjects.map((subject) => ({ accessIds: params.accessIds, subject }));
+  if (resources.length === 0) return [];
+  if (resources.every(({ accessIds }) => Array.isArray(accessIds) && accessIds.length === 0)) return resources.map(() => "none");
+  const grantIds = (accessIds: readonly string[] | SQLQuery): SQLQuery =>
+    Array.isArray(accessIds) ? sql`${toPgUuidArray([...accessIds])}::uuid[]` : sql`ARRAY(${accessIds})::uuid[]`;
+  const requests =
+    "resources" in params
+      ? params.resources
+          .map(
+            ({ subject, accessIds }, position) => sql`SELECT ${position + 1}::int AS position,
+      ${subject?.type === "user" ? subject.userId : null}::uuid AS user_id,
+      ${subject?.type === "service_account" ? subject.serviceAccountId : null}::uuid AS service_account_id,
+      ${grantIds(accessIds)} AS access_ids`,
+          )
+          .reduce((all, row) => sql`${all} UNION ALL ${row}`)
+      : sql`SELECT position, user_id, service_account_id, ${grantIds(params.accessIds)} AS access_ids
+      FROM unnest(${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "user" ? subject.userId : null)))}::uuid[],
+        ${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "service_account" ? subject.serviceAccountId : null)))}::uuid[])
+      WITH ORDINALITY AS subjects(user_id, service_account_id, position)`;
   const principalMatch = anyPrincipalTier(
     principalTierConditions({
       userId: sql`s.user_id`,
@@ -683,7 +702,7 @@ export const getEffectivePermissions = async (
     SELECT s.position::int AS position, (
       SELECT a.permission
       FROM auth.access a
-      WHERE ${Array.isArray(accessIds) ? sql`a.id = ANY(${toPgUuidArray(accessIds)}::uuid[])` : sql`a.id IN (${accessIds})`}
+      WHERE a.id = ANY(s.access_ids)
         AND ${principalMatch}
       ORDER BY
         CASE a.permission
@@ -694,10 +713,9 @@ export const getEffectivePermissions = async (
         END DESC
       LIMIT 1
     ) AS permission
-    FROM unnest(${uuidArrayWithNulls(userIds)}::uuid[], ${uuidArrayWithNulls(serviceAccountIds)}::uuid[])
-      WITH ORDINALITY AS s(user_id, service_account_id, position)
+    FROM (${requests}) s
   `;
-  const permissions = subjects.map((): PermissionLevel => "none");
+  const permissions = resources.map((): PermissionLevel => "none");
   for (const row of rows) permissions[row.position - 1] = row.permission ?? "none";
   return permissions;
 };
