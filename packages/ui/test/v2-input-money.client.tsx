@@ -13,4 +13,4 @@ declare global {
 }
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
-hydrate(() => <InputMoneyFixture locale={document.documentElement.lang} />, root);
+hydrate(() => <InputMoneyFixture locale={document.documentElement.lang} initialValue={root.dataset.moneyInitial} />, root);

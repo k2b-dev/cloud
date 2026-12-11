@@ -477,7 +477,7 @@ export type InputProps = InputBase &
   (
     | { format?: undefined }
     | {
-        /** Locale-formatted money in major units; value and onCommit use canonical decimal strings. The label/end names the currency. Excess fraction digits are refused. */
+        /** Locale-formatted money in major units; value and onCommit use canonical decimal strings. The label/end names the currency. Invalid canonical values and excess fraction digits are refused. Native reset restores the initial amount without committing. */
         format: { currency: string };
         type?: "text";
         multiline?: false;
@@ -557,14 +557,19 @@ export const Input = (incoming: InputProps) => {
   const messages = useInputMessages();
   const currency = () => props.format?.currency;
   const display = (value: string) => (currency() ? formatMoneyInput(value, currency()!, locale()) : value);
-  const [draft, setDraft] = createSignal(display(props.value ?? ""));
+  const asDraft = (value: string) => {
+    const formatted = display(value);
+    return { text: formatted ?? value, invalid: formatted === undefined };
+  };
+  const initialValue = props.value ?? "";
+  const [draft, setDraft] = createSignal(asDraft(initialValue));
   createRenderEffect(
     on(
       () => [props.value, currency(), locale()],
-      () => setDraft(display(props.value ?? "")),
+      () => setDraft(asDraft(props.value ?? "")),
     ),
   );
-  const parsed = () => (currency() ? parseMoneyInput(draft(), currency()!, locale()) : draft());
+  const parsed = () => (currency() ? (draft().invalid ? undefined : parseMoneyInput(draft().text, currency()!, locale())) : draft().text);
   const invalidMoney = () => Boolean(currency()) && parsed() === undefined;
   let input: HTMLInputElement | undefined;
   const hosted = useHostedHeadSearch(
@@ -597,7 +602,7 @@ export const Input = (incoming: InputProps) => {
     // where the person put it; a field made in the browser focuses itself on mount (below)
     autofocus: isServer ? props.autofocus : undefined,
     placeholder: props.placeholder,
-    value: currency() ? draft() : (props.value ?? ""),
+    value: currency() ? draft().text : (props.value ?? ""),
     "aria-label": field?.label ? undefined : props.label,
     "aria-invalid": field?.invalid || invalidMoney() ? ("true" as const) : undefined,
     "aria-describedby": field?.described,
@@ -622,7 +627,7 @@ export const Input = (incoming: InputProps) => {
   let committedOnEnter = false;
   const updateText = (value: string) => {
     committedOnEnter = false;
-    if (currency()) setDraft(value);
+    if (currency()) setDraft({ text: value, invalid: false });
     props.onInput?.(value);
   };
   const commitText = (value: string) => {
@@ -630,17 +635,34 @@ export const Input = (incoming: InputProps) => {
     if (!currency()) return props.onCommit?.(value);
     const next = parsed();
     if (next === undefined) return;
-    setDraft(display(next));
+    setDraft(asDraft(next));
     props.onCommit?.(next);
   };
   let validatingMoney = false;
   const validateMoney = () => {
     if (!currency() && !validatingMoney) return;
     validatingMoney = Boolean(currency());
-    const message = invalidMoney() ? messages().notANumber({ example: display("1234.56") }) : "";
+    const message = invalidMoney() ? messages().notANumber({ example: display("1234") ?? "1234" }) : "";
     input?.setCustomValidity(message);
   };
   createRenderEffect(validateMoney);
+  onMount(() => {
+    createEffect(() => {
+      if (!currency()) return;
+      const onReset = (event: Event) => {
+        if (event.target !== input?.form) return;
+        // Reset's native default action runs after the event. Restore the draft and hidden submission value together,
+        // without committing an edit; a cancelled reset leaves both alone. input.form also covers an external form.
+        queueMicrotask(() => {
+          if (event.defaultPrevented) return;
+          committedOnEnter = false;
+          setDraft(asDraft(initialValue));
+        });
+      };
+      document.addEventListener("reset", onReset);
+      onCleanup(() => document.removeEventListener("reset", onReset));
+    });
+  });
   // a search sent to the server is its own GET form, with the same class and marks, so every rule of a head holds
   const send = () => (props.type === "search" ? props.send : undefined);
   const kept = () => {

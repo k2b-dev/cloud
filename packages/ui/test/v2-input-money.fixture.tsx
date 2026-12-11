@@ -2,8 +2,8 @@ import { createSignal } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
 import { Band, Bar, Button, Field, Input, Pane, RecordHead, Section, Workspace } from "../src/v2";
 
-export const InputMoneyFixture = (props: { locale: string }) => {
-  const [value, setValue] = createSignal("1234.56");
+export const InputMoneyFixture = (props: { locale: string; initialValue?: string }) => {
+  const [value, setValue] = createSignal(props.initialValue ?? "1234.56");
   const [disabled, setDisabled] = createSignal(false);
   if (typeof window !== "undefined") {
     window.__moneyValue = setValue;

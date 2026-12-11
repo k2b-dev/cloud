@@ -19,7 +19,7 @@ const fonts = ["onest.css", "tabler.css"]
   .join("\n");
 let browser: Browser;
 let bundle: string;
-let server: (locale: string) => { html: string; script: string };
+let server: (locale: string, initialValue?: string) => { html: string; script: string };
 beforeAll(async () => {
   const file = resolve(mkdtempSync(resolve(tmpdir(), "input-money-")), "server.js");
   await Bun.write(file, await bundleV2Entry("v2-input-money.server.tsx", "ssr"));
@@ -28,6 +28,113 @@ beforeAll(async () => {
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
+});
+
+for (const initial of [true, false])
+  test(`invalid canonical ${initial ? "initial value" : "prop update"} stays invalid instead of becoming another amount`, async () => {
+    const page = await browser.newPage();
+    const errors = pageErrors(page);
+    try {
+      const value = initial ? "12.345" : "1234.56";
+      const { html, script } = server("de-DE", value);
+      await page.setContent(
+        `<!doctype html><html lang="de-DE"><head>${script}<style>${css}</style></head><body class="k2-ui"><div id="root" data-money-initial="${value}">${html}</div></body></html>`,
+      );
+      const input = page.getByRole("textbox", { name: "Payment (EUR)", exact: true });
+      const sent = () => page.evaluate(() => new FormData(document.querySelector<HTMLFormElement>("#payment")!).get("payment"));
+      if (initial) {
+        expect(await input.inputValue()).toBe("12.345");
+        expect(await input.getAttribute("aria-invalid")).toBe("true");
+        expect(await sent()).toBe("");
+      }
+      await page.addScriptTag({ content: bundle });
+      if (!initial) await page.evaluate(() => window.__moneyValue?.("12.345"));
+      expect(await input.inputValue()).toBe("12.345");
+      expect(await input.evaluate((element) => (element as HTMLInputElement).validity.valid)).toBe(false);
+      await input.focus();
+      await input.press("Tab");
+      await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+      expect(await page.evaluate(() => window.__moneyCommits ?? [])).toEqual([]);
+      expect(await page.evaluate(() => window.__moneySubmits ?? 0)).toBe(0);
+      expect(await sent()).toBe("");
+      await input.fill("12,34");
+      await input.press("Tab");
+      expect(await sent()).toBe("12.34");
+      expect(await page.evaluate(() => window.__moneyCommits)).toEqual(["12.34"]);
+      if (initial) {
+        await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.reset());
+        expect(await input.inputValue()).toBe("12.345");
+        expect(await input.evaluate((element) => (element as HTMLInputElement).validity.valid)).toBe(false);
+        expect(await sent()).toBe("");
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const locale of ["de-AT", "fr-CH", "fa-IR"])
+  test(`${locale}: formatted controlled amounts stay valid through hydration and negative prop updates`, async () => {
+    const page = await browser.newPage();
+    const errors = pageErrors(page);
+    try {
+      const { html, script } = server(locale);
+      await page.setContent(
+        `<!doctype html><html lang="${locale}"><head>${script}<style>${css}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      );
+      expect(await page.evaluate(() => new FormData(document.querySelector<HTMLFormElement>("#payment")!).get("payment"))).toBe("1234.56");
+      await page.addScriptTag({ content: bundle });
+      const input = page.getByRole("textbox", { name: "Payment (EUR)", exact: true });
+      for (const value of ["1234.56", "-0.01"]) {
+        await page.evaluate((next) => window.__moneyValue?.(next), value);
+        expect(await input.evaluate((element) => (element as HTMLInputElement).validity.valid)).toBe(true);
+        await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+        expect(await page.evaluate(() => window.__moneySent?.payment)).toBe(value);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+test("native reset restores the money draft, validity and submitted value without committing", async () => {
+  const page = await browser.newPage();
+  const errors = pageErrors(page);
+  try {
+    const { html, script } = server("de-DE");
+    await page.setContent(
+      `<!doctype html><html lang="de-DE"><head>${script}<style>${css}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+    );
+    await page.addScriptTag({ content: bundle });
+    const input = page.getByRole("textbox", { name: "Payment (EUR)", exact: true });
+    await input.fill("20,00");
+    await page.evaluate(() => {
+      const form = document.querySelector<HTMLFormElement>("#payment")!;
+      form.addEventListener("reset", (event) => event.preventDefault(), { once: true });
+      form.reset();
+    });
+    expect(await input.inputValue()).toBe("20,00");
+    expect(await page.evaluate(() => new FormData(document.querySelector<HTMLFormElement>("#payment")!).get("payment"))).toBe("20.00");
+    for (const text of ["20,00", "not an amount"]) {
+      await input.fill(text);
+      await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.reset());
+      expect(await input.inputValue()).toBe("1.234,56");
+      expect(await input.evaluate((element) => (element as HTMLInputElement).validity.valid)).toBe(true);
+      expect(await page.evaluate(() => new FormData(document.querySelector<HTMLFormElement>("#payment")!).get("payment"))).toBe("1234.56");
+      expect(await page.evaluate(() => window.__moneyCommits ?? [])).toEqual([]);
+    }
+    await input.press("Tab");
+    expect(await page.evaluate(() => window.__moneyCommits)).toEqual(["1234.56"]);
+    await input.fill("25,00");
+    await input.press("Tab");
+    await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.reset());
+    expect(await input.inputValue()).toBe("1.234,56");
+    await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+    expect(await page.evaluate(() => window.__moneySent?.payment)).toBe("1234.56");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
 });
 
 for (const locale of ["de-DE", "en-US"])

@@ -1328,6 +1328,8 @@ screens. Compact buttons keep 28 px.
   text. Blur or Enter normalises a valid amount. Invalid grouping, excess
   fraction digits or unsafe amounts stay visible and prevent native submission;
   no rounding is implicit. The form sends canonical units even before blur.
+  Invalid canonical props remain invalid until corrected; they are never reparsed as
+  local text. Native form reset restores the initial amount and validity without a commit.
   Empty stays empty. Name the unit in the label or `end`; `amount` only sets size.
   Ordinary Input and multiline Input also support `onCommit` on blur.
   `mono` sets a code value (a key, a token, a secret's name) in the

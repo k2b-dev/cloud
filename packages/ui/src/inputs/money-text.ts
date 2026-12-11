@@ -11,19 +11,23 @@ export const parseMoneyInput = (text: string, currency: string, locale: string):
 };
 
 /** Locale digits, grouping and currency precision; the field's label/end owns the unit. */
-export const formatMoneyInput = (value: string, currency: string, locale: string): string => {
+export const formatMoneyInput = (value: string, currency: string, locale: string): string | undefined => {
   if (!value) return "";
   try {
-    const unit = new Intl.NumberFormat(locale, { style: "currency", currency })
-      .formatToParts(0)
-      .find((part) => part.type === "currency")!.value;
-    return money
-      .format(money.fromDecimal(value, { currency }), { locale })
-      .replace(unit, "")
-      .replace(/[\u061c\u200e\u200f]/g, "")
-      .trim();
+    const canonical = money.toDecimal(money.fromDecimal(value, { currency }));
+    const [integer, fraction = ""] = canonical.replace(/^-/, "").split(".");
+    // Decimal formatting matches money.parse, including grouping and directional marks. Format the integer exactly,
+    // then insert localized fraction digits: a Number conversion can lose a cent near the safe minor-unit limit.
+    const digits = new Intl.NumberFormat(locale, { useGrouping: false });
+    const localizedFraction = fraction.replace(/\d/g, (digit) => digits.format(Number(digit)));
+    const major = BigInt(integer!);
+    const signed = canonical.startsWith("-") ? (major === 0n ? -0 : -major) : major;
+    return new Intl.NumberFormat(locale, { minimumFractionDigits: fraction.length, maximumFractionDigits: fraction.length })
+      .formatToParts(signed)
+      .map((part) => (part.type === "fraction" ? localizedFraction : part.value))
+      .join("");
   } catch {
-    // Invalid controlled values stay visible and fail native validation; never turn them into a guessed amount.
-    return value;
+    // Keep canonical failure separate from localized editing; reparsing the original can guess a different amount.
+    return undefined;
   }
 };
