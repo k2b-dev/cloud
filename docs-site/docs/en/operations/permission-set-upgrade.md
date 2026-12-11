@@ -16,8 +16,8 @@ permissions once at API, SSR, capability, CLI-over-HTTP, job and workflow entry
 and pass the branded set to services as a required input. Existing grant rows
 and junction tables need no migration.
 
-The Venue dashboard API and workspace page demonstrate this contract. Other
-built-in application paths migrate separately. The existing permission
+Venue uses this contract across its API, SSR pages and capabilities. Other
+built-in applications migrate separately. The existing permission
 evaluator remains available for SQL-backed record and recipient filtering.
 
 When adopting it:

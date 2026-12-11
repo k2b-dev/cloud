@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { resolvePermissionSet } from "@k2b/cloud/server";
+import { type PermissionSet, type Result, resolvePermissionSet } from "@k2b/cloud/server";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../scripts/fixtures/test-infra";
 import "../../../scripts/fixtures/authorization-preload";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import { OpeningRuleInputSchema, PublicSectionInputSchema, ShiftTemplateInputSchema, VenueInputSchema } from "./contracts";
 import { resolveVenuePermissions } from "./permissions";
 import { venueService } from "./service";
+import { listVenueApiKeys, loadVenueSettingsContext } from "./service/settings-context";
 
 databaseSuite()("Venue permission entry", () => {
   test("a read service consumes the exact snapshot without querying grants again", async () => {
@@ -41,32 +43,117 @@ databaseSuite()("Venue permission entry", () => {
       const empty = await resolvePermissionSet({ accessSubject: null }, {});
       const unrelated = await resolvePermissionSet({ accessSubject: null }, { other: [] });
       const denied = await resolvePermissionSet({ accessSubject: null }, { venue: [] });
+      const id = venue.id;
+      const user = { id: person.id };
+      const rule = OpeningRuleInputSchema.parse({ weekday: 1, startTime: "09:00", endTime: "10:00" });
+      const template = ShiftTemplateInputSchema.parse({ ...rule, title: "Fixture" });
+      const section = PublicSectionInputSchema.parse({ kind: "notice", title: "Fixture", content: {} });
+      const input = VenueInputSchema.parse({ name: "Fixture", slug: "fixture" });
+      const operations: {
+        name: string;
+        minimum: "read" | "write" | "admin";
+        run: (permissions: PermissionSet<"venue">) => Promise<Result<unknown>>;
+      }[] = [
+        { name: "venue read", minimum: "read", run: (p) => venueService.venues.read({ id, permissions: p }) },
+        { name: "dashboard", minimum: "read", run: (p) => venueService.dashboard(resource.data, p, null) },
+        { name: "opening rule list", minimum: "read", run: (p) => venueService.openingRules.list(id, p) },
+        { name: "override list", minimum: "read", run: (p) => venueService.overrides.list(id, p) },
+        { name: "template list", minimum: "read", run: (p) => venueService.templates.list(id, p) },
+        { name: "template range", minimum: "read", run: (p) => venueService.templates.listRange(resource.data, p, {}) },
+        { name: "template read", minimum: "read", run: (p) => venueService.templates.get(id, p, id) },
+        { name: "shift summaries", minimum: "read", run: (p) => venueService.shifts.listSummary(resource.data, p, {}) },
+        { name: "private status", minimum: "read", run: (p) => venueService.status({ ...resource.data, publicEnabled: false }, p) },
+        { name: "public preview", minimum: "admin", run: (p) => venueService.preview(resource.data, p, new Date("2026-11-25T09:00:00Z")) },
+        { name: "navigation facts", minimum: "read", run: (p) => venueService.navFacts(resource.data, p, null) },
+        { name: "venue update", minimum: "admin", run: (p) => venueService.venues.update(id, p, input) },
+        { name: "venue delete", minimum: "admin", run: (p) => venueService.venues.delete(id, p) },
+        { name: "access list", minimum: "admin", run: (p) => venueService.access.list(id, p) },
+        {
+          name: "access grant",
+          minimum: "admin",
+          run: (p) => venueService.access.grant(id, p, { type: "user", userId: user.id }, "read", user),
+        },
+        { name: "access update", minimum: "admin", run: (p) => venueService.access.update(id, p, grant.id, "read", user) },
+        { name: "access revoke", minimum: "admin", run: (p) => venueService.access.revoke(id, p, grant.id, user) },
+        { name: "opening rule create", minimum: "admin", run: (p) => venueService.openingRules.create(id, p, rule) },
+        { name: "opening rule update", minimum: "admin", run: (p) => venueService.openingRules.update(id, p, id, rule) },
+        { name: "opening rule delete", minimum: "admin", run: (p) => venueService.openingRules.delete(id, p, id) },
+        {
+          name: "override upsert",
+          minimum: "admin",
+          run: (p) => venueService.overrides.upsert(id, p, { date: "2026-11-25", kind: "closed" }),
+        },
+        {
+          name: "override update",
+          minimum: "admin",
+          run: (p) => venueService.overrides.update(id, p, id, { date: "2026-11-25", kind: "closed" }),
+        },
+        { name: "override delete", minimum: "admin", run: (p) => venueService.overrides.delete(id, p, id) },
+        { name: "template create", minimum: "admin", run: (p) => venueService.templates.create(id, p, template) },
+        { name: "template batch create", minimum: "admin", run: (p) => venueService.templates.createMany(id, p, [template]) },
+        { name: "template update", minimum: "admin", run: (p) => venueService.templates.update(id, p, id, template) },
+        { name: "template delete", minimum: "admin", run: (p) => venueService.templates.delete(id, p, id) },
+        { name: "personal assignment", minimum: "read", run: (p) => venueService.assignments.getPersonal(id, p, id, user.id) },
+        { name: "personal assignment by ID", minimum: "read", run: (p) => venueService.assignments.getPersonalById(id, p, id, user.id) },
+        {
+          name: "template signup",
+          minimum: "write",
+          run: (p) => venueService.assignments.signupTemplate(resource.data, p, id, { date: "2026-11-25" }, user),
+        },
+        {
+          name: "weekly signup",
+          minimum: "write",
+          run: (p) => venueService.assignments.signupTemplateWeeks(resource.data, p, id, "2026-11-25", 1, user),
+        },
+        {
+          name: "free signup",
+          minimum: "write",
+          run: (p) =>
+            venueService.assignments.signupFree(id, p, { startsAt: "2026-11-25T09:00:00Z", endsAt: "2026-11-25T10:00:00Z" }, user),
+        },
+        { name: "assignment cancel", minimum: "read", run: (p) => venueService.assignments.cancel(id, p, id, user) },
+        { name: "section create", minimum: "admin", run: (p) => venueService.sections.create(id, p, section) },
+        { name: "section update", minimum: "admin", run: (p) => venueService.sections.update(id, p, id, {}) },
+        { name: "section reorder", minimum: "admin", run: (p) => venueService.sections.reorder(id, p, []) },
+        { name: "section delete", minimum: "admin", run: (p) => venueService.sections.delete(id, p, id) },
+        { name: "feedback summary", minimum: "write", run: (p) => venueService.feedback.summary(resource.data, p) },
+        { name: "settings context", minimum: "read", run: (p) => loadVenueSettingsContext(resource.data, p) },
+        { name: "API key list", minimum: "admin", run: (p) => listVenueApiKeys(id, p) },
+      ];
+      const reader = await resolvePermissionSet({ accessSubject: scope.subject, ceiling: "read" }, { venue: [grant.id] });
       const deniedStatements = await meter.during(async () => {
-        expect(await venueService.venues.read({ id: venue.id, permissions: denied })).toMatchObject({ ok: false, error: { status: 403 } });
-        // @ts-expect-error An empty set cannot authorize a Venue service.
-        expect(await venueService.venues.read({ id: venue.id, permissions: empty })).toMatchObject({ ok: false, error: { status: 403 } });
-        // @ts-expect-error An unrelated key cannot authorize a Venue service.
-        expect(await venueService.venues.read({ id: venue.id, permissions: unrelated })).toMatchObject({
-          ok: false,
-          error: { status: 403 },
-        });
-        expect(await venueService.dashboard(resource.data, denied, null)).toMatchObject({ ok: false, error: { status: 403 } });
-        // @ts-expect-error An empty set cannot authorize a Venue dashboard.
-        expect(await venueService.dashboard(resource.data, empty, null)).toMatchObject({ ok: false, error: { status: 403 } });
-        // @ts-expect-error An unrelated key cannot authorize a Venue dashboard.
-        expect(await venueService.dashboard(resource.data, unrelated, null)).toMatchObject({ ok: false, error: { status: 403 } });
+        for (const operation of operations) {
+          expect({ name: operation.name, result: await operation.run(denied) }).toMatchObject({
+            result: { ok: false, error: { status: 403 } },
+          });
+          // @ts-expect-error An empty key set cannot authorize a Venue service.
+          expect(await operation.run(empty)).toMatchObject({ ok: false, error: { status: 403 } });
+          // @ts-expect-error An unrelated key cannot authorize a Venue service.
+          expect(await operation.run(unrelated)).toMatchObject({ ok: false, error: { status: 403 } });
+          if (operation.minimum !== "read") expect(await operation.run(reader)).toMatchObject({ ok: false, error: { status: 403 } });
+          if (operation.minimum === "admin")
+            expect(await operation.run(resolved.data.permissions)).toMatchObject({ ok: false, error: { status: 403 } });
+        }
       });
       expect(deniedStatements).toHaveLength(0);
-      const reader = await resolvePermissionSet({ accessSubject: scope.subject, ceiling: "read" }, { venue: [grant.id] });
       const dashboard = await venueService.dashboard({ ...resource.data, permission: "admin" }, reader, null);
       expect(dashboard).toMatchObject({ ok: true, data: { venue: { permission: "read" }, feedback: null, sections: [] } });
+      await sql`UPDATE auth.access SET permission='admin' WHERE id=${grant.id}::uuid`;
+      const mutationStatements = await meter.during(async () => {
+        const entry = await resolveVenuePermissions(shortId, scope, "admin");
+        if (!entry.ok) throw new Error(entry.error.message);
+        const read = await venueService.venues.read(entry.data);
+        if (!read.ok) throw new Error(read.error.message);
+        expect((await venueService.venues.update(id, entry.data.permissions, input)).ok).toBe(true);
+      });
+      expect(mutationStatements).toHaveLength(4);
       await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;
       const statements = await meter.during(async () => {
         const read = await venueService.venues.read(resolved.data);
         expect(read).toMatchObject({ ok: true, data: { id: venue.id, permission: "write" } });
       });
       expect(statements).toHaveLength(1);
-      expect(statements[0]).toContain("FROM venue.venues");
+      expect(statements[0]).toStartWith("SELECT v.id, v.slug");
       expect(await resolveVenuePermissions(shortId, scope)).toMatchObject({ ok: false, error: { status: 403 } });
       expect(await resolveVenuePermissions(testShortId(), scope)).toMatchObject({ ok: false, error: { status: 404 } });
       expect(await resolveVenuePermissions(shortId, { ...scope, serviceAccountResourceId: person.id })).toMatchObject({

@@ -1,8 +1,16 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { resolvePermissionSet } from "@k2b/cloud/server";
 import { databaseSuite, testFor } from "../../../scripts/fixtures/test-infra";
 import { shortIdsFinalized } from "./lib/short-id";
 import { migrate } from "./migrate";
+
+const permissionsFor = async (venueId: string) => {
+  const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(permission) VALUES ('admin') RETURNING id`;
+  if (!grant) throw new Error("Missing fixture grant");
+  await sql`INSERT INTO venue.venue_access(venue_id, access_id) VALUES (${venueId}::uuid, ${grant.id}::uuid)`;
+  return resolvePermissionSet({ accessSubject: null }, { venue: [grant.id] });
+};
 
 const suite = databaseSuite();
 
@@ -65,7 +73,12 @@ testFor("database")(
       const first =
         await sql`SELECT id,title,content::text AS content,updated_at FROM venue.public_sections WHERE venue_id=${venue}::uuid ORDER BY title`;
       const { venueService } = await import("./service");
-      const sections = await venueService.sections.list(venue);
+      const permissions = await permissionsFor(venue);
+      const resource = await venueService.venues.read({ id: venue, permissions });
+      if (!resource.ok) throw new Error(resource.error.message);
+      const result = await venueService.dashboard(resource.data, permissions, null, { slotDays: 0 });
+      if (!result.ok) throw new Error(result.error.message);
+      const sections = result.data.sections;
       expect(sections).toHaveLength(original.length);
       for (const title of ["1", "2", "3", "4"]) {
         expect(sections.find((section) => section.title === title)?.content).toEqual({});
@@ -82,6 +95,7 @@ testFor("database")(
         await sql`SELECT id,title,content::text AS content,updated_at FROM venue.public_sections WHERE venue_id=${venue}::uuid ORDER BY title`,
       ).toEqual(first);
     } finally {
+      await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM venue.venue_access WHERE venue_id=${venue}::uuid)`;
       await sql`DELETE FROM venue.venues WHERE id=${venue}::uuid`;
     }
   },
@@ -101,8 +115,11 @@ testFor("database")(
       await migrate();
       await migrate();
       const { venueService } = await import("./service");
-      expect((await venueService.templates.list(venue)).map((template) => [template.title, template.active])).toEqual([["paused", false]]);
+      const result = await venueService.templates.list(venue, await permissionsFor(venue));
+      if (!result.ok) throw new Error(result.error.message);
+      expect(result.data.map((template) => [template.title, template.active])).toEqual([["paused", false]]);
     } finally {
+      await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM venue.venue_access WHERE venue_id=${venue}::uuid)`;
       await sql`DELETE FROM venue.venues WHERE id=${venue}::uuid`;
     }
   },
@@ -130,10 +147,13 @@ testFor("database")(
       await migrate();
       expect(await leftovers()).toEqual([]);
       const { venueService } = await import("./service");
-      const kept = await venueService.venues.get(venue);
+      const result = await venueService.venues.read({ id: venue, permissions: await permissionsFor(venue) });
+      if (!result.ok) throw new Error(result.error.message);
+      const kept = result.data;
       expect(kept).toMatchObject({ slug: venue, name: "calendar fixture" });
       expect(kept).not.toHaveProperty("icalToken");
     } finally {
+      await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM venue.venue_access WHERE venue_id=${venue}::uuid)`;
       await sql`DELETE FROM venue.venues WHERE id=${venue}::uuid`;
     }
   },

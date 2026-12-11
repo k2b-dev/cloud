@@ -20,6 +20,16 @@ export const resolvePublicId = async (table: VenueResourceTable, shortId: string
   return rows[0]?.id ?? null;
 };
 
+/** Locate an owned assignment at entry without loading its domain data. */
+export const resolvePersonalAssignment = async (shortId: string, userId: string) => {
+  if (!SHORT_ID_REGEX.test(shortId)) return null;
+  const [row] = await sql<{ id: string; venue_id: string }[]>`
+    SELECT id, venue_id FROM venue.shift_assignments
+    WHERE short_id = ${shortId} AND user_id = ${userId}::uuid
+  `;
+  return row ? { id: row.id, venueId: row.venue_id } : null;
+};
+
 export const resolveVenuePublicId = async (table: VenueOwnedResourceTable, venueId: string, shortId: string): Promise<string | null> => {
   if (!SHORT_ID_REGEX.test(shortId)) return null;
   const rows = (await sql.unsafe(`SELECT id FROM venue.${tableName[table]} WHERE venue_id = $1::uuid AND short_id = $2`, [

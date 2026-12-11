@@ -182,8 +182,8 @@ suiteFor("database", "valkey")("Venue page loads", () => {
       myShifts: 21,
       feedback: 23,
       public: 28,
-      settings: 16,
-      access: 16,
+      settings: 15,
+      access: 15,
     };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind }).toEqual({ name, kind: "ok" });

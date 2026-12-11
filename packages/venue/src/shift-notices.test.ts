@@ -1,15 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { dates } from "@k2b/stdlib";
 import type { DateOverride, OpeningRule } from "./contracts";
-import {
-  isClosedUnlessStaffed,
-  isInNoticeWindow,
-  isReminderDue,
-  noticeKeys,
-  noticeRecipients,
-  noticeWindow,
-  noticeWindowDays,
-} from "./shift-notices";
+import { isInNoticeWindow, noticeWindow, noticeWindowDays } from "./notice-window";
+import { isClosedUnlessStaffed, isReminderDue, noticeKeys, noticeRecipients } from "./shift-notices";
 
 const berlin = "Europe/Berlin";
 /** The instant of a Berlin clock time; 2026 moves clocks forward on March 29 and back on October 25. */
