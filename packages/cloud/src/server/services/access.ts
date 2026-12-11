@@ -658,7 +658,7 @@ export const getEffectivePermissions = async (
     | {
         /** Grant IDs, or a subquery selecting one uuid column from the resource's junction table. */
         accessIds: readonly string[] | SQLQuery;
-        subjects: readonly (AccessSubject | null)[];
+        subjects: readonly AccessSubject[];
       }
     | {
         /** One independent subject/resource decision per position, evaluated in one statement. */
@@ -671,22 +671,20 @@ export const getEffectivePermissions = async (
   if (resources.every(({ accessIds }) => Array.isArray(accessIds) && accessIds.length === 0)) return resources.map(() => "none");
   const grantIds = (accessIds: readonly string[] | SQLQuery): SQLQuery =>
     Array.isArray(accessIds) ? sql`${toPgUuidArray([...accessIds])}::uuid[]` : sql`ARRAY(${accessIds})::uuid[]`;
-  let requests: SQLQuery;
-  if ("resources" in params) {
-    const rows = resources.map(
-      ({ subject, accessIds }, position) => sql`SELECT ${position + 1}::int AS position,
+  const requests =
+    "resources" in params
+      ? params.resources
+          .map(
+            ({ subject, accessIds }, position) => sql`SELECT ${position + 1}::int AS position,
       ${subject?.type === "user" ? subject.userId : null}::uuid AS user_id,
       ${subject?.type === "service_account" ? subject.serviceAccountId : null}::uuid AS service_account_id,
       ${grantIds(accessIds)} AS access_ids`,
-    );
-    requests = rows.reduce((all, row) => sql`${all} UNION ALL ${row}`);
-  } else {
-    const userIds = params.subjects.map((subject) => (subject?.type === "user" ? subject.userId : null));
-    const serviceAccountIds = params.subjects.map((subject) => (subject?.type === "service_account" ? subject.serviceAccountId : null));
-    requests = sql`SELECT position, user_id, service_account_id, ${grantIds(params.accessIds)} AS access_ids
-      FROM unnest(${uuidArrayWithNulls(userIds)}::uuid[], ${uuidArrayWithNulls(serviceAccountIds)}::uuid[])
+          )
+          .reduce((all, row) => sql`${all} UNION ALL ${row}`)
+      : sql`SELECT position, user_id, service_account_id, ${grantIds(params.accessIds)} AS access_ids
+      FROM unnest(${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "user" ? subject.userId : null)))}::uuid[],
+        ${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "service_account" ? subject.serviceAccountId : null)))}::uuid[])
       WITH ORDINALITY AS subjects(user_id, service_account_id, position)`;
-  }
   const principalMatch = anyPrincipalTier(
     principalTierConditions({
       userId: sql`s.user_id`,

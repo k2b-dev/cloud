@@ -24,10 +24,11 @@ When adopting it:
 
 1. Keep route policy, credential scope ceilings, exact resource bindings and
    the endpoint's existing not-found-versus-forbidden responses at entry.
-2. Resolve one set for all requested resource keys. Grant values are
+2. Resolve one set for all requested resources using fixed keys, such as `venue`. Grant values are
    `auth.access.id` UUIDs or subqueries selecting them, not resource IDs.
-3. Make service inputs require that set and remove their repeated grant or
-   area permission checks. Lists and counts still filter in SQL with its subject.
+3. Make service inputs require the exact set key and operation level with
+   `requirePermission`, without SQL. Remove repeated grant resolution and area
+   checks. Lists and counts retain their existing SQL permission filtering.
 4. Resolve again on each job or workflow run and each batch of a long run.
    A system fan-out job filters its recipients in one batched query.
 5. Keep database and transaction invariants, including last-manager protection

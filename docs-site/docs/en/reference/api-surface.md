@@ -121,9 +121,10 @@ import {
 } from "@k2b/cloud/server";
 ```
 
-`PermissionSet<Key>`, `resolvePermissionSet({ accessSubject, db?, ceiling? }, grants)`
+`PermissionSet<Key>`, `resolvePermissionSet({ accessSubject, ceiling? }, grants)`
 and `requirePermission(set, key, minimum, denied?)` provide request/run/batch-local
-resource authorization. Keys are inferred from the grant record. Each value is
+resource authorization. The resolver returns the opaque set directly; the helper returns
+`Result<PermissionLevel>`. Fixed keys are inferred from the grant record. Each value is
 an array of `auth.access` UUIDs or a SQL subquery selecting those UUIDs.
 See [Resolve one resource](/en/docs/identity/authorization#resolve-one-resource).
 

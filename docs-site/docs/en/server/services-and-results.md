@@ -18,9 +18,9 @@ Return `Result<T>` when an expected operation can fail.
 ## Keep services independent from Hono
 
 Pass operation inputs and a required `PermissionSet` explicitly. Keep Hono,
-HTTP parsing, resource permission resolution and entry-level checks outside
-the service. API, SSR, capability and CLI-over-HTTP handlers each resolve
-once before calling it.
+HTTP parsing and resource permission resolution outside the service. Require
+the operation's level from the snapshot with `requirePermission`, without SQL.
+API, SSR, capability and CLI-over-HTTP handlers each resolve once before calling it.
 
 ## Resolve at entry and pass the set
 
@@ -32,31 +32,31 @@ calling the handler, including credential scopes and exact resource binding.
 ```ts
 import { sql } from "@k2b/cloud";
 import {
-  type AccessSubject, type AuthContext, auth, err, fail, ok,
-  type PermissionLevel, type PermissionSet, requirePermission,
-  resolvePermissionSet, respond, type Result, v,
+  type AccessSubject,
+  type AuthContext,
+  auth,
+  err,
+  fail,
+  ok,
+  type PermissionLevel,
+  type PermissionSet,
+  type Result,
+  requirePermission,
+  resolvePermissionSet,
+  respond,
+  v,
 } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { z } from "zod";
 
 type Item = { id: string; name: string };
 
-// Services consume the entry's snapshot and own domain reads and invariants.
-export const readItem = async (input: {
-  id: string; permissions: PermissionSet<string>;
-}): Promise<Result<Item>> => {
+// Services require their operation's level from the snapshot without SQL.
+export const readItem = async (input: { id: string; permissions: PermissionSet<"item"> }): Promise<Result<Item>> => {
+  const allowed = requirePermission(input.permissions, "item", "read", err.notFound("Item"));
+  if (!allowed.ok) return allowed;
   const [item] = await sql<Item[]>`SELECT id, name FROM inventory.items WHERE id=${input.id}::uuid`;
   return item ? ok(item) : fail(err.notFound("Item"));
-};
-
-const authorizeItem = async (id: string, subject: AccessSubject, ceiling: PermissionLevel) => {
-  const resolved = await resolvePermissionSet(
-    { accessSubject: subject, ceiling },
-    { [id]: sql`SELECT access_id FROM inventory.item_access WHERE item_id=${id}::uuid` },
-  );
-  if (!resolved.ok) return resolved;
-  const allowed = requirePermission(resolved.data, id, "read", err.notFound("Item"));
-  return allowed.ok ? resolved : allowed;
 };
 
 // This route admits people, including delegated credentials. Validate the UUID before SQL.
@@ -64,19 +64,25 @@ export const itemRoutes = new Hono<AuthContext>()
   .use("*", auth.requireRole("authenticated"), auth.requireUser())
   .get("/:id", v("param", z.object({ id: z.uuid() })), async (c) => {
     const { id } = c.req.valid("param");
-    const resolved = await authorizeItem(id, c.get("accessSubject"), "admin");
-    if (!resolved.ok) return respond(c, resolved);
-    return respond(c, readItem({ id, permissions: resolved.data }));
+    const permissions = await resolvePermissionSet(
+      { accessSubject: c.get("accessSubject") },
+      { item: sql`SELECT access_id FROM inventory.item_access WHERE item_id=${id}::uuid` },
+    );
+    return respond(c, readItem({ id, permissions }));
   });
 
 // The job runner supplies freshly verified authority, scope ceiling and exact binding.
 // Persist the workload/mandate reference, never a PermissionSet or a session.
 export const runItemJob = async (run: {
-  itemId: string; accessSubject: AccessSubject; ceiling: PermissionLevel;
+  itemId: string;
+  accessSubject: AccessSubject;
+  ceiling: PermissionLevel;
 }): Promise<Result<Item>> => {
-  const resolved = await authorizeItem(run.itemId, run.accessSubject, run.ceiling);
-  if (!resolved.ok) return resolved;
-  return readItem({ id: run.itemId, permissions: resolved.data });
+  const permissions = await resolvePermissionSet(
+    { accessSubject: run.accessSubject, ceiling: run.ceiling },
+    { item: sql`SELECT access_id FROM inventory.item_access WHERE item_id=${run.itemId}::uuid` },
+  );
+  return readItem({ id: run.itemId, permissions });
 };
 ```
 
@@ -96,10 +102,9 @@ in the database or transaction: for example, issue a document once and keep
 at least one manager with `ensureManagerRemains()`. Do not add a second grant
 lookup inside the service.
 
-Lists, search and discovery filter rows and counts in SQL with the set's
-`subject`. They preserve credential ceilings, resource binding and the
-application's permission precedence. The snapshot never authorizes other
-resource keys implicitly.
+Lists, search and discovery still filter rows and counts in SQL, preserving
+the caller's subject, credential ceilings, resource binding and the application's
+permission precedence. The snapshot never authorizes other resource keys implicitly.
 
 See [Resource authorization](/en/docs/identity/authorization) for grants,
 credential ceilings, denial semantics and transaction ordering.
@@ -139,7 +144,7 @@ Use `fail()` with one `err` helper:
 Example:
 
 ```ts
-const allowed = requirePermission(permissions, itemId, "write");
+const allowed = requirePermission(permissions, "item", "write");
 if (!allowed.ok) return allowed;
 ```
 
@@ -160,7 +165,7 @@ return respond(
   c,
   inventory.read({
     id: c.req.valid("param").id,
-    permissions: resolved.data,
+    permissions,
   }),
 );
 ```
@@ -214,7 +219,7 @@ return respondMessage(
   c,
   inventory.delete({
     id,
-    permissions: resolved.data,
+    permissions,
   }),
   "Inventory item deleted",
 );
@@ -257,10 +262,10 @@ See [Logging](/en/docs/platform/logging).
 
 ## Keep entry authorization and domain invariants separate
 
-A route policy decides who may enter. The entry resolves resource grants once,
-requires the operation's level, and passes its `PermissionSet` to the domain
-service. The service reuses it and enforces domain invariants without more
-area or resource permission checks.
+A route policy decides who may enter. The entry resolves resource grants once
+and passes its `PermissionSet` to the domain service. The service requires the
+operation's level from that snapshot without SQL and enforces domain invariants.
+It does not resolve area or resource grants again.
 
 Use `actor` separately when the operation needs audit context. Never manufacture
 a set from a user ID, accept one from an HTTP body, or reuse one for an

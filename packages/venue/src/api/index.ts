@@ -333,14 +333,9 @@ const venueRoutes = new Hono<AuthContext>()
     if (!resolved.ok) return respond(c, resolved);
     const venue = await venueService.venues.read(resolved.data);
     if (!venue.ok) return respond(c, venue);
-    return respond(
-      c,
-      ok(
-        await venueService.publicResources.projectDashboard(
-          await venueService.dashboard(venue.data, resolved.data.permissions, getUserBackedActor(c), c.req.valid("query")),
-        ),
-      ),
-    );
+    const dashboard = await venueService.dashboard(venue.data, resolved.data.permissions, getUserBackedActor(c), c.req.valid("query"));
+    if (!dashboard.ok) return respond(c, dashboard);
+    return respond(c, ok(await venueService.publicResources.projectDashboard(dashboard.data)));
   })
   .get(
     "/:id/settings-context",

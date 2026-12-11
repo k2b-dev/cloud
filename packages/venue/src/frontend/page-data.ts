@@ -164,7 +164,8 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
     venue.permission === "admin" ? venueService.access.list(venue.id, venue.permission) : Promise.resolve([]),
     resolved.initialView === "public" ? loadPreview() : Promise.resolve(null),
   ]);
-  const dashboard = await venueService.publicResources.projectDashboard(internalDashboard);
+  if (!internalDashboard.ok) return { kind: "error", status: internalDashboard.error.status };
+  const dashboard = await venueService.publicResources.projectDashboard(internalDashboard.data);
   // `?section=` marks one section in the Public page view; a deleted or unknown one marks nothing.
   const sectionParam = url.searchParams.get("section") ?? "";
   const initialSectionId =

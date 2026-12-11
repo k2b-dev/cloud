@@ -306,8 +306,8 @@ before exposing a route.
 ## Repeat resource checks
 
 Route middleware controls entry. Each API and SSR entry resolves its own
-`PermissionSet`, requires the operation's resource level, and passes the set
-to its service. Services reuse it without another resource check.
+`PermissionSet` and passes it to its service. Services require the operation's
+level from that snapshot without SQL; they never resolve the grants again.
 
 SSR pages call services directly, so their entry must resolve independently
 of the JSON route. See [Resource authorization](/en/docs/identity/authorization).

@@ -15,6 +15,7 @@ import {
   type PermissionSet,
   type Principal,
   type Result,
+  requirePermission,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
@@ -631,10 +632,12 @@ const getVenue = async (id: string, subject?: UserLike | VenueAccessSubject): Pr
   return mapVenue(row, subject ? await getPermission(row.id, subject) : undefined);
 };
 
-/** The entry has already authorized this exact venue; the service only reads its domain data. */
-const readVenue = async (input: { id: string; permissions: PermissionSet<string> }): Promise<Result<Venue>> => {
+/** Require the entry's read snapshot before loading domain data. */
+const readVenue = async (input: { id: string; permissions: PermissionSet<"venue"> }): Promise<Result<Venue>> => {
+  const permission = requirePermission(input.permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  if (!permission.ok) return permission;
   const [row] = await sql<DbVenue[]>`SELECT * FROM venue.venues WHERE id = ${input.id}::uuid`;
-  return row ? ok(mapVenue(row, input.permissions.levels[input.id])) : fail(err.notFound("Venue"));
+  return row ? ok(mapVenue(row, permission.data)) : fail(err.notFound("Venue"));
 };
 
 const getVenueSummary = async (id: string, subject?: UserLike | VenueAccessSubject): Promise<Venue | null> => {
@@ -2205,15 +2208,18 @@ const navFacts = async (venue: Venue, user: UserLike | null) => {
  * Loads the workspace view using the entry's snapshot to project internal content.
  */
 const dashboard = async (
-  venue: Venue,
-  permissions: PermissionSet<string>,
+  resource: Venue,
+  permissions: PermissionSet<"venue">,
   user: UserLike | null,
   options: VenueDashboardOptions = {},
-): Promise<InternalVenueDashboard> => {
+): Promise<Result<InternalVenueDashboard>> => {
+  const permission = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  if (!permission.ok) return permission;
+  const venue = { ...resource, permission: permission.data };
   const start = new Date();
   const end = new Date(start.getTime() + 30 * 86_400_000);
   const slotDays = Math.max(0, options.slotDays ?? 14);
-  const internal = hasPermission(permissions.levels[venue.id] ?? "none", "write");
+  const internal = canSeeInternal(venue);
   const [openingRules, overrides, templates, assignments, sections, feedback, myShiftCount] = await Promise.all([
     listOpeningRules(venue.id),
     listOverrides(venue.id),
@@ -2236,7 +2242,7 @@ const dashboard = async (
     scheduleOutlook(venue, templates),
   ]);
 
-  return {
+  return ok({
     venue,
     openingRules,
     overrides,
@@ -2251,7 +2257,7 @@ const dashboard = async (
     feedback: feedback?.summary ?? null,
     feedbackEntries: feedback?.entries ?? [],
     feedbackEntriesPage: feedback?.entriesPage ?? null,
-  };
+  });
 };
 
 /**

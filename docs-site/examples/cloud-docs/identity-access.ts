@@ -99,7 +99,7 @@ export const requireItemPermission = async (input: {
   actor: RequestActor;
   accessSubject: AccessSubject;
   access: Pick<ResourceAccessAdapter, "list">;
-}): Promise<Result<PermissionSet<string>>> => {
+}): Promise<Result<PermissionSet<"item">>> => {
   const resourceCredential = input.actor.kind === "service_account" && input.actor.delegatedUser === null ? input.actor : null;
 
   if (
@@ -115,11 +115,10 @@ export const requireItemPermission = async (input: {
   const entries = await input.access.list(input.itemId);
   const resolved = await resolvePermissionSet(
     { accessSubject: input.accessSubject, ceiling: resourceCredential ? permissionFromScopes(resourceCredential.scopes) : "admin" },
-    { [input.itemId]: entries.map((entry) => entry.id) },
+    { item: entries.map((entry) => entry.id) },
   );
-  if (!resolved.ok) return resolved;
-  const allowed = requirePermission(resolved.data, input.itemId, input.required);
-  return allowed.ok ? resolved : allowed;
+  const allowed = requirePermission(resolved, "item", input.required);
+  return allowed.ok ? ok(resolved) : allowed;
 };
 
 export const createItemApiKey = async (input: {

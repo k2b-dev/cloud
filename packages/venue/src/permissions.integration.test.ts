@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { resolvePermissionSet } from "@k2b/cloud/server";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../scripts/fixtures/test-infra";
 import "../../../scripts/fixtures/authorization-preload";
@@ -35,6 +36,30 @@ databaseSuite()("Venue permission entry", () => {
       expect(entryStatements).toHaveLength(3);
       const resolved = await resolveVenuePermissions(shortId, scope);
       if (!resolved.ok) throw new Error(resolved.error.message);
+      const resource = await venueService.venues.read(resolved.data);
+      if (!resource.ok) throw new Error(resource.error.message);
+      const empty = await resolvePermissionSet({ accessSubject: null }, {});
+      const unrelated = await resolvePermissionSet({ accessSubject: null }, { other: [] });
+      const denied = await resolvePermissionSet({ accessSubject: null }, { venue: [] });
+      const deniedStatements = await meter.during(async () => {
+        expect(await venueService.venues.read({ id: venue.id, permissions: denied })).toMatchObject({ ok: false, error: { status: 403 } });
+        // @ts-expect-error An empty set cannot authorize a Venue service.
+        expect(await venueService.venues.read({ id: venue.id, permissions: empty })).toMatchObject({ ok: false, error: { status: 403 } });
+        // @ts-expect-error An unrelated key cannot authorize a Venue service.
+        expect(await venueService.venues.read({ id: venue.id, permissions: unrelated })).toMatchObject({
+          ok: false,
+          error: { status: 403 },
+        });
+        expect(await venueService.dashboard(resource.data, denied, null)).toMatchObject({ ok: false, error: { status: 403 } });
+        // @ts-expect-error An empty set cannot authorize a Venue dashboard.
+        expect(await venueService.dashboard(resource.data, empty, null)).toMatchObject({ ok: false, error: { status: 403 } });
+        // @ts-expect-error An unrelated key cannot authorize a Venue dashboard.
+        expect(await venueService.dashboard(resource.data, unrelated, null)).toMatchObject({ ok: false, error: { status: 403 } });
+      });
+      expect(deniedStatements).toHaveLength(0);
+      const reader = await resolvePermissionSet({ accessSubject: scope.subject, ceiling: "read" }, { venue: [grant.id] });
+      const dashboard = await venueService.dashboard({ ...resource.data, permission: "admin" }, reader, null);
+      expect(dashboard).toMatchObject({ ok: true, data: { venue: { permission: "read" }, feedback: null, sections: [] } });
       await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;
       const statements = await meter.during(async () => {
         const read = await venueService.venues.read(resolved.data);

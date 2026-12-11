@@ -261,7 +261,7 @@ const scanReminders = async (venue: Venue, venueId: string, closedDates: Set<str
   }
 };
 
-const scanGaps = async (venue: Venue, venueId: string, accessIds: string[], overrides: DateOverride[], scan: ScanState) => {
+const scanGaps = async (venue: Venue, venueId: string, overrides: DateOverride[], scan: ScanState) => {
   // Where staff only add free time, planned shifts take no sign-ups and would always miss people.
   if (venue.signupMode === "free") return;
   const { startDate, days } = noticeWindowDays(scan.window, venue.timezone);
@@ -272,6 +272,8 @@ const scanGaps = async (venue: Venue, venueId: string, accessIds: string[], over
     (slot) => slot.missingPeople > 0 && !closedDates.has(slot.date) && isInNoticeWindow(slot.startsAt, scan.window),
   );
   if (gaps.length === 0) return;
+  // This phase projects its bounded admin audience once, using current links rather than the reminder phase's grants.
+  const accessIds = await venueAccessIds(venue.id);
   const [admins, templateIds, openingRules] = await Promise.all([
     venueAdmins(accessIds),
     publicIds(
@@ -319,13 +321,10 @@ const scanVenue = async (id: string, venueId: string, scan: ScanState) => {
   const venue = await venueService.venues.getSummary(id);
   if (!venue) return;
   const { startDate, days } = noticeWindowDays(scan.window, venue.timezone);
-  const [accessIds, overrides] = await Promise.all([
-    venueAccessIds(venue.id),
-    venueService.overrides.listRange(venue.id, startDate, dateKeyAfter(startDate, days)),
-  ]);
+  const overrides = await venueService.overrides.listRange(venue.id, startDate, dateKeyAfter(startDate, days));
   scan.summary.venues++;
   await scanReminders(venue, venueId, closedDatesOf(overrides), scan);
-  await scanGaps(venue, venueId, accessIds, overrides, scan);
+  await scanGaps(venue, venueId, overrides, scan);
 };
 
 /**

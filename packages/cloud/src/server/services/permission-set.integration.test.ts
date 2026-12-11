@@ -3,108 +3,171 @@ import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { sql } from "../../runtime/clients";
+import { toPgUuidArray } from "../../services/postgres";
 import { type AccessSubject, getEffectivePermission, getEffectivePermissions, requirePermission, resolvePermissionSet } from "../index";
 
 databaseSuite()("PermissionSet entry snapshots", () => {
-  test("all account kinds use canonical grants, ceilings, exact keys and transaction state", async () => {
-    const rollback = new Error("rollback permission-set fixture");
+  test("all account kinds use canonical grants, ceilings, exact keys and constant statements", async () => {
+    const accounts: string[] = [];
+    const grants: string[] = [];
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile)
+      VALUES ('permission-set-person', 'local', 'user') RETURNING id`;
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn, name, provider)
+      VALUES ('permission-set-group', 'Fixture', 'local') RETURNING id`;
+    if (!user || !group) throw new Error("Missing fixture principal");
     const meter = await meterSql();
     try {
-      await expect(
-        sql.begin(async (tx) => {
-          const [user] = await tx<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile)
-          VALUES ('permission-set-person', 'local', 'user') RETURNING id`;
-          if (!user) throw new Error("Missing fixture person");
-          const [group] = await tx<{ id: string }[]>`INSERT INTO auth.groups(cn, name, provider)
-          VALUES ('permission-set-group', 'Fixture', 'local') RETURNING id`;
-          if (!group) throw new Error("Missing fixture group");
-          await tx`INSERT INTO auth.user_groups_v2(user_id, group_id) VALUES (${user.id}::uuid, ${group.id}::uuid)`;
-          const [audience, publicGrant, groupGrant] = await tx<
-            { id: string }[]
-          >`INSERT INTO auth.access(authenticated_only, group_id, permission)
-          VALUES (true, null, 'read'), (false, null, 'read'), (false, ${group.id}::uuid, 'write') RETURNING id`;
-          if (!audience || !publicGrant || !groupGrant) throw new Error("Missing fixture grants");
-          const subjects: (AccessSubject | null)[] = [{ type: "user", userId: user.id }, null];
-          let codeSubject: AccessSubject | null = null;
-          for (const kind of ["agent", "standalone", "code", "resource_bound", "user_delegated"] as const) {
-            const [account] = await tx<{ id: string }[]>`INSERT INTO auth.service_accounts
-            (name, kind, app_id, resource_type, resource_id, delegated_user_id)
-            VALUES (${`permission-set-${kind}`}, ${kind}, ${kind === "resource_bound" ? "fixture" : null},
-              ${kind === "resource_bound" ? "document" : null}, ${kind === "resource_bound" ? "one" : null},
-              ${kind === "user_delegated" ? user.id : null}::uuid) RETURNING id`;
-            if (!account) throw new Error("Missing fixture account");
-            const subject: AccessSubject =
-              kind === "user_delegated"
-                ? { type: "user", userId: user.id, delegatedByServiceAccountId: account.id }
-                : { type: "service_account", serviceAccountId: account.id };
-            subjects.push(subject);
-            if (kind === "code") codeSubject = subject;
-            if (kind === "agent" || kind === "standalone") {
-              await tx`INSERT INTO auth.service_account_groups(service_account_id, group_id) VALUES (${account.id}::uuid, ${group.id}::uuid)`;
-            }
-            const [direct] = await tx<{ id: string }[]>`INSERT INTO auth.access(service_account_id, permission)
-            VALUES (${account.id}::uuid, 'write') RETURNING id`;
-            if (!direct) throw new Error("Missing direct grant");
-            const resolved = await resolvePermissionSet(
-              { accessSubject: subject, db: tx, ceiling: "read" },
-              { exact: [direct.id], other: [] },
-            );
-            if (!resolved.ok) throw new Error(resolved.error.message);
-            expect(resolved.data.levels).toEqual({ exact: kind === "user_delegated" ? "none" : "read", other: "none" });
-            expect(Object.isFrozen(resolved.data.subject)).toBe(true);
-          }
-          const grants = { group: [groupGrant.id], public: [publicGrant.id], people: [audience.id], missing: [] };
-          for (const subject of subjects) {
-            const resolved = await resolvePermissionSet({ accessSubject: subject, db: tx }, grants);
-            if (!resolved.ok) throw new Error(resolved.error.message);
-            const expected = await Promise.all(
-              Object.values(grants).map((accessIds) => getEffectivePermission({ accessIds, subject }, tx)),
-            );
-            expect(Object.values(resolved.data.levels)).toEqual(expected);
-          }
-          const subject: AccessSubject = { type: "user", userId: user.id };
-          const mixedStatements = await meter.during(async () => {
-            expect(
-              await getEffectivePermissions(
-                {
-                  resources: [
-                    { subject, accessIds: [audience.id] },
-                    { subject: codeSubject, accessIds: [publicGrant.id] },
-                    { subject: null, accessIds: [publicGrant.id] },
-                    { subject, accessIds: [] },
-                    { subject, accessIds: [groupGrant.id] },
-                  ],
-                },
-                tx,
-              ),
-            ).toEqual(["read", "none", "read", "none", "write"]);
+      await sql`INSERT INTO auth.user_groups_v2(user_id, group_id) VALUES (${user.id}::uuid, ${group.id}::uuid)`;
+      const rows = await sql<{ id: string }[]>`INSERT INTO auth.access(authenticated_only, group_id, permission)
+        VALUES (true, null, 'read'), (false, null, 'read'), (false, ${group.id}::uuid, 'write') RETURNING id`;
+      grants.push(...rows.map((row) => row.id));
+      const [audience, publicGrant, groupGrant] = rows;
+      if (!audience || !publicGrant || !groupGrant) throw new Error("Missing fixture grants");
+      const subjects: (AccessSubject | null)[] = [{ type: "user", userId: user.id }, null];
+      let codeSubject: AccessSubject | null = null;
+      for (const kind of ["agent", "standalone", "code", "resource_bound", "user_delegated"] as const) {
+        const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
+          (name, kind, app_id, resource_type, resource_id, delegated_user_id)
+          VALUES (${`permission-set-${kind}`}, ${kind}, ${kind === "resource_bound" ? "fixture" : null},
+            ${kind === "resource_bound" ? "document" : null}, ${kind === "resource_bound" ? "one" : null},
+            ${kind === "user_delegated" ? user.id : null}::uuid) RETURNING id`;
+        if (!account) throw new Error("Missing fixture account");
+        accounts.push(account.id);
+        const subject: AccessSubject =
+          kind === "user_delegated"
+            ? { type: "user", userId: user.id, delegatedByServiceAccountId: account.id }
+            : { type: "service_account", serviceAccountId: account.id };
+        subjects.push(subject);
+        if (kind === "code") codeSubject = subject;
+        if (kind === "agent" || kind === "standalone") {
+          await sql`INSERT INTO auth.service_account_groups(service_account_id, group_id) VALUES (${account.id}::uuid, ${group.id}::uuid)`;
+        }
+        const [direct] = await sql<{ id: string }[]>`INSERT INTO auth.access(service_account_id, permission)
+          VALUES (${account.id}::uuid, 'write') RETURNING id`;
+        if (!direct) throw new Error("Missing direct grant");
+        grants.push(direct.id);
+        const permissions = await resolvePermissionSet({ accessSubject: subject, ceiling: "read" }, { exact: [direct.id], other: [] });
+        expect(requirePermission(permissions, "exact", "none")).toEqual({ ok: true, data: kind === "user_delegated" ? "none" : "read" });
+        expect(requirePermission(permissions, "other", "read").ok).toBe(false);
+      }
+      const resourceGrants = { group: [groupGrant.id], public: [publicGrant.id], people: [audience.id], missing: [] };
+      for (const subject of subjects) {
+        const permissions = await resolvePermissionSet({ accessSubject: subject }, resourceGrants);
+        for (const key of ["group", "public", "people", "missing"] as const) {
+          expect(requirePermission(permissions, key, "none")).toEqual({
+            ok: true,
+            data: await getEffectivePermission({ accessIds: resourceGrants[key], subject }),
           });
-          expect(mixedStatements).toHaveLength(1);
-          const many = Object.fromEntries(
-            Array.from({ length: 64 }, (_, index): readonly [string, readonly string[]] => [`document-${index}`, [groupGrant.id]]),
-          );
-          for (const resources of [{ one: [groupGrant.id] }, many]) {
-            const statements = await meter.during(async () => {
-              const result = await resolvePermissionSet({ accessSubject: subject, db: tx }, resources);
-              if (!result.ok) throw new Error(result.error.message);
-              expect(Object.values(result.data.levels).every((level) => level === "write")).toBe(true);
-            });
-            expect(statements).toHaveLength(1);
-          }
-          const before = await resolvePermissionSet(
-            { accessSubject: subject, db: tx },
-            { one: sql`SELECT id FROM auth.access WHERE id=${groupGrant.id}::uuid` },
-          );
-          if (!before.ok) throw new Error(before.error.message);
-          await tx`DELETE FROM auth.access WHERE id=${groupGrant.id}::uuid`;
-          expect(requirePermission(before.data, "one", "write").ok).toBe(true);
-          const after = await resolvePermissionSet({ accessSubject: subject, db: tx }, { one: [groupGrant.id] });
-          expect(after).toMatchObject({ ok: true, data: { levels: { one: "none" } } });
-          throw rollback;
-        }),
-      ).rejects.toBe(rollback);
+        }
+      }
+      const subject: AccessSubject = { type: "user", userId: user.id };
+      const mixedStatements = await meter.during(async () => {
+        expect(
+          await getEffectivePermissions({
+            resources: [
+              { subject, accessIds: [audience.id] },
+              { subject: codeSubject, accessIds: [publicGrant.id] },
+              { subject: null, accessIds: [publicGrant.id] },
+              { subject, accessIds: [] },
+              { subject, accessIds: [groupGrant.id] },
+            ],
+          }),
+        ).toEqual(["read", "none", "read", "none", "write"]);
+      });
+      expect(mixedStatements).toHaveLength(1);
+      const oneStatement = await meter.during(async () => {
+        const permissions = await resolvePermissionSet({ accessSubject: subject }, { one: [groupGrant.id] });
+        expect(requirePermission(permissions, "one", "write")).toEqual({ ok: true, data: "write" });
+      });
+      expect(oneStatement).toHaveLength(1);
+      const manyStatements = await meter.during(async () => {
+        const permissions = await resolvePermissionSet(
+          { accessSubject: subject },
+          {
+            key0: [groupGrant.id],
+            key1: [groupGrant.id],
+            key2: [groupGrant.id],
+            key3: [groupGrant.id],
+            key4: [groupGrant.id],
+            key5: [groupGrant.id],
+            key6: [groupGrant.id],
+            key7: [groupGrant.id],
+            key8: [groupGrant.id],
+            key9: [groupGrant.id],
+            key10: [groupGrant.id],
+            key11: [groupGrant.id],
+            key12: [groupGrant.id],
+            key13: [groupGrant.id],
+            key14: [groupGrant.id],
+            key15: [groupGrant.id],
+            key16: [groupGrant.id],
+            key17: [groupGrant.id],
+            key18: [groupGrant.id],
+            key19: [groupGrant.id],
+            key20: [groupGrant.id],
+            key21: [groupGrant.id],
+            key22: [groupGrant.id],
+            key23: [groupGrant.id],
+            key24: [groupGrant.id],
+            key25: [groupGrant.id],
+            key26: [groupGrant.id],
+            key27: [groupGrant.id],
+            key28: [groupGrant.id],
+            key29: [groupGrant.id],
+            key30: [groupGrant.id],
+            key31: [groupGrant.id],
+            key32: [groupGrant.id],
+            key33: [groupGrant.id],
+            key34: [groupGrant.id],
+            key35: [groupGrant.id],
+            key36: [groupGrant.id],
+            key37: [groupGrant.id],
+            key38: [groupGrant.id],
+            key39: [groupGrant.id],
+            key40: [groupGrant.id],
+            key41: [groupGrant.id],
+            key42: [groupGrant.id],
+            key43: [groupGrant.id],
+            key44: [groupGrant.id],
+            key45: [groupGrant.id],
+            key46: [groupGrant.id],
+            key47: [groupGrant.id],
+            key48: [groupGrant.id],
+            key49: [groupGrant.id],
+            key50: [groupGrant.id],
+            key51: [groupGrant.id],
+            key52: [groupGrant.id],
+            key53: [groupGrant.id],
+            key54: [groupGrant.id],
+            key55: [groupGrant.id],
+            key56: [groupGrant.id],
+            key57: [groupGrant.id],
+            key58: [groupGrant.id],
+            key59: [groupGrant.id],
+            key60: [groupGrant.id],
+            key61: [groupGrant.id],
+            key62: [groupGrant.id],
+            key63: [groupGrant.id],
+          },
+        );
+        expect(requirePermission(permissions, "key0", "write")).toEqual({ ok: true, data: "write" });
+        expect(requirePermission(permissions, "key63", "write")).toEqual({ ok: true, data: "write" });
+      });
+      expect(manyStatements).toHaveLength(1);
+      const before = await resolvePermissionSet(
+        { accessSubject: subject },
+        { one: sql`SELECT id FROM auth.access WHERE id=${groupGrant.id}::uuid` },
+      );
+      await sql`DELETE FROM auth.access WHERE id=${groupGrant.id}::uuid`;
+      expect(requirePermission(before, "one", "write").ok).toBe(true);
+      const after = await resolvePermissionSet({ accessSubject: subject }, { one: [groupGrant.id] });
+      expect(requirePermission(after, "one", "read").ok).toBe(false);
     } finally {
       await meter.close();
+      await sql`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(grants)}::uuid[])`;
+      await sql`DELETE FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(accounts)}::uuid[])`;
+      await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
+      await sql`DELETE FROM auth.groups WHERE id = ${group.id}::uuid`;
     }
   });
 });
