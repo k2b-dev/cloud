@@ -9,7 +9,7 @@ import { ratelimit } from "@k2b/cloud/server";
 import { audit, coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
 import type { SQL } from "bun";
-import { type CodeContext, CodeDataError, codePerson } from "./access";
+import { type CodeContext, CodeDataError, codePerson, requireCodePermission } from "./access";
 import { codeAdmissionLock } from "./admission";
 import { requireCodeRunFence } from "./bridge";
 import { checkCodeEventBeforeRun } from "./event-access";
@@ -27,7 +27,7 @@ import {
   type CodeStartResult,
 } from "./scheduling-contracts";
 import { codeSettings } from "./settings";
-import { findCode, insertCodeRun, lockCodeForEdit } from "./store";
+import { findCode, insertCodeRun, lockCode } from "./store";
 import { CodeVersionError, requireCodeVersionApproval } from "./versions";
 
 export async function readCodeRunLimits(): Promise<CodeRunLimits> {
@@ -48,7 +48,8 @@ async function enqueue(
 ): Promise<CodeStartResult | null> {
   await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
   if (!context) await db`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
-  const code = context ? await lockCodeForEdit(input.codeId, context, db) : await findCode(input.codeId, db);
+  const code = context ? await lockCode(input.codeId, db) : await findCode(input.codeId, db);
+  if (code && context) await requireCodePermission(code, context, true, db);
   if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
   const requestDigest = approvalArgsDigest({
     entrypoint: input.entrypoint,

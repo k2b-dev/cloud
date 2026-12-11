@@ -2,7 +2,8 @@ import { sql } from "@k2b/cloud";
 import { CodeCheckedVersionManifestSchema, type CodeRunReadModel, codeReadModelContracts } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError } from "../access";
+import { CodeDataError } from "../access";
+import type { CodeResourceContext } from "../permissions";
 import { codeRunMessages } from "../run-messages";
 import { readCode } from "../store";
 import { unknownCodeCallOutcomes } from "./call-outcome";
@@ -24,9 +25,8 @@ export function presentRunObservations(observations: readonly Observation[], loc
 }
 export async function loadCodeRunReadModel(
   raw: z.input<typeof codeReadModelContracts.run.input>,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CodeRunReadModel> {
-  context = { ...context, ownerReaderAnswer: null };
   const input = codeReadModelContracts.run.input.parse(raw);
   const { permission } = await readCode(input.codeId, context);
   const [row] = await sql<

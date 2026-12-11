@@ -9,7 +9,7 @@ import { type CodeContext, CodeDataError, codePerson, requireCodePermission } fr
 import { readCodeOwnOrigins } from "./origins";
 import { CodeSecretBindingSchema, type CodeSecretListItem, type CodeSecretMetadata, codeSecretContracts } from "./secret-contracts";
 import { codeSettings } from "./settings";
-import { findCode, lockCodeForEdit } from "./store";
+import { findCode, lockCode } from "./store";
 
 /** Stable purpose and row context for offline APP_SECRET rotation; never an independent encryption root. */
 export const CODE_SECRET_PURPOSE = "cloud.code.secret.v1";
@@ -36,7 +36,7 @@ export async function setCodeSecret(raw: z.input<typeof codeSecretContracts.set.
   const ownOrigins = await readCodeOwnOrigins();
   if (input.binding && !codeHttpOriginAllowed(input.binding.origin, ownOrigins)) return badInput();
   return sql.begin(async (tx) => {
-    await lockCodeForEdit(input.codeId, context, tx);
+    await requireCodePermission(await lockCode(input.codeId, tx), context, true, tx);
     const [current] = await tx<MetadataRow[]>`SELECT s.name,s.binding_revision,b.binding,s.encrypted IS NOT NULL AS configured
       FROM code.secrets s JOIN code.secret_bindings b USING(code_id,name,binding_revision)
       WHERE s.code_id=${input.codeId} AND s.name=${input.name}`;
@@ -122,7 +122,7 @@ export async function reviewCodeSecretDeletion(raw: z.input<typeof codeSecretCon
   const input = codeSecretContracts.delete.input.parse(raw);
   codePerson(context, true);
   return sql.begin(async (tx) => {
-    await lockCodeForEdit(input.codeId, context, tx);
+    await requireCodePermission(await lockCode(input.codeId, tx), context, true, tx);
     const [row] = await tx<MetadataRow[]>`SELECT s.name,s.binding_revision,b.binding,s.encrypted IS NOT NULL AS configured
       FROM code.secrets s JOIN code.secret_bindings b USING(code_id,name,binding_revision)
       WHERE s.code_id=${input.codeId} AND s.name=${input.name} AND s.binding_revision=${input.binding_revision}::uuid`;
@@ -135,7 +135,7 @@ export async function deleteCodeSecret(raw: z.input<typeof codeSecretContracts.d
   const input = codeSecretContracts.delete.input.parse(raw);
   codePerson(context, true);
   return sql.begin(async (tx) => {
-    await lockCodeForEdit(input.codeId, context, tx);
+    await requireCodePermission(await lockCode(input.codeId, tx), context, true, tx);
     const rows = await tx`UPDATE code.secrets SET encrypted=NULL WHERE code_id=${input.codeId} AND name=${input.name}
       AND binding_revision=${input.binding_revision}::uuid RETURNING name`;
     if (!rows.length) throw new CodeDataError("CONFLICT", "Code secret binding changed or is unavailable.");

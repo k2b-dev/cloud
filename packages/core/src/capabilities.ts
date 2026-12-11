@@ -57,11 +57,11 @@ import { aiDecisionQuery } from "./ai-decision-capability";
 import { aiGenerationQuery } from "./ai-generation-capability";
 import { coreCapabilityMessages } from "./capability-messages";
 import { coreCapabilityPresentation } from "./capability-presentation";
-import { CodeDataError, codePerson } from "./code/access";
+import { CodeDataError, codePerson, requireCodePermission } from "./code/access";
 import { codeAttentionContracts, listCodeAttention, readCodeAttention, readCodeSummary } from "./code/attention";
 import { codeAutomationContracts, listCodeAutomations } from "./code/automations";
 import { codeChatBindingContracts, getCodeChatBinding, reviewCodeChatBinding, setCodeChatBinding } from "./code/chat-binding";
-import { CodeIdSchema, codeQueryContracts } from "./code/contracts";
+import { type Code, CodeIdSchema, codeQueryContracts } from "./code/contracts";
 import { readCodeDetails } from "./code/database";
 import { cancelCodeEventCatchup, readCodeEventCatchup, resumeCodeEventCatchup, startCodeEventCatchup } from "./code/event-catchup";
 import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./code/events";
@@ -69,7 +69,8 @@ import { generatedFileQueries } from "./code/files/capabilities";
 import { readCodeOwnerAccount } from "./code/owner-account";
 import { readCodeOwnerPages } from "./code/owner-pages";
 import { installCodeOwnerProject } from "./code/owner-project";
-import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./code/policy";
+import { resolveCodePermissions } from "./code/permissions";
+import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, requireCodePolicyAdmin, updateCodePolicy } from "./code/policy";
 import { CODE_POLICY_ROWS, codePolicyContracts } from "./code/policy-contracts";
 import { runCodeQuery } from "./code/queries";
 import { codeReadModelQueries } from "./code/read-model/capabilities";
@@ -85,7 +86,7 @@ import {
   countCodeRunDays,
   countOwnCodeRuns,
   listCodes,
-  lockCodeForEdit,
+  lockCode,
   readCode,
   readCodeRun,
   readCodeRunEntries,
@@ -107,44 +108,55 @@ import {
   submitCodeVersion,
 } from "./code/versions";
 import { listCodeWaiting } from "./code/waiting";
-import { codeWorkloadReaderContract, readCodeWorkload } from "./code/workload-reader";
+import { codeWorkloadIdentity, codeWorkloadReaderContract, readCodeWorkload } from "./code/workload-reader";
 import { runGeoQuery } from "./geo-capability-result";
 
-// Manual starts review the current Code and named entrypoint through the same editor permission check.
+type CodeOperation = "run" | "submit" | "pause" | "resume" | "redeliver" | "catchup" | "catchup_resume" | "catchup_cancel";
+
+/** Presentation consumes the authorized Code without loading or resolving it again. */
+const codeOperationReview = (code: Pick<Code, "id" | "title">, localeHint: string, operation: CodeOperation, entrypoint?: string) => {
+  const { t, locale } = coreCapabilityMessages(localeHint);
+  return {
+    locale,
+    slots: { code: { kind: "text" as const, value: code.title } },
+    scope: code.id,
+    sentence: {
+      action: t.codeOperationAction({ operation }),
+      running: t.codeOperationRunning({ operation }),
+      done: t.codeOperationDone({ operation }),
+      confirm: t.codeOperationConfirm({ operation }),
+      decline: t.codeOperationDecline,
+    },
+    ...(["run", "redeliver", "catchup", "catchup_resume", "catchup_cancel"].includes(operation)
+      ? { ask: "app_asks" as const }
+      : operation === "resume"
+        ? { ask: "keeps_working" as const }
+        : { reach: "you" as const }),
+    ...(entrypoint
+      ? {
+          view: {
+            version: 1 as const,
+            blocks: [{ kind: "Text" as const, text: t.codeOperationConfirm({ operation }) + "\n\n" + entrypoint }],
+          },
+        }
+      : {}),
+  };
+};
+
+// Standalone manual starts retain their existing admission until the lifecycle cut.
 const reviewCodeOperation = async (
   input: { codeId: string; entrypoint?: string },
   context: CapabilityExecutionContext,
-  operation: "run" | "submit" | "pause" | "resume" | "redeliver" | "catchup" | "catchup_resume" | "catchup_cancel",
+  operation: CodeOperation,
 ) => {
   const result = await runCodeQuery(context, async (ctx) => {
     codePerson(ctx, true);
-    const code = await sql.begin((db) => lockCodeForEdit(input.codeId, ctx, db));
-    const { t, locale } = coreCapabilityMessages(context.locale);
-    return {
-      locale,
-      slots: { code: { kind: "text" as const, value: code.title } },
-      scope: code.id,
-      sentence: {
-        action: t.codeOperationAction({ operation }),
-        running: t.codeOperationRunning({ operation }),
-        done: t.codeOperationDone({ operation }),
-        confirm: t.codeOperationConfirm({ operation }),
-        decline: t.codeOperationDecline,
-      },
-      ...(["run", "redeliver", "catchup", "catchup_resume", "catchup_cancel"].includes(operation)
-        ? { ask: "app_asks" as const }
-        : operation === "resume"
-          ? { ask: "keeps_working" as const }
-          : { reach: "you" as const }),
-      ...(input.entrypoint
-        ? {
-            view: {
-              version: 1 as const,
-              blocks: [{ kind: "Text" as const, text: t.codeOperationConfirm({ operation }) + "\n\n" + input.entrypoint }],
-            },
-          }
-        : {}),
-    };
+    const code = await sql.begin(async (db) => {
+      const code = await lockCode(input.codeId, db);
+      await requireCodePermission(code, ctx, true, db);
+      return code;
+    });
+    return codeOperationReview(code, context.locale, operation, input.entrypoint);
   });
   return result.ok ? ok(result.data.data) : result;
 };
@@ -155,14 +167,17 @@ const reviewSavedCatchup = async (
   operation: "catchup_resume" | "catchup_cancel",
 ) => {
   const codeId = codeTargetId(context);
-  const result = await runCodeQuery(context, (ctx) => readCodeEventCatchup(codeId, operationId, ctx));
-  if (!result.ok) return result;
-  const state = result.data.data;
-  return reviewCodeOperation(
-    { codeId, entrypoint: coreCapabilityMessages(context.locale).t.codeCatchupSnapshot({ count: state.total, version: state.versionId }) },
-    context,
-    operation,
-  );
+  const result = await runCodeQuery(context, async (ctx) => {
+    const resolved = await resolveCodePermissions(codeId, ctx, "write");
+    const { code, operation: state } = await readCodeEventCatchup(codeId, operationId, resolved);
+    return codeOperationReview(
+      code,
+      context.locale,
+      operation,
+      coreCapabilityMessages(context.locale).t.codeCatchupSnapshot({ count: state.total, version: state.versionId }),
+    );
+  });
+  return result.ok ? ok(result.data.data) : result;
 };
 
 const chatTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "core.ai.chat" ? context.target.id : "");
@@ -656,7 +671,12 @@ export const aiCapabilities = defineCapabilities({
       openWorld: false,
       input: z.object({ operationId: z.uuid().describe("Catch-up operation UUID returned by Code.") }).strict(),
       data: CodeEventCatchupStatusSchema,
-      run: (input, context) => runCodeQuery(context, (ctx) => readCodeEventCatchup(codeTargetId(context), input.operationId, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => {
+          const codeId = codeTargetId(context);
+          const resolved = await resolveCodePermissions(codeId, ctx, "write");
+          return (await readCodeEventCatchup(codeId, input.operationId, resolved)).operation;
+        }),
     },
 
     "ai.open_questions": {
@@ -704,7 +724,12 @@ export const aiCapabilities = defineCapabilities({
       ...codeWorkloadReaderContract,
       openWorld: false,
       async run(input, context) {
-        const result = await runCodeQuery(context, (ctx) => readCodeWorkload(input.id, ctx));
+        const result = await runCodeQuery(context, async (ctx) => {
+          const { versionId } = codeWorkloadIdentity(input.id);
+          const [identity] = await sql<{ code_id: string }[]>`SELECT code_id FROM code.versions WHERE id=${versionId}::uuid`;
+          if (!identity) throw new CodeDataError("NOT_FOUND", "Code not found.");
+          return readCodeWorkload(input.id, await resolveCodePermissions(identity.code_id, ctx, "read"));
+        });
         if (!result.ok) return result;
         const { view, links } = result.data.data;
         return ok({ data: { view }, links });
@@ -718,7 +743,7 @@ export const aiCapabilities = defineCapabilities({
       openWorld: false,
       async run(input, context) {
         const result = await runCodeQuery(context, async (ctx) => {
-          const { code, permission } = await readCode(input.id, ctx);
+          const { code, permission } = await readCode(input.id, await resolveCodePermissions(input.id, ctx, "read"));
           return { view: { title: code.title, permission: permission === "editor" ? ("write" as const) : ("read" as const) } };
         });
         return result.ok ? ok({ data: result.data.data, links: [{ rel: "open", href: `/app/assistant/code/${input.id}` }] }) : result;
@@ -730,21 +755,26 @@ export const aiCapabilities = defineCapabilities({
       input: CodeReviewInputSchema,
       data: CodeReviewSchema,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => readCodeReview(input, ctx, { decidedOnly: true })),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          readCodeReview(input, await resolveCodePermissions(input.codeId, ctx, "source"), { decidedOnly: true }),
+        ),
     },
     "code.version.diff.read": {
       title: "Read complete Code comparison",
       description: "Editors read CodeDiff JSON chunks; assemble before rendering.",
       ...codeVersionContracts.diffRead,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => readCodeVersionDiff(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => readCodeVersionDiff(input, await resolveCodePermissions(input.codeId, ctx, "source"))),
     },
     "code.version.diff": {
       title: "Compare Code version",
       description: "Editors compare version files and decisions. The baseline is the approved or active version.",
       ...codeVersionContracts.diff,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => diffCodeVersion(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => diffCodeVersion(input, await resolveCodePermissions(input.codeId, ctx, "source"))),
     },
     "code.version.cards": {
       title: "Read Code version cards",
@@ -759,7 +789,8 @@ export const aiCapabilities = defineCapabilities({
       description: "Read version receipts. Includes submissions, approvals and sole-admin decisions.",
       ...codeVersionContracts.list,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => listCodeVersions(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => listCodeVersions(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.policy.read": {
       title: "Read Code policy",
@@ -831,35 +862,49 @@ export const aiCapabilities = defineCapabilities({
       description: "Read Code identity, owner and current permission by codeId.",
       ...codeQueryContracts.read,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => readCodeDetails(input.codeId, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => readCodeDetails(input.codeId, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.version.read": {
       title: "Read a Code version",
       description: "Version metadata or manifest; source and bundle require editor rights. Follow nextOffset for all text.",
       ...codeQueryContracts.versionRead,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => readCodeVersion(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          readCodeVersion(
+            input,
+            await resolveCodePermissions(
+              input.codeId,
+              ctx,
+              input.content?.kind === "source" || input.content?.kind === "bundle" ? "source" : "read",
+            ),
+          ),
+        ),
     },
     "code.run.list": {
       title: "List Code runs",
       description: "List run metadata; no input, output or call data.",
       ...codeQueryContracts.runList,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => listCodeRunsWithEvents(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => listCodeRunsWithEvents(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.run.read": {
       title: "Read a Code run",
       description: "Read run and calls, one per page. Managers get content chunks and first-page output; readers get contents:null.",
       ...codeQueryContracts.runRead,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => readCodeRun(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => readCodeRun(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.run.entries": {
       title: "Read run entries",
       description: "Read run state and bounded output; readers get output:null.",
       ...codeQueryContracts.runEntries,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => readCodeRunEntries(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => readCodeRunEntries(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.attention.list": {
       title: "List Code that needs you",
@@ -874,7 +919,8 @@ export const aiCapabilities = defineCapabilities({
       description: "List active-version automations, schedules, next/latest runs and missing target access.",
       ...codeAutomationContracts.list,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => listCodeAutomations(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => listCodeAutomations(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.run.failures": {
       title: "Count a Code's failed runs",
@@ -882,7 +928,8 @@ export const aiCapabilities = defineCapabilities({
       ...codeRunCountContracts.failures,
       openWorld: false,
       code: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunFailures(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => countCodeRunFailures(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.run.routes": {
       title: "Count a Code's route calls",
@@ -890,7 +937,8 @@ export const aiCapabilities = defineCapabilities({
       ...codeRunCountContracts.routes,
       openWorld: false,
       code: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRouteRuns(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => countCodeRouteRuns(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.run.days": {
       title: "Count a Code's runs per day",
@@ -899,7 +947,8 @@ export const aiCapabilities = defineCapabilities({
       openWorld: false,
       // The chart of a Code page; Code itself never needs it, so it stays out of the Code SDK and its tool budget.
       code: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunDays(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => countCodeRunDays(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.run.count": {
       title: "Count own Code runs",
@@ -1322,7 +1371,10 @@ export const aiCapabilities = defineCapabilities({
           context,
           "catchup",
         ),
-      run: (input, context) => runCodeQuery(context, (ctx) => startCodeEventCatchup(codeTargetId(context), input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          startCodeEventCatchup(codeTargetId(context), input, await resolveCodePermissions(codeTargetId(context), ctx, "write")),
+        ),
     },
     "code.event.catchup.resume": {
       title: "Resume Code catch-up",
@@ -1342,7 +1394,14 @@ export const aiCapabilities = defineCapabilities({
       policy: { ask: "app_asks" },
       review: (input, context) => reviewSavedCatchup(input.operationId, context, "catchup_resume"),
       run: (input, context) =>
-        runCodeQuery(context, (ctx) => resumeCodeEventCatchup(codeTargetId(context), input.operationId, input.newOperationId, ctx)),
+        runCodeQuery(context, async (ctx) =>
+          resumeCodeEventCatchup(
+            codeTargetId(context),
+            input.operationId,
+            input.newOperationId,
+            await resolveCodePermissions(codeTargetId(context), ctx, "write"),
+          ),
+        ),
     },
     "code.event.catchup.cancel": {
       title: "Cancel Code catch-up",
@@ -1356,7 +1415,14 @@ export const aiCapabilities = defineCapabilities({
       data: CodeEventCatchupStatusSchema,
       policy: { ask: "app_asks" },
       review: (input, context) => reviewSavedCatchup(input.operationId, context, "catchup_cancel"),
-      run: (input, context) => runCodeQuery(context, (ctx) => cancelCodeEventCatchup(codeTargetId(context), input.operationId, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          cancelCodeEventCatchup(
+            codeTargetId(context),
+            input.operationId,
+            await resolveCodePermissions(codeTargetId(context), ctx, "write"),
+          ),
+        ),
     },
     "ai.chat.create": aiChatCreateAction,
     "ai.chat.send": aiChatSendAction,
@@ -1391,7 +1457,14 @@ export const aiCapabilities = defineCapabilities({
       policy: { ask: "app_asks" },
       review: (input, context) =>
         reviewCodeOperation({ codeId: codeTargetId(context), entrypoint: input.deliveryId }, context, "redeliver"),
-      run: (input, context) => runCodeQuery(context, (ctx) => replayCodeEventDelivery(codeTargetId(context), input.deliveryId, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          replayCodeEventDelivery(
+            codeTargetId(context),
+            input.deliveryId,
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          ),
+        ),
     },
     "code.chat_binding.set": {
       title: "Choose Code chat",
@@ -1501,10 +1574,18 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "required",
       policy: { silent: "you" },
       async review(input, context) {
-        const result = await runCodeQuery(context, (ctx) => reviewCodeVersionSubmission({ ...input, codeId: codeTargetId(context) }, ctx));
+        const result = await runCodeQuery(context, async (ctx) =>
+          reviewCodeVersionSubmission(
+            { ...input, codeId: codeTargetId(context) },
+            await resolveCodePermissions(codeTargetId(context), ctx, "write"),
+          ),
+        );
         return result.ok ? ok(result.data.data) : result;
       },
-      run: (input, context) => runCodeQuery(context, (ctx) => submitCodeVersion({ ...input, codeId: codeTargetId(context) }, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          submitCodeVersion({ ...input, codeId: codeTargetId(context) }, await resolveCodePermissions(codeTargetId(context), ctx, "write")),
+        ),
     },
     "code.version.approve": {
       title: "Approve Code version",
@@ -1518,19 +1599,25 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "required",
       policy: { ask: "changes_access" },
       async review(input: z.infer<typeof CodeVersionDecisionActionInput>, context: CapabilityExecutionContext) {
-        const result = await runCodeQuery(context, (ctx) =>
-          reviewCodeVersionDecision({ ...input, codeId: codeTargetId(context) }, "approved", ctx),
-        );
+        const result = await runCodeQuery(context, async (ctx) => {
+          requireCodePolicyAdmin(ctx, true);
+          return reviewCodeVersionDecision(
+            { ...input, codeId: codeTargetId(context) },
+            "approved",
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          );
+        });
         return result.ok ? ok(result.data.data) : result;
       },
       run: (input, context) =>
-        runCodeQuery(context, (ctx) =>
-          decideCodeVersion(
+        runCodeQuery(context, async (ctx) => {
+          requireCodePolicyAdmin(ctx, true);
+          return decideCodeVersion(
             { ...codeDecisionBinding(input), codeId: codeTargetId(context) },
             { outcome: "approved", comment: input.comment },
-            ctx,
-          ),
-        ),
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          );
+        }),
     },
     "code.version.reject": {
       title: "Reject Code version",
@@ -1544,19 +1631,25 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "required",
       policy: { ask: "changes_access" },
       async review(input: z.infer<typeof CodeVersionDecisionActionInput>, context: CapabilityExecutionContext) {
-        const result = await runCodeQuery(context, (ctx) =>
-          reviewCodeVersionDecision({ ...input, codeId: codeTargetId(context) }, "rejected", ctx),
-        );
+        const result = await runCodeQuery(context, async (ctx) => {
+          requireCodePolicyAdmin(ctx, true);
+          return reviewCodeVersionDecision(
+            { ...input, codeId: codeTargetId(context) },
+            "rejected",
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          );
+        });
         return result.ok ? ok(result.data.data) : result;
       },
       run: (input, context) =>
-        runCodeQuery(context, (ctx) =>
-          decideCodeVersion(
+        runCodeQuery(context, async (ctx) => {
+          requireCodePolicyAdmin(ctx, true);
+          return decideCodeVersion(
             { ...codeDecisionBinding(input), codeId: codeTargetId(context) },
             { outcome: "rejected", comment: input.comment },
-            ctx,
-          ),
-        ),
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          );
+        }),
     },
     "code.version.request_changes": {
       title: "Request changes to Code version",
@@ -1570,19 +1663,25 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "required",
       policy: { ask: "changes_access" },
       async review(input: z.infer<typeof CodeVersionDecisionActionInput>, context: CapabilityExecutionContext) {
-        const result = await runCodeQuery(context, (ctx) =>
-          reviewCodeVersionDecision({ ...input, codeId: codeTargetId(context) }, "changes_requested", ctx),
-        );
+        const result = await runCodeQuery(context, async (ctx) => {
+          requireCodePolicyAdmin(ctx, true);
+          return reviewCodeVersionDecision(
+            { ...input, codeId: codeTargetId(context) },
+            "changes_requested",
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          );
+        });
         return result.ok ? ok(result.data.data) : result;
       },
       run: (input, context) =>
-        runCodeQuery(context, (ctx) =>
-          decideCodeVersion(
+        runCodeQuery(context, async (ctx) => {
+          requireCodePolicyAdmin(ctx, true);
+          return decideCodeVersion(
             { ...codeDecisionBinding(input), codeId: codeTargetId(context) },
             { outcome: "changes_requested", comment: input.comment },
-            ctx,
-          ),
-        ),
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          );
+        }),
     },
     "code.version.revoke": {
       title: "Revoke Code version approval",
@@ -1617,7 +1716,10 @@ export const aiCapabilities = defineCapabilities({
         const result = await runCodeQuery(context, (ctx) => reviewCodeExecutionChange(codeTargetId(context), true, ctx));
         return result.ok ? ok(result.data.data) : result;
       },
-      run: (input, context) => runCodeQuery(context, (ctx) => setCodePaused(codeTargetId(context), true, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          setCodePaused(codeTargetId(context), true, await resolveCodePermissions(codeTargetId(context), ctx, "read")),
+        ),
     },
     "code.resume": {
       title: "Resume automations",
@@ -1634,7 +1736,10 @@ export const aiCapabilities = defineCapabilities({
         const result = await runCodeQuery(context, (ctx) => reviewCodeExecutionChange(codeTargetId(context), false, ctx));
         return result.ok ? ok(result.data.data) : result;
       },
-      run: (input, context) => runCodeQuery(context, (ctx) => setCodePaused(codeTargetId(context), false, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          setCodePaused(codeTargetId(context), false, await resolveCodePermissions(codeTargetId(context), ctx, "read")),
+        ),
     },
     "code.policy.update": {
       title: "Update Code policy",

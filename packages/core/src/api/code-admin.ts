@@ -15,6 +15,7 @@ import { CodeExplanationUnavailableError, codeAdminOwnerNames, explainCodeVersio
 import { CodeIdSchema } from "../code/contracts";
 import { codePageReportContracts } from "../code/page-report-contracts";
 import { listCodePageReports, resolveCodePageReport } from "../code/page-reports";
+import { resolveCodePermissions } from "../code/permissions";
 import { previewCodePolicy, readCodePolicy, requireCodePolicyAdmin, updateCodePolicy } from "../code/policy";
 import { codePolicyContracts } from "../code/policy-contracts";
 import { createCodeReviewComment, deleteCodeReviewComment, listCodeReviewComments } from "../code/review-comments";
@@ -108,11 +109,11 @@ export const createCodeAdminRoutes = () => {
       v("json", codeAdminContracts.decide.input),
       (c) => {
         const input = c.req.valid("json");
-        return run(() =>
+        return run(async () =>
           decideCodeVersion(
             input.binding,
             { outcome: input.outcome ?? (input.approved ? "approved" : "rejected"), comment: input.comment },
-            context(c),
+            await resolveCodePermissions(input.binding.codeId, context(c), "read"),
           ),
         );
       },
@@ -151,8 +152,10 @@ export const createCodeAdminRoutes = () => {
       v("json", codeAdminContracts.pause.input),
       (c) => {
         const input = c.req.valid("json");
-        return run<{ state: "paused" | "active" }>(() =>
-          input.paused ? setCodePaused(input.codeId, true, context(c)) : setCodePaused(input.codeId, false, context(c)),
+        return run<{ state: "paused" | "active" }>(async () =>
+          input.paused
+            ? setCodePaused(input.codeId, true, await resolveCodePermissions(input.codeId, context(c), "read"))
+            : setCodePaused(input.codeId, false, await resolveCodePermissions(input.codeId, context(c), "read")),
         );
       },
     )

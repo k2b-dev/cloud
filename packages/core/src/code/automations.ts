@@ -2,8 +2,8 @@ import { sql } from "@k2b/cloud";
 import { CodeAutomationTitleSchema, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import { z } from "zod";
-import type { CodeContext } from "./access";
 import { CodeIdSchema, codeQueryContracts } from "./contracts";
+import type { CodeResourceContext } from "./permissions";
 import { codeReadModelMessages } from "./read-model/messages";
 import { describeRunFailure } from "./read-model/run";
 import { codeScheduleRequestKey } from "./scheduling";
@@ -87,7 +87,7 @@ export const schedulerNextRun = async (codeId: string, entrypoint: string): Prom
  */
 export async function listCodeAutomations(
   input: z.infer<typeof codeAutomationContracts.list.input>,
-  context: CodeContext,
+  context: CodeResourceContext,
   nextRun: (codeId: string, entrypoint: string) => Promise<string | null> = schedulerNextRun,
 ): Promise<z.infer<typeof codeAutomationContracts.list.data>> {
   const { code, permission } = await readCode(input.codeId, context);

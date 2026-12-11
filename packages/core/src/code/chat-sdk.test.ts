@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { generateCodeSdk } from "@k2b/cloud/code";
 import type { CapabilityDefinitions, CapabilityManifest } from "@k2b/cloud/contracts";
+import * as cloudAccess from "@k2b/cloud/server";
 import { declarationOf } from "../../../../scripts/checks/capability-presentation";
 import { packageIds } from "../../../../scripts/workspace";
 import * as authoringCheck from "./authoring-check";
@@ -92,7 +93,13 @@ test("the compact index keeps every call and event detail except descriptions, w
   const load = spyOn(authoringCheck, "loadCodeSdkCatalog").mockResolvedValue({ manifests, options: { mode: "personal" } });
   try {
     const input = { codeId: "c_1234" };
-    const context = { authority: { ...testIdentity("u1"), scopes: [] } };
+    const grant = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["write", "read"]);
+    const permissions = await cloudAccess.resolvePermissionSet(
+      { accessSubject: testIdentity("u1").accessSubject },
+      { code: [], source: [] },
+    );
+    grant.mockRestore();
+    const context = { authority: { ...testIdentity("u1"), scopes: [] }, permissions, ownerTitle: null };
     expect(await readCodeChatSdk(CodeChatSdkInputSchema.parse(input), context)).toEqual(index);
     const missingApps = CodeChatSdkInputSchema.safeParse({ ...input, descriptions: true });
     expect(missingApps.success).toBe(false);

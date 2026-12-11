@@ -5,6 +5,7 @@ import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { CodeRunTokenClaims } from "@k2b/cloud/code/run-token";
 import { CloudResourceRefSchema, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/contracts/app-events";
+import type { CapabilityExecutionContext } from "@k2b/cloud/contracts/capabilities";
 import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts/registry";
 import { appEventFixture } from "@k2b/cloud/events/testing";
 import { AppAccessDeniedError } from "@k2b/cloud/server/middleware/app-access";
@@ -15,8 +16,10 @@ import { resolveInvocationAuthority } from "@k2b/cloud/services/identity/invocat
 import * as issuance from "@k2b/cloud/services/identity/issue-invocation";
 import { createSync } from "@k2b/sync";
 import { z } from "zod";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../../../mail/src/capabilities";
+import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
@@ -45,6 +48,7 @@ import { CODE_EVENT_CONSUMER, syncCodeEventSubscriptions } from "./event-subscri
 import { admitCodeEvent, codeEventTargetKey, listCodeRunsWithEvents, replayCodeEventDelivery, startCodeEventConsumer } from "./events";
 import { processCodeOwnerDeleted } from "./lifecycle";
 import * as ownerChecks from "./owner-check";
+import { resolveCodePermissions } from "./permissions";
 import { claimCodeRuns, codeRunnerLease, completeCodeRun, reconcileCodeRuns, startCodeRun } from "./scheduling";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode } from "./store";
@@ -425,14 +429,14 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     }));
     try {
       const previousBinding = binding;
-      await setCodePaused(codeId, true, editor);
+      await setCodePaused(codeId, true, await resolveCodePermissions(codeId, editor, "read"));
       expect(await sql`SELECT id FROM events.app_subscriptions WHERE state='active' AND resource_binding->>'key'=${codeId}`).toHaveLength(
         0,
       );
       const duringPause = await publish(91);
       await broker.work();
       expect(await runs()).toHaveLength(0);
-      await setCodePaused(codeId, false, editor);
+      await setCodePaused(codeId, false, await resolveCodePermissions(codeId, editor, "read"));
       const [subscription] = await sql<{ resource_binding: ResourceEventBinding }[]>`SELECT resource_binding FROM events.app_subscriptions
       WHERE state='active' AND resource_binding->>'key'=${codeId}`;
       expect(subscription!.resource_binding.revision).not.toBe(previousBinding.revision);
@@ -476,9 +480,10 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     await activate();
     await reconcileCodeRuns();
     expect((await runs())[0]).toMatchObject({ id: original.id, state: "failed" });
-    const [recoverable] = (await listCodeRunsWithEvents({ codeId, limit: 20 }, editor)).eventDeliveries;
+    const [recoverable] = (await listCodeRunsWithEvents({ codeId, limit: 20 }, await resolveCodePermissions(codeId, editor, "read")))
+      .eventDeliveries;
     expect(recoverable).toMatchObject({ eventId: id(28), state: "failed", code: "code_not_active" });
-    await replayCodeEventDelivery(codeId, recoverable!.id, editor);
+    await replayCodeEventDelivery(codeId, recoverable!.id, await resolveCodePermissions(codeId, editor, "write"));
     await broker.work();
     expect(await runs()).toEqual([expect.objectContaining({ id: original.id, version_id: versionId, state: "queued" })]);
     expect(await sql`SELECT * FROM code.run_requests WHERE request_key LIKE 'event:%'`).toHaveLength(1);
@@ -488,7 +493,9 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     const done = (await broker.deliveries()).items.find(
       (row: Record<string, unknown>) => row.state === "done" && row.code !== "workload_replayed",
     )!;
-    await expect(replayCodeEventDelivery(codeId, String(done.id), editor)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      (async () => replayCodeEventDelivery(codeId, String(done.id), await resolveCodePermissions(codeId, editor, "write")))(),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
   });
   test("backpressure stays failed and visible in the platform queue, then deliberate replay admits one run", async () => {
     backlog = 1;
@@ -502,26 +509,43 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     const failed = (await broker.deliveries()).items.find((row: Record<string, unknown>) => row.eventId === id(19));
     expect(failed).toMatchObject({ state: "failed", attempts: 8 });
     expect(await runs()).toHaveLength(1);
-    const list = await listCodeRunsWithEvents({ codeId, limit: 20 }, editor);
+    const list = await listCodeRunsWithEvents({ codeId, limit: 20 }, await resolveCodePermissions(codeId, editor, "read"));
     expect(list.eventDeliveries).toEqual([
       expect.objectContaining({ id: failed!.id, eventId: id(19), state: "failed", code: "code_event_backlog_full" }),
     ]);
     expect(list.eventDeliveries[0]).not.toHaveProperty("data");
     await expect(
-      replayCodeEventDelivery(codeId, String(failed!.id), {
-        ...editor,
-        authority: { ...editor.authority, credentialKind: "api_key", scopes: ["read"] },
-      }),
+      (async () =>
+        replayCodeEventDelivery(
+          codeId,
+          String(failed!.id),
+          await resolveCodePermissions(
+            codeId,
+            {
+              ...editor,
+              authority: { ...editor.authority, credentialKind: "api_key", scopes: ["read"] },
+            },
+            "write",
+          ),
+        ))(),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(replayCodeEventDelivery(codeId, id(999), editor)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      (async () => replayCodeEventDelivery(codeId, id(999), await resolveCodePermissions(codeId, editor, "write")))(),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
     await sql`UPDATE code.runs SET state='succeeded',ended_at=clock_timestamp()`;
     await version();
     await activate();
-    expect((await listCodeRunsWithEvents({ codeId, limit: 20 }, editor)).eventDeliveries).toHaveLength(1);
-    expect((await replayCodeEventDelivery(codeId, String(failed!.id), editor)).deliveryId).not.toBe(failed!.id);
+    expect(
+      (await listCodeRunsWithEvents({ codeId, limit: 20 }, await resolveCodePermissions(codeId, editor, "read"))).eventDeliveries,
+    ).toHaveLength(1);
+    expect(
+      (await replayCodeEventDelivery(codeId, String(failed!.id), await resolveCodePermissions(codeId, editor, "write"))).deliveryId,
+    ).not.toBe(failed!.id);
     await broker.work();
     expect(await runs()).toHaveLength(2);
-    expect((await listCodeRunsWithEvents({ codeId, limit: 20 }, editor)).eventDeliveries).toHaveLength(0);
+    expect(
+      (await listCodeRunsWithEvents({ codeId, limit: 20 }, await resolveCodePermissions(codeId, editor, "read"))).eventDeliveries,
+    ).toHaveLength(0);
     expect(await sql`SELECT * FROM code.run_requests WHERE request_key=${`event:${id(19)}`}`).toHaveLength(1);
   });
   const limits = { perCode: 3, perOwner: 10, wallMs: 30000, attempts: 3 };
@@ -592,7 +616,9 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       expect(await codeRunnerLease(retry!, sign)).toBeNull();
       expect(signed).toBe(1);
       expect(reader).toHaveBeenCalledTimes(2);
-      expect((await listCodeRunsWithEvents({ codeId, limit: 20 }, editor)).items[0]).toMatchObject({
+      expect(
+        (await listCodeRunsWithEvents({ codeId, limit: 20 }, await resolveCodePermissions(codeId, editor, "read"))).items[0],
+      ).toMatchObject({
         state: "failed",
         outcome: "resource_access_revoked",
       });
@@ -817,19 +843,89 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     const input = { operationId: id(990), versionId, events: [event(990)] };
     try {
       await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
-      await expect(startCodeEventCatchup(codeId, input, editor)).rejects.toMatchObject({
+      await expect(
+        (async () => startCodeEventCatchup(codeId, input, await resolveCodePermissions(codeId, editor, "write")))(),
+      ).rejects.toMatchObject({
         code: "CONFLICT",
         message: "Catch-up requires the active Code version.",
       });
       await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${codeId}`;
-      await startCodeEventCatchup(codeId, input, editor);
+      await startCodeEventCatchup(codeId, input, await resolveCodePermissions(codeId, editor, "write"));
       stop = await startCodeEventCatchupRuntime();
       await observed.promise;
       expect(await runs()).toHaveLength(0);
     } finally {
-      await cancelCodeEventCatchup(codeId, input.operationId, editor);
+      await cancelCodeEventCatchup(codeId, input.operationId, await resolveCodePermissions(codeId, editor, "write"));
       await stop?.();
       pausedDispatch.mockRestore();
+      catalog.mockRestore();
+      resource.mockRestore();
+      source.mockRestore();
+    }
+  });
+  test("catch-up resume and cancel reviews resolve once, including the invocation owner query", async () => {
+    const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
+      ok: true,
+      data: { appId: "fixture", appName: "Fixture", appIcon: "box", appDescription: "Fixture", manifest: declaration.manifest },
+    });
+    const resource = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    let ownerQueries = 0;
+    let permission: "read" | "admin" = "admin";
+    const source = spyOn(catalogProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => {
+      if (invocation.capabilityId === "collection.read") {
+        ownerQueries++;
+        return { ok: true, data: { data: schema.parse({ view: { title: "Fixture collection", permission } }) } };
+      }
+      return { ok: true, data: { data: schema.parse(event(980)) } };
+    });
+    const input = { operationId: id(980), versionId, events: [event(980)] };
+    const meter = await meterSql();
+    try {
+      await startCodeEventCatchup(codeId, input, await resolveCodePermissions(codeId, editor, "write"));
+      await cancelCodeEventCatchup(codeId, input.operationId, await resolveCodePermissions(codeId, editor, "write"));
+      const user = await accounts.users.get({ id: owner });
+      if (!user) throw new Error("Missing event editor fixture");
+      for (const access of ["shared", "owner"] as const) {
+        permission = access === "shared" ? "read" : "admin";
+        if (access === "owner") await sql`DELETE FROM code.shares WHERE code_id=${codeId}`;
+        for (const credentialKind of ["session", "invocation"] as const) {
+          const query: NonNullable<CapabilityExecutionContext["query"]> = async (invocation, schema) => {
+            ownerQueries++;
+            // An invocation permits exactly one child query.
+            if (ownerQueries > 1) throw new Error("Child query allowance exhausted");
+            expect(invocation.capabilityId).toBe("collection.read");
+            return { ok: true, data: { data: schema.parse({ view: { title: "Fixture collection", permission } }) } };
+          };
+          const authority = { ...editor.authority, credentialKind, scopes: ["core:write"] };
+          const context: CapabilityExecutionContext = {
+            authority,
+            actor: authority.actor,
+            accessSubject: authority.accessSubject,
+            user,
+            target: { type: "core.code", id: codeId },
+            query,
+            locale: "en",
+            requestId: "catchup-review",
+            origin: "app",
+            signal: AbortSignal.timeout(5000),
+          };
+          const reviewInput = { operationId: input.operationId, newOperationId: id(981) };
+          for (const action of [aiCapabilities.actions["code.event.catchup.resume"], aiCapabilities.actions["code.event.catchup.cancel"]]) {
+            ownerQueries = 0;
+            const statements = await meter.during(async () => {
+              const result = await action.review(reviewInput, context);
+              expect(result).toMatchObject({ ok: true, data: { scope: codeId, slots: { code: { value: "Events" } }, ask: "app_asks" } });
+            });
+            expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+            expect(ownerQueries).toBe(1);
+          }
+        }
+      }
+    } finally {
+      await meter.close();
       catalog.mockRestore();
       resource.mockRestore();
       source.mockRestore();
@@ -885,15 +981,21 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       }
     });
     try {
-      expect(await startCodeEventCatchup(codeId, input, editor)).toMatchObject({ total: 45, dispatched: 0 });
-      expect(await cancelCodeEventCatchup(codeId, input.operationId, editor)).toMatchObject({ status: "canceled", dispatched: 0 });
+      expect(await startCodeEventCatchup(codeId, input, await resolveCodePermissions(codeId, editor, "write"))).toMatchObject({
+        total: 45,
+        dispatched: 0,
+      });
+      expect(await cancelCodeEventCatchup(codeId, input.operationId, await resolveCodePermissions(codeId, editor, "write"))).toMatchObject({
+        status: "canceled",
+        dispatched: 0,
+      });
       expect(await runs()).toHaveLength(0);
-      await resumeCodeEventCatchup(codeId, input.operationId, id(61), editor);
+      await resumeCodeEventCatchup(codeId, input.operationId, id(61), await resolveCodePermissions(codeId, editor, "write"));
       stop = await startCodeEventCatchupRuntime();
-      let state = await readCodeEventCatchup(codeId, id(61), editor);
+      let state = (await readCodeEventCatchup(codeId, id(61), await resolveCodePermissions(codeId, editor, "write"))).operation;
       for (let n = 0; n < 150 && state.status !== "completed"; n++) {
         await Bun.sleep(50);
-        state = await readCodeEventCatchup(codeId, id(61), editor);
+        state = (await readCodeEventCatchup(codeId, id(61), await resolveCodePermissions(codeId, editor, "write"))).operation;
       }
       expect(state).toMatchObject({ status: "completed", total: 45, dispatched: 45 });
       expect(lost).toBe(true);
@@ -903,17 +1005,25 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       expect(await sql`SELECT * FROM events.app_events`).toHaveLength(0);
       expect(await sql`SELECT * FROM events.app_deliveries`).toHaveLength(0);
       // Lost responses use the exact operation receipt; a fresh operation still skips every admitted message.
-      expect(await startCodeEventCatchup(codeId, { ...input, operationId: id(61) }, editor)).toMatchObject({
+      expect(
+        await startCodeEventCatchup(codeId, { ...input, operationId: id(61) }, await resolveCodePermissions(codeId, editor, "write")),
+      ).toMatchObject({
         status: "completed",
         dispatched: 45,
       });
       const readerCalls = resource.mock.calls.length;
-      await startCodeEventCatchup(codeId, { ...input, operationId: id(62) }, editor);
+      await startCodeEventCatchup(codeId, { ...input, operationId: id(62) }, await resolveCodePermissions(codeId, editor, "write"));
       for (let n = 0; n < 100; n++) {
-        if ((await readCodeEventCatchup(codeId, id(62), editor)).status === "completed") break;
+        if (
+          (await readCodeEventCatchup(codeId, id(62), await resolveCodePermissions(codeId, editor, "write"))).operation.status ===
+          "completed"
+        )
+          break;
         await Bun.sleep(30);
       }
-      expect((await readCodeEventCatchup(codeId, id(62), editor)).status).toBe("completed");
+      expect((await readCodeEventCatchup(codeId, id(62), await resolveCodePermissions(codeId, editor, "write"))).operation.status).toBe(
+        "completed",
+      );
       expect(resource.mock.calls).toHaveLength(readerCalls);
       expect(await runs()).toHaveLength(45);
       // Catch-up first, then delayed generic delivery: one run and one live receipt.
@@ -927,20 +1037,32 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       expect(await sql`SELECT * FROM code.run_requests WHERE request_key=${`event:${delayed.id}`}`).toHaveLength(1);
       expect(source.mock.calls.find(([call]) => call.capabilityId === "item.event")?.[2]?.authority).toBe(editor.authority);
       refuseHistorical = true;
-      await expect(startCodeEventCatchup(codeId, { ...input, operationId: id(63) }, editor)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        (async () =>
+          startCodeEventCatchup(codeId, { ...input, operationId: id(63) }, await resolveCodePermissions(codeId, editor, "write")))(),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await sql`UPDATE code.runs SET state='succeeded',ended_at=clock_timestamp()`;
       backlog = 2;
       const limited = { ...input, operationId: id(65), events: [event(400, "message-300"), event(401, "message-301")] };
-      await startCodeEventCatchup(codeId, limited, editor);
+      await startCodeEventCatchup(codeId, limited, await resolveCodePermissions(codeId, editor, "write"));
       for (let n = 0; n < 100; n++) {
-        if ((await readCodeEventCatchup(codeId, id(65), editor)).dispatched === 1) break;
+        if ((await readCodeEventCatchup(codeId, id(65), await resolveCodePermissions(codeId, editor, "write"))).operation.dispatched === 1)
+          break;
         await Bun.sleep(30);
       }
-      expect(await readCodeEventCatchup(codeId, id(65), editor)).toMatchObject({ status: "waiting", dispatched: 1, failureCount: 0 });
+      expect((await readCodeEventCatchup(codeId, id(65), await resolveCodePermissions(codeId, editor, "write"))).operation).toMatchObject({
+        status: "waiting",
+        dispatched: 1,
+        failureCount: 0,
+      });
       await publish(402, "live-with-reserved-capacity");
       await broker.work();
       expect(await sql`SELECT * FROM code.run_requests WHERE request_key=${`event:${id(402)}`}`).toHaveLength(1);
-      expect(await cancelCodeEventCatchup(codeId, id(65), editor)).toMatchObject({ status: "canceled", dispatched: 1, total: 2 });
+      expect(await cancelCodeEventCatchup(codeId, id(65), await resolveCodePermissions(codeId, editor, "write"))).toMatchObject({
+        status: "canceled",
+        dispatched: 1,
+        total: 2,
+      });
       await stop();
       stop = undefined;
       await sql`UPDATE code.runs SET state='succeeded',ended_at=clock_timestamp()`;
@@ -980,18 +1102,27 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       await version();
       await activate();
       const pending = { ...input, operationId: id(66), versionId, events: [event(999, "message-899")] };
-      await startCodeEventCatchup(codeId, pending, editor);
+      await startCodeEventCatchup(codeId, pending, await resolveCodePermissions(codeId, editor, "write"));
       await sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${principal}::uuid`;
       stop = await startCodeEventCatchupRuntime();
       for (let n = 0; n < 100; n++) {
-        if ((await readCodeEventCatchup(codeId, pending.operationId, editor)).failureCount > 0) break;
+        if (
+          (await readCodeEventCatchup(codeId, pending.operationId, await resolveCodePermissions(codeId, editor, "write"))).operation
+            .failureCount > 0
+        )
+          break;
         await Bun.sleep(30);
       }
-      expect(await readCodeEventCatchup(codeId, pending.operationId, editor)).toMatchObject({
+      expect(
+        (await readCodeEventCatchup(codeId, pending.operationId, await resolveCodePermissions(codeId, editor, "write"))).operation,
+      ).toMatchObject({
         dispatched: 0,
         lastError: "The handler's active execution binding changed.",
       });
-      expect((await readCodeEventCatchup(codeId, pending.operationId, editor)).failureCount).toBeGreaterThan(0);
+      expect(
+        (await readCodeEventCatchup(codeId, pending.operationId, await resolveCodePermissions(codeId, editor, "write"))).operation
+          .failureCount,
+      ).toBeGreaterThan(0);
       expect(
         await sql`SELECT * FROM code.run_requests WHERE request_key=${codeEventTargetKey(versionId, pending.events[0]!)}`,
       ).toHaveLength(0);

@@ -52,6 +52,7 @@ import { startCodeEventConsumer } from "../src/code/events";
 import { awaitCodeFileSettlement, codeFileBody } from "../src/code/file-channel";
 import { installCodeOwnerProject } from "../src/code/owner-project";
 import { checkCodeRouteReads } from "../src/code/page-reads";
+import { resolveCodePermissions } from "../src/code/permissions";
 import { codeRequestVersion, finishCodeRequest, readCodeRequestReads, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
@@ -447,9 +448,16 @@ suiteFor(
           // Renew the actual discovery leases before another bounded authoring operation.
           await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer!.port}`);
           await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
-          const submission = await codeAuthoringServices.submit({ codeId, entry: "code.ts", baseVersionId, files }, context);
+          const submission = await codeAuthoringServices.submit(
+            { codeId, entry: "code.ts", baseVersionId, files },
+            await resolveCodePermissions(codeId, context, "write"),
+          );
           if (submission.submission.status === "pending")
-            await decideCodeVersion(submission.submission.binding, { outcome: "approved" }, context);
+            await decideCodeVersion(
+              submission.submission.binding,
+              { outcome: "approved" },
+              await resolveCodePermissions(submission.submission.binding.codeId, context, "read"),
+            );
           const activation = await activateCodeVersion(
             { codeId, versionId: submission.submission.version.id, activationId: crypto.randomUUID() },
             context,
@@ -537,7 +545,7 @@ suiteFor(
           by: { id: `service_account:${code.serviceAccountId}`, kind: "code" },
         });
         phase = "manual pause preserves page reads";
-        expect(await setCodePaused(codeId, true, context)).toEqual({ state: "paused" });
+        expect(await setCodePaused(codeId, true, await resolveCodePermissions(codeId, context, "read"))).toEqual({ state: "paused" });
         await scenario.update(scenario.recordId, z.number().parse(after.revision), { order_ref: "paused" });
         await publishChanges();
         await appEventBroker.work();
@@ -549,7 +557,7 @@ suiteFor(
         await scenario.revoke(grantId);
         await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
         // Resume checks the event place afresh and cannot recreate the revoked share.
-        await expect(setCodePaused(codeId, false, context)).rejects.toThrow();
+        await expect((async () => setCodePaused(codeId, false, await resolveCodePermissions(codeId, context, "read")))()).rejects.toThrow();
         expect(await scenario.read(scenario.recordId)).toEqual(revokedSnapshot);
         expect(await scenario.history(scenario.recordId)).toEqual(revokedHistory);
         phase = "prepare invoice PDF and XML through Code";
@@ -579,17 +587,18 @@ suiteFor(
         const versionsBefore = await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`;
         const activeBefore = await findCode(codeId);
         await expect(
-          codeAuthoringServices.submit(
-            {
-              codeId,
-              entry: "code.ts",
-              baseVersionId,
-              files: {
-                "code.ts": `import { app, owner } from "@sdk"; app.post("/invoices/:record", async c => c.json(await owner.record.finalize({ table: "invoice", record: c.req.param("record"), revision: 0, idempotencyKey: "forbidden" }))); export default app;`,
+          (async () =>
+            codeAuthoringServices.submit(
+              {
+                codeId,
+                entry: "code.ts",
+                baseVersionId,
+                files: {
+                  "code.ts": `import { app, owner } from "@sdk"; app.post("/invoices/:record", async c => c.json(await owner.record.finalize({ table: "invoice", record: c.req.param("record"), revision: 0, idempotencyKey: "forbidden" }))); export default app;`,
+                },
               },
-            },
-            context,
-          ),
+              await resolveCodePermissions(codeId, context, "write"),
+            ))(),
         ).rejects.toMatchObject({ code: "code_unattended_forbidden" });
         expect(await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`).toEqual(versionsBefore);
         expect(await findCode(codeId)).toEqual(activeBefore);
@@ -657,9 +666,14 @@ suiteFor(
               );
             const saved = await codeAuthoringServices.submit(
               { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "write"),
             );
-            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            if (saved.submission.status === "pending")
+              await decideCodeVersion(
+                saved.submission.binding,
+                { outcome: "approved" },
+                await resolveCodePermissions(saved.submission.binding.codeId, context, "read"),
+              );
             const refused = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
               context,
@@ -869,9 +883,14 @@ suiteFor(
             };
             const saved = await codeAuthoringServices.submit(
               { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "write"),
             );
-            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            if (saved.submission.status === "pending")
+              await decideCodeVersion(
+                saved.submission.binding,
+                { outcome: "approved" },
+                await resolveCodePermissions(saved.submission.binding.codeId, context, "read"),
+              );
             const missingGrant = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
               context,
@@ -1145,9 +1164,14 @@ suiteFor(
             };
             const saved = await codeAuthoringServices.submit(
               { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "write"),
             );
-            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            if (saved.submission.status === "pending")
+              await decideCodeVersion(
+                saved.submission.binding,
+                { outcome: "approved" },
+                await resolveCodePermissions(saved.submission.binding.codeId, context, "read"),
+              );
             const switched = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
               context,
@@ -1420,9 +1444,14 @@ suiteFor(
             };
             const saved = await codeAuthoringServices.submit(
               { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "write"),
             );
-            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            if (saved.submission.status === "pending")
+              await decideCodeVersion(
+                saved.submission.binding,
+                { outcome: "approved" },
+                await resolveCodePermissions(saved.submission.binding.codeId, context, "read"),
+              );
             const switched = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
               context,
@@ -1681,9 +1710,14 @@ suiteFor(
             };
             const saved = await codeAuthoringServices.submit(
               { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "write"),
             );
-            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            if (saved.submission.status === "pending")
+              await decideCodeVersion(
+                saved.submission.binding,
+                { outcome: "approved" },
+                await resolveCodePermissions(saved.submission.binding.codeId, context, "read"),
+              );
             const activation = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
               context,
@@ -1833,9 +1867,14 @@ suiteFor(
             };
             const saved = await codeAuthoringServices.submit(
               { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "write"),
             );
-            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            if (saved.submission.status === "pending")
+              await decideCodeVersion(
+                saved.submission.binding,
+                { outcome: "approved" },
+                await resolveCodePermissions(saved.submission.binding.codeId, context, "read"),
+              );
             const activation = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
               context,

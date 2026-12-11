@@ -8,7 +8,8 @@ import {
 } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError } from "../access";
+import { CodeDataError } from "../access";
+import type { CodeResourceContext } from "../permissions";
 import { readCode } from "../store";
 import { presentEffectCount, presentRecentEffect } from "./effects";
 import { codeReadModelMessages } from "./messages";
@@ -89,9 +90,8 @@ export function boundTimeline(marks: readonly Mark[], from: Date, to: Date): Mar
 }
 export async function loadCodeActivityReadModel(
   raw: z.input<typeof codeReadModelContracts.activity.input>,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CodeActivityReadModel> {
-  context = { ...context, ownerReaderAnswer: null };
   const input = codeReadModelContracts.activity.input.parse(raw);
   try {
     // PostgreSQL interprets numeric offsets with POSIX signs; accept named zones only.

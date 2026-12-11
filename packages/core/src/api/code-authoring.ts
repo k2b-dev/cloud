@@ -27,6 +27,8 @@ import { CodeIdSchema } from "../code/contracts";
 import { exportCodeDatabase } from "../code/database-export";
 import { deleteUnusedCodeDatabase, unusedDatabaseInput } from "../code/database-retention";
 import { CodeJobError } from "../code/job-errors";
+import { resolveCodePermissions } from "../code/permissions";
+import { codeAuthor } from "../code/store";
 import { CodeVersionError } from "../code/versions";
 
 /** One versioned failure for HTTP, CLI and chat. Unexpected exceptions keep their diagnostics in server logs. */
@@ -124,6 +126,7 @@ export function createCodeAuthoringRoutes() {
             locale: getLocale(c),
             signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000)]),
           };
+          if (["sdk", "check", "test", "simulate", "simulateEvent", "push", "submit", "resubmit"].includes(name)) codeAuthor(context);
           let input: I;
           try {
             input = contract.input.parse(await c.req.json());
@@ -187,11 +190,18 @@ export function createCodeAuthoringRoutes() {
       try {
         const codeId = CodeIdSchema.safeParse(c.req.param("codeId"));
         if (!codeId.success) throw new CodeDataError("BAD_INPUT", "Invalid Code ID.");
-        return await exportCodeDatabase(codeId.data, {
-          authority: auth.getAuthority(c),
-          locale: getLocale(c),
-          signal: c.req.raw.signal,
-        });
+        return await exportCodeDatabase(
+          codeId.data,
+          await resolveCodePermissions(
+            codeId.data,
+            {
+              authority: auth.getAuthority(c),
+              locale: getLocale(c),
+              signal: c.req.raw.signal,
+            },
+            "read",
+          ),
+        );
       } catch (error) {
         const failure = codeAuthoringFailure(error);
         return c.json(failure.body, failure.status);
@@ -200,32 +210,108 @@ export function createCodeAuthoringRoutes() {
       }
     },
   );
-  register("review", codeAuthoringContracts.review, codeAuthoringServices.review);
-  register("reviewRequestAgain", codeAuthoringContracts.reviewRequestAgain, codeAuthoringServices.reviewRequestAgain, true);
+  register("review", codeAuthoringContracts.review, async (input, context) =>
+    codeAuthoringServices.review(input, await resolveCodePermissions(input.codeId, context, "source")),
+  );
+  register(
+    "reviewRequestAgain",
+    codeAuthoringContracts.reviewRequestAgain,
+    async (input, context) => codeAuthoringServices.reviewRequestAgain(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
   register("reviewStop", codeAuthoringContracts.reviewStop, codeAuthoringServices.reviewStop, true);
-  register("reviewWait", codeAuthoringContracts.reviewWait, codeAuthoringServices.reviewWait);
-  register("withdraw", codeAuthoringContracts.withdraw, codeAuthoringServices.withdraw, true);
+  register("reviewWait", codeAuthoringContracts.reviewWait, async (input, context) =>
+    codeAuthoringServices.reviewWait(input, await resolveCodePermissions(input.codeId, context, "source")),
+  );
+  register(
+    "withdraw",
+    codeAuthoringContracts.withdraw,
+    async (input, context) => codeAuthoringServices.withdraw(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
   register("init", codeAuthoringContracts.init, codeAuthoringServices.init, true);
   register("ownerResolve", codeAuthoringContracts.ownerResolve, codeAuthoringServices.ownerResolve);
-  register("show", codeAuthoringContracts.show, codeAuthoringServices.show);
-  register("pull", codeAuthoringContracts.pull, codeAuthoringServices.pull);
-  register("sdk", codeAuthoringContracts.sdk, codeAuthoringServices.sdk, true);
-  register("check", codeAuthoringContracts.check, codeAuthoringServices.check, true);
-  register("test", codeAuthoringContracts.test, codeAuthoringServices.test, true);
-  register("simulateEvent", codeAuthoringContracts.simulateEvent, codeAuthoringServices.simulateEvent, true);
-  register("simulate", codeAuthoringContracts.simulate, codeAuthoringServices.simulate, true);
-  register("push", codeAuthoringContracts.push, codeAuthoringServices.push, true);
-  register("submit", codeAuthoringContracts.submit, codeAuthoringServices.submit, true);
-  register("resubmit", codeAuthoringContracts.resubmit, codeAuthoringServices.resubmit, true);
-  register("diff", codeAuthoringContracts.diff, codeAuthoringServices.diff);
+  register("show", codeAuthoringContracts.show, async (input, context) =>
+    codeAuthoringServices.show(input, await resolveCodePermissions(input.codeId, context, "read")),
+  );
+  register("pull", codeAuthoringContracts.pull, async (input, context) =>
+    codeAuthoringServices.pull(input, await resolveCodePermissions(input.codeId, context, "source")),
+  );
+  register(
+    "sdk",
+    codeAuthoringContracts.sdk,
+    async (input, context) => codeAuthoringServices.sdk(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register(
+    "check",
+    codeAuthoringContracts.check,
+    async (input, context) => codeAuthoringServices.check(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register(
+    "test",
+    codeAuthoringContracts.test,
+    async (input, context) => codeAuthoringServices.test(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register(
+    "simulateEvent",
+    codeAuthoringContracts.simulateEvent,
+    async (input, context) => codeAuthoringServices.simulateEvent(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register(
+    "simulate",
+    codeAuthoringContracts.simulate,
+    async (input, context) => codeAuthoringServices.simulate(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register(
+    "push",
+    codeAuthoringContracts.push,
+    async (input, context) => codeAuthoringServices.push(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register(
+    "submit",
+    codeAuthoringContracts.submit,
+    async (input, context) => codeAuthoringServices.submit(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register(
+    "resubmit",
+    codeAuthoringContracts.resubmit,
+    async (input, context) => codeAuthoringServices.resubmit(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register("diff", codeAuthoringContracts.diff, async (input, context) =>
+    codeAuthoringServices.diff(input, await resolveCodePermissions(input.codeId, context, "source")),
+  );
   register("activate", codeAuthoringContracts.activate, codeAuthoringServices.activate, true);
   register("run", codeAuthoringContracts.run, codeAuthoringServices.run, true);
   register("pullAll", codeAuthoringContracts.pullAll, codeAuthoringServices.pullAll);
-  register("status", codeAuthoringContracts.status, codeAuthoringServices.status);
-  register("runs", codeAuthoringContracts.runs, codeAuthoringServices.runs);
-  register("runRead", codeAuthoringContracts.runRead, codeAuthoringServices.runRead);
-  register("pause", codeAuthoringContracts.pause, codeAuthoringServices.pause, true);
-  register("resume", codeAuthoringContracts.resume, codeAuthoringServices.resume, true);
+  register("status", codeAuthoringContracts.status, async (input, context) =>
+    codeAuthoringServices.status(input, await resolveCodePermissions(input.config.codeId, context, "read")),
+  );
+  register("runs", codeAuthoringContracts.runs, async (input, context) =>
+    codeAuthoringServices.runs(input, await resolveCodePermissions(input.codeId, context, "read")),
+  );
+  register("runRead", codeAuthoringContracts.runRead, async (input, context) =>
+    codeAuthoringServices.runRead(input, await resolveCodePermissions(input.codeId, context, "read")),
+  );
+  register(
+    "pause",
+    codeAuthoringContracts.pause,
+    async (input, context) => codeAuthoringServices.pause(input, await resolveCodePermissions(input.codeId, context, "read")),
+    true,
+  );
+  register(
+    "resume",
+    codeAuthoringContracts.resume,
+    async (input, context) => codeAuthoringServices.resume(input, await resolveCodePermissions(input.codeId, context, "read")),
+    true,
+  );
   register("policyRead", codeAuthoringContracts.policyRead, codeAuthoringServices.policyRead);
   register("policyEffective", codeAuthoringContracts.policyEffective, codeAuthoringServices.policyEffective);
   register("policyPreview", codeAuthoringContracts.policyPreview, codeAuthoringServices.policyPreview);

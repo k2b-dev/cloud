@@ -7,9 +7,18 @@ import {
   CodeAutomationTitleSchema,
   cloudResourceHref,
 } from "@k2b/cloud/contracts";
+import { requirePermission } from "@k2b/cloud/server";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codeAccountDisplayName } from "./access";
+import type { CodeResourceContext } from "./permissions";
 import { readCode } from "./store";
+
+export function codeWorkloadIdentity(id: string) {
+  const [versionId, runId, extra] = id.split("~");
+  if (!versionId || !UUID.test(versionId) || extra !== undefined || (runId !== undefined && !UUID.test(runId)))
+    throw new CodeDataError("NOT_FOUND", "Code not found.");
+  return { versionId, runId };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,11 +43,10 @@ const pageOf = async (code: Awaited<ReturnType<typeof readCode>>["code"], contex
 
 export async function readCodeWorkload(
   id: string,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<{ view: CloudResourceReaderView; links: CapabilitySemanticLink[] }> {
-  const [versionId, runId, extra] = id.split("~");
-  if (!versionId || !UUID.test(versionId) || extra !== undefined || (runId !== undefined && !UUID.test(runId)))
-    throw new CodeDataError("NOT_FOUND", "Code not found.");
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const { versionId, runId } = codeWorkloadIdentity(id);
   const [version] = await sql<
     { code_id: string; manifest: unknown }[]
   >`SELECT code_id,manifest FROM code.versions WHERE id=${versionId}::uuid`;

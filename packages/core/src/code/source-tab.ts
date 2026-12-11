@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { CodeContext } from "./access";
 import { CodeVersionSchema } from "./contracts";
+import type { CodeResourceContext } from "./permissions";
 import { requireCodeSourcePermission } from "./source-access";
 import { readCode, readCodeVersion } from "./store";
 import { listCodeVersions, readCodeVersionDiff } from "./versions";
@@ -26,12 +26,13 @@ export const codeSourceTabContract = {
   }),
 };
 export type CodeSourceTab = z.infer<typeof codeSourceTabContract.data>;
-export async function loadCodeSourceTab(raw: z.input<typeof codeSourceTabContract.input>, outer: CodeContext): Promise<CodeSourceTab> {
+export async function loadCodeSourceTab(
+  raw: z.input<typeof codeSourceTabContract.input>,
+  context: CodeResourceContext,
+): Promise<CodeSourceTab> {
   const input = codeSourceTabContract.input.parse(raw);
-  // A read under one invocation may ask the owner app once: every check of this tab shares that answer (#31).
-  const context: CodeContext = { ...outer, ownerReaderAnswer: outer.ownerReaderAnswer ?? null };
+  requireCodeSourcePermission(context);
   const { code } = await readCode(input.codeId, context);
-  await requireCodeSourcePermission(code, context);
   const history = await listCodeVersions({ codeId: code.id, before: input.before, limit: 50 }, context);
   // A pending or newer submission never stands in for the version that is enabled (also while paused).
   const enabled = code.activeVersionId

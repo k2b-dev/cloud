@@ -37,6 +37,7 @@ import { cleanupCodeActivation } from "./activation-maintenance";
 import { codeAuthoringServices as code } from "./authoring";
 import { codeDeletionOutbox, codeOwnerDeletedOutbox } from "./lifecycle";
 import * as ownerTransport from "./owner-transport";
+import { resolveCodePermissions } from "./permissions";
 import * as runnerHosts from "./runner-jobs";
 
 import { type CodeRunWakeup, createCodeRunOutbox, createCodeScheduleReconciler } from "./scheduling-runtime";
@@ -316,7 +317,12 @@ suiteFor(
     setSystemTime();
   });
   async function approve(submission: CodeVersionSubmission) {
-    if (submission.status === "pending") await decideCodeVersion(submission.binding, { outcome: "approved" }, context(reviewer));
+    if (submission.status === "pending")
+      await decideCodeVersion(
+        submission.binding,
+        { outcome: "approved" },
+        await resolveCodePermissions(submission.binding.codeId, context(reviewer), "read"),
+      );
   }
   const proof = (ctx: ReturnType<typeof context>) => ({
     ...ctx,
@@ -343,14 +349,17 @@ suiteFor(
     let lastState = "unobserved";
     while (!signal.aborted) {
       await runOutbox.reconcile();
-      const run = await readCodeRun({ codeId, runId, cursor: 0, offset: 0, length: 32768 }, ctx);
+      const run = await readCodeRun(
+        { codeId, runId, cursor: 0, offset: 0, length: 32768 },
+        await resolveCodePermissions(codeId, ctx, "read"),
+      );
       lastState = run.run.state;
       if (["succeeded", "failed", "cancelled", "skipped"].includes(run.run.state)) {
         const calls = [...(run.contents?.calls ?? [])];
         let cursor = run.contents?.nextCursor;
         while (cursor !== null && cursor !== undefined) {
           signal.throwIfAborted();
-          const page = await readCodeRun({ codeId, runId, cursor }, ctx);
+          const page = await readCodeRun({ codeId, runId, cursor }, await resolveCodePermissions(codeId, ctx, "read"));
           calls.push(...(page.contents?.calls ?? []));
           cursor = page.contents?.nextCursor;
         }
@@ -402,7 +411,7 @@ suiteFor(
     );
     expect(JSON.stringify(secret)).not.toContain(secretValue);
     expect(JSON.stringify(await code.secretList({ codeId, limit: 20 }, author))).not.toContain(secretValue);
-    const checked = await code.check({ codeId, files: creation, entry: "code.ts" }, author);
+    const checked = await code.check({ codeId, files: creation, entry: "code.ts" }, await resolveCodePermissions(codeId, author, "write"));
     expect(checked.result.ok).toBe(true);
     expect(checked.permissions).toContainEqual(
       expect.objectContaining({
@@ -420,11 +429,17 @@ suiteFor(
           `const target: string = String(Date.now()); await spaces.space(target).task.create({ columnId: "${columnId}", title: "Dynamisch", idempotencyKey: "dynamic" });`,
         ),
       },
-      author,
+      await resolveCodePermissions(codeId, author, "write"),
     );
     expect(dynamic.result.ok).toBe(true);
-    const submitted = await code.submit({ codeId, entry: "code.ts", files: creation, baseVersionId: null }, author);
-    const personalVersion = await code.submit({ codeId: personalId, entry: "code.ts", files: personalFiles, baseVersionId: null }, author);
+    const submitted = await code.submit(
+      { codeId, entry: "code.ts", files: creation, baseVersionId: null },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
+    const personalVersion = await code.submit(
+      { codeId: personalId, entry: "code.ts", files: personalFiles, baseVersionId: null },
+      await resolveCodePermissions(personalId, author, "write"),
+    );
     await approve(submitted.submission);
     await approve(personalVersion.submission);
     const browser = proof(manager);
@@ -544,7 +559,7 @@ suiteFor(
         ),
         baseVersionId: submitted.submission.version.id,
       },
-      author,
+      await resolveCodePermissions(codeId, author, "write"),
     );
     const [dynamicEvidence] = await sql<
       { permissions: CodeCheckedVersionManifest["permissions"] }[]
@@ -565,7 +580,7 @@ suiteFor(
     // The new immutable version uses current resource rights within its declared scope.
     const updateVersion = await code.submit(
       { codeId, entry: "code.ts", files: update, baseVersionId: dynamicVersion.submission.version.id },
-      author,
+      await resolveCodePermissions(codeId, author, "write"),
     );
     await approve(updateVersion.submission);
     await activate(codeId, updateVersion.submission.version.id, proof(manager));
@@ -733,12 +748,15 @@ suiteFor(
     );
     const files = source(`await http.fetch("https://bank.example/v1/echo", { headers: { authorization: "Bearer " + secrets.BANK } });
 try { await http.fetch("https://bank.example/v1/error", { headers: { authorization: "Bearer " + secrets.BANK } }); } catch { /* The run handles the visible HTTP refusal. */ }`);
-    const checked = await code.check({ codeId, files, entry: "code.ts" }, author);
+    const checked = await code.check({ codeId, files, entry: "code.ts" }, await resolveCodePermissions(codeId, author, "write"));
     if (!checked.result.ok || !checked.manifest) throw new Error("Secret acceptance source did not check");
     expect(checked.manifest.internet).toEqual(["https://bank.example"]);
     expect(checked.manifest.policyRows).toContain("internet");
     // The CLI/chat authoring service selects current bindings; C8 reruns the real checker.
-    const submitted = await code.submit({ codeId, entry: "code.ts", files, baseVersionId: null }, author);
+    const submitted = await code.submit(
+      { codeId, entry: "code.ts", files, baseVersionId: null },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
     const { configured: _configured, ...binding } = stored.secret;
     const [version] = await sql<{ manifest: { secrets: unknown[]; internet: string[]; policyRows: string[] } }[]>`
       SELECT manifest FROM code.versions WHERE id=${submitted.submission.version.id}::uuid`;

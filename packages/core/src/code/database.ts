@@ -5,7 +5,7 @@ import type { CodeRunTokenClaims } from "@k2b/cloud/code/run-token";
 import { canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import type { SQL } from "bun";
-import { type CodeContext, codePerson } from "./access";
+import { codePerson } from "./access";
 import { codeAllowsTrigger } from "./admission";
 import { readCodeAiDay } from "./ai-budget";
 import { authorizeCodeCall } from "./bridge";
@@ -13,6 +13,7 @@ import { CodeIdSchema } from "./contracts";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
 import { CODE_RSQL_BUDGETS, createCodeDatabaseClient } from "./database-client";
 import { readDatabaseDeadline } from "./database-deadline";
+import type { CodeResourceContext } from "./permissions";
 import { codeSettings } from "./settings";
 import { readCode } from "./store";
 
@@ -178,7 +179,7 @@ export async function readCodeDatabaseUsage(
   }
 }
 
-export async function readCodeDetails(codeId: string, context: CodeContext) {
+export async function readCodeDetails(codeId: string, context: CodeResourceContext) {
   const result = await readCode(codeId, context);
   const database = await readCodeDatabaseUsage(codeId, createCodeDatabaseClient, context.signal);
   // Export follows the same service guard on both surfaces; Core admins can export without an editor share.

@@ -38,6 +38,7 @@ import {
 import { CODE_CHAT_DRAFT_LIFETIME_MS, expireCodeChatDrafts } from "./chat-drafts";
 import { createCodeAuthoringChatTools } from "./chat-tools";
 import * as origins from "./origins";
+import { resolveCodePermissions } from "./permissions";
 import { codePolicyPreset } from "./policy-contracts";
 import { startCodeRunRetention } from "./retention";
 import * as hosts from "./runner-jobs";
@@ -136,8 +137,10 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     });
     const project = await codeAuthoringServices.init({ title: "Member authoring fixture" }, context);
     const input = { codeId: project.config.codeId, files: project.files, entry: project.config.entry, baseVersionId: null };
-    await expect(codeAuthoringServices.submit(input, guest)).rejects.toMatchObject({ code: "code_guests_cannot_author" });
-    const saved = await codeAuthoringServices.submit(input, context);
+    await expect(
+      (async () => codeAuthoringServices.submit(input, await resolveCodePermissions(input.codeId, guest, "write")))(),
+    ).rejects.toMatchObject({ code: "code_guests_cannot_author" });
+    const saved = await codeAuthoringServices.submit(input, await resolveCodePermissions(input.codeId, context, "write"));
     expect(saved.submission.version.codeId).toBe(project.config.codeId);
     expect(saved.nextStep).toEqual({ next: "switch_on", who: "personal_owner" });
   });
@@ -147,7 +150,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     try {
       const saved = await codeAuthoringServices.submit(
         { codeId: project.config.codeId, files: project.files, entry: project.config.entry, baseVersionId: null },
-        context,
+        await resolveCodePermissions(project.config.codeId, context, "write"),
       );
       expect(saved.nextStep).toEqual({ next: "check_status", who: "code_editor" });
       const [stored] = await sql`SELECT id FROM code.versions WHERE id=${saved.submission.version.id}::uuid`;
@@ -545,9 +548,14 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       try {
         const initialized = await codeAuthoringServices.init({ title: "Decision triage" }, context);
         const input = { codeId: initialized.config.codeId, entry: "code.ts", files: initialized.files };
-        const request = await createCodeCheckRequest(input.codeId, input.files, input.entry, context);
+        const request = await createCodeCheckRequest(
+          input.codeId,
+          input.files,
+          input.entry,
+          await resolveCodePermissions(input.codeId, context, "write"),
+        );
         expect(request.aiOperations).toEqual([qualified]);
-        const result = await codeAuthoringServices.check(input, context);
+        const result = await codeAuthoringServices.check(input, await resolveCodePermissions(input.codeId, context, "write"));
         // Inference is classified only as AI; it is not also a read.
         expect(result.manifest?.policyRows).toEqual(["ai"]);
       } finally {
@@ -562,8 +570,14 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     expect(initialized.files["code.ts"]).toContain('app.schedule({ cron: "0 8 * * 1", name: "monday" },');
     const common = { codeId: initialized.config.codeId, entry: "code.ts", baseVersionId: null };
     const outcomes = await Promise.allSettled([
-      codeAuthoringServices.push({ ...common, files: { "code.ts": "first" } }, context),
-      codeAuthoringServices.push({ ...common, files: { "code.ts": "second" } }, context),
+      codeAuthoringServices.push(
+        { ...common, files: { "code.ts": "first" } },
+        await resolveCodePermissions({ ...common, files: { "code.ts": "first" } }.codeId, context, "write"),
+      ),
+      codeAuthoringServices.push(
+        { ...common, files: { "code.ts": "second" } },
+        await resolveCodePermissions({ ...common, files: { "code.ts": "second" } }.codeId, context, "write"),
+      ),
     ]);
     const success = outcomes.find((result) => result.status === "fulfilled");
     const failure = outcomes.find((result) => result.status === "rejected");
@@ -577,7 +591,10 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     expect(success.value.runningVersion).toBeNull();
     expect(conflict.files[0]?.path).toBe("code.ts");
     expect(conflict.files[0]?.lines.some((line) => line.kind === "add")).toBe(true);
-    const pulled = await codeAuthoringServices.pull({ codeId: common.codeId }, context);
+    const pulled = await codeAuthoringServices.pull(
+      { codeId: common.codeId },
+      await resolveCodePermissions(common.codeId, context, "source"),
+    );
     expect(codeAuthoringContracts.pull.data.parse(pulled).config.baseVersionId).toBe(success.value.submission.version.id);
     expect(["first", "second"]).toContain(pulled.files["code.ts"]!);
   });
@@ -587,7 +604,7 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     const { codeId } = code.config;
     const first = await codeAuthoringServices.push(
       { codeId, entry: "code.ts", files: { "code.ts": "export const monday = 1;" }, baseVersionId: null },
-      context,
+      await resolveCodePermissions(codeId, context, "write"),
     );
     const value = "fixture-private-credential";
     const destination = { origin: "https://api.example.com", pathPrefix: "/v1", headers: ["authorization"] };
@@ -603,16 +620,28 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     await codeAuthoringServices.secretDelete({ codeId, name: "GONE", binding_revision: gone.binding_revision }, context);
 
     // A stale page refuses instead of submitting over a newer version.
-    await expect(codeAuthoringServices.resubmit({ codeId, baseVersionId: crypto.randomUUID() }, context)).rejects.toMatchObject({
+    await expect(
+      (async () =>
+        codeAuthoringServices.resubmit(
+          { codeId, baseVersionId: crypto.randomUUID() },
+          await resolveCodePermissions(codeId, context, "write"),
+        ))(),
+    ).rejects.toMatchObject({
       code: "CONFLICT",
     });
-    const second = await codeAuthoringServices.resubmit({ codeId, baseVersionId: first.submission.version.id }, context);
+    const second = await codeAuthoringServices.resubmit(
+      { codeId, baseVersionId: first.submission.version.id },
+      await resolveCodePermissions(codeId, context, "write"),
+    );
     expect(second.submission.version.number).toBe(first.submission.version.number + 1);
-    const diff = await codeAuthoringServices.diff({ codeId, versionId: second.submission.version.id }, context);
+    const diff = await codeAuthoringServices.diff(
+      { codeId, versionId: second.submission.version.id },
+      await resolveCodePermissions(codeId, context, "source"),
+    );
     const { configured: _configured, ...binding } = set.secret;
     expect(diff.diff.secrets).toEqual([binding]);
     expect(diff.diff.policyRows).toContain("internet");
-    const pulled = await codeAuthoringServices.pull({ codeId }, context);
+    const pulled = await codeAuthoringServices.pull({ codeId }, await resolveCodePermissions(codeId, context, "source"));
     expect(pulled.files["code.ts"]).toBe("export const monday = 1;");
     expect(JSON.stringify(diff)).not.toContain(value);
     own.mockRestore();
@@ -874,8 +903,21 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
         },
       };
       const other = await codeAuthoringServices.init({ title: "Other person's Code" }, otherContext);
-      await expect(codeAuthoringServices.pull({ codeId: other.config.codeId }, context)).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect((await codeAuthoringServices.pull({ codeId: other.config.codeId }, otherContext)).config.codeId).toBe(other.config.codeId);
+      await expect(
+        (async () =>
+          codeAuthoringServices.pull(
+            { codeId: other.config.codeId },
+            await resolveCodePermissions(other.config.codeId, context, "source"),
+          ))(),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(
+        (
+          await codeAuthoringServices.pull(
+            { codeId: other.config.codeId },
+            await resolveCodePermissions(other.config.codeId, otherContext, "source"),
+          )
+        ).config.codeId,
+      ).toBe(other.config.codeId);
       for (const name of ["code_read", "code_pull", "code_sdk"])
         expect(CodeAuthoringErrorSchema.parse(await invoke(name, { codeId: other.config.codeId })).error.code).toBe("NOT_FOUND");
       // Resource ownership and its Code account are immutable from creation.
@@ -939,8 +981,12 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     try {
       const initialized = await codeAuthoringServices.init({ title: "Deterministic check" }, context);
       const input = { codeId: initialized.config.codeId, entry: "code.ts", files: initialized.files };
-      const first = codeAuthoringContracts.check.data.parse(await codeAuthoringServices.check(input, context));
-      const second = codeAuthoringContracts.check.data.parse(await codeAuthoringServices.check(input, context));
+      const first = codeAuthoringContracts.check.data.parse(
+        await codeAuthoringServices.check(input, await resolveCodePermissions(input.codeId, context, "write")),
+      );
+      const second = codeAuthoringContracts.check.data.parse(
+        await codeAuthoringServices.check(input, await resolveCodePermissions(input.codeId, context, "write")),
+      );
       expect(first.result.ok).toBe(true);
       expect(first.permissions).toEqual([
         {
@@ -984,17 +1030,26 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     const files = { "code.ts": "status source" };
     const saved = await codeAuthoringServices.push(
       { codeId: initialized.config.codeId, entry: "code.ts", files, baseVersionId: null },
-      context,
+      await resolveCodePermissions(initialized.config.codeId, context, "write"),
     );
     const config = { ...initialized.config, baseVersionId: saved.submission.version.id };
-    const first = codeAuthoringContracts.status.data.parse(await codeAuthoringServices.status({ config, files }, context));
+    const first = codeAuthoringContracts.status.data.parse(
+      await codeAuthoringServices.status({ config, files }, await resolveCodePermissions(config.codeId, context, "read")),
+    );
     expect(first.items[0]).toMatchObject({ baseCurrent: true, modified: false, latest: { status: saved.submission.status } });
-    expect((await codeAuthoringServices.status({ config, files: { "code.ts": "local edit" } }, context)).items[0]?.modified).toBe(true);
+    expect(
+      (
+        await codeAuthoringServices.status(
+          { config, files: { "code.ts": "local edit" } },
+          await resolveCodePermissions(config.codeId, context, "read"),
+        )
+      ).items[0]?.modified,
+    ).toBe(true);
     await codeAuthoringServices.push(
       { codeId: config.codeId, entry: "code.ts", files: { "code.ts": "new server version" }, baseVersionId: config.baseVersionId },
-      context,
+      await resolveCodePermissions(config.codeId, context, "write"),
     );
-    const stale = await codeAuthoringServices.status({ config, files }, context);
+    const stale = await codeAuthoringServices.status({ config, files }, await resolveCodePermissions(config.codeId, context, "read"));
     expect(stale.items[0]).toMatchObject({ baseCurrent: false, modified: false });
   });
   test("pullAll is Cloud-admin-only and skips resource Code without editor rights", async () => {

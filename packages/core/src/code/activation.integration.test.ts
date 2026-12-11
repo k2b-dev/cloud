@@ -35,6 +35,7 @@ import { cleanupCodeActivation, codeActivationCleanupOutbox } from "./activation
 import * as authoringChecks from "./authoring-check";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import type { Code } from "./contracts";
+import { resolveCodePermissions } from "./permissions";
 import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode, insertCodeRun, readCode } from "./store";
@@ -194,7 +195,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     };
     return submitCodeVersion(
       { codeId: code.id, sourceFiles, bundle, manifest: CodeCheckedVersionManifestSchema.parse(manifest), baseVersionId },
-      owner,
+      await resolveCodePermissions(code.id, owner, "write"),
     );
   }
   async function start(code: Code, versionId: string, ctx = owner) {
@@ -675,7 +676,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const policy = { version: 1, apps: ["example"], operations: ["capability.query:item.read"], actions: "deny" };
     await sql`UPDATE auth.mandates SET policy=${JSON.stringify(policy)}::text::jsonb
       WHERE workload_id=${first.version.id}`;
-    expect((await readCode(code.id, administrator)).code.needsReconfirmation).toBe(true);
+    expect((await readCode(code.id, await resolveCodePermissions(code.id, administrator, "read"))).code.needsReconfirmation).toBe(true);
     const [before] = await sql`SELECT id,policy,revision::int,state FROM auth.mandates WHERE workload_id=${first.version.id}`;
     expect(before).toMatchObject({ policy, state: "active" });
     // Submitting alone leaves the old entry and its exact policy in force.
@@ -689,7 +690,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       policy,
       revision: Number(before!.revision) + 1,
     });
-    expect((await readCode(code.id, administrator)).code.needsReconfirmation).toBe(false);
+    expect((await readCode(code.id, await resolveCodePermissions(code.id, administrator, "read"))).code.needsReconfirmation).toBe(false);
     const [audit] = await sql`SELECT metadata FROM audit.events WHERE action='core.code.activated' AND request_id=${nextActivation.id}`;
     expect(audit?.metadata.pausedLegacyMandateIds).toEqual([before!.id]);
     expect((await sql`SELECT state,policy FROM auth.mandates WHERE workload_id=${next.version.id}`)[0]).toMatchObject({
@@ -915,7 +916,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const switched = await sql<{ version_id: string; updated_at: Date }[]>`SELECT version_id,updated_at FROM code.activations
       WHERE code_id=${code.id} AND state='active'`;
     const at = (id: string) => switched.find((row) => row.version_id === id)!.updated_at.toISOString();
-    const listed = (await listCodeVersions({ codeId: code.id, limit: 20 }, owner)).items;
+    const listed = (await listCodeVersions({ codeId: code.id, limit: 20 }, await resolveCodePermissions(code.id, owner, "read"))).items;
     const ran = (id: string) => listed.find((item) => item.version.id === id)?.active;
     expect(ran(next.version.id)).toEqual({ from: at(next.version.id), until: null });
     expect(ran(first.version.id)).toEqual({ from: at(first.version.id), until: at(next.version.id) });

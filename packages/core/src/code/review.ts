@@ -2,7 +2,8 @@ import { redis, sql } from "@k2b/cloud";
 import { APP_APPROVAL_LIMITS } from "@k2b/cloud/contracts";
 import { approvalDecisionHints } from "@k2b/cloud/services/approvals";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError, codePermission, codePerson } from "./access";
+import { CodeDataError, codePerson } from "./access";
+import type { CodeResourceContext } from "./permissions";
 import { readCodeReviewComments } from "./review-comments";
 import {
   type CodeReview,
@@ -12,19 +13,17 @@ import {
   CodeSubmissionOriginSchema,
   codeReviewFollowUp,
 } from "./review-contracts";
-import { findCode } from "./store";
+import { requireCodeSourcePermission } from "./source-access";
 
 /** Review messages are published by a decision, with anchors only for current editors. */
 export async function readCodeReview(
   raw: z.input<typeof CodeReviewInputSchema>,
-  context: CodeContext,
+  context: CodeResourceContext,
   options: { anchors?: boolean; decidedOnly?: boolean } = {},
 ): Promise<CodeReview> {
   const input = CodeReviewInputSchema.parse(raw);
   codePerson(context);
-  const code = await findCode(input.codeId);
-  if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  if ((await codePermission(code, context, sql, "edit")) !== "editor") throw new CodeDataError("NOT_FOUND", "Code not found.");
+  requireCodeSourcePermission(context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     const [row] = await tx<
@@ -114,7 +113,7 @@ export async function readCodeReview(
 /** One held request per person across replicas. Other requests return their snapshot immediately.
  * The login polling interval is both the hold budget and the abandoned-lease expiry.
  */
-export async function waitCodeReview(input: z.input<typeof CodeReviewInputSchema> & { holdMs: number }, context: CodeContext) {
+export async function waitCodeReview(input: z.input<typeof CodeReviewInputSchema> & { holdMs: number }, context: CodeResourceContext) {
   const { holdMs: requestedHoldMs, ...reviewInput } = CodeReviewWaitInputSchema.parse(input);
   const user = codePerson(context);
   const lease = `core:code-review-wait:${user.id}`;

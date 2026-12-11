@@ -21,6 +21,7 @@ import { previewCodeActivation } from "./activation";
 import { listCodeAdminCodes } from "./admin";
 import { loadCodeChatPages, projectCodeChatPages } from "./chat-pages";
 import { chatPageManifest } from "./chat-pages.test-fixture";
+import { resolveCodePermissions } from "./permissions";
 import { previewCodePolicy, readCodePolicySnapshot, updateCodePolicy } from "./policy";
 import { codePolicyPauseOutbox } from "./policy-outbox";
 import { codeRequestVersion } from "./requests";
@@ -208,7 +209,9 @@ suiteFor(
       pause_reason: "policy_changed",
     });
     await expect(codeRequestVersion(f.codeId)).rejects.toThrow();
-    await expect(setCodePaused(f.codeId, false, context)).rejects.toMatchObject({ code: "code_approval_required" });
+    await expect(
+      (async () => setCodePaused(f.codeId, false, await resolveCodePermissions(f.codeId, context, "read")))(),
+    ).rejects.toMatchObject({ code: "code_approval_required" });
     expect(await loadCodeChatPages({ conversationId: f.conversationId, userId: memberId, signal })).toHaveLength(0);
     expect((await listCodeAdminCodes({}, context)).items).toContainEqual(
       expect.objectContaining({ id: f.codeId, status: "paused", pauseReason: "policy_changed" }),
@@ -221,7 +224,9 @@ suiteFor(
       const f = await fixture(guest, grant);
       // Mandatory viewer in describeCodePages is the compile-time guard for every new projection caller.
       const reads = {
-        version: async () => (await readCodeVersion(input(f), { authority: authority(guest) })).pages?.pages ?? [],
+        version: async () =>
+          (await readCodeVersion(input(f), await resolveCodePermissions(input(f).codeId, { authority: authority(guest) }, "read"))).pages
+            ?.pages ?? [],
         capability: async () => {
           const result = await aiCapabilities.queries["code.version.read"].run(input(f), execution(guest, true));
           expect(result.ok).toBe(true);
@@ -290,7 +295,10 @@ suiteFor(
   });
   test("the same full paths retain a member owner's pages", async () => {
     const f = await fixture(member, "owner");
-    expect((await readCodeVersion(input(f), { authority: authority(member, true) })).pages?.pages).toHaveLength(2);
+    expect(
+      (await readCodeVersion(input(f), await resolveCodePermissions(input(f).codeId, { authority: authority(member, true) }, "read"))).pages
+        ?.pages,
+    ).toHaveLength(2);
     for (const delegated of [false, true]) {
       const cards = await readCodeVersionCards(
         { versions: [{ codeId: f.codeId, versionId: f.versionId }] },
