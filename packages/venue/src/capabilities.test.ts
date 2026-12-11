@@ -474,6 +474,35 @@ describe("Venue capabilities", () => {
             });
           });
           expect(notOwned).toHaveLength(1);
+          const [assignment] = await sql<{ id: string }[]>`
+            SELECT id FROM venue.shift_assignments WHERE short_id = ${signup.data.data.id}
+          `;
+          if (!assignment) throw new Error("Missing owned assignment fixture");
+          await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${publicVenueId}::uuid, ${access.id}::uuid)`;
+          try {
+            const ownVenue = await resolvePermissionSet(
+              { accessSubject: context.accessSubject },
+              { venue: sql`SELECT access_id FROM venue.venue_access WHERE venue_id = ${venueId}::uuid` },
+            );
+            const otherVenue = await resolvePermissionSet(
+              { accessSubject: context.accessSubject },
+              { venue: sql`SELECT access_id FROM venue.venue_access WHERE venue_id = ${publicVenueId}::uuid` },
+            );
+            expect(await venueService.venues.read({ id: publicVenueId, permissions: otherVenue })).toMatchObject({ ok: true });
+            expect(await venueService.assignments.getPersonalById(venueId, ownVenue, assignment.id, user.id)).toMatchObject({
+              ok: true,
+              data: { id: assignment.id, venueId, userId: user.id },
+            });
+            const wrongParent = await assignmentMeter.during(async () => {
+              expect(await venueService.assignments.getPersonalById(publicVenueId, otherVenue, assignment.id, user.id)).toMatchObject({
+                ok: false,
+                error: { code: "NOT_FOUND", message: "Shift assignment not found" },
+              });
+            });
+            expect(wrongParent).toHaveLength(1);
+          } finally {
+            await sql`DELETE FROM venue.venue_access WHERE venue_id = ${publicVenueId}::uuid AND access_id = ${access.id}::uuid`;
+          }
           await sql`DELETE FROM venue.venue_access WHERE venue_id = ${venueId}::uuid AND access_id = ${access.id}::uuid`;
           try {
             const denied = await assignmentMeter.during(async () => {
