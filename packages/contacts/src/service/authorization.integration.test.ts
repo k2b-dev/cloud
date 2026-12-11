@@ -719,6 +719,55 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     }
   });
 
+  for (const mode of ["single", "bulk"] as const) {
+    test(`${mode} hydration excludes children moved after the base read`, async () => {
+      const fresh = await makeFixture();
+      await sql`INSERT INTO contacts.contact_phones (contact_id, phone) VALUES (${fresh.contactId}::uuid, '+4930123456')`;
+      await sql`INSERT INTO contacts.contact_websites (contact_id, url) VALUES (${fresh.contactId}::uuid, 'https://example.test')`;
+      await sql`INSERT INTO contacts.contact_addresses (contact_id, line1, postal_code, city, country_code)
+        VALUES (${fresh.contactId}::uuid, 'Address', '10115', 'Berlin', 'DE')`;
+      await sql`INSERT INTO contacts.contact_bank_accounts (contact_id, account_holder_name, iban)
+        VALUES (${fresh.contactId}::uuid, 'Account', 'DE89370400440532013000')`;
+      const caller = { ...reader, permissions: await resolveBookPermissions({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
+      const read = async () =>
+        mode === "single"
+          ? unwrap(await contactsService.contact.get({ ...caller, id: fresh.contactId }))
+          : unwrap(await contactsService.contact.getMany({ ...caller, ids: [fresh.contactId] }))[0];
+      const control = await read();
+      for (const key of ["emails", "phones", "websites", "addresses", "bankAccounts"] as const) expect(control?.[key]).toHaveLength(1);
+      const pending = await sql.begin(async (lock) => {
+        const [owner] = await lock<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        if (!owner) throw new Error("Missing lock owner");
+        await lock`LOCK TABLE contacts.contact_emails, contacts.contact_phones, contacts.contact_websites,
+          contacts.contact_addresses, contacts.contact_bank_accounts IN ACCESS EXCLUSIVE MODE`;
+        // Settle into a value so a failure cannot become an unhandled rejection while the locks are held.
+        const result = read().then(
+          (value) => ({ value }),
+          (error) => ({ error }),
+        );
+        const deadline = performance.now() + 5_000;
+        while (true) {
+          const [state] = await sql<{ blocked: boolean }[]>`SELECT EXISTS (
+            SELECT 1 FROM pg_locks waiter JOIN pg_locks owner ON owner.relation=waiter.relation
+            WHERE owner.pid=${owner.pid} AND owner.granted AND NOT waiter.granted
+              AND waiter.mode='AccessShareLock'
+          ) AS blocked`;
+          if (state?.blocked) break;
+          if (performance.now() >= deadline) throw new Error("Contact hydration did not reach the child-table lock");
+          await Bun.sleep(5);
+        }
+        // A blocked child SELECT proves the base SELECT completed; every child table is still locked.
+        await sql`UPDATE contacts.contacts SET book_id=${fresh.targetBookId}::uuid WHERE id=${fresh.contactId}::uuid`;
+        return { result };
+      });
+      const outcome = await pending.result;
+      if ("error" in outcome) throw outcome.error;
+      expect(outcome.value?.id).toBe(fresh.contactId);
+      for (const key of ["emails", "phones", "websites", "addresses", "bankAccounts"] as const)
+        expect(outcome.value?.[key]).toHaveLength(0);
+    });
+  }
+
   test("live admission and mixed viewer batches use one grant statement", async () => {
     const fresh = await makeFixture();
     const agent = await account("agent");
