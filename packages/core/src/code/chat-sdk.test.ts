@@ -93,10 +93,10 @@ test("the compact index keeps every call and event detail except descriptions, w
   const load = spyOn(authoringCheck, "loadCodeSdkCatalog").mockResolvedValue({ manifests, options: { mode: "personal" } });
   try {
     const input = { codeId: "c_1234" };
-    const grant = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["write", "read"]);
+    const grant = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["write", "read", "none"]);
     const permissions = await cloudAccess.resolvePermissionSet(
       { accessSubject: testIdentity("u1").accessSubject },
-      { code: [], source: [] },
+      { code: [], source: [], owner: [] },
     );
     grant.mockRestore();
     const context = { authority: { ...testIdentity("u1"), scopes: [] }, permissions, ownerTitle: null };

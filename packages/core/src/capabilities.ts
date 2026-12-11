@@ -57,7 +57,7 @@ import { aiDecisionQuery } from "./ai-decision-capability";
 import { aiGenerationQuery } from "./ai-generation-capability";
 import { coreCapabilityMessages } from "./capability-messages";
 import { coreCapabilityPresentation } from "./capability-presentation";
-import { CodeDataError, codePerson, requireCodePermission } from "./code/access";
+import { CodeDataError } from "./code/access";
 import { codeAttentionContracts, listCodeAttention, readCodeAttention, readCodeSummary } from "./code/attention";
 import { codeAutomationContracts, listCodeAutomations } from "./code/automations";
 import { codeChatBindingContracts, getCodeChatBinding, reviewCodeChatBinding, setCodeChatBinding } from "./code/chat-binding";
@@ -82,16 +82,7 @@ import { startCodeRun } from "./code/scheduling";
 import { codeSchedulingContracts } from "./code/scheduling-contracts";
 import { codeSecretContracts } from "./code/secret-contracts";
 import { deleteCodeSecret, listCodeSecrets, reviewCodeSecretDeletion, setCodeSecret } from "./code/secrets";
-import {
-  countCodeRunDays,
-  countOwnCodeRuns,
-  listCodes,
-  lockCode,
-  readCode,
-  readCodeRun,
-  readCodeRunEntries,
-  readCodeVersion,
-} from "./code/store";
+import { countCodeRunDays, countOwnCodeRuns, listCodes, readCode, readCodeRun, readCodeRunEntries, readCodeVersion } from "./code/store";
 import { readCodeVersionCards } from "./code/version-cards";
 import { codeVersionContracts } from "./code/version-contracts";
 import {
@@ -143,19 +134,14 @@ const codeOperationReview = (code: Pick<Code, "id" | "title">, localeHint: strin
   };
 };
 
-// Standalone manual starts retain their existing admission until the lifecycle cut.
 const reviewCodeOperation = async (
   input: { codeId: string; entrypoint?: string },
   context: CapabilityExecutionContext,
   operation: CodeOperation,
 ) => {
   const result = await runCodeQuery(context, async (ctx) => {
-    codePerson(ctx, true);
-    const code = await sql.begin(async (db) => {
-      const code = await lockCode(input.codeId, db);
-      await requireCodePermission(code, ctx, true, db);
-      return code;
-    });
+    const resolved = await resolveCodePermissions(input.codeId, ctx, "write");
+    const { code } = await readCode(input.codeId, resolved);
     return codeOperationReview(code, context.locale, operation, input.entrypoint);
   });
   return result.ok ? ok(result.data.data) : result;
@@ -716,7 +702,8 @@ export const aiCapabilities = defineCapabilities({
       description: "Editors list metadata and immutable binding revisions only. Values and ciphertext are never returned.",
       ...codeSecretContracts.list,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => listCodeSecrets(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => listCodeSecrets(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.version.origin": {
       title: "Read the Code behind a change",
@@ -855,7 +842,8 @@ export const aiCapabilities = defineCapabilities({
       description: "Read a Code's chat binding and revision. Chat titles stay private to its owner.",
       ...codeChatBindingContracts.read,
       openWorld: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => getCodeChatBinding(input, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) => getCodeChatBinding(input, await resolveCodePermissions(input.codeId, ctx, "read"))),
     },
     "code.read": {
       title: "Read Code",
@@ -1441,7 +1429,12 @@ export const aiCapabilities = defineCapabilities({
       run: (input, context) => {
         if (!context.idempotencyKey) return fail(err.badInput("An idempotency key is required"));
         const idempotencyKey = `capability:${new Bun.CryptoHasher("sha256").update(JSON.stringify(["core.code.run", context.accessSubject, context.idempotencyKey])).digest("hex")}`;
-        return runCodeQuery(context, (ctx) => startCodeRun({ ...input, codeId: codeTargetId(context), idempotencyKey }, ctx));
+        return runCodeQuery(context, async (ctx) =>
+          startCodeRun(
+            { ...input, codeId: codeTargetId(context), idempotencyKey },
+            await resolveCodePermissions(codeTargetId(context), ctx, "write"),
+          ),
+        );
       },
     },
     "code.event.redeliver": {
@@ -1480,7 +1473,12 @@ export const aiCapabilities = defineCapabilities({
       data: codeChatBindingContracts.set.data,
       policy: { silent: "you" },
       async review(input, context) {
-        const result = await runCodeQuery(context, (ctx) => reviewCodeChatBinding({ ...input, codeId: codeTargetId(context) }, ctx));
+        const result = await runCodeQuery(context, async (ctx) =>
+          reviewCodeChatBinding(
+            { ...input, codeId: codeTargetId(context) },
+            await resolveCodePermissions(codeTargetId(context), ctx, "read"),
+          ),
+        );
         if (!result.ok) return result;
         const { t, locale } = coreCapabilityMessages(context.locale);
         const { row, chat } = result.data.data;
@@ -1498,7 +1496,10 @@ export const aiCapabilities = defineCapabilities({
           },
         });
       },
-      run: (input, context) => runCodeQuery(context, (ctx) => setCodeChatBinding({ ...input, codeId: codeTargetId(context) }, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          setCodeChatBinding({ ...input, codeId: codeTargetId(context) }, await resolveCodePermissions(codeTargetId(context), ctx, "read")),
+        ),
     },
     "code.secret.set": {
       title: "Set Code secret",
@@ -1515,9 +1516,12 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "none",
       approval: "none",
       run: (input, context) =>
-        runCodeQuery(context, (ctx) => {
+        runCodeQuery(context, async (ctx) => {
           if (context.origin !== "http") throw new CodeDataError("FORBIDDEN", "Use private interactive input to set a Code secret.");
-          return setCodeSecret({ ...input, codeId: codeTargetId(context) }, ctx);
+          return setCodeSecret(
+            { ...input, codeId: codeTargetId(context) },
+            await resolveCodePermissions(codeTargetId(context), ctx, "write"),
+          );
         }),
     },
     "code.secret.delete": {
@@ -1533,7 +1537,12 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "required",
       policy: { ask: "deletes" },
       async review(input, context) {
-        const result = await runCodeQuery(context, (ctx) => reviewCodeSecretDeletion({ ...input, codeId: codeTargetId(context) }, ctx));
+        const result = await runCodeQuery(context, async (ctx) =>
+          reviewCodeSecretDeletion(
+            { ...input, codeId: codeTargetId(context) },
+            await resolveCodePermissions(codeTargetId(context), ctx, "write"),
+          ),
+        );
         if (!result.ok) return result;
         const { t, locale } = coreCapabilityMessages(context.locale);
         const secret = result.data.data;
@@ -1559,7 +1568,10 @@ export const aiCapabilities = defineCapabilities({
           },
         });
       },
-      run: (input, context) => runCodeQuery(context, (ctx) => deleteCodeSecret({ ...input, codeId: codeTargetId(context) }, ctx)),
+      run: (input, context) =>
+        runCodeQuery(context, async (ctx) =>
+          deleteCodeSecret({ ...input, codeId: codeTargetId(context) }, await resolveCodePermissions(codeTargetId(context), ctx, "write")),
+        ),
     },
     "code.version.submit": {
       title: "Submit Code version",
@@ -1713,12 +1725,14 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "required",
       policy: { silent: "you" },
       async review(input, context) {
-        const result = await runCodeQuery(context, (ctx) => reviewCodeExecutionChange(codeTargetId(context), true, ctx));
+        const result = await runCodeQuery(context, async (ctx) =>
+          reviewCodeExecutionChange(codeTargetId(context), true, await resolveCodePermissions(codeTargetId(context), ctx, "execution")),
+        );
         return result.ok ? ok(result.data.data) : result;
       },
       run: (input, context) =>
         runCodeQuery(context, async (ctx) =>
-          setCodePaused(codeTargetId(context), true, await resolveCodePermissions(codeTargetId(context), ctx, "read")),
+          setCodePaused(codeTargetId(context), true, await resolveCodePermissions(codeTargetId(context), ctx, "execution")),
         ),
     },
     "code.resume": {
@@ -1733,12 +1747,14 @@ export const aiCapabilities = defineCapabilities({
       idempotency: "required",
       policy: { ask: "keeps_working" },
       async review(input, context) {
-        const result = await runCodeQuery(context, (ctx) => reviewCodeExecutionChange(codeTargetId(context), false, ctx));
+        const result = await runCodeQuery(context, async (ctx) =>
+          reviewCodeExecutionChange(codeTargetId(context), false, await resolveCodePermissions(codeTargetId(context), ctx, "execution")),
+        );
         return result.ok ? ok(result.data.data) : result;
       },
       run: (input, context) =>
         runCodeQuery(context, async (ctx) =>
-          setCodePaused(codeTargetId(context), false, await resolveCodePermissions(codeTargetId(context), ctx, "read")),
+          setCodePaused(codeTargetId(context), false, await resolveCodePermissions(codeTargetId(context), ctx, "execution")),
         ),
     },
     "code.policy.update": {

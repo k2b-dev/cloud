@@ -1,10 +1,11 @@
 import { sql } from "@k2b/cloud";
-import { audit, canRepairAppAccess, logger } from "@k2b/cloud/services";
+import { requirePermission } from "@k2b/cloud/server";
+import { audit, logger } from "@k2b/cloud/services";
 import { createPgOutbox, type OutboxRow } from "@k2b/cloud/services/outbox";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { CoreNotificationSender } from "../notifications";
-import { type CodeContext, CodeDataError, codePerson, requireCodePermission } from "./access";
+import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { CodeIdSchema } from "./contracts";
 import { lockNamespaceChange, readCodeDatabaseConfig } from "./database";
 import {
@@ -13,12 +14,12 @@ import {
   refreshDatabaseDeadline,
   refreshDatabaseDeadlines,
 } from "./database-deadline";
+import type { CodeResourceContext } from "./permissions";
 
 export { databaseDeletionDate, readUnusedDatabaseDays } from "./database-deadline";
 
 import { createCodeDatabaseClient } from "./database-client";
 import { requireCodePolicyAdmin } from "./policy";
-import { findCode } from "./store";
 
 export const unusedDatabaseInput = z
   .object({
@@ -89,17 +90,12 @@ async function detach(db: SQL, codeId: string, now: Date, days: number, expected
   return true;
 }
 
-export async function deleteUnusedCodeDatabase(raw: z.input<typeof unusedDatabaseInput>, context: CodeContext) {
+export async function deleteUnusedCodeDatabase(raw: z.input<typeof unusedDatabaseInput>, context: CodeResourceContext) {
   const input = unusedDatabaseInput.parse(raw);
   const person = codePerson(context, true);
-  const code = await findCode(input.codeId);
-  if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const admin = person.roles.includes("admin") && canRepairAppAccess(context.authority);
-  // Admin management requires an admin-capable credential; editors retain the live owner check.
-  if (!admin) await requireCodePermission(code, context, true);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   const removed = await sql.begin(async (tx) => {
     await tx`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
-    if (!admin) await requireCodePermission(code, context, true, tx);
     // A repeated confirmation for an already detached incarnation is a successful no-op.
     const [old] = await tx`SELECT id FROM code.database_deletions WHERE code_id=${input.codeId} AND namespace=${input.namespace}`;
     const [current] = await tx<{ namespace: string }[]>`SELECT namespace FROM code.databases WHERE code_id=${input.codeId}`;

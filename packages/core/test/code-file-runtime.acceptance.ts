@@ -236,10 +236,12 @@ export default app;`;
       phase = "activate";
       const activation = await activateCodeVersion(
         { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
-        context,
+        await resolveCodePermissions(codeId, context, "activation"),
       );
       await processCodeActivation(activation.id);
-      expect(await readCodeActivation({ codeId, activationId: activation.id }, context)).toMatchObject({
+      expect(
+        await readCodeActivation({ codeId, activationId: activation.id }, await resolveCodePermissions(codeId, context, "read")),
+      ).toMatchObject({
         state: "active",
         failure: null,
       });

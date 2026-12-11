@@ -283,6 +283,27 @@ suiteFor(
     setSystemTime();
   });
 
+  test("lifecycle manual entries have a fixed statement budget", async () => {
+    const item = await fixture();
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${other}::uuid,'write') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${item.codeId},${grant.id}::uuid)`;
+    const meter = await meterSql();
+    try {
+      for (const id of [owner, other]) {
+        const request = { codeId: item.codeId, entrypoint: item.entrypoint, idempotencyKey: `budget:${id}`, input: null };
+        for (const operation of ["start", "duplicate"]) {
+          const statements = await meter.during(async () =>
+            startCodeRun(request, await resolveCodePermissions(item.codeId, context(id), "write")),
+          );
+          expect(statements).toHaveLength(operation === "start" ? 19 : 7);
+          expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+        }
+      }
+    } finally {
+      await meter.close();
+    }
+  });
   test("SQL budget of runner heartbeat and Code run snapshots", async () => {
     const code = await fixture();
     await enqueueMany(code, 1);
@@ -744,7 +765,11 @@ suiteFor(
           items: [{ entrypoint: code.entrypoint, calls: 1, failed: reply === "invalid" || status >= 500 ? 1 : 0 }],
         });
         await expect(
-          startCodeRun({ codeId: code.codeId, entrypoint: code.entrypoint, idempotencyKey: "not-a-manual-start" }, context()),
+          (async () =>
+            startCodeRun(
+              { codeId: code.codeId, entrypoint: code.entrypoint, idempotencyKey: "not-a-manual-start" },
+              await resolveCodePermissions(code.codeId, context(), "write"),
+            ))(),
         ).rejects.toThrow(paused ? "Code is not active" : "Unknown Code entrypoint");
       } finally {
         runner.stop();
@@ -1031,7 +1056,7 @@ export const count = () => produced;
     const scheduleId = codeScheduleId(code.codeId, code.entrypoint);
     await reconcile();
     expect((await scheduler.list()).map((schedule) => schedule.id)).toEqual([scheduleId]);
-    await setCodePaused(code.codeId, true, await resolveCodePermissions(code.codeId, context(), "read"));
+    await setCodePaused(code.codeId, true, await resolveCodePermissions(code.codeId, context(), "execution"));
     await reconcile();
     expect(await scheduler.list()).toEqual([]);
     expect(await processCodeScheduleTick({ ...code, slot })).toBeNull();
@@ -1039,7 +1064,7 @@ export const count = () => produced;
       await processCurrentCodeScheduleTick({ codeId: code.codeId, entrypoint: code.entrypoint, slot, cron: distantCron, timeZone: "UTC" }),
     ).toBeNull();
     expect(await sql`SELECT id FROM code.runs WHERE code_id=${code.codeId}`).toHaveLength(0);
-    await setCodePaused(code.codeId, false, await resolveCodePermissions(code.codeId, context(), "read"));
+    await setCodePaused(code.codeId, false, await resolveCodePermissions(code.codeId, context(), "execution"));
     await reconcile();
     expect((await scheduler.list()).map((schedule) => schedule.id)).toEqual([scheduleId]);
     expect(await processCodeScheduleTick({ ...code, slot })).toMatchObject({ duplicate: false });
@@ -1057,7 +1082,7 @@ export const count = () => produced;
     const reconcile = createCodeScheduleReconciler(scheduler);
     const id = codeScheduleId(code.codeId, code.entrypoint);
     await reconcile();
-    await setCodePaused(code.codeId, true, await resolveCodePermissions(code.codeId, context(), "read"));
+    await setCodePaused(code.codeId, true, await resolveCodePermissions(code.codeId, context(), "execution"));
     const remove = scheduler.delete.bind(scheduler);
     const calls: string[] = [];
     const deletion = spyOn(scheduler, "delete").mockImplementation(async (input) => {
@@ -1071,7 +1096,7 @@ export const count = () => produced;
       expect(await scheduler.get({ id })).toBeNull();
       await reconcile();
       expect(calls).toEqual([id, id]);
-      await setCodePaused(code.codeId, false, await resolveCodePermissions(code.codeId, context(), "read"));
+      await setCodePaused(code.codeId, false, await resolveCodePermissions(code.codeId, context(), "execution"));
       await reconcile();
       expect(await scheduler.get({ id })).not.toBeNull();
       expect(calls).toEqual([id, id]);
@@ -1092,7 +1117,7 @@ export const count = () => produced;
     const reconcile = createCodeScheduleReconciler(scheduler);
     const id = codeScheduleId(code.codeId, code.entrypoint);
     await reconcile();
-    await setCodePaused(code.codeId, true, await resolveCodePermissions(code.codeId, context(), "read"));
+    await setCodePaused(code.codeId, true, await resolveCodePermissions(code.codeId, context(), "execution"));
     const remove = scheduler.delete.bind(scheduler);
     const deletion = spyOn(scheduler, "delete").mockImplementation(async (input) => {
       await remove(input);
@@ -1498,10 +1523,16 @@ export const count = () => produced;
     await sql`UPDATE code.runs SET state='failed',ended_at=clock_timestamp() WHERE id=${scheduled.runId}::uuid`;
     await sql`DELETE FROM code.run_requests WHERE run_id=${scheduled.runId}::uuid`;
     const request = { codeId: code.codeId, entrypoint: code.entrypoint };
-    const rerun = await startCodeRun({ ...request, idempotencyKey: "context:rerun", rerunOf: scheduled.runId }, context());
+    const rerun = await startCodeRun(
+      { ...request, idempotencyKey: "context:rerun", rerunOf: scheduled.runId },
+      await resolveCodePermissions({ ...request, idempotencyKey: "context:rerun", rerunOf: scheduled.runId }.codeId, context(), "write"),
+    );
     expect((await take()).input).toEqual({ runId: rerun.runId, scheduledAt: slot.toISOString(), input: null });
     await sql`UPDATE code.runs SET state='succeeded',ended_at=clock_timestamp() WHERE id=${rerun.runId}::uuid`;
-    const manual = await startCodeRun({ ...request, idempotencyKey: "context", input: { invoice: "one" } }, context());
+    const manual = await startCodeRun(
+      { ...request, idempotencyKey: "context", input: { invoice: "one" } },
+      await resolveCodePermissions({ ...request, idempotencyKey: "context", input: { invoice: "one" } }.codeId, context(), "write"),
+    );
     expect((await take()).input).toEqual({ runId: manual.runId, scheduledAt: null, input: { invoice: "one" } });
   });
 
@@ -1509,36 +1540,81 @@ export const count = () => produced;
     const code = await fixture();
     const request = { codeId: code.codeId, entrypoint: code.entrypoint, idempotencyKey: "invoice:001" };
     const results = await Promise.all([
-      startCodeRun(request, context()),
-      startCodeRun(request, context()),
-      startCodeRun(request, context()),
+      startCodeRun(request, await resolveCodePermissions(request.codeId, context(), "write")),
+      startCodeRun(request, await resolveCodePermissions(request.codeId, context(), "write")),
+      startCodeRun(request, await resolveCodePermissions(request.codeId, context(), "write")),
     ]);
     expect(new Set(results.map((r) => r.runId)).size).toBe(1);
     expect(results.filter((r) => !r.duplicate)).toHaveLength(1);
     const events = await sql<{ actor_user_id: string }[]>`SELECT actor_user_id FROM audit.events
       WHERE action='core.code.run.started' AND target_id=${code.codeId}`;
     expect(events).toEqual([{ actor_user_id: owner }]);
-    await expect(startCodeRun({ ...request, input: { changed: true } }, context())).rejects.toMatchObject({ code: "CONFLICT" });
-    await expect(startCodeRun({ ...request, entrypoint: "other" }, context())).rejects.toMatchObject({ code: "CONFLICT" });
-    const rerun = await startCodeRun({ ...request, idempotencyKey: "invoice:001:rerun" }, context());
+    await expect(
+      (async () =>
+        startCodeRun(
+          { ...request, input: { changed: true } },
+          await resolveCodePermissions({ ...request, input: { changed: true } }.codeId, context(), "write"),
+        ))(),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      (async () =>
+        startCodeRun(
+          { ...request, entrypoint: "other" },
+          await resolveCodePermissions({ ...request, entrypoint: "other" }.codeId, context(), "write"),
+        ))(),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    const rerun = await startCodeRun(
+      { ...request, idempotencyKey: "invoice:001:rerun" },
+      await resolveCodePermissions({ ...request, idempotencyKey: "invoice:001:rerun" }.codeId, context(), "write"),
+    );
     expect(rerun.runId).not.toBe(results[0]!.runId);
-    await expect(startCodeRun(request, context(other))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      (async () => startCodeRun(request, await resolveCodePermissions(request.codeId, context(other), "write")))(),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
   test("a run started again remembers the failed run and who started it, and only a failed run of the same entrypoint qualifies", async () => {
     const code = await fixture();
     const request = { codeId: code.codeId, entrypoint: code.entrypoint };
-    const first = await startCodeRun({ ...request, idempotencyKey: "origin:first" }, context());
-    await expect(startCodeRun({ ...request, idempotencyKey: "origin:early", rerunOf: first.runId }, context())).rejects.toMatchObject({
+    const first = await startCodeRun(
+      { ...request, idempotencyKey: "origin:first" },
+      await resolveCodePermissions({ ...request, idempotencyKey: "origin:first" }.codeId, context(), "write"),
+    );
+    await expect(
+      (async () =>
+        startCodeRun(
+          { ...request, idempotencyKey: "origin:early", rerunOf: first.runId },
+          await resolveCodePermissions({ ...request, idempotencyKey: "origin:early", rerunOf: first.runId }.codeId, context(), "write"),
+        ))(),
+    ).rejects.toMatchObject({
       code: "BAD_INPUT",
     });
     await sql`UPDATE code.runs SET state='failed',outcome='failed',ended_at=clock_timestamp() WHERE id=${first.runId}::uuid`;
     await expect(
-      startCodeRun({ ...request, idempotencyKey: "origin:unknown", rerunOf: crypto.randomUUID() }, context()),
+      (async () =>
+        startCodeRun(
+          { ...request, idempotencyKey: "origin:unknown", rerunOf: crypto.randomUUID() },
+          await resolveCodePermissions(
+            { ...request, idempotencyKey: "origin:unknown", rerunOf: crypto.randomUUID() }.codeId,
+            context(),
+            "write",
+          ),
+        ))(),
     ).rejects.toMatchObject({ code: "BAD_INPUT" });
     await expect(
-      startCodeRun({ ...request, entrypoint: "other", idempotencyKey: "origin:other", rerunOf: first.runId }, context()),
+      (async () =>
+        startCodeRun(
+          { ...request, entrypoint: "other", idempotencyKey: "origin:other", rerunOf: first.runId },
+          await resolveCodePermissions(
+            { ...request, entrypoint: "other", idempotencyKey: "origin:other", rerunOf: first.runId }.codeId,
+            context(),
+            "write",
+          ),
+        ))(),
     ).rejects.toMatchObject({ code: "BAD_INPUT" });
-    const again = await startCodeRun({ ...request, idempotencyKey: "origin:again", rerunOf: first.runId }, context());
+    const again = await startCodeRun(
+      { ...request, idempotencyKey: "origin:again", rerunOf: first.runId },
+      await resolveCodePermissions({ ...request, idempotencyKey: "origin:again", rerunOf: first.runId }.codeId, context(), "write"),
+    );
     const { items } = await listCodeRuns({ codeId: code.codeId, limit: 10 }, await resolveCodePermissions(code.codeId, context(), "read"));
     const listed = items.find((run) => run.id === again.runId)!;
     expect(listed.rerunOf).toBe(first.runId);
@@ -1937,7 +2013,10 @@ export const count = () => produced;
   });
   test("committed starts and retries reach the real queue through the durable outbox", async () => {
     const code = await fixture();
-    const started = await startCodeRun({ codeId: code.codeId, entrypoint: "weekly", idempotencyKey: "outbox" }, context());
+    const started = await startCodeRun(
+      { codeId: code.codeId, entrypoint: "weekly", idempotencyKey: "outbox" },
+      await resolveCodePermissions(code.codeId, context(), "write"),
+    );
     const publisher = createCodeRunOutbox(() => queue);
     expect(await publisher.reconcile()).toBe(1);
     const instanceId = "77777777-7777-4777-8777-777777777777";
@@ -1967,7 +2046,7 @@ export const count = () => produced;
                 entrypoint: "weekly",
                 idempotencyKey: `backlog:${index}`,
               },
-              context(),
+              await resolveCodePermissions(index % 2 ? neighbor.codeId : code.codeId, context(), "write"),
             )
           ).runId,
         );
@@ -2257,7 +2336,10 @@ export const count = () => produced;
   });
   test("a manual execution of a schedule also causes an overlapping tick to be skipped", async () => {
     const code = await fixture();
-    await startCodeRun({ codeId: code.codeId, entrypoint: "weekly", idempotencyKey: "manual-schedule" }, context());
+    await startCodeRun(
+      { codeId: code.codeId, entrypoint: "weekly", idempotencyKey: "manual-schedule" },
+      await resolveCodePermissions(code.codeId, context(), "write"),
+    );
     await take();
     const skipped = await processCodeScheduleTick({ ...code, slot });
     expect(await state(skipped!.runId)).toMatchObject({ state: "skipped", outcome: "previous_schedule_running" });
@@ -2363,7 +2445,10 @@ export const count = () => produced;
   test("a due one-time occurrence waits for a manual predecessor without consuming its date", async () => {
     const timing = { at: slot.toISOString(), timeZone: "UTC" };
     const code = await fixture(owner, false, false, "json", timing);
-    const manual = await startCodeRun({ codeId: code.codeId, entrypoint: code.entrypoint, idempotencyKey: "manual-once" }, context());
+    const manual = await startCodeRun(
+      { codeId: code.codeId, entrypoint: code.entrypoint, idempotencyKey: "manual-once" },
+      await resolveCodePermissions(code.codeId, context(), "write"),
+    );
     const tick = { ...code, ...timing, slot };
     expect(await processCurrentCodeScheduleTick(tick)).toBeNull();
     const [receipts] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM code.run_requests

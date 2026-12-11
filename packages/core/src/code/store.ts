@@ -14,15 +14,7 @@ import { buildAccessPrincipalCondition, createAccess, type PermissionLevel, type
 import { audit } from "@k2b/cloud/services";
 import type { SQL, TransactionSQL } from "bun";
 import type { z } from "zod";
-import {
-  type CodeContext,
-  CodeDataError,
-  CodeOwnerUnavailableError,
-  codePermissionFromGrant,
-  codePerson,
-  readCodeOwner,
-  requireCodePermission,
-} from "./access";
+import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePermissionFromGrant, codePerson, readCodeOwner } from "./access";
 import {
   CODE_INLINE_JSON_BYTES,
   CODE_RESULT_STORAGE_BYTES,
@@ -387,13 +379,14 @@ export const addCodeShare = async (
   codeId: string,
   principal: Extract<Principal, { type: "user" | "group" }>,
   permission: "editor" | "reader",
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<string> => {
   codePerson(context, true);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   if (!["user", "group"].includes(principal.type) || !["editor", "reader"].includes(permission))
     throw new CodeDataError("BAD_INPUT", "Invalid Code share.");
   const result = await sql.begin(async (tx) => {
-    await requireCodePermission(await lockCode(codeId, tx), context, true, tx);
+    await lockCode(codeId, tx);
     const userId = principal.type === "user" ? principal.userId : null;
     const groupId = principal.type === "group" ? principal.groupId : null;
     const [existing] = await tx<{ id: string }[]>`SELECT a.id FROM code.shares j JOIN auth.access a ON a.id=j.access_id
@@ -411,10 +404,11 @@ export const addCodeShare = async (
   aiLive.wake();
   return result;
 };
-export const removeCodeShare = async (codeId: string, accessId: string, context: CodeContext): Promise<void> => {
+export const removeCodeShare = async (codeId: string, accessId: string, context: CodeResourceContext): Promise<void> => {
   codePerson(context, true);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   await sql.begin(async (tx) => {
-    await requireCodePermission(await lockCode(codeId, tx), context, true, tx);
+    await lockCode(codeId, tx);
     await tx`DELETE FROM code.shares WHERE code_id = ${codeId} AND access_id = ${accessId}::uuid`;
   });
   aiLive.wake();

@@ -51,7 +51,7 @@ test("passed fixtures become counts and calls per operation, without any call co
   expect(CodeVersionEvidenceSchema.safeParse(evidence).success).toBe(true);
 });
 
-test("a failing case is a finding about the Code, a missing runner is not", () => {
+test("a failing case is a finding about the Code, a missing runner is not", async () => {
   const failed = codeVersionEvidence(
     result({
       ok: false,

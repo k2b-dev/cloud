@@ -239,7 +239,10 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
         const submitted = codeAuthoringContracts.submit.data.parse(await invoke("code_submit", { codeId: project.config.codeId }));
         expect(submitted.submission.status).toBe("pending");
         expect(submitted.nextStep).toEqual({ next: "admin_approval", who: "cloud_admin" });
-        const card = await previewCodeActivation({ codeId: project.config.codeId, versionId: submitted.submission.version.id }, member);
+        const card = await previewCodeActivation(
+          { codeId: project.config.codeId, versionId: submitted.submission.version.id },
+          await resolveCodePermissions(project.config.codeId, member, "activationPreview"),
+        );
         expect(card.readiness).toEqual({ state: "approval_pending" });
       }, member);
     } finally {
@@ -272,14 +275,18 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
             const saved = codeAuthoringContracts.submit.data.parse(await invoke("code_submit", { codeId: project.config.codeId }));
             expect(saved.nextStep).toEqual({ next: "admin_approval", who: otherAdmin ? "cloud_admin" : "you" });
             const input = { codeId: project.config.codeId, versionId: saved.submission.version.id };
-            expect((await previewCodeActivation(input, current)).readiness).toEqual({
+            expect(
+              (await previewCodeActivation(input, await resolveCodePermissions(input.codeId, current, "activationPreview"))).readiness,
+            ).toEqual({
               state: "approval_pending",
               selfApproval: !otherAdmin,
             });
             if (!otherAdmin) {
               // A retained admin claim must not produce self-approval copy after live demotion.
               await sql`UPDATE auth.users SET admin=false WHERE id=${id}::uuid`;
-              expect((await previewCodeActivation(input, current)).readiness).toEqual({ state: "approval_pending", selfApproval: false });
+              expect(
+                (await previewCodeActivation(input, await resolveCodePermissions(input.codeId, current, "activationPreview"))).readiness,
+              ).toEqual({ state: "approval_pending", selfApproval: false });
             }
           }, current);
         } finally {
@@ -610,14 +617,20 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
     const destination = { origin: "https://api.example.com", pathPrefix: "/v1", headers: ["authorization"] };
     const set = await codeAuthoringServices.secretSet(
       { codeId, name: "API", value, binding: destination, binding_revision: null },
-      context,
+      await resolveCodePermissions(codeId, context, "write"),
     );
-    await codeAuthoringServices.secretSet({ codeId, name: "GONE", value, binding: destination, binding_revision: null }, context);
-    const listed = await codeAuthoringServices.secretList({ codeId, limit: 20 }, context);
+    await codeAuthoringServices.secretSet(
+      { codeId, name: "GONE", value, binding: destination, binding_revision: null },
+      await resolveCodePermissions(codeId, context, "write"),
+    );
+    const listed = await codeAuthoringServices.secretList({ codeId, limit: 20 }, await resolveCodePermissions(codeId, context, "read"));
     expect(listed.items[0]).toMatchObject({ name: "API", configured: true, valueSetBy: id, valueSetAt: expect.any(String) });
     expect(JSON.stringify(listed)).not.toContain(value);
     const gone = listed.items.find((item) => item.name === "GONE")!;
-    await codeAuthoringServices.secretDelete({ codeId, name: "GONE", binding_revision: gone.binding_revision }, context);
+    await codeAuthoringServices.secretDelete(
+      { codeId, name: "GONE", binding_revision: gone.binding_revision },
+      await resolveCodePermissions(codeId, context, "write"),
+    );
 
     // A stale page refuses instead of submitting over a newer version.
     await expect(
@@ -653,13 +666,19 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
       const binding = { pathPrefix: "/", headers: ["authorization"] };
       const { codeId } = (await codeAuthoringServices.init({ title: "Binding check" }, context)).config;
       expect(
-        await codeAuthoringServices.secretCheck({ codeId, binding: { ...binding, origin: "https://cloud.example" } }, context),
+        await codeAuthoringServices.secretCheck(
+          { codeId, binding: { ...binding, origin: "https://cloud.example" } },
+          await resolveCodePermissions(codeId, context, "read"),
+        ),
       ).toEqual({
         version: 1,
         allowed: false,
       });
       expect(
-        await codeAuthoringServices.secretCheck({ codeId, binding: { ...binding, origin: "https://api.example.com" } }, context),
+        await codeAuthoringServices.secretCheck(
+          { codeId, binding: { ...binding, origin: "https://api.example.com" } },
+          await resolveCodePermissions(codeId, context, "read"),
+        ),
       ).toEqual({
         version: 1,
         allowed: true,
@@ -941,16 +960,15 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
   test("phone, read-only and machine credentials cannot activate through the shared service", async () => {
     const input = { codeId: "c_1234", versionId: id, activationId: id };
     const phone: CodeContext = { ...context, authority: { ...context.authority, actor: { kind: "user", user, sessionKind: "app" } } };
-    await expect(codeAuthoringServices.activate(input, phone)).rejects.toThrow("phone");
-    await expect(
-      codeAuthoringServices.activate(input, { ...context, authority: { ...context.authority, credentialKind: "oauth", scopes: ["read"] } }),
-    ).rejects.toThrow("Credential");
-    await expect(
-      codeAuthoringServices.activate(input, {
-        ...context,
-        authority: { ...context.authority, credentialKind: "api_key", scopes: ["write"] },
-      }),
-    ).rejects.toThrow("browser");
+    for (const [subject, message] of [
+      [phone, "phone"],
+      [{ ...context, authority: { ...context.authority, credentialKind: "oauth", scopes: ["read"] } }, "Credential"],
+      [{ ...context, authority: { ...context.authority, credentialKind: "api_key", scopes: ["write"] } }, "browser"],
+    ] satisfies [CodeContext, string][]) {
+      await expect(
+        (async () => codeAuthoringServices.activate(input, await resolveCodePermissions(input.codeId, subject, "activation")))(),
+      ).rejects.toThrow(message);
+    }
   });
   test("personal service permission guidance and JSON stay stable across checks", async () => {
     const manifest = compileCapabilityManifest("example", {
@@ -1020,7 +1038,11 @@ databaseSuite()("Code authoring CLI/chat seam", () => {
         credentialProof: { kind: "session", userId: otherId, sid: otherId, authEpoch: 0, expiresAt: "2026-11-01T12:00:00.000Z" },
       },
     };
-    const activation = codeAuthoringServices.activate({ codeId: initialized.config.codeId, versionId: id, activationId: otherId }, other);
+    const activation = (async () =>
+      codeAuthoringServices.activate(
+        { codeId: initialized.config.codeId, versionId: id, activationId: otherId },
+        await resolveCodePermissions(initialized.config.codeId, other, "activation"),
+      ))();
     await expect(activation).rejects.toBeInstanceOf(CodeDataError);
     await expect(activation).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await sql`SELECT id FROM code.activations WHERE code_id=${initialized.config.codeId}`).toHaveLength(0);

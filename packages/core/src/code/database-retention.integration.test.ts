@@ -8,6 +8,7 @@ import * as placement from "@k2b/cloud/services/rsql-namespace";
 import * as storedSettings from "@k2b/cloud/services/settings";
 import * as settingStore from "@k2b/cloud/services/settings/store";
 import type { SQL } from "bun";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
@@ -26,6 +27,7 @@ import {
   notifyUnusedCodeDatabases,
   processDatabaseDeletion,
 } from "./database-retention";
+import { resolveCodePermissions } from "./permissions";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 
 const owner = "11111111-1111-4111-8111-111111111111";
@@ -136,6 +138,20 @@ databaseSuite()("Unused Code database retention", () => {
       "rsql.allowed_targets": ["rsql.test"],
     };
     connection = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture(values["rsql.url"]));
+  });
+  test("lifecycle database deletion has a fixed statement budget", async () => {
+    const id = await fixture();
+    const input = await confirmation(id);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () =>
+        deleteUnusedCodeDatabase(input, await resolveCodePermissions(id, context, "execution")),
+      );
+      expect(statements).toHaveLength(13);
+      expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
   });
   beforeEach(async () => {
     await sql`DELETE FROM code.codes`;
@@ -251,7 +267,13 @@ databaseSuite()("Unused Code database retention", () => {
     expect(await sql`SELECT id FROM code.database_deletions`).toHaveLength(1);
     await sql`UPDATE code.codes SET state='paused' WHERE id=${id}`;
     await age(id);
-    await expect(deleteUnusedCodeDatabase(await confirmation(id), context)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      (async () =>
+        deleteUnusedCodeDatabase(
+          await confirmation(id),
+          await resolveCodePermissions((await confirmation(id)).codeId, context, "execution"),
+        ))(),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
     const next = await fixture();
     expect(await expireUnusedCodeDatabases(fixed, signal())).toBe(1);
     expect(await unused(id)).toEqual(since);
@@ -339,10 +361,16 @@ databaseSuite()("Unused Code database retention", () => {
       await tx`UPDATE code.codes SET state='active' WHERE id=${id}`;
       expect(await expireUnusedCodeDatabases(fixed, signal())).toBe(0);
     });
-    await expect(deleteUnusedCodeDatabase(old, context)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      (async () => deleteUnusedCodeDatabase(old, await resolveCodePermissions(old.codeId, context, "execution")))(),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
     await sql`UPDATE code.codes SET state='paused' WHERE id=${id}`;
-    await expect(deleteUnusedCodeDatabase(old, context)).rejects.toMatchObject({ code: "CONFLICT" });
-    await expect(deleteUnusedCodeDatabase(await confirmation(id), context)).resolves.toEqual({ deleted: true });
+    await expect(
+      (async () => deleteUnusedCodeDatabase(old, await resolveCodePermissions(old.codeId, context, "execution")))(),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      deleteUnusedCodeDatabase(await confirmation(id), await resolveCodePermissions((await confirmation(id)).codeId, context, "execution")),
+    ).resolves.toEqual({ deleted: true });
   });
   test("confirmed delete is idempotent, excludes readers, and zero disables only automatic deletion", async () => {
     const id = await fixture();
@@ -356,12 +384,28 @@ databaseSuite()("Unused Code database retention", () => {
     >`INSERT INTO auth.access(user_id,permission) VALUES(${stranger.id}::uuid,'read') RETURNING id`;
     await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant!.id}::uuid)`;
     await expect(
-      deleteUnusedCodeDatabase(input, {
-        authority: { ...context.authority, actor: { kind: "user", user: stranger }, accessSubject: { type: "user", userId: stranger.id } },
-      }),
+      (async () =>
+        deleteUnusedCodeDatabase(
+          input,
+          await resolveCodePermissions(
+            input.codeId,
+            {
+              authority: {
+                ...context.authority,
+                actor: { kind: "user", user: stranger },
+                accessSubject: { type: "user", userId: stranger.id },
+              },
+            },
+            "execution",
+          ),
+        ))(),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(await deleteUnusedCodeDatabase(input, context)).toEqual({ deleted: true });
-    expect(await deleteUnusedCodeDatabase(input, context)).toEqual({ deleted: true });
+    expect(await deleteUnusedCodeDatabase(input, await resolveCodePermissions(input.codeId, context, "execution"))).toEqual({
+      deleted: true,
+    });
+    expect(await deleteUnusedCodeDatabase(input, await resolveCodePermissions(input.codeId, context, "execution"))).toEqual({
+      deleted: true,
+    });
     expect(await sql`SELECT id FROM code.database_deletions`).toHaveLength(1);
   });
   test("admin deletion requires an admin-capable credential while owner editing keeps write scope", async () => {
@@ -378,16 +422,30 @@ databaseSuite()("Unused Code database retention", () => {
         scopes: ["write"],
       },
     };
-    await expect(deleteUnusedCodeDatabase(input, scoped)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      (async () => deleteUnusedCodeDatabase(input, await resolveCodePermissions(input.codeId, scoped, "execution")))(),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await unused(id)).toEqual(since);
-    await expect(deleteUnusedCodeDatabase(input, { authority: { ...scoped.authority, scopes: ["admin"] } })).resolves.toEqual({
+    await expect(
+      deleteUnusedCodeDatabase(
+        input,
+        await resolveCodePermissions(input.codeId, { authority: { ...scoped.authority, scopes: ["admin"] } }, "execution"),
+      ),
+    ).resolves.toEqual({
       deleted: true,
     });
     const owned = await fixture();
     await expect(
-      deleteUnusedCodeDatabase(await confirmation(owned), {
-        authority: { ...context.authority, credentialKind: "oauth", scopes: ["write"] },
-      }),
+      deleteUnusedCodeDatabase(
+        await confirmation(owned),
+        await resolveCodePermissions(
+          (await confirmation(owned)).codeId,
+          {
+            authority: { ...context.authority, credentialKind: "oauth", scopes: ["write"] },
+          },
+          "execution",
+        ),
+      ),
     ).resolves.toEqual({ deleted: true });
   });
   test("an unreadable retention setting leaves Code usage readable and automatic deletion stopped", async () => {

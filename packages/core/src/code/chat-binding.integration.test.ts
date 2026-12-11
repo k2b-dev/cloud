@@ -7,7 +7,7 @@ import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures
 import type { CodeContext } from "./access";
 import { listCodeAttention, readCodeAttention } from "./attention";
 import { codeAuthoringServices } from "./authoring";
-import { codeChatMissing, getCodeChatBinding, resolveCodeChatDestination, setCodeChatBinding } from "./chat-binding";
+import { codeChatMissing, getCodeChatBinding, resolveCodeChatDestination, reviewCodeChatBinding, setCodeChatBinding } from "./chat-binding";
 import { resolveCodePermissions } from "./permissions";
 import { codeReadModelFixtureManifest } from "./read-model/fixtures";
 import { loadCodeVersionReadModel } from "./read-model/load";
@@ -121,6 +121,48 @@ databaseSuite()("personal Code chat binding", () => {
     setSystemTime();
   });
 
+  test("lifecycle binding entries have a fixed statement budget", async () => {
+    const first = await chat("BudgetFirst");
+    await chat("BudgetNext");
+    const item = await code("Binding budget", first);
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${editor}::uuid,'write') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${item.id},${grant.id}::uuid)`;
+    const meter = await meterSql();
+    try {
+      for (const id of [owner, editor]) {
+        const statements = await meter.during(async () =>
+          getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(id), "read")),
+        );
+        expect(statements).toHaveLength(6);
+        expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      }
+      for (const [operation, call] of [
+        [
+          "review",
+          async () =>
+            reviewCodeChatBinding(
+              { codeId: item.id, chatId: "BudgetNext", revision: 1 },
+              await resolveCodePermissions(item.id, context(), "read"),
+            ),
+        ],
+        [
+          "set",
+          async () =>
+            setCodeChatBinding(
+              { codeId: item.id, chatId: "BudgetNext", revision: 1 },
+              await resolveCodePermissions(item.id, context(), "read"),
+            ),
+        ],
+      ] as const) {
+        const statements = await meter.during(call);
+        expect(statements).toHaveLength(operation === "review" ? 7 : 11);
+        expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      }
+    } finally {
+      await meter.close();
+    }
+  });
   test("chat init binds at revision one with an audit row and without a version or source field", async () => {
     const conversationId = await chat("Init433");
     const initialized = await codeAuthoringServices.init(
@@ -131,7 +173,7 @@ databaseSuite()("personal Code chat binding", () => {
       },
     );
     const codeId = initialized.config.codeId;
-    expect(await getCodeChatBinding({ codeId }, context())).toMatchObject({
+    expect(await getCodeChatBinding({ codeId }, await resolveCodePermissions(codeId, context(), "read"))).toMatchObject({
       revision: 1,
       canChange: true,
       used: false,
@@ -152,27 +194,48 @@ databaseSuite()("personal Code chat binding", () => {
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${editor}::uuid,'write') RETURNING id`;
     if (!grant) throw new Error("Missing grant");
     await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${item.id},${grant.id}::uuid)`;
-    expect(await getCodeChatBinding({ codeId: item.id }, context(editor))).toEqual({
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(editor), "read"))).toEqual({
       codeId: item.id,
       revision: 1,
       canChange: false,
       used: false,
       chat: { state: "hidden" },
     });
-    await expect(setCodeChatBinding({ codeId: item.id, chatId: "Second433", revision: 1 }, context(editor))).rejects.toMatchObject({
+    await expect(
+      (async () =>
+        setCodeChatBinding(
+          { codeId: item.id, chatId: "Second433", revision: 1 },
+          await resolveCodePermissions(item.id, context(editor), "read"),
+        ))(),
+    ).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    await expect(setCodeChatBinding({ codeId: item.id, chatId: "Foreign433", revision: 1 }, context())).rejects.toMatchObject({
+    await expect(
+      (async () =>
+        setCodeChatBinding(
+          { codeId: item.id, chatId: "Foreign433", revision: 1 },
+          await resolveCodePermissions(item.id, context(), "read"),
+        ))(),
+    ).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
-    const changed = await setCodeChatBinding({ codeId: item.id, chatId: "Second433", revision: 1 }, context());
+    const changed = await setCodeChatBinding(
+      { codeId: item.id, chatId: "Second433", revision: 1 },
+      await resolveCodePermissions(item.id, context(), "read"),
+    );
     expect(changed).toMatchObject({ revision: 2, chat: { state: "available", id: "Second433" } });
     // Choosing a chat creates no version and activates nothing.
     expect((await sql`SELECT active_version_id,state FROM code.codes WHERE id=${item.id}`)[0]).toEqual({
       active_version_id: null,
       state: "draft",
     });
-    await expect(setCodeChatBinding({ codeId: item.id, chatId: "First433", revision: 1 }, context())).rejects.toMatchObject({
+    await expect(
+      (async () =>
+        setCodeChatBinding(
+          { codeId: item.id, chatId: "First433", revision: 1 },
+          await resolveCodePermissions(item.id, context(), "read"),
+        ))(),
+    ).rejects.toMatchObject({
       code: "CONFLICT",
     });
     expect(await resolveCodeChatDestination(await personalRun(item.id), sql)).toEqual({
@@ -180,7 +243,13 @@ databaseSuite()("personal Code chat binding", () => {
       data: { chatId: "Second433", binding: { codeId: item.id, revision: 2 } },
     });
     await sql`UPDATE ai.conversations SET archived_at=${fixed} WHERE id=${first}::uuid`;
-    await expect(setCodeChatBinding({ codeId: item.id, chatId: "First433", revision: 2 }, context())).rejects.toMatchObject({
+    await expect(
+      (async () =>
+        setCodeChatBinding(
+          { codeId: item.id, chatId: "First433", revision: 2 },
+          await resolveCodePermissions(item.id, context(), "read"),
+        ))(),
+    ).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
     const [audit] =
@@ -197,16 +266,16 @@ databaseSuite()("personal Code chat binding", () => {
       VALUES(${owner}::uuid,'read') RETURNING id`;
     if (!project || !grant) throw new Error("Missing project fixture");
     await sql`UPDATE ai.conversations SET project_id=${project.id}::uuid WHERE id=${conversationId}::uuid`;
-    expect(await getCodeChatBinding({ codeId: item.id }, context())).toMatchObject({
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).toMatchObject({
       chat: { state: "available", project: null },
     });
     await sql`INSERT INTO ai.project_access(project_id,access_id,short_id)
       VALUES(${project.id}::uuid,${grant.id}::uuid,'Grant433')`;
-    expect(await getCodeChatBinding({ codeId: item.id }, context())).toMatchObject({
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).toMatchObject({
       chat: { state: "available", project: { id: "Project433", title: "Fictional project" } },
     });
     await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;
-    expect(await getCodeChatBinding({ codeId: item.id }, context())).toMatchObject({
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).toMatchObject({
       chat: { state: "available", project: null },
     });
   });
@@ -262,7 +331,7 @@ databaseSuite()("personal Code chat binding", () => {
     expect(JSON.stringify(guest.mayDo)).not.toContain("Lena");
     const changes = (await words()).changes;
     await chat("Rbd433");
-    await setCodeChatBinding({ codeId: item.id, chatId: "Rbd433", revision: 1 }, context());
+    await setCodeChatBinding({ codeId: item.id, chatId: "Rbd433", revision: 1 }, await resolveCodePermissions(item.id, context(), "read"));
     expect((await words()).mayDo.items[0]?.target?.ref.id).toBe("Rbd433");
     expect((await words()).changes).toEqual(changes);
     const [bound] = await sql<{ chat_conversation_id: string }[]>`SELECT chat_conversation_id FROM code.codes WHERE id=${item.id}`;
@@ -277,7 +346,7 @@ databaseSuite()("personal Code chat binding", () => {
     expect((await words()).mayDo.items[0]?.target).toEqual(handle);
     expect((await words(editor)).notices.items.map((notice) => notice.code)).not.toContain("chat_missing");
     expect((await readCodeAttention({ owner: item.owner }, context(editor))).items).toContainEqual({ codeId: item.id, reasons: [] });
-    await setCodeChatBinding({ codeId: item.id, chatId: "Wrd433", revision: 2 }, context());
+    await setCodeChatBinding({ codeId: item.id, chatId: "Wrd433", revision: 2 }, await resolveCodePermissions(item.id, context(), "read"));
     expect((await words()).mayDo.items[0]?.target?.ref.id).toBe("Wrd433");
   });
 
@@ -297,7 +366,10 @@ databaseSuite()("personal Code chat binding", () => {
       },
       await resolveCodePermissions(item.id, context(), "write"),
     );
-    expect(await getCodeChatBinding({ codeId: item.id }, context())).toMatchObject({ revision: 0, chat: null });
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).toMatchObject({
+      revision: 0,
+      chat: null,
+    });
     expect(await codeChatMissing(item.id)).toBe(true);
     const words = async () =>
       loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, await resolveCodePermissions(item.id, context(), "read"));
@@ -319,7 +391,10 @@ databaseSuite()("personal Code chat binding", () => {
     try {
       expect(await meter.during(words)).toHaveLength(5);
       await chat("Never433");
-      await setCodeChatBinding({ codeId: item.id, chatId: "Never433", revision: 0 }, context());
+      await setCodeChatBinding(
+        { codeId: item.id, chatId: "Never433", revision: 0 },
+        await resolveCodePermissions(item.id, context(), "read"),
+      );
       expect(await meter.during(words)).toHaveLength(6);
     } finally {
       await meter.close();
@@ -363,7 +438,10 @@ databaseSuite()("personal Code chat binding", () => {
       await resolveCodePermissions(creating.id, context(), "write"),
     );
     expect(await codeChatMissing(creating.id)).toBe(false);
-    expect(await getCodeChatBinding({ codeId: creating.id }, context())).toMatchObject({ used: false, chat: null });
+    expect(await getCodeChatBinding({ codeId: creating.id }, await resolveCodePermissions(creating.id, context(), "read"))).toMatchObject({
+      used: false,
+      chat: null,
+    });
     const createdWords = await loadCodeVersionReadModel(
       { codeId: creating.id, versionId: created.id },
       await resolveCodePermissions(creating.id, context(), "read"),
@@ -441,13 +519,13 @@ databaseSuite()("personal Code chat binding", () => {
       await resolveCodePermissions(item.id, context(), "write"),
     );
     await sql`UPDATE ai.conversations SET archived_at=${fixed} WHERE id=${destination}::uuid`;
-    expect((await getCodeChatBinding({ codeId: item.id }, context())).chat).toEqual({
+    expect((await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).chat).toEqual({
       state: "unavailable",
       reason: "archived",
       id: "Missing433",
       title: "Chat Missing433",
     });
-    expect(await getCodeChatBinding({ codeId: item.id }, context(editor))).toEqual({
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(editor), "read"))).toEqual({
       codeId: item.id,
       revision: 1,
       canChange: false,
@@ -483,7 +561,7 @@ databaseSuite()("personal Code chat binding", () => {
       }),
     ]);
     await sql`UPDATE ai.conversations SET archived_at=NULL WHERE id=${destination}::uuid`;
-    expect(await getCodeChatBinding({ codeId: item.id }, context())).toMatchObject({
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).toMatchObject({
       revision: 1,
       chat: { state: "available", id: "Missing433" },
     });
@@ -491,8 +569,13 @@ databaseSuite()("personal Code chat binding", () => {
     // The fixture run activated the Code without a mandate; only the chat reason must leave.
     expect((await waiting()).items.map((row) => row.short)).not.toContain("Morning report braucht einen Chat");
     await sql`DELETE FROM ai.conversations WHERE id=${destination}::uuid`;
-    expect((await getCodeChatBinding({ codeId: item.id }, context())).chat).toEqual({ state: "unavailable", reason: "deleted" });
-    expect((await getCodeChatBinding({ codeId: item.id }, context(editor))).chat).toEqual({ state: "hidden" });
+    expect((await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).chat).toEqual({
+      state: "unavailable",
+      reason: "deleted",
+    });
+    expect((await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(editor), "read"))).chat).toEqual({
+      state: "hidden",
+    });
     expect(await resolveCodeChatDestination(await personalRun(item.id), sql)).toMatchObject({
       ok: false,
       error: { code: "chat_unavailable", status: 409 },
@@ -553,12 +636,15 @@ databaseSuite()("personal Code chat binding", () => {
       (error: Error) => error.message,
     );
     expect(moved).toBe("code identity is immutable");
-    expect(await getCodeChatBinding({ codeId: item.id }, context())).toMatchObject({ revision: 1, canChange: true });
+    expect(await getCodeChatBinding({ codeId: item.id }, await resolveCodePermissions(item.id, context(), "read"))).toMatchObject({
+      revision: 1,
+      canChange: true,
+    });
     const [guard] = await sql<{ definition: string }[]>`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
       WHERE conrelid='code.codes'::regclass AND conname='codes_chat_binding_personal'`;
     expect(guard?.definition).toContain("owner_kind = 'person'");
     const fresh = await code("Copy fixture");
-    expect(await getCodeChatBinding({ codeId: fresh.id }, context())).toEqual({
+    expect(await getCodeChatBinding({ codeId: fresh.id }, await resolveCodePermissions(fresh.id, context(), "read"))).toEqual({
       codeId: fresh.id,
       revision: 0,
       canChange: true,

@@ -45,7 +45,10 @@ test("the store refuses guest creation and version writes before any persistence
     message,
   });
   const grant = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["write", "read"]);
-  const permissions = await cloudAccess.resolvePermissionSet({ accessSubject: context.authority.accessSubject }, { code: [], source: [] });
+  const permissions = await cloudAccess.resolvePermissionSet(
+    { accessSubject: context.authority.accessSubject },
+    { code: [], source: [], owner: [] },
+  );
   grant.mockRestore();
   await expect(
     createCodeVersion(

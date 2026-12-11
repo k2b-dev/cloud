@@ -210,7 +210,7 @@ suiteFor(
     });
     await expect(codeRequestVersion(f.codeId)).rejects.toThrow();
     await expect(
-      (async () => setCodePaused(f.codeId, false, await resolveCodePermissions(f.codeId, context, "read")))(),
+      (async () => setCodePaused(f.codeId, false, await resolveCodePermissions(f.codeId, context, "execution")))(),
     ).rejects.toMatchObject({ code: "code_approval_required" });
     expect(await loadCodeChatPages({ conversationId: f.conversationId, userId: memberId, signal })).toHaveLength(0);
     expect((await listCodeAdminCodes({}, context)).items).toContainEqual(
@@ -262,12 +262,21 @@ suiteFor(
         preview: async () => {
           if (grant !== "owner") {
             await expect(
-              previewCodeActivation({ codeId: f.codeId, versionId: f.versionId }, { authority: authority(guest) }),
+              (async () =>
+                previewCodeActivation(
+                  { codeId: f.codeId, versionId: f.versionId },
+                  await resolveCodePermissions(f.codeId, { authority: authority(guest) }, "activationPreview"),
+                ))(),
             ).rejects.toThrow();
             return [];
           }
           return (
-            (await previewCodeActivation({ codeId: f.codeId, versionId: f.versionId }, { authority: authority(guest) })).pages?.pages ?? []
+            (
+              await previewCodeActivation(
+                { codeId: f.codeId, versionId: f.versionId },
+                await resolveCodePermissions(f.codeId, { authority: authority(guest) }, "activationPreview"),
+              )
+            ).pages?.pages ?? []
           );
         },
         turn: () => loadCodeChatPages({ conversationId: f.conversationId, userId: guest.id, signal: AbortSignal.timeout(10000) }),
@@ -311,7 +320,12 @@ suiteFor(
     expect(page.pages?.pages).toHaveLength(2);
     expect(page.html).toContain(`href="/code/${f.codeId}/`);
     expect(
-      (await previewCodeActivation({ codeId: f.codeId, versionId: f.versionId }, { authority: authority(member) })).pages?.pages,
+      (
+        await previewCodeActivation(
+          { codeId: f.codeId, versionId: f.versionId },
+          await resolveCodePermissions(f.codeId, { authority: authority(member) }, "activationPreview"),
+        )
+      ).pages?.pages,
     ).toHaveLength(2);
     expect(
       await loadCodeChatPages({ conversationId: f.conversationId, userId: member.id, signal: AbortSignal.timeout(10000) }),

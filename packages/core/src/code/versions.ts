@@ -24,7 +24,7 @@ import {
 } from "@k2b/cloud/services/approvals";
 import type { SQL } from "bun";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError, codePerson, requireCodePermission } from "./access";
+import { type CodeContext, CodeDataError, codePerson } from "./access";
 import type { CodeActivationPreview } from "./activation-contracts";
 import { createCodeCheckRequest, verifyCodeSubmission } from "./authoring-check";
 import { CODE_INLINE_JSON_BYTES, type Code, type CodeVersion, CodeVersionSchema } from "./contracts";
@@ -983,28 +983,25 @@ export async function codeVersionReadiness(
     return pendingCodeVersionReadiness(submission?.approval_id ?? null, db, context);
   }
 }
-async function requireExecutionEditor(code: Code, context: CodeContext, tx: SQL) {
+function requireExecutionEditor(context: CodeResourceContext) {
   const person = codePerson(context, true);
   if (isAppSessionActor(context.authority.actor))
     throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
   if (person.roles.includes("admin") && canRepairAppAccess(context.authority)) requireCodePolicyAdmin(context, true);
-  else await requireCodePermission(code, context, true, tx);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return person;
 }
 /** Read-only pause/resume preview, naming the exact active version and its future execution effects. */
 export async function reviewCodeExecutionChange(
   codeId: string,
   paused: boolean,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CapabilityActionCallReview> {
-  codePerson(context, true);
-  if (isAppSessionActor(context.authority.actor))
-    throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
+  requireExecutionEditor(context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     const code = await findCode(codeId, tx);
     if (!code || code.state === "deleting") throw new CodeDataError("NOT_FOUND", "Code not found.");
-    await requireExecutionEditor(code, context, tx);
     if (!code.activeVersionId) throw new CodeDataError("CONFLICT", "Activate a version before pausing or resuming it.");
     const version = await versionSnapshot(codeId, code.activeVersionId, tx);
     const approval = paused ? null : await requireCodeVersionApproval(code, code.activeVersionId, tx);
@@ -1048,12 +1045,7 @@ export async function reviewCodeExecutionChange(
 export function setCodePaused(codeId: string, paused: true, context: CodeResourceContext): Promise<{ state: "paused" }>;
 export function setCodePaused(codeId: string, paused: false, context: CodeResourceContext): Promise<{ state: "active" }>;
 export async function setCodePaused(codeId: string, paused: boolean, context: CodeResourceContext) {
-  const person = codePerson(context, true);
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  if (isAppSessionActor(context.authority.actor))
-    throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
-  if (person.roles.includes("admin") && canRepairAppAccess(context.authority)) requireCodePolicyAdmin(context, true);
-  else if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const person = requireExecutionEditor(context);
   let resumeVersionId: string | null = null;
   if (!paused) {
     const { code } = await readCode(codeId, context);

@@ -45,6 +45,7 @@ import { reserveCodeAiBudget, settleCodeAiBudget } from "./code/ai-budget";
 import { setCodeChatBinding } from "./code/chat-binding";
 import { codeChatBudgetMessages } from "./code/chat-budget-messages";
 import { reserveCodeChatTurnBudget } from "./code/chat-turn-budget";
+import { resolveCodePermissions } from "./code/permissions";
 import { codeSettings } from "./code/settings";
 import { codeBundleHash, codeSourceHash } from "./code/store";
 import { migrate as migrateCode } from "./migrate/core/code";
@@ -1964,7 +1965,10 @@ suiteFor(
           if (waited > 200) throw new Error("Send never reached the owner lock");
           await Bun.sleep(10);
         }
-        await setCodeChatBinding({ codeId, chatId: nextChat.shortId, revision: initial.chat_binding_revision }, bindingContext);
+        await setCodeChatBinding(
+          { codeId, chatId: nextChat.shortId, revision: initial.chat_binding_revision },
+          await resolveCodePermissions(codeId, bindingContext, "read"),
+        );
       });
     } finally {
       await sending;

@@ -161,11 +161,18 @@ export function createCodeAuthoringRoutes() {
     async (c) => {
       try {
         return c.json({
-          data: await deleteUnusedCodeDatabase(c.req.valid("json"), {
-            authority: auth.getAuthority(c),
-            locale: getLocale(c),
-            signal: c.req.raw.signal,
-          }),
+          data: await deleteUnusedCodeDatabase(
+            c.req.valid("json"),
+            await resolveCodePermissions(
+              c.req.valid("json").codeId,
+              {
+                authority: auth.getAuthority(c),
+                locale: getLocale(c),
+                signal: c.req.raw.signal,
+              },
+              "execution",
+            ),
+          ),
         });
       } catch (error) {
         const failure = codeAuthoringFailure(error);
@@ -219,7 +226,12 @@ export function createCodeAuthoringRoutes() {
     async (input, context) => codeAuthoringServices.reviewRequestAgain(input, await resolveCodePermissions(input.codeId, context, "write")),
     true,
   );
-  register("reviewStop", codeAuthoringContracts.reviewStop, codeAuthoringServices.reviewStop, true);
+  register(
+    "reviewStop",
+    codeAuthoringContracts.reviewStop,
+    async (input, context) => codeAuthoringServices.reviewStop(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
   register("reviewWait", codeAuthoringContracts.reviewWait, async (input, context) =>
     codeAuthoringServices.reviewWait(input, await resolveCodePermissions(input.codeId, context, "source")),
   );
@@ -288,8 +300,18 @@ export function createCodeAuthoringRoutes() {
   register("diff", codeAuthoringContracts.diff, async (input, context) =>
     codeAuthoringServices.diff(input, await resolveCodePermissions(input.codeId, context, "source")),
   );
-  register("activate", codeAuthoringContracts.activate, codeAuthoringServices.activate, true);
-  register("run", codeAuthoringContracts.run, codeAuthoringServices.run, true);
+  register(
+    "activate",
+    codeAuthoringContracts.activate,
+    async (input, context) => codeAuthoringServices.activate(input, await resolveCodePermissions(input.codeId, context, "activation")),
+    true,
+  );
+  register(
+    "run",
+    codeAuthoringContracts.run,
+    async (input, context) => codeAuthoringServices.run(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
   register("pullAll", codeAuthoringContracts.pullAll, codeAuthoringServices.pullAll);
   register("status", codeAuthoringContracts.status, async (input, context) =>
     codeAuthoringServices.status(input, await resolveCodePermissions(input.config.codeId, context, "read")),
@@ -303,22 +325,36 @@ export function createCodeAuthoringRoutes() {
   register(
     "pause",
     codeAuthoringContracts.pause,
-    async (input, context) => codeAuthoringServices.pause(input, await resolveCodePermissions(input.codeId, context, "read")),
+    async (input, context) => codeAuthoringServices.pause(input, await resolveCodePermissions(input.codeId, context, "execution")),
     true,
   );
   register(
     "resume",
     codeAuthoringContracts.resume,
-    async (input, context) => codeAuthoringServices.resume(input, await resolveCodePermissions(input.codeId, context, "read")),
+    async (input, context) => codeAuthoringServices.resume(input, await resolveCodePermissions(input.codeId, context, "execution")),
     true,
   );
   register("policyRead", codeAuthoringContracts.policyRead, codeAuthoringServices.policyRead);
   register("policyEffective", codeAuthoringContracts.policyEffective, codeAuthoringServices.policyEffective);
   register("policyPreview", codeAuthoringContracts.policyPreview, codeAuthoringServices.policyPreview);
   register("policyUpdate", codeAuthoringContracts.policyUpdate, codeAuthoringServices.policyUpdate, true);
-  register("secretSet", codeAuthoringContracts.secretSet, codeAuthoringServices.secretSet, true);
-  register("secretList", codeAuthoringContracts.secretList, codeAuthoringServices.secretList);
-  register("secretDelete", codeAuthoringContracts.secretDelete, codeAuthoringServices.secretDelete, true);
-  register("secretCheck", codeAuthoringContracts.secretCheck, codeAuthoringServices.secretCheck);
+  register(
+    "secretSet",
+    codeAuthoringContracts.secretSet,
+    async (input, context) => codeAuthoringServices.secretSet(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register("secretList", codeAuthoringContracts.secretList, async (input, context) =>
+    codeAuthoringServices.secretList(input, await resolveCodePermissions(input.codeId, context, "read")),
+  );
+  register(
+    "secretDelete",
+    codeAuthoringContracts.secretDelete,
+    async (input, context) => codeAuthoringServices.secretDelete(input, await resolveCodePermissions(input.codeId, context, "write")),
+    true,
+  );
+  register("secretCheck", codeAuthoringContracts.secretCheck, async (input, context) =>
+    codeAuthoringServices.secretCheck(input, await resolveCodePermissions(input.codeId, context, "read")),
+  );
   return router;
 }

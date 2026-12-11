@@ -3,14 +3,16 @@ import { AiQuotaError, aiConversations, isAiSettingsError, personalAiModelPolicy
 import { abortAiTurn, appendAiBackgroundMessages, enqueueExistingAiTurn, prepareAiChatTurn } from "@k2b/cloud/ai/runtime";
 import { listResourceManagers } from "@k2b/cloud/capabilities/server";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
+import { requirePermission } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
 import { createPgOutbox, type OutboxRow, PgOutboxDeferred } from "@k2b/cloud/services/outbox";
-import { type CodeContext, CodeDataError, codePermission, codePerson, readCodeOwner } from "./access";
+import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { schedulerNextRun } from "./automations";
 import { currentChatManagers } from "./manager-recipients";
 import { describeCodePages } from "./page-links";
+import { type CodeResourceContext, resolveCodePermissions } from "./permissions";
 import { CodeSubmissionOriginSchema, codeVersionChatAnchor } from "./review-contracts";
-import { findCode } from "./store";
+import { lockCode } from "./store";
 
 export type ReviewChatEffect = OutboxRow & { version_id: string; kind: "decision" | "activation" | "revision" };
 export type ChatFact = {
@@ -258,23 +260,32 @@ export async function startCodeReviewRevision(versionId: string) {
     await sql`UPDATE code.review_chat_work SET state='skipped',reason=${reason},updated_at=now()
     WHERE version_id=${versionId}::uuid AND state='queued'`;
   };
-  const [ready] = await sql<{ withdrawn: boolean; latest: boolean; busy: boolean; queued: boolean; delivered: boolean }[]>`SELECT
+  const [ready] = await sql<
+    { withdrawn: boolean; latest: boolean; busy: boolean; queued: boolean; delivered: boolean; conversationPresent: boolean }[]
+  >`SELECT
     EXISTS(SELECT 1 FROM code.version_withdrawals WHERE version_id=w.version_id) AS withdrawn,
     w.version_id=(SELECT id FROM code.versions WHERE code_id=w.code_id ORDER BY number DESC LIMIT 1) AS latest,
     EXISTS(SELECT 1 FROM ai.turns WHERE conversation_id=w.conversation_id AND NOT COALESCE(run_config ? 'background',false) AND status IN ('queued','running','waiting_for_action')) AS busy,
     EXISTS(SELECT 1 FROM ai.queued_messages WHERE conversation_id=w.conversation_id AND (status='pending' OR (status='failed' AND automation_source IS NULL))) AS queued,
+    EXISTS(SELECT 1 FROM ai.conversations c WHERE c.id=w.conversation_id AND c.created_by_user_id=w.user_id) AS "conversationPresent",
     decision_message_id IS NOT NULL AS delivered FROM code.review_chat_work w WHERE version_id=${versionId}::uuid`;
   if (!ready) return;
   if (ready.withdrawn || !ready.latest) return skip(ready.withdrawn ? "withdrawn" : "superseded");
+  if (!ready.conversationPresent) return skip("conversation_gone");
+  const authority = await revisionContext(work).catch(() => null);
+  if (!authority) return skip("access_lost");
+  let context: CodeResourceContext;
+  try {
+    context = await resolveCodePermissions(work.code_id, authority, "write");
+  } catch (error) {
+    if (error instanceof CodeDataError && ["NOT_FOUND", "FORBIDDEN"].includes(error.code)) return skip("access_lost");
+    throw error;
+  }
   const conversation = await aiConversations.getConversation({
     conversationId: work.conversation_id,
     ownerUserId: work.user_id ?? undefined,
   });
   if (!conversation || conversation.createdByUserId !== work.user_id) return skip("conversation_gone");
-  const code = await findCode(work.code_id);
-  const context = await revisionContext(work).catch(() => null);
-  if (!code || !context || (await codePermission(code, context, sql, "edit")) !== "editor") return skip("access_lost");
-  const ownerSnapshot = code.owner.kind === "person" ? null : await readCodeOwner(code.owner, context);
   if (ready.busy || ready.queued || !ready.delivered) throw new PgOutboxDeferred("The person's answer and queued messages go first");
   const text = work.locale.startsWith("de")
     ? `Gustav überarbeitet jetzt Version ${work.number}.`
@@ -295,10 +306,6 @@ export async function startCodeReviewRevision(versionId: string) {
     });
     const turnId = await sql.begin(async (tx) => {
       await tx`SELECT id FROM code.codes WHERE id=${work.code_id} FOR UPDATE`;
-      if ((await codePermission(code, context, tx, "edit", async () => ownerSnapshot)) !== "editor") {
-        await tx`UPDATE code.review_chat_work SET state='skipped',reason='access_lost',updated_at=now() WHERE version_id=${versionId}::uuid AND state='queued'`;
-        return null;
-      }
       const [current] = await tx<
         { state: string; withdrawn: boolean; latest: boolean; decision_message_id: string | null }[]
       >`SELECT w.state,w.decision_message_id,
@@ -349,16 +356,11 @@ export async function finishCodeReviewRevision(turnId: string, status: string) {
     reason=${status === "aborted" ? "stopped" : "needs_person"},updated_at=now() WHERE turn_id=${turnId}::uuid AND state='running'`;
 }
 
-export async function cancelCodeReviewRevision(input: { codeId: string; versionId: string }, context: CodeContext) {
+export async function cancelCodeReviewRevision(input: { codeId: string; versionId: string }, context: CodeResourceContext) {
   const person = codePerson(context, true);
-  const code = await findCode(input.codeId);
-  if (!code || (await codePermission(code, context, sql, "edit")) !== "editor") throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const ownerSnapshot = code.owner.kind === "person" ? null : await readCodeOwner(code.owner, context);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   const result = await sql.begin(async (tx) => {
-    await tx`SELECT id FROM code.codes WHERE id=${code.id} FOR UPDATE`;
-    const currentCode = await findCode(code.id, tx);
-    if (!currentCode || (await codePermission(currentCode, context, tx, "edit", async () => ownerSnapshot)) !== "editor")
-      throw new CodeDataError("NOT_FOUND", "Code not found.");
+    const code = await lockCode(input.codeId, tx);
     const [work] = await tx<
       {
         turn_id: string | null;
