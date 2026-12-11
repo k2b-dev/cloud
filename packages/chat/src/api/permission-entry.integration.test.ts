@@ -125,6 +125,22 @@ suite("conversation permission snapshots", () => {
     }
   });
 
+  test("discovery alone cannot change member-only personal state", async () => {
+    const owner = await f.person();
+    const permissions = await resolvePermissionSet(owner.context, { member: [], discovery: { atLeast: "read" } });
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(
+          await chatService.personal.update({ ...owner.context, conversationId: "Chat01", permissions, input: { archived: true } }),
+        ).toMatchObject({ ok: false, error: { status: 403 } });
+      });
+      expect(statements).toEqual([]);
+    } finally {
+      await meter.close();
+    }
+  });
+
   test("ordinary and system admission have fixed budgets and no full row on denial", async () => {
     const owner = await f.person();
     const outside = await f.person();
