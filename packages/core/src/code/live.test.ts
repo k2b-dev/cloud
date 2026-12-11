@@ -62,7 +62,7 @@ test("admission retains Code's person and credential guards; owners and administ
   const admin = viewer(other, true);
   const emptyToken = { ...own, id: `${own.id}:scopes=` };
   expect(await codeLiveReaders(code, [own, admin, emptyToken])).toEqual(new Set([own.id, admin.id]));
-  expect(grant.mock.calls[0]?.[0].subjects).toEqual([]);
+  expect(grant.mock.calls[0]?.[0]).toMatchObject({ subjects: [] });
 });
 
 test("shared readers are checked together and an unshared non-administrator is denied", async () => {
@@ -73,7 +73,7 @@ test("shared readers are checked together and an unshared non-administrator is d
   const resource: Code = { ...code, owner: { kind: "resource", ref: { type: "example.place", id: "one" } } };
   expect(await codeLiveReaders(resource, [reader, scoped], async () => ({ title: "Owner", admin: false }))).toEqual(new Set([reader.id]));
   expect(grant).toHaveBeenCalledTimes(1);
-  expect(grant.mock.calls[0]?.[0].subjects).toEqual([reader.accessSubject, scoped.accessSubject]);
+  expect(grant.mock.calls[0]?.[0]).toMatchObject({ subjects: [reader.accessSubject, scoped.accessSubject] });
 });
 
 test("resource Code admits owner administrators, Cloud administrators and share readers, but not other viewers", async () => {
