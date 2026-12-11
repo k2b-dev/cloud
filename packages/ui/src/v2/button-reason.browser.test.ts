@@ -175,7 +175,7 @@ test("while the tip is on its way, a press gets its answer when it comes, and a 
 });
 
 // the buttons from their chunks, with the tip's chunk answered by `chunk`
-const inChunks = async (chunk: (route: Route) => Promise<void> | void, run: (page: Page) => Promise<void>) => {
+const inChunks = async (chunk: (route: Route) => Promise<void> | void, run: (page: Page, errors: string[]) => Promise<void>) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 800 }, hasTouch: true });
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
@@ -185,13 +185,46 @@ const inChunks = async (chunk: (route: Route) => Promise<void> | void, run: (pag
     await page.goto(`http://localhost:${chunks.port}/`);
     await page.waitForFunction(() => window.__k2Rendered === true);
     await settled(page);
-    await run(page);
+    await run(page, errors);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
   }
 };
 const tipOf = (page: Page, reason: string) => page.locator(".k2-tip:visible").getByText(reason, { exact: true });
+
+test("a button with its reason tears down without page errors with its tip open or closed, including after remount", async () => {
+  await inChunks(
+    (route) => route.continue(),
+    async (page, errors) => {
+      const save = button(page, "Save record");
+      const toggle = button(page, "Toggle record");
+      for (const open of [false, true]) {
+        for (let mount = 0; mount < 2; mount += 1) {
+          await toggle.click();
+          await save.waitFor();
+          // MarkReason removes the native hint after mounting its layer and cleanup handlers.
+          await page.waitForFunction(() => {
+            const button = document.querySelector('[data-probe="record"] .k2-btn');
+            return button !== null && !button.hasAttribute("title");
+          });
+          expect(await save.getAttribute("aria-disabled")).toBe("true");
+          if (open) {
+            await save.tap({ force: true });
+            await tipOf(page, "Review the record first").waitFor();
+          }
+          expect(await tipOf(page, "Review the record first").count()).toBe(open ? 1 : 0);
+          // Switch the record without a preceding blur or outside press closing the open tip first.
+          await toggle.dispatchEvent("click");
+          await settled(page);
+          expect(errors).toEqual([]);
+          expect(await page.locator('[data-probe="record"]').count()).toBe(0);
+          expect(await tipOf(page, "Review the record first").count()).toBe(0);
+        }
+      }
+    },
+  );
+});
 
 for (const open of [false, true])
   test(`a checkbox enables a button with its reason while the tip is ${open ? "open" : "closed"}`, async () => {
