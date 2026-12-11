@@ -1,9 +1,10 @@
 import { sql } from "@k2b/cloud";
 import { CodeCheckedVersionManifestSchema, type CodeVersionReadModel, codeReadModelContracts } from "@k2b/cloud/contracts";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError, codePerson } from "../access";
+import { CodeDataError, codePerson } from "../access";
 import { codeUsesBoundChat } from "../bound-chat";
 import { codeChatReadModelState } from "../chat-binding";
+import type { CodeResourceContext } from "../permissions";
 import { codePolicyGroupRowsQuery, codePolicyGroupsFromRows, codePolicySnapshotFromRow, codePolicySnapshotQuery } from "../policy";
 import { effective } from "../policy-effective";
 import { codeSettings } from "../settings";
@@ -18,9 +19,8 @@ import { presentCodeRights, readCodeRightHistory } from "./rights";
 /** One authorized projection for Chat, Code pages, Waiting for you and /admin/code; reads only the bounded README summary from source. */
 export async function loadCodeVersionReadModel(
   raw: z.input<typeof codeReadModelContracts.version.input>,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CodeVersionReadModel> {
-  context = { ...context, ownerReaderAnswer: null };
   const input = codeReadModelContracts.version.input.parse(raw);
   const { code } = await readCode(input.codeId, context);
   const viewer = codePerson(context);

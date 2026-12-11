@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as capabilityActor from "@k2b/cloud/ai";
 import { type AiRuntimeTool, aiConversations } from "@k2b/cloud/ai";
 import { UserSchema } from "@k2b/cloud/contracts";
+import * as cloudAccess from "@k2b/cloud/server";
 import { auth } from "@k2b/cloud/server";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { createCodeAuthoringRoutes } from "../api/code-authoring";
@@ -43,10 +44,13 @@ test("the store refuses guest creation and version writes before any persistence
     code: failure.error.code,
     message,
   });
+  const grant = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["write", "read"]);
+  const permissions = await cloudAccess.resolvePermissionSet({ accessSubject: context.authority.accessSubject }, { code: [], source: [] });
+  grant.mockRestore();
   await expect(
     createCodeVersion(
       { codeId: "c_guest", sourceFiles: { "code.ts": "source" }, bundle: "bundle", manifest: null, baseVersionId: null },
-      context,
+      { ...context, permissions, ownerTitle: null },
     ),
   ).rejects.toMatchObject({ code: failure.error.code });
 });

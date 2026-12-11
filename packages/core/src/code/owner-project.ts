@@ -4,6 +4,7 @@ import type { codeOwnerProjectInstall } from "@k2b/cloud/contracts";
 import type { z } from "zod";
 import { type CodeContext, CodeDataError, readCodeOwner } from "./access";
 import { codeAuthoringServices } from "./authoring";
+import { resolveCodePermissions } from "./permissions";
 import { codeAuthor, codeSourceHash } from "./store";
 import { CodeVersionError, listCodeVersions } from "./versions";
 
@@ -13,7 +14,9 @@ export async function installCodeOwnerProject(input: z.infer<typeof codeOwnerPro
   const context: CodeContext = { ...outer, ownerReaderAnswer: null };
   codeAuthor(context);
   const owner = { kind: "resource" as const, ref: input.owner };
-  if (!(await readCodeOwner(owner, context))?.admin) throw new CodeDataError("NOT_FOUND", "Code owner not found.");
+  const answer = await readCodeOwner(owner, context);
+  if (!answer?.admin) throw new CodeDataError("NOT_FOUND", "Code owner not found.");
+  const ownerContext: CodeContext = { ...context, ownerReaderAnswer: { ref: input.owner, ...answer } };
   if (
     Object.keys(input.files).length > CODE_CHECK_LIMITS.files ||
     Object.values(input.files).reduce((bytes, source) => bytes + Buffer.byteLength(source), 0) > CODE_CHECK_LIMITS.sourceBytes ||
@@ -28,15 +31,16 @@ export async function installCodeOwnerProject(input: z.infer<typeof codeOwnerPro
   let codeId = await find();
   if (!codeId) {
     try {
-      codeId = (await codeAuthoringServices.init({ owner, title: input.title }, context)).config.codeId;
+      codeId = (await codeAuthoringServices.init({ owner, title: input.title }, ownerContext)).config.codeId;
     } catch (error) {
       if (!(error instanceof CodeDataError) || error.code !== "CONFLICT") throw error;
       codeId = await find();
       if (!codeId) throw error;
     }
   }
+  const resolved = await resolveCodePermissions(codeId, ownerContext, "write");
   const existing = async () => {
-    const latest = (await listCodeVersions({ codeId, limit: 1 }, context)).items[0];
+    const latest = (await listCodeVersions({ codeId, limit: 1 }, resolved)).items[0];
     if (!latest) return null;
     if (latest.version.sourceHash !== codeSourceHash(input.files, input.entry))
       throw new CodeDataError("CONFLICT", "The owner already has different Code. Its source was kept.");
@@ -45,7 +49,7 @@ export async function installCodeOwnerProject(input: z.infer<typeof codeOwnerPro
   const receipt = await existing();
   if (receipt) return receipt;
   try {
-    const saved = await codeAuthoringServices.submit({ codeId, entry: input.entry, files: input.files, baseVersionId: null }, context);
+    const saved = await codeAuthoringServices.submit({ codeId, entry: input.entry, files: input.files, baseVersionId: null }, resolved);
     return { codeId, versionId: saved.submission.version.id };
   } catch (error) {
     if (error instanceof CodeVersionError && error.code === "code_version_conflict") {

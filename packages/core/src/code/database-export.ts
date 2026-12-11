@@ -1,19 +1,22 @@
 import { sql } from "@k2b/cloud";
 import { CodeBridgeRefusal } from "@k2b/cloud/api";
-import { type CodeContext, CodeDataError, codePerson } from "./access";
+import { requirePermission } from "@k2b/cloud/server";
+import { CodeDataError, codePerson } from "./access";
 import { readCodeDatabaseConfig } from "./database";
 import { createCodeDatabaseClient } from "./database-client";
+import type { CodeResourceContext } from "./permissions";
 import { readCode } from "./store";
 
 /** Browser and CLI export the same authorized snapshot; the caller never chooses an upstream namespace. */
 export async function exportCodeDatabase(
   codeId: string,
-  context: CodeContext,
+  context: CodeResourceContext,
   factory: typeof createCodeDatabaseClient = createCodeDatabaseClient,
 ): Promise<Response> {
-  const { permission } = await readCode(codeId, context);
-  if (permission !== "editor" && !codePerson(context).roles.includes("admin"))
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  if (!requirePermission(context.permissions, "source", "read").ok && !codePerson(context).roles.includes("admin"))
     throw new CodeDataError("NOT_FOUND", "Code database not found.");
+  await readCode(codeId, context);
   const [mapping] = await sql<{ namespace: string; server_url: string; connected: boolean; reserved_bytes: string }[]>`
     SELECT namespace,server_url,connected,reserved_bytes::text FROM code.databases WHERE code_id=${codeId}`;
   if (!mapping?.connected) throw new CodeDataError("NOT_FOUND", "No database has been created for this Code.");

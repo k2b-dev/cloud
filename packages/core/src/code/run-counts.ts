@@ -1,8 +1,8 @@
 import { sql } from "@k2b/cloud";
 import { CAPABILITY_MAX_RESULT_BYTES } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import type { CodeContext } from "./access";
 import { CodeIdSchema } from "./contracts";
+import type { CodeResourceContext } from "./permissions";
 import { describeRunFailure } from "./read-model/run";
 import { readCode } from "./store";
 
@@ -83,7 +83,7 @@ export async function queryCodeRunFailures(codeIds: string[], days: number, loca
 }
 
 /** Count at read time only; run admission, execution and live delivery never maintain counters. */
-export async function countCodeRunFailures(raw: z.input<typeof input>, context: CodeContext) {
+export async function countCodeRunFailures(raw: z.input<typeof input>, context: CodeResourceContext) {
   const { codeId, days } = input.parse(raw);
   await readCode(codeId, context);
   const { codeId: _, ...result } = (await queryCodeRunFailures([codeId], days, context.locale ?? "en")).items[0]!;
@@ -111,7 +111,7 @@ export const codeRouteRunCountsQuery = (codeId: string, activeVersionId: string 
     FROM routes LEFT JOIN counts USING(entrypoint) ORDER BY routes.entrypoint COLLATE "C"`;
 
 /** One grouped read for a bounded prefix of the running version's routes (newest before activation), including unused ones. */
-export async function countCodeRouteRuns(raw: z.input<typeof input>, context: CodeContext) {
+export async function countCodeRouteRuns(raw: z.input<typeof input>, context: CodeResourceContext) {
   const { codeId, days } = input.parse(raw);
   const { code } = await readCode(codeId, context);
   const until = new Date();

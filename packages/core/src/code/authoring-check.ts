@@ -1,8 +1,10 @@
 import { listCapabilityCatalog } from "@k2b/cloud/capabilities/server";
 import { CODE_CHECK_LIMITS, type CodeCheckDiagnostic, type CodeCheckRequest, type CodeSdkOptions, generateCodeSdk } from "@k2b/cloud/code";
 import type { CapabilityManifest, CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
+import { requirePermission } from "@k2b/cloud/server";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
-import { type CodeContext, CodeDataError, requireCodePermission } from "./access";
+import { CodeDataError } from "./access";
+import type { CodeResourceContext } from "./permissions";
 import { isCodeAiOperation } from "./policy-contracts";
 import { createRunnerCodeCheckHost } from "./runner-jobs";
 import { codeAuthor, readCode } from "./store";
@@ -10,11 +12,11 @@ import { codeAuthor, readCode } from "./store";
 /** The live catalog under this caller's authority and the SDK mode of this Code; editor rights required. */
 export async function loadCodeSdkCatalog(
   codeId: string,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<{ manifests: CapabilityManifest[]; options: CodeSdkOptions }> {
   codeAuthor(context);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   const { code } = await readCode(codeId, context);
-  await requireCodePermission(code, context, true);
   const manifests: CapabilityManifest[] = [];
   let cursor: string | undefined;
   let bytes = 0;
@@ -44,7 +46,7 @@ export async function createCodeCheckRequest(
   codeId: string,
   files: Record<string, string>,
   entry: string,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CodeCheckRequest> {
   const { manifests, options } = await loadCodeSdkCatalog(codeId, context);
   const sdk = generateCodeSdk(manifests, options);
@@ -62,7 +64,7 @@ export async function createCodeCheckRequest(
 /** The server check is binding: submitted source, bundle and static evidence must match the runner's fresh result. */
 export async function verifyCodeSubmission(
   input: { codeId: string; sourceFiles: Record<string, string>; bundle: string; manifest: CodeCheckedVersionManifest },
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CodeCheckDiagnostic[]> {
   const request = await createCodeCheckRequest(input.codeId, input.sourceFiles, input.manifest.entry, context);
   const checked = await createRunnerCodeCheckHost(context).check(request, context.signal);

@@ -26,6 +26,7 @@ import type { CodeContext } from "../src/code/access";
 import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
 import { codeAuthoringServices } from "../src/code/authoring";
 import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "../src/code/database-client";
+import { resolveCodePermissions } from "../src/code/permissions";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
@@ -212,7 +213,7 @@ suiteFor(
               "code.ts": `import { app } from "@sdk"; import * as forbidden from "@k2b/stdlib/${suffix}"; app.get("/", c => c.json(forbidden)); export default app;`,
             },
           },
-          context,
+          await resolveCodePermissions(codeId, context, "write"),
         );
         expect(checked.result).toMatchObject({
           ok: false,
@@ -239,7 +240,10 @@ app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "E
         ["finance", financeSource],
       ]) {
         phase = `check ${name}`;
-        const checked = await codeAuthoringServices.check({ codeId, entry: "code.ts", files: { "code.ts": source! } }, context);
+        const checked = await codeAuthoringServices.check(
+          { codeId, entry: "code.ts", files: { "code.ts": source! } },
+          await resolveCodePermissions(codeId, context, "write"),
+        );
         if (!checked.result.ok) throw new Error(JSON.stringify(checked.result.diagnostics));
         measured[name!] = Buffer.byteLength(checked.result.bundle);
       }
@@ -252,10 +256,14 @@ app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "E
           baseVersionId: null,
           files: { "code.ts": financeSource },
         },
-        context,
+        await resolveCodePermissions(codeId, context, "write"),
       );
       if (submitted.submission.status === "pending")
-        await decideCodeVersion(submitted.submission.binding, { outcome: "approved" }, context);
+        await decideCodeVersion(
+          submitted.submission.binding,
+          { outcome: "approved" },
+          await resolveCodePermissions(submitted.submission.binding.codeId, context, "read"),
+        );
       phase = "activate";
       const activation = await activateCodeVersion(
         { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },

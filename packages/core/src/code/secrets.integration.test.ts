@@ -27,6 +27,7 @@ import * as authoringChecks from "./authoring-check";
 import { createCodeBridgeHost } from "./bridge";
 import * as origins from "./origins";
 import { openCodeOutput } from "./output";
+import { resolveCodePermissions } from "./permissions";
 import { dispatchCodeSecretHttp } from "./secret-http";
 import {
   CODE_SECRET_PURPOSE,
@@ -173,13 +174,17 @@ suiteFor(
           hashes: { source: codeSourceHash(sourceFiles, "code.ts"), bundle: codeBundleHash(bundle), sdk: "a".repeat(64) },
         },
       },
-      context(),
+      await resolveCodePermissions(codeId, context(), "write"),
     );
   }
   async function running(codeId: string, binding: CodeSecretVersionBinding, internet = [destination.origin]) {
     const submission = await submit(codeId, binding, null, internet);
     expect(submission.status).toBe("pending");
-    await decideCodeVersion(submission.binding, { outcome: "approved" }, context(reviewerId));
+    await decideCodeVersion(
+      submission.binding,
+      { outcome: "approved" },
+      await resolveCodePermissions(submission.binding.codeId, context(reviewerId), "read"),
+    );
     await sql`UPDATE code.codes SET active_version_id=${submission.version.id}::uuid,state='active' WHERE id=${codeId}`;
     const mandate = await mandates.create({
       authority: { kind: "admin", userId: authorId },
@@ -363,7 +368,12 @@ suiteFor(
     }));
     expect(await response.json()).toEqual({ ok: false, error: { code: "code_http_origin_undeclared" } });
     expect(
-      JSON.stringify(await readCodeRun({ codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 }, context())).toLowerCase(),
+      JSON.stringify(
+        await readCodeRun(
+          { codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 },
+          await resolveCodePermissions(codeId, context(), "read"),
+        ),
+      ).toLowerCase(),
     ).not.toContain(value.toLowerCase());
   });
   test("declared private/internal addresses and private DNS answers still never reach the transport", async () => {
@@ -455,7 +465,10 @@ suiteFor(
       expect(
         JSON.stringify(await reviewCodeSecretDeletion({ codeId, name: "API", binding_revision: binding.binding_revision }, context())),
       ).not.toContain(value);
-      const run = await readCodeRun({ codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 }, context());
+      const run = await readCodeRun(
+        { codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 },
+        await resolveCodePermissions(codeId, context(), "read"),
+      );
       expect(JSON.stringify(run)).not.toContain(value);
       const rawCalls = await sql`SELECT * FROM code.calls WHERE run_id=${claims.runId}::uuid`;
       expect(JSON.stringify(rawCalls)).not.toContain(value);
@@ -495,7 +508,9 @@ suiteFor(
     const { configured: _configured, ...newBinding } = changed.secret;
     const pending = await submit(codeId, newBinding, submission.version.id);
     expect(pending.status).toBe("pending");
-    expect((await diffCodeVersion({ codeId, versionId: pending.version.id }, context())).secrets).toEqual([newBinding]);
+    expect(
+      (await diffCodeVersion({ codeId, versionId: pending.version.id }, await resolveCodePermissions(codeId, context(), "source"))).secrets,
+    ).toEqual([newBinding]);
     const cleared = await deleteCodeSecret({ codeId, name: "API", binding_revision: changed.secret.binding_revision }, context());
     expect(cleared.deleted).toBe(true);
     expect(await (await invoke(claims, send)).json()).toEqual({ ok: false, error: { code: "code_http_secret_unavailable" } });

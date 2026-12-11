@@ -7,6 +7,7 @@ import { codeActivationContracts } from "../code/activation-contracts";
 import { codeAuthoringContracts } from "../code/authoring-contracts";
 import { listCodeCleanupJobs } from "../code/lifecycle";
 import { codeLifecycleContracts } from "../code/lifecycle-contracts";
+import { resolveCodePermissions } from "../code/permissions";
 import { readCodeReview } from "../code/review";
 import { CodeVersionError, withdrawCodeVersion } from "../code/versions";
 
@@ -69,7 +70,10 @@ export const createCodeActivationRoutes = () => {
       middleware.openapi({ tags: ["Code"], summary: "Read the review of a Code version without its places in the source" }),
       v("json", codeAuthoringContracts.review.input),
       // The chat's version card shows a decision, its message and comments as text: no file or line in this answer.
-      (c) => run(context(c), (ctx) => readCodeReview(c.req.valid("json"), ctx, { anchors: false })),
+      (c) =>
+        run(context(c), async (ctx) =>
+          readCodeReview(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "source"), { anchors: false }),
+        ),
     )
     .post(
       "/withdraw",
@@ -79,7 +83,7 @@ export const createCodeActivationRoutes = () => {
       // The browser learns only that it worked; the receipt with the version's files stays with `cld`.
       (c) =>
         run(context(c), async (ctx) => {
-          await withdrawCodeVersion(c.req.valid("json"), ctx);
+          await withdrawCodeVersion(c.req.valid("json"), await resolveCodePermissions(c.req.valid("json").codeId, ctx, "write"));
           return { withdrawn: true as const };
         }),
     )

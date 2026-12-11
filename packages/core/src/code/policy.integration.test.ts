@@ -12,6 +12,7 @@ import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import type { CodeContext } from "./access";
+import { resolveCodePermissions } from "./permissions";
 import {
   codePolicyGroupRowsQuery,
   effectiveCodePolicy,
@@ -278,7 +279,10 @@ databaseSuite()("Core Code policy preview and durable pauses", () => {
     expect(preview.items.find((item) => item.codeId === codeId(94))?.rows).toEqual(["ai_chat_you"]);
     await updateCodePolicy({ revision: old.revision, definition }, admin);
     await codePolicyPauseOutbox.reconcile();
-    expect((await readCode(codeId(94), ctx(ownerId))).code).toMatchObject({ state: "paused", pauseRows: ["ai_chat_you"] });
+    expect((await readCode(codeId(94), await resolveCodePermissions(codeId(94), ctx(ownerId), "read"))).code).toMatchObject({
+      state: "paused",
+      pauseRows: ["ai_chat_you"],
+    });
   });
   test("preview is read-only and counts only stricter used rows without approval; worker exposes the same pauses", async () => {
     await active(1, ["read"]);
@@ -300,19 +304,19 @@ databaseSuite()("Core Code policy preview and durable pauses", () => {
     expect(second.nextCursor).toBeNull();
     expect([...(await sql`SELECT id FROM code.policy_pause_outbox`)]).toHaveLength(0);
     const result = await updateCodePolicy({ revision: old.revision, definition }, admin);
-    expect((await readCode(codeId(1), ctx(ownerId))).code.state).toBe("active");
+    expect((await readCode(codeId(1), await resolveCodePermissions(codeId(1), ctx(ownerId), "read"))).code.state).toBe("active");
     await codePolicyPauseOutbox.reconcile();
-    expect((await readCode(codeId(1), ctx(ownerId))).code).toMatchObject({
+    expect((await readCode(codeId(1), await resolveCodePermissions(codeId(1), ctx(ownerId), "read"))).code).toMatchObject({
       state: "paused",
       pauseReason: "policy_changed",
       pauseRows: ["read"],
       pausePolicyRevision: result.policy.revision,
     });
-    expect((await readCode(codeId(2), ctx(ownerId))).code.state).toBe("active");
-    expect((await readCode(codeId(3), ctx(ownerId))).code.state).toBe("active");
-    expect((await readCode(codeId(4), ctx(ownerId))).code.state).toBe("paused");
-    expect((await readCode(codeId(5), ctx(ownerId))).code.state).toBe("draft");
-    expect((await readCode(codeId(6), ctx(ownerId))).code.pauseReason).toBeNull();
+    expect((await readCode(codeId(2), await resolveCodePermissions(codeId(2), ctx(ownerId), "read"))).code.state).toBe("active");
+    expect((await readCode(codeId(3), await resolveCodePermissions(codeId(3), ctx(ownerId), "read"))).code.state).toBe("active");
+    expect((await readCode(codeId(4), await resolveCodePermissions(codeId(4), ctx(ownerId), "read"))).code.state).toBe("paused");
+    expect((await readCode(codeId(5), await resolveCodePermissions(codeId(5), ctx(ownerId), "read"))).code.state).toBe("draft");
+    expect((await readCode(codeId(6), await resolveCodePermissions(codeId(6), ctx(ownerId), "read"))).code.pauseReason).toBeNull();
     const [event] =
       await sql`SELECT metadata FROM audit.events WHERE action='core.code.policy.updated' AND metadata->>'revision'=${String(result.policy.revision)}`;
     expect(event.metadata).toMatchObject({
@@ -360,7 +364,7 @@ databaseSuite()("Core Code policy preview and durable pauses", () => {
     current = await readCodePolicySnapshot();
     await updateCodePolicy({ revision: current.revision, definition: codePolicyPreset("open") }, admin);
     await codePolicyPauseOutbox.reconcile();
-    expect((await readCode(codeId(1), ctx(ownerId))).code.state).toBe("active");
+    expect((await readCode(codeId(1), await resolveCodePermissions(codeId(1), ctx(ownerId), "read"))).code.state).toBe("active");
   });
   test("resource Code keeps default rows despite author loosening, and retains author vetoes", async () => {
     await active(71, ["read"], [], true);
@@ -397,8 +401,10 @@ databaseSuite()("Core Code policy preview and durable pauses", () => {
       VALUES(${versionId(83)}::uuid,${codeId(82)},2,'{}','',${"c".repeat(64)},${"d".repeat(64)},'{"policyRows":["ai"]}'::jsonb,0,0,${ownerId}::uuid,${now})`;
     await sql`UPDATE code.codes SET active_version_id=${versionId(83)}::uuid WHERE id=${codeId(82)}`;
     await codePolicyPauseOutbox.reconcile();
-    expect((await readCode(codeId(81), ctx(ownerId))).code.pauseReason).toBe("policy_rows_unavailable");
-    expect((await readCode(codeId(82), ctx(ownerId))).code.state).toBe("active");
+    expect((await readCode(codeId(81), await resolveCodePermissions(codeId(81), ctx(ownerId), "read"))).code.pauseReason).toBe(
+      "policy_rows_unavailable",
+    );
+    expect((await readCode(codeId(82), await resolveCodePermissions(codeId(82), ctx(ownerId), "read"))).code.state).toBe("active");
   });
   test("own views cannot impersonate another owner; policy mutations reject ordinary users, narrow scopes and phone sessions", async () => {
     expect((await effectiveCodePolicy({}, ctx(ownerId))).rows).toHaveLength(CODE_POLICY_ROWS.length);

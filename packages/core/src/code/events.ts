@@ -2,11 +2,13 @@ import { sql } from "@k2b/cloud";
 import { aiLive } from "@k2b/cloud/ai/live";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { type AppEventDeliveryContext, type AppEventEnvelope, AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
+import { requirePermission } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { type ResourceEventBinding, registerResourceEventConsumer, replayResourceEventDelivery } from "@k2b/cloud/services/app-events";
-import { type CodeContext, CodeDataError, codePerson } from "./access";
+import { CodeDataError, codePerson } from "./access";
 import { codeEventEntry, codeEventPrincipal } from "./event-access";
 import { CODE_EVENT_CONSUMER } from "./event-subscriptions";
+import type { CodeResourceContext } from "./permissions";
 import { codeSettings } from "./settings";
 import { findCode, insertCodeRun, listCodeRuns, readCode } from "./store";
 import { requireCodeVersionApproval } from "./versions";
@@ -143,10 +145,12 @@ async function listCodeEventDeliveries(codeId: string) {
       ORDER BY (delivery.state NOT IN ('pending','retrying')) DESC,delivery.seq ASC LIMIT 20`;
 }
 /** Deliberate retry of delivery only; the permanent event receipt prevents repeating an admitted run. */
-export async function replayCodeEventDelivery(codeId: string, deliveryId: string, context: CodeContext) {
+export async function replayCodeEventDelivery(codeId: string, deliveryId: string, context: CodeResourceContext) {
   codePerson(context, true);
-  const { permission } = await readCode(codeId, context);
-  if (permission !== "editor") throw new CodeDataError("FORBIDDEN", "Only Code editors may retry delivery.");
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  if (!requirePermission(context.permissions, "code", "write").ok)
+    throw new CodeDataError("FORBIDDEN", "Only Code editors may retry delivery.");
+  await readCode(codeId, context);
   return sql.begin(async (db) => {
     await db`SELECT id FROM code.codes WHERE id=${codeId} FOR UPDATE`;
     const code = await findCode(codeId, db);
@@ -176,7 +180,7 @@ export async function replayCodeEventDelivery(codeId: string, deliveryId: string
   });
 }
 
-export async function listCodeRunsWithEvents(input: Parameters<typeof listCodeRuns>[0], context: CodeContext) {
+export async function listCodeRunsWithEvents(input: Parameters<typeof listCodeRuns>[0], context: CodeResourceContext) {
   const runs = await listCodeRuns(input, context);
   return { ...runs, eventDeliveries: await listCodeEventDeliveries(input.codeId) };
 }

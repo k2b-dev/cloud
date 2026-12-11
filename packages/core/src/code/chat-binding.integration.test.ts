@@ -8,6 +8,7 @@ import type { CodeContext } from "./access";
 import { listCodeAttention, readCodeAttention } from "./attention";
 import { codeAuthoringServices } from "./authoring";
 import { codeChatMissing, getCodeChatBinding, resolveCodeChatDestination, setCodeChatBinding } from "./chat-binding";
+import { resolveCodePermissions } from "./permissions";
 import { codeReadModelFixtureManifest } from "./read-model/fixtures";
 import { loadCodeVersionReadModel } from "./read-model/load";
 import { CODE_SETTINGS, codeSettings } from "./settings";
@@ -68,7 +69,7 @@ async function personalRun(codeId: string, account = owner): Promise<CapabilityE
         manifest: codeReadModelFixtureManifest,
         baseVersionId: null,
       },
-      context(account),
+      await resolveCodePermissions(codeId, context(account), "write"),
     ));
   await sql`UPDATE code.codes SET state='active',active_version_id=${version.id}::uuid WHERE id=${codeId}`;
   const runId = await insertCodeRun({ codeId, versionId: version.id, trigger: "schedule", entrypoint: "daily", input: null });
@@ -228,9 +229,10 @@ databaseSuite()("personal Code chat binding", () => {
         },
         baseVersionId: null,
       },
-      context(),
+      await resolveCodePermissions(item.id, context(), "write"),
     );
-    const words = (viewer = owner) => loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, context(viewer));
+    const words = async (viewer = owner) =>
+      loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, await resolveCodePermissions(item.id, context(viewer), "read"));
     {
       const model = await words();
       expect(model.mayDo.items[0]).toMatchObject({
@@ -252,7 +254,10 @@ databaseSuite()("personal Code chat binding", () => {
     if (guestContext.authority.actor.kind !== "user") throw new Error("Expected person");
     guestContext.authority.actor.user.roles = [];
     guestContext.authority.actor.user.profile = "guest";
-    const guest = await loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, guestContext);
+    const guest = await loadCodeVersionReadModel(
+      { codeId: item.id, versionId: version.id },
+      await resolveCodePermissions(item.id, guestContext, "read"),
+    );
     expect(guest.mayDo.items[0]?.note).toBe("KI · mit den Rechten der Person, der die Automation gehört, zählt auf deren Kontingent");
     expect(JSON.stringify(guest.mayDo)).not.toContain("Lena");
     const changes = (await words()).changes;
@@ -290,11 +295,12 @@ databaseSuite()("personal Code chat binding", () => {
         },
         baseVersionId: null,
       },
-      context(),
+      await resolveCodePermissions(item.id, context(), "write"),
     );
     expect(await getCodeChatBinding({ codeId: item.id }, context())).toMatchObject({ revision: 0, chat: null });
     expect(await codeChatMissing(item.id)).toBe(true);
-    const words = () => loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, context());
+    const words = async () =>
+      loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, await resolveCodePermissions(item.id, context(), "read"));
     expect((await words()).notices.items.map((notice) => notice.code)).toContain("chat_missing");
     expect((await readCodeAttention({ owner: item.owner }, context())).items).toContainEqual({
       codeId: item.id,
@@ -311,10 +317,10 @@ databaseSuite()("personal Code chat binding", () => {
     expect((await waiting()).items.find((row) => row.id === `code-attention:${item.id}`)?.archivedChat).toBeUndefined();
     const meter = await meterSql();
     try {
-      expect(await meter.during(words)).toHaveLength(4);
+      expect(await meter.during(words)).toHaveLength(5);
       await chat("Never433");
       await setCodeChatBinding({ codeId: item.id, chatId: "Never433", revision: 0 }, context());
-      expect(await meter.during(words)).toHaveLength(5);
+      expect(await meter.during(words)).toHaveLength(6);
     } finally {
       await meter.close();
     }
@@ -334,7 +340,7 @@ databaseSuite()("personal Code chat binding", () => {
         },
         baseVersionId: null,
       },
-      context(),
+      await resolveCodePermissions(unused.id, context(), "write"),
     );
     expect(await codeChatMissing(unused.id)).toBe(false);
     // P6 n02: Code that creates its own chat writes there; it lacks no chat and nobody is told so.
@@ -354,11 +360,14 @@ databaseSuite()("personal Code chat binding", () => {
         },
         baseVersionId: null,
       },
-      context(),
+      await resolveCodePermissions(creating.id, context(), "write"),
     );
     expect(await codeChatMissing(creating.id)).toBe(false);
     expect(await getCodeChatBinding({ codeId: creating.id }, context())).toMatchObject({ used: false, chat: null });
-    const createdWords = await loadCodeVersionReadModel({ codeId: creating.id, versionId: created.id }, context());
+    const createdWords = await loadCodeVersionReadModel(
+      { codeId: creating.id, versionId: created.id },
+      await resolveCodePermissions(creating.id, context(), "read"),
+    );
     expect(createdWords.notices.items.map((notice) => notice.code)).not.toContain("chat_missing");
     expect((await readCodeAttention({ owner: creating.owner }, context())).items).toContainEqual({ codeId: creating.id, reasons: [] });
     expect((await waiting()).items.map((row) => row.id)).not.toContain(`code-attention:${creating.id}`);
@@ -384,10 +393,11 @@ databaseSuite()("personal Code chat binding", () => {
         } satisfies CodeCheckedVersionManifest,
         baseVersionId: null,
       },
-      context(),
+      await resolveCodePermissions(codeId, context(), "write"),
     );
     await sql`UPDATE ai.conversations SET archived_at=${fixed} WHERE id=${destination}::uuid`;
-    const words = () => loadCodeVersionReadModel({ codeId, versionId: version.id }, context());
+    const words = async () =>
+      loadCodeVersionReadModel({ codeId, versionId: version.id }, await resolveCodePermissions(codeId, context(), "read"));
     const meter = await meterSql();
     let statements: string[];
     try {
@@ -428,7 +438,7 @@ databaseSuite()("personal Code chat binding", () => {
         },
         baseVersionId: null,
       },
-      context(),
+      await resolveCodePermissions(item.id, context(), "write"),
     );
     await sql`UPDATE ai.conversations SET archived_at=${fixed} WHERE id=${destination}::uuid`;
     expect((await getCodeChatBinding({ codeId: item.id }, context())).chat).toEqual({
@@ -457,9 +467,10 @@ databaseSuite()("personal Code chat binding", () => {
     expect((await listCodeAttention({}, context())).items).toContainEqual(
       expect.objectContaining({ code: expect.objectContaining({ id: item.id }), reasons: ["chat_missing"] }),
     );
-    expect((await loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, context())).notices.items).toContainEqual(
-      expect.objectContaining({ code: "chat_missing", severity: "block" }),
-    );
+    expect(
+      (await loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, await resolveCodePermissions(item.id, context(), "read")))
+        .notices.items,
+    ).toContainEqual(expect.objectContaining({ code: "chat_missing", severity: "block" }));
     const waiting = () => listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC" }, new AbortController().signal);
     expect((await waiting()).items.filter((row) => row.id === `code-attention:${item.id}`)).toEqual([
       expect.objectContaining({

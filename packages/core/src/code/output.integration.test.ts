@@ -42,6 +42,7 @@ import {
   replayCodeOutput,
 } from "./output";
 import * as redaction from "./output-redaction";
+import { resolveCodePermissions } from "./permissions";
 import { loadCodeRunReadModel } from "./read-model/run";
 import { createCodeRunnerRoutes } from "./runner-routes";
 import { secretEchoReplacements } from "./secret-echo";
@@ -250,7 +251,7 @@ suiteFor(
         ["failed", null],
       ] as const) {
         await sql`UPDATE code.runs SET state='failed',outcome=${outcome},ended_at=${new Date(fixed)} WHERE id=${proof.runId}::uuid`;
-        const words = await loadCodeRunReadModel({ codeId, runId: proof.runId }, context);
+        const words = await loadCodeRunReadModel({ codeId, runId: proof.runId }, await resolveCodePermissions(codeId, context, "read"));
         expect(words.state).toBe("failed");
         expect(words.reason).toBe(reason);
       }
@@ -269,9 +270,9 @@ suiteFor(
         scopes: [],
       };
       const context = { authority };
-      const result = await readCodeRun({ codeId, runId }, context);
+      const result = await readCodeRun({ codeId, runId }, await resolveCodePermissions(codeId, context, "read"));
       expect(result.contents === null).toBe(id === reader);
-      const entries = await readCodeRunEntries({ codeId, runId }, context);
+      const entries = await readCodeRunEntries({ codeId, runId }, await resolveCodePermissions(codeId, context, "read"));
       expect(entries.output === null).toBe(id === reader);
       if (id === owner) {
         if (!result.contents) throw new Error("Missing owner output");
@@ -334,8 +335,12 @@ suiteFor(
           scopes: [],
         },
       };
-      await expect(readCodeRunEntries({ codeId, runId }, context)).rejects.toMatchObject({ code: "NOT_FOUND" });
-      await expect(readCodeRunEntries({ codeId: "c_deleted", runId }, context)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(
+        (async () => readCodeRunEntries({ codeId, runId }, await resolveCodePermissions(codeId, context, "read")))(),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(
+        (async () => readCodeRunEntries({ codeId: "c_deleted", runId }, await resolveCodePermissions("c_deleted", context, "read")))(),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
   });
   test("the owning resource manager gets output and an open connection is revoked on lost management", async () => {
@@ -375,7 +380,14 @@ suiteFor(
       }
     };
     try {
-      expect((await readCodeRunEntries({ codeId: resourceCodeId, runId: resourceRunId }, { authority })).output).toEqual(output);
+      expect(
+        (
+          await readCodeRunEntries(
+            { codeId: resourceCodeId, runId: resourceRunId },
+            await resolveCodePermissions(resourceCodeId, { authority }, "read"),
+          )
+        ).output,
+      ).toEqual(output);
       const viewer = { id: `user:${owner}`, actor: authority.actor, accessSubject: authority.accessSubject, scopes: [] };
       const socket = engine.open(
         { send: (frame) => frames.push(JSON.parse(frame)), close: () => {}, getBufferedAmount: () => 0 },
@@ -396,13 +408,25 @@ suiteFor(
       await topic.publish({ data: { v: 1, k: resourceCodeId, a: true }, orderingKey: resourceCodeId });
       await until(() => frames.some((frame) => frame.t === "revoked"));
       expect(frames.at(-1)).toMatchObject({ t: "revoked", code: "access_denied" });
-      await expect(readCodeRunEntries({ codeId: resourceCodeId, runId: resourceRunId }, { authority })).rejects.toMatchObject({
+      await expect(
+        (async () =>
+          readCodeRunEntries(
+            { codeId: resourceCodeId, runId: resourceRunId },
+            await resolveCodePermissions(resourceCodeId, { authority }, "read"),
+          ))(),
+      ).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
       // Deletion must deny even someone who can manage the owning resource.
       manager = true;
       await sql`DELETE FROM code.codes WHERE id=${resourceCodeId}`;
-      await expect(readCodeRunEntries({ codeId: resourceCodeId, runId: resourceRunId }, { authority })).rejects.toMatchObject({
+      await expect(
+        (async () =>
+          readCodeRunEntries(
+            { codeId: resourceCodeId, runId: resourceRunId },
+            await resolveCodePermissions(resourceCodeId, { authority }, "read"),
+          ))(),
+      ).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
     } finally {
@@ -717,14 +741,18 @@ suiteFor(
         if (!user) throw new Error("Missing step fixture user");
         const result = await readCodeRun(
           { codeId, runId: proof.runId },
-          {
-            authority: {
-              actor: { kind: "user", user },
-              accessSubject: { type: "user", userId: id },
-              credentialKind: "session",
-              scopes: [],
+          await resolveCodePermissions(
+            codeId,
+            {
+              authority: {
+                actor: { kind: "user", user },
+                accessSubject: { type: "user", userId: id },
+                credentialKind: "session",
+                scopes: [],
+              },
             },
-          },
+            "read",
+          ),
         );
         if (id === reader) expect(result.contents).toBeNull();
         else expect(result.contents?.consoleOutput).toEqual(window);
@@ -884,17 +912,21 @@ suiteFor(
       await receiveCodeOutput(proof, next);
       const user = await accounts.users.get({ id: owner });
       if (!user) throw new Error("Missing output fixture user");
-      const read = () =>
+      const read = async () =>
         readCodeRun(
           { codeId, runId: proof.runId },
-          {
-            authority: {
-              actor: { kind: "user", user },
-              accessSubject: { type: "user", userId: owner },
-              scopes: [],
-              credentialKind: "session",
+          await resolveCodePermissions(
+            codeId,
+            {
+              authority: {
+                actor: { kind: "user", user },
+                accessSubject: { type: "user", userId: owner },
+                scopes: [],
+                credentialKind: "session",
+              },
             },
-          },
+            "read",
+          ),
         );
       const page = await read();
       expect(page.contents?.consoleOutput?.entries.filter(isCodeOutputLogEntry).flatMap((entry) => entry.text)).toEqual([

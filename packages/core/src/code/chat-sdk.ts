@@ -1,9 +1,10 @@
 import { type CodeSdkOptions, codeSdkExportName, generateCodeSdk } from "@k2b/cloud/code";
 import { type CapabilityManifest, CodePolicyRowSchema, capabilityActionPolicy } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import { type CodeContext, CodeDataError } from "./access";
+import { CodeDataError } from "./access";
 import { loadCodeSdkCatalog } from "./authoring-check";
 import { CodeIdSchema } from "./contracts";
+import type { CodeResourceContext } from "./permissions";
 import { codeOperationPolicyRow } from "./policy-contracts";
 
 /**
@@ -170,7 +171,10 @@ export function codeChatSdkView(
   };
 }
 
-export async function readCodeChatSdk(input: z.output<typeof CodeChatSdkInputSchema>, context: CodeContext): Promise<CodeChatSdkData> {
+export async function readCodeChatSdk(
+  input: z.output<typeof CodeChatSdkInputSchema>,
+  context: CodeResourceContext,
+): Promise<CodeChatSdkData> {
   const { manifests, options } = await loadCodeSdkCatalog(input.codeId, context);
   return codeChatSdkView(manifests, options, input.apps, input.descriptions);
 }
