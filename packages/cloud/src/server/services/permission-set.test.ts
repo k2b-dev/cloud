@@ -1,5 +1,20 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { err, type PermissionSet, requirePermission, resolvePermissionSet } from "../index";
+import * as access from "./access";
+
+test("the credential ceiling caps an entry-established minimum and keeps the snapshot immutable", async () => {
+  const grants = spyOn(access, "getEffectivePermissions").mockResolvedValue(["admin"]);
+  try {
+    const permissions = await resolvePermissionSet({ accessSubject: null, ceiling: "read" }, { document: { atLeast: "admin" } });
+    expect(requirePermission(permissions, "document", "read")).toEqual({ ok: true, data: "read" });
+    expect(requirePermission(permissions, "document", "write").ok).toBe(false);
+    expect(Object.isFrozen(permissions)).toBe(true);
+    expect(grants).toHaveBeenCalledTimes(1);
+    expect(grants.mock.calls[0]?.[0]).toEqual({ resources: [{ accessIds: [], subject: null, atLeast: "admin" }] });
+  } finally {
+    grants.mockRestore();
+  }
+});
 
 test("empty grants need no database and preserve explicit denial semantics", async () => {
   const permissions = await resolvePermissionSet({ accessSubject: null }, { document: [] });
@@ -34,6 +49,14 @@ const typeContract = async (id: string) => {
   await resolvePermissionSet({ accessSubject: null }, { [id]: [] });
   const permissions = await resolvePermissionSet({ accessSubject: null }, { document: [] });
   service(permissions);
+  const owned = await resolvePermissionSet({ accessSubject: null }, { document: { atLeast: "write" } });
+  service(owned);
+  // @ts-expect-error The derived form also infers the exact key set.
+  requirePermission(owned, "other", "read");
+  // @ts-expect-error A derived minimum must be a Cloud permission level.
+  await resolvePermissionSet({ accessSubject: null }, { document: { atLeast: "owner" } });
+  // @ts-expect-error A widened key cannot bypass the resource contract through a minimum.
+  await resolvePermissionSet({ accessSubject: null }, { [id]: { atLeast: "write" } });
   // @ts-expect-error Widening a set must not erase its resolved keys.
   const widened: PermissionSet<string> = permissions;
   void widened;

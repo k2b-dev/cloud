@@ -52,3 +52,24 @@ export const runItemJob = async (run: {
   );
   return readItem({ id: run.itemId, permissions });
 };
+
+// An entry may derive a minimum from ownership metadata, before loading domain data.
+export const ownedItemEntry = async (input: {
+  itemId: string;
+  accessSubject: AccessSubject | null;
+  ceiling: PermissionLevel;
+}): Promise<Result<Item>> => {
+  const [identity] = await sql<{ owner_user_id: string }[]>`
+    SELECT owner_user_id FROM inventory.items WHERE id = ${input.itemId}::uuid
+  `;
+  const permissions = await resolvePermissionSet(
+    { accessSubject: input.accessSubject, ceiling: input.ceiling },
+    {
+      item: {
+        grants: sql`SELECT access_id FROM inventory.item_access WHERE item_id = ${input.itemId}::uuid`,
+        atLeast: input.accessSubject?.type === "user" && identity?.owner_user_id === input.accessSubject.userId ? "write" : "none",
+      },
+    },
+  );
+  return readItem({ id: input.itemId, permissions });
+};

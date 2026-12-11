@@ -7,6 +7,74 @@ import { toPgUuidArray } from "../../services/postgres";
 import { type AccessSubject, getEffectivePermission, getEffectivePermissions, requirePermission, resolvePermissionSet } from "../index";
 
 databaseSuite()("PermissionSet entry snapshots", () => {
+  test("entry-established minimums and grants share one statement under the credential ceiling", async () => {
+    const [owner] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile)
+      VALUES (${`permission-set-owner-${crypto.randomUUID()}`}, 'local', 'user') RETURNING id`;
+    if (!owner) throw new Error("Missing fixture owner");
+    const grants: string[] = [];
+    const meter = await meterSql();
+    try {
+      const rows = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id, permission)
+        VALUES (${owner.id}::uuid, 'read'), (${owner.id}::uuid, 'write'), (${owner.id}::uuid, 'admin') RETURNING id`;
+      grants.push(...rows.map((row) => row.id));
+      const [read, write, admin] = rows;
+      if (!read || !write || !admin) throw new Error("Missing fixture grants");
+      const accessSubject: AccessSubject = { type: "user", userId: owner.id };
+      expect(
+        await meter.during(async () => {
+          const permissions = await resolvePermissionSet(
+            { accessSubject },
+            {
+              owned: { atLeast: "write" },
+              higherGrant: { grants: [admin.id], atLeast: "read" },
+              higherMinimum: { grants: [read.id], atLeast: "write" },
+              equal: { grants: [write.id], atLeast: "write" },
+              denied: { atLeast: "none" },
+              bare: [write.id],
+              subquery: { grants: sql`SELECT id FROM auth.access WHERE id = ${admin.id}::uuid`, atLeast: "read" },
+            },
+          );
+          for (const [key, level] of [
+            ["owned", "write"],
+            ["higherGrant", "admin"],
+            ["higherMinimum", "write"],
+            ["equal", "write"],
+            ["denied", "none"],
+            ["bare", "write"],
+            ["subquery", "admin"],
+          ] as const)
+            expect(requirePermission(permissions, key, "none")).toEqual({ ok: true, data: level });
+        }),
+      ).toHaveLength(1);
+      for (const ceiling of ["none", "read", "write", "admin"] as const) {
+        expect(
+          await meter.during(async () => {
+            const permissions = await resolvePermissionSet(
+              { accessSubject, ceiling },
+              {
+                owned: { atLeast: "admin" },
+                shared: { grants: [admin.id], atLeast: "read" },
+              },
+            );
+            expect(requirePermission(permissions, "owned", "none")).toEqual({ ok: true, data: ceiling });
+            expect(requirePermission(permissions, "shared", "none")).toEqual({ ok: true, data: ceiling });
+            if (ceiling === "read") expect(requirePermission(permissions, "owned", "write").ok).toBe(false);
+          }),
+        ).toHaveLength(1);
+      }
+      expect(
+        await meter.during(async () => {
+          const permissions = await resolvePermissionSet({ accessSubject }, { owned: { atLeast: "write" } });
+          expect(requirePermission(permissions, "owned", "write").ok).toBe(true);
+        }),
+      ).toHaveLength(1);
+    } finally {
+      await meter.close();
+      if (grants.length) await sql`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(grants)}::uuid[])`;
+      await sql`DELETE FROM auth.users WHERE id = ${owner.id}::uuid`;
+    }
+  });
+
   test("all account kinds use canonical grants, ceilings, exact keys and constant statements", async () => {
     const accounts: string[] = [];
     const grants: string[] = [];
@@ -46,9 +114,28 @@ databaseSuite()("PermissionSet entry snapshots", () => {
           VALUES (${account.id}::uuid, 'write') RETURNING id`;
         if (!direct) throw new Error("Missing direct grant");
         grants.push(direct.id);
-        const permissions = await resolvePermissionSet({ accessSubject: subject, ceiling: "read" }, { exact: [direct.id], other: [] });
+        const permissions = await resolvePermissionSet(
+          { accessSubject: subject, ceiling: "read" },
+          { exact: [direct.id], derived: { grants: [direct.id], atLeast: "none" }, other: [], derivedOther: { atLeast: "none" } },
+        );
         expect(requirePermission(permissions, "exact", "none")).toEqual({ ok: true, data: kind === "user_delegated" ? "none" : "read" });
+        expect(requirePermission(permissions, "derived", "none")).toEqual({ ok: true, data: kind === "user_delegated" ? "none" : "read" });
         expect(requirePermission(permissions, "other", "read").ok).toBe(false);
+        expect(requirePermission(permissions, "derivedOther", "read").ok).toBe(false);
+        for (const ceiling of ["read", "none"] as const) {
+          expect(
+            await meter.during(async () => {
+              const capped = await resolvePermissionSet(
+                { accessSubject: subject, ceiling },
+                { minimum: { atLeast: "admin" }, grantedMinimum: { grants: [direct.id], atLeast: "admin" } },
+              );
+              for (const key of ["minimum", "grantedMinimum"] as const) {
+                expect(requirePermission(capped, key, "none")).toEqual({ ok: true, data: ceiling });
+                expect(requirePermission(capped, key, "write").ok).toBe(false);
+              }
+            }),
+          ).toHaveLength(1);
+        }
       }
       const resourceGrants = { group: [groupGrant.id], public: [publicGrant.id], people: [audience.id], missing: [] };
       for (const subject of subjects) {
@@ -59,6 +146,21 @@ databaseSuite()("PermissionSet entry snapshots", () => {
             data: await getEffectivePermission({ accessIds: resourceGrants[key], subject }),
           });
         }
+        expect(
+          await meter.during(async () => {
+            const derived = await resolvePermissionSet(
+              { accessSubject: subject },
+              {
+                group: { grants: resourceGrants.group, atLeast: "none" },
+                public: { grants: resourceGrants.public, atLeast: "none" },
+                people: { grants: resourceGrants.people, atLeast: "none" },
+                missing: { atLeast: "none" },
+              },
+            );
+            for (const key of ["group", "public", "people", "missing"] as const)
+              expect(requirePermission(derived, key, "none")).toEqual(requirePermission(permissions, key, "none"));
+          }),
+        ).toHaveLength(1);
       }
       const subject: AccessSubject = { type: "user", userId: user.id };
       const mixedStatements = await meter.during(async () => {
