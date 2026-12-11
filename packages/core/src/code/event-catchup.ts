@@ -175,7 +175,7 @@ async function editor(codeId: string, context: CodeResourceContext) {
   return code;
 }
 export async function readCodeEventCatchup(codeId: string, operationId: string, context: CodeResourceContext) {
-  await editor(codeId, context);
+  const code = await editor(codeId, context);
   const state = await pump().get({ key: key(codeId, z.uuid().parse(operationId)) });
   if (!state) throw new CodeDataError("NOT_FOUND", "Catch-up operation not found.");
   const result = await status(state);
@@ -185,7 +185,7 @@ export async function readCodeEventCatchup(codeId: string, operationId: string, 
       WHERE code_id=${codeId} AND trigger='event' AND state IN ('queued','running')`;
     if ((waiting?.count ?? 0) >= Math.floor(budget / 2)) result.status = "waiting";
   }
-  return result;
+  return { code, operation: result };
 }
 export async function startCodeEventCatchup(codeId: string, raw: CodeEventCatchupInput, context: CodeResourceContext) {
   const input = CodeEventCatchupInputSchema.parse(raw);
@@ -271,7 +271,7 @@ export async function startCodeEventCatchup(codeId: string, raw: CodeEventCatchu
         capacityDeadline: Date.now() + input.events.length * wallMs,
       },
     });
-    return readCodeEventCatchup(codeId, input.operationId, context);
+    return (await readCodeEventCatchup(codeId, input.operationId, context)).operation;
   } finally {
     await mutex.release(lock);
   }
@@ -279,7 +279,7 @@ export async function startCodeEventCatchup(codeId: string, raw: CodeEventCatchu
 export async function cancelCodeEventCatchup(codeId: string, operationId: string, context: CodeResourceContext) {
   await editor(codeId, context);
   await pump().cancel({ key: key(codeId, z.uuid().parse(operationId)) });
-  return readCodeEventCatchup(codeId, operationId, context);
+  return (await readCodeEventCatchup(codeId, operationId, context)).operation;
 }
 /** Resume the saved snapshot with a fresh operation; per-version message receipts skip admitted items. */
 export async function resumeCodeEventCatchup(codeId: string, operationId: string, newOperationId: string, context: CodeResourceContext) {

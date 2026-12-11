@@ -63,7 +63,6 @@ export function createCodeAuthoringChatTools() {
       ...(run.codeReview ? { reviewTurn: { versionId: run.codeReview.versionId, turnId: context.turnId } } : {}),
     };
     codeAuthor(result);
-    if (codeId) await assertCodeReviewTurn(codeId, result);
     return result;
   }
   async function call<I extends { codeId: string }, O>(
@@ -73,7 +72,9 @@ export function createCodeAuthoringChatTools() {
   ): Promise<O> {
     if (Buffer.byteLength(JSON.stringify(input)) > CODE_AUTHORING_REQUEST_BYTES)
       throw new CodeDataError("BAD_INPUT", "Code request exceeds the checker budget.");
-    return service(input, await resolveCodePermissions(input.codeId, await contextFor(context, input.codeId), "write"), context);
+    const resolved = await resolveCodePermissions(input.codeId, await contextFor(context, input.codeId), "write");
+    await assertCodeReviewTurn(input.codeId, resolved);
+    return service(input, resolved, context);
   }
   const safe = async <T>(
     run: () => Promise<T>,
@@ -282,7 +283,8 @@ export function createCodeAuthoringChatTools() {
           if (Buffer.byteLength(JSON.stringify(input)) > CODE_AUTHORING_REQUEST_BYTES)
             throw new CodeDataError("BAD_INPUT", "Code request exceeds the checker budget.");
           const codeId = input.codeId ?? input.project!.config.codeId;
-          await resolveCodePermissions(codeId, await contextFor(context, codeId), "write");
+          const resolved = await resolveCodePermissions(codeId, await contextFor(context, codeId), "write");
+          await assertCodeReviewTurn(codeId, resolved);
           if (input.project) {
             const project = { ...input.project, files: { ...input.project.files, [input.path]: input.content! } };
             if (Buffer.byteLength(JSON.stringify(project)) > CODE_AUTHORING_REQUEST_BYTES)

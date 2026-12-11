@@ -61,7 +61,7 @@ import { CodeDataError, codePerson, requireCodePermission } from "./code/access"
 import { codeAttentionContracts, listCodeAttention, readCodeAttention, readCodeSummary } from "./code/attention";
 import { codeAutomationContracts, listCodeAutomations } from "./code/automations";
 import { codeChatBindingContracts, getCodeChatBinding, reviewCodeChatBinding, setCodeChatBinding } from "./code/chat-binding";
-import { CodeIdSchema, codeQueryContracts } from "./code/contracts";
+import { type Code, CodeIdSchema, codeQueryContracts } from "./code/contracts";
 import { readCodeDetails } from "./code/database";
 import { cancelCodeEventCatchup, readCodeEventCatchup, resumeCodeEventCatchup, startCodeEventCatchup } from "./code/event-catchup";
 import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./code/events";
@@ -111,11 +111,43 @@ import { listCodeWaiting } from "./code/waiting";
 import { codeWorkloadIdentity, codeWorkloadReaderContract, readCodeWorkload } from "./code/workload-reader";
 import { runGeoQuery } from "./geo-capability-result";
 
-// Manual starts review the current Code and named entrypoint through the same editor permission check.
+type CodeOperation = "run" | "submit" | "pause" | "resume" | "redeliver" | "catchup" | "catchup_resume" | "catchup_cancel";
+
+/** Presentation consumes the authorized Code without loading or resolving it again. */
+const codeOperationReview = (code: Pick<Code, "id" | "title">, localeHint: string, operation: CodeOperation, entrypoint?: string) => {
+  const { t, locale } = coreCapabilityMessages(localeHint);
+  return {
+    locale,
+    slots: { code: { kind: "text" as const, value: code.title } },
+    scope: code.id,
+    sentence: {
+      action: t.codeOperationAction({ operation }),
+      running: t.codeOperationRunning({ operation }),
+      done: t.codeOperationDone({ operation }),
+      confirm: t.codeOperationConfirm({ operation }),
+      decline: t.codeOperationDecline,
+    },
+    ...(["run", "redeliver", "catchup", "catchup_resume", "catchup_cancel"].includes(operation)
+      ? { ask: "app_asks" as const }
+      : operation === "resume"
+        ? { ask: "keeps_working" as const }
+        : { reach: "you" as const }),
+    ...(entrypoint
+      ? {
+          view: {
+            version: 1 as const,
+            blocks: [{ kind: "Text" as const, text: t.codeOperationConfirm({ operation }) + "\n\n" + entrypoint }],
+          },
+        }
+      : {}),
+  };
+};
+
+// Standalone manual starts retain their existing admission until the lifecycle cut.
 const reviewCodeOperation = async (
   input: { codeId: string; entrypoint?: string },
   context: CapabilityExecutionContext,
-  operation: "run" | "submit" | "pause" | "resume" | "redeliver" | "catchup" | "catchup_resume" | "catchup_cancel",
+  operation: CodeOperation,
 ) => {
   const result = await runCodeQuery(context, async (ctx) => {
     codePerson(ctx, true);
@@ -124,32 +156,7 @@ const reviewCodeOperation = async (
       await requireCodePermission(code, ctx, true, db);
       return code;
     });
-    const { t, locale } = coreCapabilityMessages(context.locale);
-    return {
-      locale,
-      slots: { code: { kind: "text" as const, value: code.title } },
-      scope: code.id,
-      sentence: {
-        action: t.codeOperationAction({ operation }),
-        running: t.codeOperationRunning({ operation }),
-        done: t.codeOperationDone({ operation }),
-        confirm: t.codeOperationConfirm({ operation }),
-        decline: t.codeOperationDecline,
-      },
-      ...(["run", "redeliver", "catchup", "catchup_resume", "catchup_cancel"].includes(operation)
-        ? { ask: "app_asks" as const }
-        : operation === "resume"
-          ? { ask: "keeps_working" as const }
-          : { reach: "you" as const }),
-      ...(input.entrypoint
-        ? {
-            view: {
-              version: 1 as const,
-              blocks: [{ kind: "Text" as const, text: t.codeOperationConfirm({ operation }) + "\n\n" + input.entrypoint }],
-            },
-          }
-        : {}),
-    };
+    return codeOperationReview(code, context.locale, operation, input.entrypoint);
   });
   return result.ok ? ok(result.data.data) : result;
 };
@@ -160,16 +167,17 @@ const reviewSavedCatchup = async (
   operation: "catchup_resume" | "catchup_cancel",
 ) => {
   const codeId = codeTargetId(context);
-  const result = await runCodeQuery(context, async (ctx) =>
-    readCodeEventCatchup(codeId, operationId, await resolveCodePermissions(codeId, ctx, "write")),
-  );
-  if (!result.ok) return result;
-  const state = result.data.data;
-  return reviewCodeOperation(
-    { codeId, entrypoint: coreCapabilityMessages(context.locale).t.codeCatchupSnapshot({ count: state.total, version: state.versionId }) },
-    context,
-    operation,
-  );
+  const result = await runCodeQuery(context, async (ctx) => {
+    const resolved = await resolveCodePermissions(codeId, ctx, "write");
+    const { code, operation: state } = await readCodeEventCatchup(codeId, operationId, resolved);
+    return codeOperationReview(
+      code,
+      context.locale,
+      operation,
+      coreCapabilityMessages(context.locale).t.codeCatchupSnapshot({ count: state.total, version: state.versionId }),
+    );
+  });
+  return result.ok ? ok(result.data.data) : result;
 };
 
 const chatTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "core.ai.chat" ? context.target.id : "");
@@ -664,9 +672,11 @@ export const aiCapabilities = defineCapabilities({
       input: z.object({ operationId: z.uuid().describe("Catch-up operation UUID returned by Code.") }).strict(),
       data: CodeEventCatchupStatusSchema,
       run: (input, context) =>
-        runCodeQuery(context, async (ctx) =>
-          readCodeEventCatchup(codeTargetId(context), input.operationId, await resolveCodePermissions(codeTargetId(context), ctx, "write")),
-        ),
+        runCodeQuery(context, async (ctx) => {
+          const codeId = codeTargetId(context);
+          const resolved = await resolveCodePermissions(codeId, ctx, "write");
+          return (await readCodeEventCatchup(codeId, input.operationId, resolved)).operation;
+        }),
     },
 
     "ai.open_questions": {
