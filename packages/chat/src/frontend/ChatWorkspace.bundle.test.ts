@@ -120,6 +120,8 @@ const STATIC_BUDGET = 1280 * 1024;
 // (run 48360526511, Bun 1.4.4), the page 1,684,714 bytes against 1,684,704. The budget takes that difference.
 // Pane default previews and the Code versions pane frame (#6228): measured 09.12.2026 in CI (run 48403649512,
 // Bun 1.4.4), the page 1,684,928 bytes against 1,684,736 (+192). The budget takes exactly that difference.
+// A Nav fold may start open (`open`): measured 11.12.2026 in CI (Bun 1.4.4), the page 1,684,938 bytes (run 48846749623)
+// against 1,684,914 on main 8dc2d15b2f (run 48845247560, +24). The budget takes exactly that difference.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -150,7 +152,8 @@ const V2_STATIC_BUDGET =
   65 +
   22 +
   10 +
-  192;
+  192 +
+  24;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
