@@ -477,7 +477,7 @@ export type InputProps = InputBase &
   (
     | { format?: undefined }
     | {
-        /** Locale-formatted money in major units; value and onCommit use canonical decimal strings. The label/end names the currency. Invalid canonical values and excess fraction digits are refused. Native reset restores the initial amount without committing. */
+        /** Locale-formatted money in major units; value and onCommit use canonical decimal strings. The label/end names the currency. Invalid canonical values and excess fraction digits are refused. Required fields reject whitespace. Native reset restores the initial amount and visible text without committing. */
         format: { currency: string };
         type?: "text";
         multiline?: false;
@@ -570,7 +570,8 @@ export const Input = (incoming: InputProps) => {
     ),
   );
   const parsed = () => (currency() ? (draft().invalid ? undefined : parseMoneyInput(draft().text, currency()!, locale())) : draft().text);
-  const invalidMoney = () => Boolean(currency()) && parsed() === undefined;
+  const missingMoney = () => !!field?.required && parsed() === "";
+  const invalidMoney = () => Boolean(currency()) && (parsed() === undefined || missingMoney());
   let input: HTMLInputElement | undefined;
   const hosted = useHostedHeadSearch(
     () => input,
@@ -634,7 +635,7 @@ export const Input = (incoming: InputProps) => {
     if (input?.disabled) return;
     if (!currency()) return props.onCommit?.(value);
     const next = parsed();
-    if (next === undefined) return;
+    if (next === undefined || (next === "" && field?.required)) return;
     setDraft(asDraft(next));
     props.onCommit?.(next);
   };
@@ -642,7 +643,12 @@ export const Input = (incoming: InputProps) => {
   const validateMoney = () => {
     if (!currency() && !validatingMoney) return;
     validatingMoney = Boolean(currency());
-    const message = invalidMoney() ? messages().notANumber({ example: display("1234") ?? "1234" }) : "";
+    const message =
+      currency() && missingMoney()
+        ? messages().amountRequired
+        : invalidMoney()
+          ? messages().notANumber({ example: display("1234") ?? "1234" })
+          : "";
     input?.setCustomValidity(message);
   };
   createRenderEffect(validateMoney);
@@ -656,7 +662,10 @@ export const Input = (incoming: InputProps) => {
         queueMicrotask(() => {
           if (event.defaultPrevented) return;
           committedOnEnter = false;
-          setDraft(asDraft(initialValue));
+          const next = asDraft(initialValue);
+          setDraft(next);
+          // Solid may skip an unchanged value binding after the native reset has changed the DOM underneath it.
+          if (input) input.value = next.text;
         });
       };
       document.addEventListener("reset", onReset);
@@ -708,6 +717,7 @@ export const Input = (incoming: InputProps) => {
             {...shared()}
             ref={(element) => {
               input = element;
+              if (currency()) element.defaultValue = asDraft(initialValue).text;
               validateMoney();
               control = element;
               forwardRef(props.ref, element);

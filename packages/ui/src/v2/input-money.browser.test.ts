@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-input-money.client";
@@ -19,7 +19,7 @@ const fonts = ["onest.css", "tabler.css"]
   .join("\n");
 let browser: Browser;
 let bundle: string;
-let server: (locale: string, initialValue?: string) => { html: string; script: string };
+let server: (locale: string, initialValue?: string, required?: boolean) => { html: string; script: string };
 beforeAll(async () => {
   const file = resolve(mkdtempSync(resolve(tmpdir(), "input-money-")), "server.js");
   await Bun.write(file, await bundleV2Entry("v2-input-money.server.tsx", "ssr"));
@@ -29,6 +29,153 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
+
+const startMoney = async (client: boolean, required = false) => {
+  const page = await browser.newPage();
+  const errors = pageErrors(page);
+  const { html, script } = server("de-DE", "1234.56", required);
+  await page.setContent(
+    `<!doctype html><html lang="de-DE"><head>${client ? "" : script}<style>${css}</style></head><body class="k2-ui"><div id="root" data-money-client="${client}" data-money-required="${required}">${client ? "" : html}</div></body></html>`,
+  );
+  await page.addScriptTag({ content: bundle });
+  return { page, errors, input: page.getByRole("textbox", { name: "Payment (EUR)", exact: true }) };
+};
+
+const expectAmount = async (page: Page, text: string, amount: string | null, valid = true) => {
+  const state = await page.getByRole("textbox", { name: "Payment (EUR)", exact: true }).evaluate((element) => {
+    const input = element as HTMLInputElement;
+    return { text: input.value, valid: input.validity.valid, amount: new FormData(input.form!).get("payment") };
+  });
+  expect(state).toEqual({ text, valid, amount });
+};
+
+for (const client of [false, true]) {
+  const mode = client ? "client rendering" : "hydration";
+  test(`${mode}: untouched and repeated resets keep display, validity and form data together`, async () => {
+    const { page, errors, input } = await startMoney(client);
+    try {
+      for (const edit of [undefined, "20,00", undefined, "bad", undefined]) {
+        if (edit !== undefined) await input.fill(edit);
+        await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.reset());
+        await expectAmount(page, "1.234,56", "1234.56");
+        await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+        expect(await page.evaluate(() => window.__moneySent?.payment)).toBe("1234.56");
+      }
+      expect(await page.evaluate(() => window.__moneyCommits ?? [])).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${mode}: a required amount rejects whitespace before blur and submits the corrected amount`, async () => {
+    const { page, errors, input } = await startMoney(client, true);
+    try {
+      for (const text of ["", "   ", "\u00a0\u202f"]) {
+        await input.fill(text);
+        await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+        await expectAmount(page, text, "", false);
+        expect(await page.evaluate(() => window.__moneySubmits ?? 0)).toBe(0);
+      }
+      await input.fill("12,34");
+      await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+      await expectAmount(page, "12,34", "12.34");
+      expect(await page.evaluate(() => window.__moneySent?.payment)).toBe("12.34");
+      expect(await page.evaluate(() => window.__moneyCommits ?? [])).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${mode}: prop changes, edits, blur, Enter, composition, paste and disabled toggles preserve the amount`, async () => {
+    const { page, errors, input } = await startMoney(client);
+    try {
+      await expectAmount(page, "1.234,56", "1234.56");
+      await page.evaluate(() => window.__moneyValue?.("25.10"));
+      await expectAmount(page, "25,10", "25.10");
+      await page.evaluate(() => window.__moneyValue?.("12.345"));
+      await expectAmount(page, "12.345", "", false);
+      await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+      expect(await page.evaluate(() => window.__moneySubmits ?? 0)).toBe(0);
+      await input.fill("26,20");
+      await expectAmount(page, "26,20", "26.20");
+      await input.press("Tab");
+      await expectAmount(page, "26,20", "26.20");
+      expect(await page.evaluate(() => window.__moneyCommits)).toEqual(["26.20"]);
+      await input.fill("27,3");
+      await input.press("Enter");
+      await expectAmount(page, "27,30", "27.30");
+      expect(await page.evaluate(() => window.__moneySent?.payment)).toBe("27.30");
+      await input.press("Tab");
+      expect(await page.evaluate(() => window.__moneyCommits)).toEqual(["26.20", "27.30"]);
+      await input.focus();
+      await input.evaluate((element) => {
+        const field = element as HTMLInputElement;
+        field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        field.value = "28,4";
+        field.dispatchEvent(
+          new InputEvent("input", { bubbles: true, isComposing: true, inputType: "insertCompositionText", data: "28,4" }),
+        );
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+      });
+      await expectAmount(page, "28,4", "28.40");
+      expect(await page.evaluate(() => window.__moneyCommits)).toEqual(["26.20", "27.30"]);
+      await input.evaluate((element) => element.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })));
+      await input.press("Tab");
+      await expectAmount(page, "28,40", "28.40");
+      expect(await page.evaluate(() => window.__moneyCommits?.at(-1))).toBe("28.40");
+      for (const text of ["29,50", "bad"]) {
+        await input.fill(text);
+        await page.evaluate(() => window.__moneyDisabled?.(true));
+        expect(await input.isDisabled()).toBe(true);
+        expect(await page.evaluate(() => new FormData(document.querySelector<HTMLFormElement>("#payment")!).has("payment"))).toBe(false);
+        const commits = await page.evaluate(() => window.__moneyCommits?.length);
+        await input.dispatchEvent("blur");
+        expect(await page.evaluate(() => window.__moneyCommits?.length)).toBe(commits);
+        await page.evaluate(() => window.__moneyDisabled?.(false));
+        await expectAmount(page, text, text === "bad" ? "" : "29.50", text !== "bad");
+      }
+      // Paste delivers its resulting text through the input event, just as a keystroke does.
+      await input.evaluate((element) => {
+        const field = element as HTMLInputElement;
+        field.value = "30,6";
+        field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: "30,6" }));
+      });
+      await expectAmount(page, "30,6", "30.60");
+      await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+      expect(await page.evaluate(() => window.__moneySent?.payment)).toBe("30.60");
+      await input.focus();
+      await input.press("Tab");
+      await expectAmount(page, "30,60", "30.60");
+      // Invalid pasted or composed text cannot commit or submit through Enter or blur either.
+      const submits = await page.evaluate(() => window.__moneySubmits);
+      const commits = await page.evaluate(() => window.__moneyCommits?.length);
+      for (const inputType of ["insertFromPaste", "insertCompositionText"]) {
+        await input.focus();
+        await input.evaluate((element, inputType) => {
+          const field = element as HTMLInputElement;
+          const composing = inputType === "insertCompositionText";
+          if (composing) field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          field.value = "12,345";
+          field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: composing, inputType, data: "12,345" }));
+          if (composing) field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+        }, inputType);
+        await expectAmount(page, "12,345", "", false);
+        await input.press("Enter");
+        await expectAmount(page, "12,345", "", false);
+        await input.press("Tab");
+        await expectAmount(page, "12,345", "", false);
+        await page.evaluate(() => document.querySelector<HTMLFormElement>("#payment")!.requestSubmit());
+        expect(await page.evaluate(() => window.__moneyCommits?.length)).toBe(commits);
+        expect(await page.evaluate(() => window.__moneySubmits)).toBe(submits);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+}
 
 for (const initial of [true, false])
   test(`invalid canonical ${initial ? "initial value" : "prop update"} stays invalid instead of becoming another amount`, async () => {

@@ -19,7 +19,7 @@ const allowed: Record<string, number> = {
   "content/markdown-info-blocks.ts": 7_200,
   "content/markdown-links.ts": 3_600,
   "content/markdown-reference-messages.ts": 700,
-  "inputs/input-messages.ts": 1_242, // Shared locale messages, measured in CI 10.12.2026
+  "inputs/input-messages.ts": 1_322, // Shared locale messages including canonical requiredness, measured on the test VM 11.12.2026
   "inputs/money-text.ts": 623, // Decimal locale formatting, measured on the test VM 11.12.2026
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
@@ -217,8 +217,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // workspace answers every such button with one listener (attach.tsx); the drawer loads with the live parts. Measured
 // 09.12.2026 on main c4810efd4b: 67 978 bytes, with it 68 033 (55 more); the reserve stays.
 // CI 10.12.2026: the nav search shares Inputs exact-money commit and locale validation. No headroom.
-// Canonical money validity and native reset: measured on the test VM 11.12.2026, no headroom.
-const leanBudget = 71_352;
+// Canonical requiredness and native money reset: measured on the test VM 11.12.2026, no headroom.
+const leanBudget = 71_595;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

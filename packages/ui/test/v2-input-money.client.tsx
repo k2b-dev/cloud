@@ -1,4 +1,4 @@
-import { hydrate } from "solid-js/web";
+import { hydrate, render } from "solid-js/web";
 import { InputMoneyFixture } from "./v2-input-money.fixture";
 
 declare global {
@@ -13,4 +13,14 @@ declare global {
 }
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
-hydrate(() => <InputMoneyFixture locale={document.documentElement.lang} initialValue={root.dataset.moneyInitial} />, root);
+const mount = root.dataset.moneyClient === "true" ? render : hydrate;
+mount(
+  () => (
+    <InputMoneyFixture
+      locale={document.documentElement.lang}
+      initialValue={root.dataset.moneyInitial}
+      required={root.dataset.moneyRequired === "true"}
+    />
+  ),
+  root,
+);

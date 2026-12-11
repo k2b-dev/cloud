@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
 import { Band, Bar, Button, Field, Input, Pane, RecordHead, Section, Workspace } from "../src/v2";
 
-export const InputMoneyFixture = (props: { locale: string; initialValue?: string }) => {
+export const InputMoneyFixture = (props: { locale: string; initialValue?: string; required?: boolean }) => {
   const [value, setValue] = createSignal(props.initialValue ?? "1234.56");
   const [disabled, setDisabled] = createSignal(false);
   if (typeof window !== "undefined") {
@@ -30,7 +30,7 @@ export const InputMoneyFixture = (props: { locale: string; initialValue?: string
               }}
             >
               <Band>
-                <Field label="Payment (EUR)" name="payment" hint="The amount for the workshop copies.">
+                <Field label="Payment (EUR)" name="payment" hint="The amount for the workshop copies." required={props.required}>
                   <Input
                     format={{ currency: "EUR" }}
                     align="end"

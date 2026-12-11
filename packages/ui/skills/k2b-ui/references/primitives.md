@@ -1329,7 +1329,8 @@ screens. Compact buttons keep 28 px.
   fraction digits or unsafe amounts stay visible and prevent native submission;
   no rounding is implicit. The form sends canonical units even before blur.
   Invalid canonical props remain invalid until corrected; they are never reparsed as
-  local text. Native form reset restores the initial amount and validity without a commit.
+  local text. Required money fields reject empty or whitespace-only text before blur. Native form reset restores the
+  initial amount, visible text and validity without a commit, including untouched client-rendered fields and repeated resets.
   Empty stays empty. Name the unit in the label or `end`; `amount` only sets size.
   Ordinary Input and multiline Input also support `onCommit` on blur.
   `mono` sets a code value (a key, a token, a secret's name) in the
