@@ -861,13 +861,13 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
         </Show>
       </Show>
+      <Show when={search() === undefined && props.variant === "toolbar" && quick()}>{quick()}</Show>
       <Show when={search() !== undefined} fallback={statements}>
         <div class="k2-fbar-main">
           <div class="k2-fbar-search">{search()}</div>
           {statements}
         </div>
       </Show>
-      <Show when={search() === undefined && props.variant === "toolbar" && quick()}>{quick()}</Show>
       <Show when={search() !== undefined}>
         <span class="k2-fbar-fold">
           <Button variant="ghost" icon="filter" onClick={() => openSheet({})}>
