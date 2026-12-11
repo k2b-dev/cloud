@@ -105,6 +105,11 @@ shared within the batch. Readers see no editor
 review messages or mutation controls. Page links use the same current member and Code-permission check as other
 Code reads; a shared chat reference grants no Code access.
 
+Core projects the whole batch's current grants in one SQL statement, then asks
+owner providers where needed. It loads full Code and version data only for
+admitted IDs. Under an invocation, the batch still uses at most one child-owner
+query and defers other owners to the next request.
+
 A view shares the result by Code and version. On `code-versions`, the event's
 `codeId` selects only that Code's displayed versions for one covering batch.
 An omitted ID or resync rechecks all displayed versions. `knownPages` lets the

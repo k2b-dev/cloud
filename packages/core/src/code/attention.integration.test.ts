@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
+import * as cloudRuntime from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import type { User } from "@k2b/cloud/contracts";
@@ -7,6 +8,7 @@ import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { codeVersionCardTransport } from "../../test/code-version-cards.transport.test-fixture";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
@@ -19,7 +21,7 @@ import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
-import { clearCodeAttentionCache, listCodeAttention, readCodeSummary } from "./attention";
+import { clearCodeAttentionCache, codeAttentionContracts, listCodeAttention, readCodeSummary } from "./attention";
 import { listCodeAutomations } from "./automations";
 import { listCodeRunsWithEvents } from "./events";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
@@ -69,6 +71,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
   const spies: Array<{ mockRestore(): void }> = [];
   /** Mailbox ids the manager administers; an unavailable owner throws like a provider outage. */
   const managed = new Set(["box-failed", "box-removed", "box-paused", "box-fine", "box-down"]);
+  const mailboxIds = new Map<string, string>();
   const finishedRun = async (codeId: string, versionId: string, state: "succeeded" | "failed", at: Date) => {
     const runId = await insertCodeRun({ codeId, versionId, trigger: "schedule", entrypoint: "sort", input: null });
     await sql`UPDATE code.runs SET state=${state},created_at=${at},started_at=${at},ended_at=${at} WHERE id=${runId}::uuid`;
@@ -79,6 +82,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
       { owner: { kind: "resource", ref: { type: "mail.mailbox", id } }, title: `Code ${id}` },
       ctx(ids.manager),
     );
+    mailboxIds.set(id, code.id);
     const version = await createCodeVersion(
       { codeId: code.id, sourceFiles: { "code.ts": "export {};" }, bundle: "export {};", manifest: {}, baseVersionId: null },
       await resolveCodePermissions(code.id, ctx(ids.manager), "write"),
@@ -106,6 +110,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     for (const [name, id] of Object.entries(ids))
       await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${id}::uuid,${name},'local','user',${name === "admin"})`;
     const originalCatalog = catalog.getCapabilityCatalogApp;
+    const originalReadOwner = access.readCodeOwner;
     const ownerCatalog = codeOwnerCatalogFixture("mail", "mailbox");
     spies.push(
       spyOn(catalog, "getCapabilityCatalogApp").mockImplementation(async (appId, ...rest) =>
@@ -118,7 +123,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
       }),
       spyOn(access, "readCodeOwner").mockImplementation(async (owner, context) => {
         if (owner.kind === "person") return owner.userId === subjectOf(context) ? { title: "Person", admin: true } : null;
-        if (owner.kind !== "resource") return null;
+        if (owner.kind !== "resource") return originalReadOwner(owner, context);
         if (owner.ref.id === "box-down" && subjectOf(context) === ids.manager && managed.has("down-now"))
           throw new access.CodeOwnerUnavailableError("Code owner reader unavailable");
         return { title: owner.ref.id, admin: subjectOf(context) === ids.manager && managed.has(owner.ref.id) };
@@ -387,6 +392,171 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     expect(await countOwnCodeRuns({ since: "2026-10-30T00:00:00.000Z" }, ctx(ids.manager))).toEqual({ runs: 3, failed: 1 });
     expect(await countOwnCodeRuns({ since: "2026-10-31T00:00:00.000Z" }, ctx(ids.other))).toEqual({ runs: 0, failed: 0 });
     await expect(countOwnCodeRuns({ since: "2026-10-20T00:00:00.000Z" }, ctx(ids.manager))).rejects.toThrow("7 days");
+  });
+  test("HTTP attention admission keeps owner administration, Cloud-admin and explicit-grant semantics", async () => {
+    const managerIds = ["box-down", "box-failed", "box-paused", "box-removed"].map((id) => mailboxIds.get(id)!).sort();
+    for (const [subject, expected] of [
+      [ctx(ids.manager), managerIds],
+      [ctx(ids.other), []],
+      [ctx(ids.admin, true), []],
+    ] as const) {
+      const transport = await codeVersionCardTransport(subject.authority);
+      try {
+        const answer = await transport.invoke(
+          { appId: "core", capabilityId: "code.attention.list", kind: "query", input: {} },
+          codeAttentionContracts.list.data,
+        );
+        expect(answer.ok).toBe(true);
+        if (!answer.ok) throw new Error(JSON.stringify(answer.error));
+        expect(answer.data.data.items.map((item) => item.code.id)).toEqual([...expected]);
+      } finally {
+        transport.dispose();
+      }
+    }
+  });
+
+  test("HTTP attention keeps exact Write-share and app-admin IDs for Read credentials and after revocation", async () => {
+    const refs = ["c_httpread", "c_httpwrite", "c_httprevoked"];
+    const original = cloudRuntime.getApp;
+    const appId = "attention-http";
+    const registry = spyOn(cloudRuntime, "getApp").mockImplementation(async (id) =>
+      id === appId
+        ? {
+            id,
+            name: "Attention",
+            icon: "ti ti-code",
+            description: "Fixture",
+            routes: ["/attention"],
+            baseUrl: "http://attention.test",
+            access: { kind: "grants" },
+          }
+        : original(id),
+    );
+    const grants: string[] = [];
+    const invoke = async (viewer: RequestAuthority, expected: string[]) => {
+      const transport = await codeVersionCardTransport(viewer);
+      try {
+        const answer = await transport.invoke(
+          { appId: "core", capabilityId: "code.attention.list", kind: "query", input: {} },
+          codeAttentionContracts.list.data,
+        );
+        if (!answer.ok) throw new Error(JSON.stringify(answer.error));
+        expect(answer.data.data.items.map((item) => item.code.id)).toEqual([...expected].sort());
+        expect(answer.data.data.nextCursor).toBeNull();
+      } finally {
+        transport.dispose();
+      }
+    };
+    try {
+      for (const [index, id] of refs.entries()) {
+        const [account] = await sql<
+          { id: string }[]
+        >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`code:mail.mailbox:${id}`},'code') RETURNING id`;
+        if (!account) throw new Error("Missing fixture account");
+        await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,state,service_account_id)
+          VALUES(${id},'resource','mail.mailbox',${id},'Attention','paused',${account.id}::uuid)`;
+        const [grant] = await sql<
+          { id: string }[]
+        >`INSERT INTO auth.access(user_id,permission) VALUES(${ids.other}::uuid,${index === 0 ? "read" : "write"}) RETURNING id`;
+        if (!grant) throw new Error("Missing fixture grant");
+        grants.push(grant.id);
+        await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant.id}::uuid)`;
+      }
+      await invoke(authority(ids.other), ["c_httpwrite", "c_httprevoked"]);
+      await sql`DELETE FROM code.shares WHERE code_id='c_httprevoked'`;
+      await invoke(authority(ids.other), ["c_httpwrite"]);
+      const readOnly: RequestAuthority = {
+        ...authority(ids.other),
+        credentialKind: "oauth",
+        scopes: ["read"],
+        credentialProof: { kind: "oauth", payload: { sub: ids.other, exp: Math.floor(fixed.getTime() / 1000) + 3600 } },
+      };
+      await invoke(readOnly, ["c_httpwrite"]);
+      await invoke(authority(ids.admin, true), []);
+      const [account] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`code:app:${appId}`},'code') RETURNING id`;
+      if (!account) throw new Error("Missing fixture account");
+      await sql`INSERT INTO code.codes(id,owner_kind,owner_app_id,title,state,service_account_id)
+        VALUES('c_httpapp','app',${appId},'App attention','paused',${account.id}::uuid)`;
+      await sql`INSERT INTO auth.app_access_state(app_id) VALUES(${appId})`;
+      const [admin] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access(user_id,permission) VALUES(${ids.other}::uuid,'admin') RETURNING id`;
+      if (!admin) throw new Error("Missing fixture grant");
+      grants.push(admin.id);
+      await sql`INSERT INTO auth.app_access(app_id,access_id) VALUES(${appId},${admin.id}::uuid)`;
+      await invoke(authority(ids.other), ["c_httpapp", "c_httpwrite"]);
+      await invoke(readOnly, ["c_httpapp", "c_httpwrite"]);
+      await sql`UPDATE auth.access SET permission='read' WHERE id=${admin.id}::uuid`;
+      await invoke(authority(ids.other), ["c_httpwrite"]);
+    } finally {
+      await sql`DELETE FROM code.codes WHERE id=ANY(${sql.array([...refs, "c_httpapp"], "text")}::text[])`;
+      await sql`DELETE FROM auth.app_access WHERE app_id=${appId}`;
+      await sql`DELETE FROM auth.access WHERE id=ANY(${sql.array(grants, "uuid")}::uuid[])`;
+      registry.mockRestore();
+    }
+  });
+
+  test("HTTP attention continues an empty candidate window at its exact last inspected ID", async () => {
+    const created = Array.from({ length: 51 }, (_, n) => `c_zzhttp${String(n).padStart(3, "0")}`);
+    await sql`WITH accounts AS (
+      INSERT INTO auth.service_accounts(name,kind) SELECT 'code:mail.mailbox:'||id,'code'
+      FROM unnest(${sql.array(created, "text")}::text[]) id RETURNING id,name
+    ) INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,state,service_account_id)
+      SELECT split_part(name,':',3),'resource','mail.mailbox',split_part(name,':',3),'Unshared attention','paused',id FROM accounts`;
+    const transport = await codeVersionCardTransport(authority(ids.other));
+    try {
+      for (const [cursor, nextCursor] of [
+        ["c_zzhttp", "c_zzhttp049"],
+        ["c_zzhttp049", null],
+      ] as const) {
+        const answer = await transport.invoke(
+          { appId: "core", capabilityId: "code.attention.list", kind: "query", input: { cursor } },
+          codeAttentionContracts.list.data,
+        );
+        if (!answer.ok) throw new Error(JSON.stringify(answer.error));
+        expect(answer.data.data.items.map((item) => item.code.id)).toEqual([]);
+        expect(answer.data.data.nextCursor).toBe(nextCursor);
+      }
+    } finally {
+      transport.dispose();
+      await sql`DELETE FROM code.codes WHERE id=ANY(${sql.array(created, "text")}::text[])`;
+    }
+  });
+
+  test("attention projects 1, 10 and 50 candidates with a constant statement budget", async () => {
+    const meter = await meterSql();
+    const created: string[] = [];
+    try {
+      for (const count of [1, 10, 50]) {
+        for (let n = created.length; n < count; n++) {
+          const id = `c_zzbudget${String(n).padStart(3, "0")}`;
+          created.push(id);
+          const [account] = await sql<
+            { id: string }[]
+          >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`code:mail.mailbox:budget-${n}`},'code') RETURNING id`;
+          if (!account) throw new Error("Missing fixture account");
+          await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,state,service_account_id) VALUES(${id},'resource','mail.mailbox',${`budget-${n}`},'Budget','paused',${account.id}::uuid)`;
+          const [grant] = await sql<
+            { id: string }[]
+          >`INSERT INTO auth.access(user_id,permission) VALUES(${ids.other}::uuid,'write') RETURNING id`;
+          if (!grant) throw new Error("Missing fixture grant");
+          await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant.id}::uuid)`;
+        }
+        clearCodeAttentionCache();
+        const statements = await meter.during(async () => {
+          const result = await listCodeAttention({ cursor: "c_zzbudget" }, ctx(ids.other));
+          expect(result.items).toHaveLength(count);
+          expect(result.items.every((item) => item.reasons.join() === "paused")).toBe(true);
+        });
+        expect(statements).toHaveLength(3);
+        expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
+      }
+    } finally {
+      await sql`DELETE FROM code.codes WHERE id=ANY(${sql.array(created, "text")}::text[])`;
+      await meter.close();
+    }
   });
 
   test("counts one Code's runs per local day for its chart, in one statement, and only for its readers", async () => {

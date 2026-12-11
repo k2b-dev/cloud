@@ -41,7 +41,7 @@ export const CodePageProvenanceSchema = z
     viewer: CodePageViewerSchema,
     /** Null for visitors. */
     owner: CodePageOwnerSchema.nullable(),
-    /** Only for viewers who may see the automation (`codePermission` reader or editor). */
+    /** Only for viewers who may see the automation (Code reader or editor). */
     automation: z
       .object({
         title: z.string().min(1).max(200),

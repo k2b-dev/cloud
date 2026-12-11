@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import * as cloudRuntime from "@k2b/cloud";
 import { sql, startProcessSync } from "@k2b/cloud";
 import { migrateCloudAi } from "@k2b/cloud/ai";
 import * as provider from "@k2b/cloud/capabilities/server";
@@ -230,9 +231,59 @@ suiteFor("database", "nats")("durable Code activation", () => {
           expect(result.items).toHaveLength(versions.length);
           expect(result.items.every((item) => item.state === "available")).toBe(true);
         });
-        // One Code read, its shares + effective permission, one version projection. No SQL per historical card.
-        expect(statements).toHaveLength(4);
+        // One candidate/grant projection, one admitted-Code read, one version projection.
+        expect(statements).toHaveLength(3);
+        expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
         expect(statements.some((statement) => /UPDATE|code\.calls|code\.runs|rsql/i.test(statement))).toBe(false);
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+  test("version cards batch grants across 1, 10 and 50 distinct Codes", async () => {
+    const template = await newCode("person");
+    const saved = await version(template, []);
+    await sql`UPDATE code.codes SET active_version_id=${saved.version.id}::uuid,state='active' WHERE id=${template.id}`;
+    const versions = await sql<{ codeId: string; versionId: string }[]>`WITH accounts AS (
+      INSERT INTO auth.service_accounts(name,kind) SELECT 'code:example.item:card-budget-'||lpad(n::text,3,'0'),'code' FROM generate_series(1,50) n RETURNING id,name
+    ), inserted AS (
+      INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,state,service_account_id)
+      SELECT replace(split_part(name,':',3),'card-budget-','c_cardbudget'),'resource','example.item',split_part(name,':',3),'Budget','active',id
+      FROM accounts RETURNING id
+    ) INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,source_bytes,bundle_bytes,created_by)
+      SELECT inserted.id,1,v.source_files,v.bundle,v.source_hash,v.bundle_hash,v.manifest,v.source_bytes,v.bundle_bytes,v.created_by
+      FROM inserted CROSS JOIN code.versions v WHERE v.id=${saved.version.id}::uuid RETURNING code_id AS "codeId",id AS "versionId"`;
+    await sql`UPDATE code.codes c SET active_version_id=v.id FROM code.versions v WHERE c.id=v.code_id AND c.id LIKE 'c_cardbudget%'`;
+    for (const ref of versions) {
+      const [grant] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access(user_id,permission) VALUES(${ownerId}::uuid,'write') RETURNING id`;
+      if (!grant) throw new Error("Missing fixture grant");
+      await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${ref.codeId},${grant.id}::uuid)`;
+    }
+    const meter = await meterSql();
+    try {
+      const personal = await meter.during(async () => {
+        const answer = await readCodeVersionCards({ versions: [{ codeId: template.id, versionId: saved.version.id }] }, owner);
+        expect(answer.items[0]?.state).toBe("available");
+      });
+      expect(personal).toHaveLength(3);
+      const denied = await meter.during(async () => {
+        const answer = await readCodeVersionCards(
+          { versions: [{ codeId: template.id, versionId: saved.version.id }] },
+          context(nextOwnerId),
+        );
+        expect(answer.items[0]?.state).toBe("denied");
+      });
+      expect(denied).toHaveLength(1);
+      for (const count of [1, 10, 50]) {
+        const statements = await meter.during(async () => {
+          const answer = await readCodeVersionCards({ versions: versions.slice(0, count) }, owner);
+          expect(answer.items).toHaveLength(count);
+          expect(answer.items.every((item) => item.state === "available")).toBe(true);
+        });
+        expect(statements).toHaveLength(3);
+        expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
       }
     } finally {
       await meter.close();
@@ -391,6 +442,124 @@ suiteFor("database", "nats")("durable Code activation", () => {
     expect(await readCodeVersionCards({ versions, knownPages: [saved.version.id] }, guest)).toMatchObject({
       items: [{ state: "available", snapshot: { pages: { pages: [], homeUrl: null } } }],
     });
+  });
+  test("HTTP card admission preserves owner, grant, admin and credential decisions", async () => {
+    const code = await newCode("person");
+    const saved = await version(code, []);
+    const versions = [{ codeId: code.id, versionId: saved.version.id }];
+    const [grant] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access(user_id,permission) VALUES(${nextOwnerId}::uuid,'read') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${code.id},${grant.id}::uuid)`;
+    for (const [subject, permission] of [
+      [owner, "editor"],
+      [context(nextOwnerId), "reader"],
+      [administrator, "reader"],
+    ] as const) {
+      const transport = await codeVersionCardTransport(subject.authority);
+      try {
+        const answer = await transport.invoke(
+          { appId: "core", capabilityId: "code.version.cards", kind: "query", input: { versions } },
+          codeVersionCardsContract.data,
+        );
+        expect(answer.ok).toBe(true);
+        if (!answer.ok) throw new Error(JSON.stringify(answer.error));
+        expect(answer.data.data.items).toMatchObject([
+          { state: "available", snapshot: { permission, canManage: permission === "editor" } },
+        ]);
+        expect(transport.childOwners).toEqual([]);
+      } finally {
+        transport.dispose();
+      }
+    }
+    await sql`DELETE FROM code.shares WHERE access_id=${grant.id}::uuid`;
+    const denied = await codeVersionCardTransport(context(nextOwnerId).authority);
+    try {
+      const answer = await denied.invoke(
+        { appId: "core", capabilityId: "code.version.cards", kind: "query", input: { versions } },
+        codeVersionCardsContract.data,
+      );
+      expect(answer.ok && answer.data.data.items).toEqual([{ ...versions[0]!, state: "denied" }]);
+    } finally {
+      denied.dispose();
+    }
+    const readOnly = {
+      ...owner.authority,
+      credentialKind: "oauth" as const,
+      scopes: ["read"],
+      credentialProof: { kind: "oauth" as const, payload: { sub: ownerId, exp: Math.floor(fixed.getTime() / 1000) + 3600 } },
+    };
+    const transport = await codeVersionCardTransport(readOnly);
+    try {
+      const answer = await transport.invoke(
+        { appId: "core", capabilityId: "code.version.cards", kind: "query", input: { versions } },
+        codeVersionCardsContract.data,
+      );
+      if (!answer.ok) throw new Error(JSON.stringify(answer.error));
+      expect(answer.data.data.items).toMatchObject([{ state: "available", snapshot: { permission: "editor", canManage: false } }]);
+    } finally {
+      transport.dispose();
+    }
+  });
+  test("HTTP app-owner cards use current app administration without per-Code grant reads", async () => {
+    const appId = "card-projection";
+    const original = cloudRuntime.getApp;
+    const registry = spyOn(cloudRuntime, "getApp").mockImplementation(async (id) =>
+      id === appId
+        ? {
+            id,
+            name: "Projection",
+            icon: "ti ti-code",
+            description: "Fixture",
+            routes: ["/projection"],
+            baseUrl: "http://projection.test",
+            access: { kind: "grants" },
+          }
+        : original(id),
+    );
+    const [account] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`code:app:${appId}`},'code') RETURNING id`;
+    if (!account) throw new Error("Missing fixture account");
+    const id = "c_cardapp1";
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_app_id,service_account_id,title) VALUES(${id},'app',${appId},${account.id}::uuid,'Projection')`;
+    await sql`INSERT INTO auth.app_access_state(app_id) VALUES(${appId})`;
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${ownerId}::uuid,'admin') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO auth.app_access(app_id,access_id) VALUES(${appId},${grant.id}::uuid)`;
+    try {
+      const code = await findCode(id);
+      if (!code) throw new Error("Missing fixture Code");
+      const saved = await version(code, []);
+      for (const [subject, expected] of [
+        [owner, "editor"],
+        [administrator, "reader"],
+        [context(nextOwnerId), null],
+      ] as const) {
+        const transport = await codeVersionCardTransport(subject.authority);
+        try {
+          const answer = await transport.invoke(
+            {
+              appId: "core",
+              capabilityId: "code.version.cards",
+              kind: "query",
+              input: { versions: [{ codeId: id, versionId: saved.version.id }] },
+            },
+            codeVersionCardsContract.data,
+          );
+          if (!answer.ok) throw new Error(JSON.stringify(answer.error));
+          expect(answer.data.data.items).toMatchObject(
+            expected ? [{ state: "available", snapshot: { permission: expected } }] : [{ state: "denied" }],
+          );
+          expect(transport.childOwners).toEqual([]);
+        } finally {
+          transport.dispose();
+        }
+      }
+    } finally {
+      registry.mockRestore();
+    }
   });
   test("version-card pages require membership for direct and delegated reads, including owners and existing grants", async () => {
     const personalId = `c_c9p${String(++ordinal).padStart(4, "0")}`;
