@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { getEffectivePermission, hasPermission, listUsersWithAccess } from "@k2b/cloud/server";
+import { getEffectivePermissions, hasPermission, listUsersWithAccess } from "@k2b/cloud/server";
 import { coreSettings, logger, notifications } from "@k2b/cloud/services";
 import { dates } from "@k2b/stdlib";
 import { regularWindowsOn } from "./availability";
@@ -202,8 +202,7 @@ type ReminderRow = {
  * Due reminders for sign-ups of shifts that still run: free time and active shifts. A paused or deleted shift
  * plans no slot and opens nothing, so its sign-ups get no reminder, just as a closed day's.
  */
-const scanReminders = async (venue: Venue, venueId: string, accessIds: string[], closedDates: Set<string>, scan: ScanState) => {
-  const canWork = new Map<string, boolean>();
+const scanReminders = async (venue: Venue, venueId: string, closedDates: Set<string>, scan: ScanState) => {
   let cursor: { startsAt: Date; id: string } | null = null;
   for (;;) {
     scan.signal?.throwIfAborted();
@@ -219,16 +218,21 @@ const scanReminders = async (venue: Venue, venueId: string, accessIds: string[],
       ORDER BY sa.starts_at, sa.id
       LIMIT ${scan.batchSize}
     `;
-    for (const row of rows) {
+    // A trusted system scan projects recipients in one query, anew for each batch.
+    const dueRows = rows.filter(
+      (row) =>
+        isReminderDue({ startsAt: row.starts_at.toISOString(), createdAt: row.created_at.toISOString() }, scan.now) &&
+        !closedDates.has(dates.formatDateKey(row.starts_at, { timeZone: venue.timezone })),
+    );
+    const userIds = [...new Set(dueRows.map((row) => row.user_id))];
+    const levels = await getEffectivePermissions({
+      accessIds: sql`SELECT access_id FROM venue.venue_access WHERE venue_id=${venue.id}::uuid`,
+      subjects: userIds.map((userId) => ({ type: "user", userId })),
+    });
+    const permissions = new Map(userIds.map((id, index) => [id, levels[index] ?? "none"]));
+    for (const row of dueRows) {
       const startsAt = row.starts_at.toISOString();
-      if (!isReminderDue({ startsAt, createdAt: row.created_at.toISOString() }, scan.now)) continue;
-      if (closedDates.has(dates.formatDateKey(row.starts_at, { timeZone: venue.timezone }))) continue;
-      let allowed = canWork.get(row.user_id);
-      if (allowed === undefined) {
-        allowed = hasPermission(await getEffectivePermission({ accessIds, subject: { type: "user", userId: row.user_id } }), "write");
-        canWork.set(row.user_id, allowed);
-      }
-      if (!allowed) {
+      if (!hasPermission(permissions.get(row.user_id) ?? "none", "write")) {
         scan.summary.withoutAccess++;
         continue;
       }
@@ -320,7 +324,7 @@ const scanVenue = async (id: string, venueId: string, scan: ScanState) => {
     venueService.overrides.listRange(venue.id, startDate, dateKeyAfter(startDate, days)),
   ]);
   scan.summary.venues++;
-  await scanReminders(venue, venueId, accessIds, closedDatesOf(overrides), scan);
+  await scanReminders(venue, venueId, closedDatesOf(overrides), scan);
   await scanGaps(venue, venueId, accessIds, overrides, scan);
 };
 

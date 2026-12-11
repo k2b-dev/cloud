@@ -178,10 +178,10 @@ suiteFor("database", "valkey")("Venue page loads", () => {
     const pinned: Record<keyof typeof pages, number> = {
       overview: 4,
       busyOverview: 4,
-      shifts: 22,
-      myShifts: 22,
-      feedback: 24,
-      public: 29,
+      shifts: 21,
+      myShifts: 21,
+      feedback: 23,
+      public: 28,
       settings: 16,
       access: 16,
     };

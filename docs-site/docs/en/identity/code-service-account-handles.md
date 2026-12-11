@@ -185,7 +185,8 @@ and neither proves that a version can run. This lookup grants nothing.
 
 For an explicit grant, pass the active account to the dialog's
 [pending entries](/en/docs/identity/authorization#start-with-proposed-grants).
-Saving still reaches the target's ordinary permission-aware grant service.
+Saving resolves the target's `PermissionSet` once at entry and passes it to
+the ordinary grant service.
 
 The `filesv2.template` and `filesv2.storage` Types use `template.read` and
 `storage.read` to check the same administration authority as their share editors.

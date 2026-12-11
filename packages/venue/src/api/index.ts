@@ -62,6 +62,7 @@ import {
   VenueTemplateSummarySchema,
 } from "../contracts";
 import { venueMessages } from "../messages";
+import { resolveVenuePermissions } from "../permissions";
 import { venueService } from "../service";
 import { listVenueApiKeys, loadVenueSettingsContext } from "../service/settings-context";
 import { notifyShiftCancelled } from "../shift-notices";
@@ -326,13 +327,17 @@ const venueRoutes = new Hono<AuthContext>()
     },
   )
   .get("/:id/dashboard", v("param", VenueIdParamSchema), v("query", VenueDashboardQuerySchema), async (c) => {
-    const venue = await readVenue(c, c.req.valid("param").id);
+    const scope = getVenueAccessSubject(c);
+    if (!scope.ok) return respond(c, scope);
+    const resolved = await resolveVenuePermissions(c.req.valid("param").id, scope.data);
+    if (!resolved.ok) return respond(c, resolved);
+    const venue = await venueService.venues.read(resolved.data);
     if (!venue.ok) return respond(c, venue);
     return respond(
       c,
       ok(
         await venueService.publicResources.projectDashboard(
-          await venueService.dashboard(venue.data, getUserBackedActor(c), c.req.valid("query")),
+          await venueService.dashboard(venue.data, resolved.data.permissions, getUserBackedActor(c), c.req.valid("query")),
         ),
       ),
     );

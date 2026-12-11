@@ -3,7 +3,7 @@ title: Route policies
 navTitle: Route policies
 section: Identity and access
 order: 318
-description: Choose who may enter an API or SSR route before the service checks its resource.
+description: Choose who may enter an API or SSR route before resolving resource permissions.
 tags: [identity, middleware, routes, policies]
 updated: 2026-10-31
 ---
@@ -252,7 +252,8 @@ For any user-backed actor, combine
 `auth.requireRole("authenticated", ssr.access)` with
 `auth.requireUser(ssr.access)`.
 
-Resource checks still belong to the service. Render their terminal page errors
+Resolve resource permissions once at page entry and pass the `PermissionSet`
+to the service. Render terminal page errors
 with [ssr.error()](/en/docs/frontend/ssr-pages-and-routing#render-page-errors).
 Do not use page responses on JSON APIs, downloads, or protocol endpoints.
 
@@ -304,10 +305,12 @@ before exposing a route.
 
 ## Repeat resource checks
 
-Route middleware is defense in depth. The service still checks the resource.
+Route middleware controls entry. Each API and SSR entry resolves its own
+`PermissionSet`, requires the operation's resource level, and passes the set
+to its service. Services reuse it without another resource check.
 
-SSR pages often call services directly instead of calling their JSON route.
-They must therefore call the same permission-aware service themselves.
+SSR pages call services directly, so their entry must resolve independently
+of the JSON route. See [Resource authorization](/en/docs/identity/authorization).
 
 ## Keep OpenAPI metadata separate
 

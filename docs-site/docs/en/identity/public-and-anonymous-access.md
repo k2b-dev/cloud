@@ -160,7 +160,8 @@ An anonymous SSR page calls services directly.
 
 It must pass either:
 
-- `null` to the shared permission resolver for a public grant; or
+- `{ accessSubject: null }` to `resolvePermissionSet` at entry for a public grant,
+  then its set to the service; or
 - the validated domain share token to a share-aware service.
 
 Do not render a resource before that check.

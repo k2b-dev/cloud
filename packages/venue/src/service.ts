@@ -12,6 +12,7 @@ import {
   lockAccessMutationAuthority,
   ok,
   type PermissionLevel,
+  type PermissionSet,
   type Principal,
   type Result,
   resolveDisplayNames,
@@ -628,6 +629,12 @@ const getVenue = async (id: string, subject?: UserLike | VenueAccessSubject): Pr
   const [row] = await sql<DbVenue[]>`SELECT * FROM venue.venues WHERE id = ${id}::uuid`;
   if (!row) return null;
   return mapVenue(row, subject ? await getPermission(row.id, subject) : undefined);
+};
+
+/** The entry has already authorized this exact venue; the service only reads its domain data. */
+const readVenue = async (input: { id: string; permissions: PermissionSet<string> }): Promise<Result<Venue>> => {
+  const [row] = await sql<DbVenue[]>`SELECT * FROM venue.venues WHERE id = ${input.id}::uuid`;
+  return row ? ok(mapVenue(row, input.permissions.levels[input.id])) : fail(err.notFound("Venue"));
 };
 
 const getVenueSummary = async (id: string, subject?: UserLike | VenueAccessSubject): Promise<Venue | null> => {
@@ -2195,14 +2202,18 @@ const navFacts = async (venue: Venue, user: UserLike | null) => {
 };
 
 /**
- * Loads the workspace view of a Venue resolved for its caller. The Venue's
- * `permission` decides what the view contains; see {@link canSeeInternal}.
+ * Loads the workspace view using the entry's snapshot to project internal content.
  */
-const dashboard = async (venue: Venue, user: UserLike | null, options: VenueDashboardOptions = {}): Promise<InternalVenueDashboard> => {
+const dashboard = async (
+  venue: Venue,
+  permissions: PermissionSet<string>,
+  user: UserLike | null,
+  options: VenueDashboardOptions = {},
+): Promise<InternalVenueDashboard> => {
   const start = new Date();
   const end = new Date(start.getTime() + 30 * 86_400_000);
   const slotDays = Math.max(0, options.slotDays ?? 14);
-  const internal = canSeeInternal(venue);
+  const internal = hasPermission(permissions.levels[venue.id] ?? "none", "write");
   const [openingRules, overrides, templates, assignments, sections, feedback, myShiftCount] = await Promise.all([
     listOpeningRules(venue.id),
     listOverrides(venue.id),
@@ -2331,6 +2342,7 @@ export const venueService = {
     discover: discoverVenues,
     discoverPublic: discoverPublicVenues,
     get: getVenue,
+    read: readVenue,
     getSummary: getVenueSummary,
     getByShortId: getVenueByShortId,
     create: createVenue,

@@ -121,6 +121,12 @@ import {
 } from "@k2b/cloud/server";
 ```
 
+`PermissionSet<Key>`, `resolvePermissionSet({ accessSubject, db?, ceiling? }, grants)`
+and `requirePermission(set, key, minimum, denied?)` provide request/run/batch-local
+resource authorization. Keys are inferred from the grant record. Each value is
+an array of `auth.access` UUIDs or a SQL subquery selecting those UUIDs.
+See [Resolve one resource](/en/docs/identity/authorization#resolve-one-resource).
+
 This entry point contains Hono context types, middleware, actor helpers,
 validation, resource access, and response helpers. `buildMetadata` holds the
 Cloud `version` and `release` label of the running application's build, for

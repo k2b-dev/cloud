@@ -5,7 +5,7 @@ section: Server
 order: 230
 description: Keep business rules reusable and return explicit failures.
 tags: [server, services, result, errors]
-updated: 2026-11-16
+updated: 2026-12-11
 ---
 
 # Services and Result
@@ -17,37 +17,92 @@ Return `Result<T>` when an expected operation can fail.
 
 ## Keep services independent from Hono
 
-Pass the operation inputs explicitly:
+Pass operation inputs and a required `PermissionSet` explicitly. Keep Hono,
+HTTP parsing, resource permission resolution and entry-level checks outside
+the service. API, SSR, capability and CLI-over-HTTP handlers each resolve
+once before calling it.
+
+## Resolve at entry and pass the set
+
+This complete example shares one service between a user-backed route and a
+job handler. The route admits people through its policy. The job runner must
+verify its workload or mandate and the principal's current authority before
+calling the handler, including credential scopes and exact resource binding.
 
 ```ts
+import { sql } from "@k2b/cloud";
 import {
-  type AccessSubject,
-  err,
-  fail,
-  ok,
-  type Result,
+  type AccessSubject, type AuthContext, auth, err, fail, ok,
+  type PermissionLevel, type PermissionSet, requirePermission,
+  resolvePermissionSet, respond, type Result, v,
 } from "@k2b/cloud/server";
+import { Hono } from "hono";
+import { z } from "zod";
 
-export const createInventoryService = (repository: InventoryRepository) => ({
-  read: async (input: {
-    id: string;
-    accessSubject: AccessSubject;
-  }): Promise<Result<InventoryItem>> => {
-    const item = await repository.find(input);
-    return item ? ok(item) : fail(err.notFound("Inventory item"));
-  },
-});
+type Item = { id: string; name: string };
+
+// Services consume the entry's snapshot and own domain reads and invariants.
+export const readItem = async (input: {
+  id: string; permissions: PermissionSet<string>;
+}): Promise<Result<Item>> => {
+  const [item] = await sql<Item[]>`SELECT id, name FROM inventory.items WHERE id=${input.id}::uuid`;
+  return item ? ok(item) : fail(err.notFound("Item"));
+};
+
+const authorizeItem = async (id: string, subject: AccessSubject, ceiling: PermissionLevel) => {
+  const resolved = await resolvePermissionSet(
+    { accessSubject: subject, ceiling },
+    { [id]: sql`SELECT access_id FROM inventory.item_access WHERE item_id=${id}::uuid` },
+  );
+  if (!resolved.ok) return resolved;
+  const allowed = requirePermission(resolved.data, id, "read", err.notFound("Item"));
+  return allowed.ok ? resolved : allowed;
+};
+
+// This route admits people, including delegated credentials. Validate the UUID before SQL.
+export const itemRoutes = new Hono<AuthContext>()
+  .use("*", auth.requireRole("authenticated"), auth.requireUser())
+  .get("/:id", v("param", z.object({ id: z.uuid() })), async (c) => {
+    const { id } = c.req.valid("param");
+    const resolved = await authorizeItem(id, c.get("accessSubject"), "admin");
+    if (!resolved.ok) return respond(c, resolved);
+    return respond(c, readItem({ id, permissions: resolved.data }));
+  });
+
+// The job runner supplies freshly verified authority, scope ceiling and exact binding.
+// Persist the workload/mandate reference, never a PermissionSet or a session.
+export const runItemJob = async (run: {
+  itemId: string; accessSubject: AccessSubject; ceiling: PermissionLevel;
+}): Promise<Result<Item>> => {
+  const resolved = await authorizeItem(run.itemId, run.accessSubject, run.ceiling);
+  if (!resolved.ok) return resolved;
+  return readItem({ id: run.itemId, permissions: resolved.data });
+};
 ```
 
-The service can now be called from:
+An SSR page resolves its own set before calling `readItem`; its JSON route did
+not run. A capability handler and a CLI-over-HTTP handler follow the same rule.
+The plain resolver input lets jobs and workflows use the same contract without
+a Hono context.
 
-- an HTTP route;
-- an SSR page;
-- a background job;
-- a workflow action;
-- a test.
+Resolve again for each job or workflow run and for each batch of a long run.
+Never persist or cache the set across runs, requests or batches. A system job
+that fans out to many recipients filters them in one batched query; a job
+acting for one principal resolves a `PermissionSet` per run or batch.
 
-Do not pass a Hono context into the service.
+A set is a best-effort snapshot. A grant revoked while a request is running
+may take effect only at the next entry or batch. Services keep domain invariants
+in the database or transaction: for example, issue a document once and keep
+at least one manager with `ensureManagerRemains()`. Do not add a second grant
+lookup inside the service.
+
+Lists, search and discovery filter rows and counts in SQL with the set's
+`subject`. They preserve credential ceilings, resource binding and the
+application's permission precedence. The snapshot never authorizes other
+resource keys implicitly.
+
+See [Resource authorization](/en/docs/identity/authorization) for grants,
+credential ceilings, denial semantics and transaction ordering.
 
 ## Return success
 
@@ -84,9 +139,8 @@ Use `fail()` with one `err` helper:
 Example:
 
 ```ts
-if (!hasPermission(permission, "write")) {
-  return fail(err.forbidden("Write access required"));
-}
+const allowed = requirePermission(permissions, itemId, "write");
+if (!allowed.ok) return allowed;
 ```
 
 Use expected failures for conditions a caller can encounter. Do not throw for a
@@ -106,7 +160,7 @@ return respond(
   c,
   inventory.read({
     id: c.req.valid("param").id,
-    accessSubject: c.get("accessSubject"),
+    permissions: resolved.data,
   }),
 );
 ```
@@ -160,7 +214,7 @@ return respondMessage(
   c,
   inventory.delete({
     id,
-    accessSubject: c.get("accessSubject"),
+    permissions: resolved.data,
   }),
   "Inventory item deleted",
 );
@@ -201,14 +255,13 @@ upstream response bodies, or stack traces.
 
 See [Logging](/en/docs/platform/logging).
 
-## Keep authorization in the operation
+## Keep entry authorization and domain invariants separate
 
-A route policy answers “may this caller use this endpoint?”
+A route policy decides who may enter. The entry resolves resource grants once,
+requires the operation's level, and passes its `PermissionSet` to the domain
+service. The service reuses it and enforces domain invariants without more
+area or resource permission checks.
 
-The domain service answers “may this subject act on this resource?”
-
-Pass `accessSubject` into the service from the beginning. Do not design a
-service around a bare user ID.
-
-See [Resource authorization](/en/docs/identity/authorization) for the access
-helpers and required checks.
+Use `actor` separately when the operation needs audit context. Never manufacture
+a set from a user ID, accept one from an HTTP body, or reuse one for an
+unresolved resource.
