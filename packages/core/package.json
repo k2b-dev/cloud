@@ -11,7 +11,7 @@
     "test:part:rest": "bun test --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/pages/admin/**'"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans-condensed": "5.3.0",
+    "@fontsource/ibm-plex-sans-condensed": "5.3.1",
     "@simplewebauthn/browser": "14.0.0",
     "diff": "catalog:",
     "@k2b/cloud": "workspace:*",
@@ -21,7 +21,7 @@
     "@k2b/sync": "catalog:",
     "@k2b/ui": "workspace:*",
     "hono": "catalog:",
-    "hucre": "1.1.0",
+    "hucre": "1.4.0",
     "ibantools": "4.5.4",
     "imapflow": "catalog:",
     "jose": "catalog:",
