@@ -82,7 +82,8 @@ const upload = async (
   if (prepared.content.byteLength > MAX_ATTACHMENT_BYTES)
     return { ok: false, code: "ATTACHMENT_TOO_LARGE", status: 413, error: messages(input).attachmentTooLarge };
   return sql.begin(async (db): Promise<Result<AttachmentView>> => {
-    await db`SELECT id FROM chat.conversations WHERE id = ${allowed.data.id}::uuid FOR UPDATE`;
+    const [locked] = await db<{ id: string }[]>`SELECT id FROM chat.conversations WHERE id = ${allowed.data.id}::uuid FOR UPDATE`;
+    if (!locked) return fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound });
     const current = allowed;
     if (input.thread) {
       const thread = await findThread(db, current.data.id, input.thread, input);
