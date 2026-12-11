@@ -525,7 +525,15 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     }
     if (filters()[key] === undefined) setDraft(key);
     // the menu hands the focus back to its button first; the editor takes it after
-    setTimeout(() => setOpen(key));
+    setTimeout(() => {
+      // Inserting the draft can wrap the field strip before this task runs. Open its editor in the sheet instead of
+      // leaving a popover below an inert, aria-hidden ancestor. Refit here so this does not depend on observer order.
+      fit();
+      if (search() !== undefined && root?.hasAttribute("data-folded")) {
+        setSheet({ field: key });
+        setDraft(undefined);
+      } else setOpen(key);
+    });
   };
 
   const addEntries = (): MenuEntry[] => {
@@ -778,7 +786,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
                       possible={(value) => canSet(key, value)}
                       onChange={(value) => setField(key, value)}
                       onRemove={
-                        field().required === undefined
+                        field().required === undefined || !isDefault(key, field())
                           ? () => {
                               setOpen(undefined);
                               removeField(key);
@@ -1051,6 +1059,9 @@ const Statement = (props: {
           fallback={
             <>
               {props.label}
+              <Show when={props.parts.some((part) => part.missing)}>
+                <Icon name="alert-triangle" label={t().unknownValue} />
+              </Show>
               <Icon name="chevron-down" />
             </>
           }
@@ -1155,7 +1166,7 @@ type EditorProps = {
   possible: (value: unknown) => boolean;
   /** Applies a value; `false` when the address cannot hold it (the editor then shows why, and nothing changes). */
   onChange: (value: unknown) => boolean;
-  /** Takes the filter out; a required field has none. */
+  /** Takes the filter out, or returns a changed required filter to its default. */
   onRemove?: () => void;
   /** In the phone sheet: no head of its own (the sheet names the field). */
   bare?: boolean;
@@ -1181,7 +1192,7 @@ const Editor = (props: EditorProps) => {
             {(remove) => (
               <span class="k2-fed-end">
                 <Button variant="text" onClick={() => remove()()}>
-                  {t().remove}
+                  {props.definition.required === undefined ? t().remove : t().reset}
                 </Button>
               </span>
             )}

@@ -18,14 +18,27 @@ const fonts = readFileSync(resolve(dist, "plex.css"), "utf8");
 let browser: Browser;
 let bundle: string;
 let markup: string;
+let regressionBundle: string;
+let regressionMarkup: string;
 beforeAll(async () => {
-  [browser, bundle, markup] = await Promise.all([launchBrowser(), demoBundle("../v2-filter-search"), serverMarkup("../v2-filter-search")]);
+  [browser, bundle, markup, regressionBundle, regressionMarkup] = await Promise.all([
+    launchBrowser(),
+    demoBundle("../v2-filter-search"),
+    serverMarkup("../v2-filter-search"),
+    demoBundle("../v2-filter-search-regressions"),
+    serverMarkup("../v2-filter-search-regressions"),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, beforeMount?: (page: Page) => Promise<void>) => {
+const withPage = async (
+  width: number,
+  run: (page: Page) => Promise<void>,
+  beforeMount?: (page: Page) => Promise<void>,
+  regression = false,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2500);
   const errors = pageErrors(page);
@@ -34,14 +47,14 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, befor
     if (path.startsWith("/fonts/")) return route.fulfill({ body: readFileSync(resolve(dist, `.${path}`)) });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en"><head><style>${fonts}${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+      body: `<!doctype html><html lang="en"><head><style>${fonts}${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${regression ? regressionMarkup : markup}</div></body></html>`,
     });
   });
   try {
     await page.goto("http://filter-search.test/orders");
     await page.evaluate(() => document.fonts.ready);
     await beforeMount?.(page);
-    await page.addScriptTag({ content: bundle });
+    await page.addScriptTag({ content: regression ? regressionBundle : bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await page.evaluate(() => document.fonts.ready);
     await settled(page);
@@ -52,6 +65,66 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, befor
     await page.close();
   }
 };
+
+test("adding a field across the folding threshold opens an accessible editor in the sheet", async () => {
+  await withPage(
+    1800,
+    async (page) => {
+      const width = await page.evaluate(() =>
+        Math.ceil(innerWidth - document.querySelector(".k2-fbar-search")!.getBoundingClientRect().width + 421),
+      );
+      expect(width).toBeGreaterThan(1024);
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      expect(await page.locator(".k2-fbar-flow").evaluate((element) => element.hasAttribute("inert"))).toBe(false);
+      await page.locator(".k2-fbar-add").getByRole("button", { name: "Filter", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Additional delivery instructions", exact: true }).click();
+      const sheet = page.getByRole("dialog");
+      await sheet.waitFor();
+      const option = sheet.getByRole("option", { name: "Collect at workshop", exact: true });
+      expect(await option.evaluate((element) => element.closest('[inert], [aria-hidden="true"]') === null)).toBe(true);
+      await option.click();
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "hidden" });
+      await page.locator(".k2-fbar-fold button").click();
+      await sheet.getByRole("button", { name: /Additional delivery instructions.*Collect at workshop/ }).waitFor();
+      await page.keyboard.press("Escape");
+    },
+    undefined,
+    true,
+  );
+}, 30000);
+
+test("resetting one required worded field preserves unrelated filters and search", async () => {
+  await withPage(
+    1800,
+    async (page) => {
+      await page.getByRole("button", { name: "Status: Paid", exact: true }).click();
+      await page.locator(".k2-fed").getByRole("button", { name: "Reset", exact: true }).click();
+      await page.getByRole("button", { name: "Status: Open", exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "Delivery destination: North workshop", exact: true }).count()).toBe(1);
+      expect(await page.getByRole("button", { name: "Financial year: 2026", exact: true }).count()).toBe(1);
+      expect(await page.getByRole("searchbox", { name: "Search orders" }).inputValue()).toBe("oak");
+      await page.getByRole("button", { name: "Status: Open", exact: true }).click();
+      expect(await page.locator(".k2-fed").getByRole("button", { name: "Reset", exact: true }).count()).toBe(0);
+      await page.keyboard.press("Escape");
+    },
+    undefined,
+    true,
+  );
+}, 30000);
+
+test("a worded lookup keeps its unresolved-value warning when its resolver finds no match", async () => {
+  await withPage(
+    1800,
+    async (page) => {
+      const buyer = page.getByRole("button", { name: "Buyer: deleted", exact: true });
+      expect(await buyer.getByRole("img", { name: "Name not found. The entry may have been deleted.", exact: true }).count()).toBe(1);
+    },
+    undefined,
+    true,
+  );
+}, 30000);
 
 const read = (page: Page) =>
   page.evaluate(() => {

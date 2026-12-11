@@ -83,6 +83,9 @@ for buttons that stay present even before a value is chosen. A choice reads
 "Kind: Invoice" and opens the same field editor as a statement. Unlisted active
 fields remain statements. The filter button always opens the full sheet, also
 when the worded buttons fit. `quick` remains visible, including while filters fold.
+The editor of a changed required field offers Reset for that field alone, preserving
+other filters and search. Unresolved lookup values keep their warning in worded
+buttons. If adding a field folds the strip, its editor opens in the filter sheet.
 
 The search takes the remaining width with a preferred 420 px. Below 1024 px,
 or before the field buttons would take that room, those buttons fold into the
