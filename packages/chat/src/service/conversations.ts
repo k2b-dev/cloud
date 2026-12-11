@@ -1110,19 +1110,14 @@ const removeMember = async (input: ConversationContext & { accessId: string }) =
   });
 };
 const leave = async (input: ConversationContext & { input: unknown }) => {
-  const admission = conversationAccess(input, "read");
-  if (!admission.ok) return admission;
   const parsed = parse(LeaveSchema, input.input, input);
   if (!parsed.ok) return parsed;
+  const required = parsed.data.successor ? "admin" : "read";
+  const admission = conversationAccess(input, required);
+  if (!admission.ok) return admission;
   return transaction(async (db) => {
     await lockConversation(db, input.conversationId);
-    const allowed = await authorizeManagement(
-      db,
-      input,
-      input.conversationId,
-      "chat.member.leave",
-      parsed.data.successor ? "admin" : "read",
-    );
+    const allowed = await authorizeManagement(db, input, input.conversationId, "chat.member.leave", required);
     if (!allowed.ok) return allowed;
     const before = await directEntries(db, allowed.data.id);
     const self = subjectPrincipal(input.accessSubject);

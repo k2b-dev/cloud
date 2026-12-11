@@ -30,6 +30,8 @@ suite("conversation permission snapshots", () => {
     memberRemove: (context: ConversationContext) =>
       chatService.conversations.members.remove({ ...context, accessId: "00000000-0000-4000-8000-000000000001" }),
     leave: (context: ConversationContext) => chatService.conversations.leave({ ...context, input: {} }),
+    leaveSuccessor: (context: ConversationContext) =>
+      chatService.conversations.leave({ ...context, input: { successor: "00000000-0000-4000-8000-000000000001" } }),
     discoveryPreview: (context: ConversationContext) => chatService.channels.preview({ ...context, input: [] }),
     discoveryRead: (context: ConversationContext) => chatService.channels.get(context),
     discoveryWrite: (context: ConversationContext) => chatService.channels.update({ ...context, input: { entries: [] } }),
@@ -101,6 +103,7 @@ suite("conversation permission snapshots", () => {
       "memberAdd",
       "memberUpdate",
       "memberRemove",
+      "leaveSuccessor",
       "discoveryPreview",
       "discoveryRead",
       "discoveryWrite",
@@ -115,7 +118,13 @@ suite("conversation permission snapshots", () => {
         for (const [name, run] of Object.entries(calls)) {
           if (!adminOnly.has(name) && !(level === "read" && writeOnly.has(name))) continue;
           const statements = await meter.during(async () => {
-            expect((await run({ ...owner.context, kind: "chat", conversationId: chat.shortId, permissions })).ok, name).toBe(false);
+            const result = await run({ ...owner.context, kind: "chat", conversationId: chat.shortId, permissions });
+            expect(result.ok, name).toBe(false);
+            if (name === "leaveSuccessor")
+              expect(result).toMatchObject({
+                ok: false,
+                error: { code: "FORBIDDEN", status: 403, message: "You do not have permission for this action." },
+              });
           });
           expect(statements, name).toEqual([]);
         }

@@ -1312,11 +1312,23 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
+      const input = c.req.valid("json");
+      const management = conversationAccess(admission.data, input.successor ? "admin" : "read");
+      if (!management.ok) {
+        await audit.recordResult({
+          action: "chat.member.leave",
+          actor: auditActor(admission.data.actor),
+          target: { type: "chat_conversation", id: admission.data.conversationId },
+          requestId: admission.data.requestId,
+          result: management,
+        });
+        return respond(c, management);
+      }
       return respond(
         c,
         chatService.conversations.leave({
           ...admission.data,
-          input: c.req.valid("json"),
+          input,
         }),
       );
     },

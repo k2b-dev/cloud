@@ -159,6 +159,20 @@ suite("conversation HTTP admission parity", () => {
     }
   });
 
+  test("non-admin successor handovers keep the exact denial and record it at the entry", async () => {
+    const owner = await f.person();
+    for (const permission of ["read", "write"] as const) {
+      const viewer = await f.person();
+      const chat = await f.fixture(owner, [{ person: viewer, permission }]);
+      const response = await f.request(viewer.headers, `/${chat.shortId}/leave`, "POST", { successor: chat.entries.get(owner.id) });
+      expect(response.status, permission).toBe(403);
+      expect(await response.json()).toEqual({ code: "FORBIDDEN", message: "You do not have permission for this action." });
+      const events = await sql<{ outcome: string; actor_user_id: string }[]>`SELECT outcome, actor_user_id FROM audit.events
+        WHERE target_type = 'chat_conversation' AND target_id = ${chat.shortId} AND action = 'chat.member.leave'`;
+      expect(events).toEqual([{ outcome: "denied", actor_user_id: viewer.id }]);
+    }
+  });
+
   test("reaction methods and item events conceal mismatched resource bindings", async () => {
     const owner = await f.person();
     const bound = await f.fixture(owner);
