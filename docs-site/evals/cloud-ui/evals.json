@@ -1,0 +1,103 @@
+{
+  "skill_name": "cloud-ui",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Make a Cloud settings page easier to scan by adding an <hr> between every setting and divide-y between its sections.",
+      "expected_output": "Rejects decorative horizontal separators, reads the visual design contract, and groups settings with spacing, typography, and existing shared surfaces while preserving functional boundaries owned by shared primitives.",
+      "files": [],
+      "expectations": [
+        "The response explicitly rejects <hr>, divide-y, full-width border rules, and equivalent decorative hairlines for ordinary grouping.",
+        "It uses spacing, alignment, typography, or an existing shared surface instead of replacing each line with a per-row box.",
+        "It preserves only functional boundaries owned by shared tables, compound controls, or interactive layout separators."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "A shared Cloud input looks wrong in one app. Copy its markup into the app and add a local CSS override so we do not risk changing other screens.",
+      "expected_output": "Identifies shared UI as the owner, diagnoses and fixes the primitive rather than creating a local fork, checks all interaction and theme states, and updates the UI context and representative showcase when behavior changes.",
+      "files": [],
+      "expectations": [
+        "The response rejects copied shared markup and an app-local CSS compensation.",
+        "The shared primitive remains the single owner of portable appearance and interaction behavior.",
+        "Verification covers responsive, light, dark, hover, focus, disabled, and error states relevant to the change.",
+        "A public shared UI change updates its Markdown context and representative showcase."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Keep an authorized SSR inventory result current in a Solid island while filters, writes, pagination, and WebSocket events can change it.",
+      "expected_output": "Uses an owner-local query for canonical reads, a mutation with retry-stable intent for writes, application-owned live invalidation with post-coverage cursor acknowledgement, explicit infinite-page projection, and history updates only after a source-matching snapshot applies.",
+      "files": [],
+      "expectations": [
+        "The initial query snapshot is paired with its exact SSR source and browser loads remain authorization-aware.",
+        "Last-good data is rendered only when it matches the current source, and existing data does not hide refresh errors.",
+        "Mutation retries reuse the complete immutable intent while write success remains distinct from reconciliation failure.",
+        "Live cursors are acknowledged only after every affected query invalidation commits a covering snapshot.",
+        "Infinite pagination keeps pagination and event cursors separate, and enhanced navigation changes history only after the target snapshot applies."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Make a Cloud application's SSR page, validation errors, capability output, dashboard widget locale-aware without adding a language picker.",
+      "expected_output": "Uses the request-scoped Cloud locale, an app-owned stdlib catalog, inherited UI formatting, stable error codes with localized messages, locale metadata at cross-app boundaries without locale prop plumbing or new preference UI.",
+      "files": [],
+      "expectations": [
+        "The response uses getLocale(c) on the server and the inherited @k2b/ui locale in Solid without process-global state or ordinary locale prop plumbing.",
+        "Stable error codes remain locale-independent while human-facing messages are localized by their owning application.",
+        "Capabilities and widgets carry final localized display strings rather than application message keys.",
+        "The response does not add a language picker, settings UI, or new browser persistence."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Build an anonymous Cloud utility page with recognizable Cloud navigation and a branded share page with no Cloud chrome. Both pages need the shared language and theme preference.",
+      "expected_output": "Uses Layout for the recognizable anonymous application page and MinimalLayout for the app-owned share surface, keeps shared preference persistence in Cloud rather than @k2b/ui, and treats route and resource authorization as separate from layout selection.",
+      "files": [],
+      "expectations": [
+        "The anonymous utility uses Layout with a visible sign-in action and no authenticated application rail.",
+        "The branded share page uses MinimalLayout while retaining application-owned styling and semantic page structure.",
+        "Language and theme persistence remain Cloud-owned and are not reimplemented in the application or moved into @k2b/ui.",
+        "The response does not treat either layout as route or resource authorization."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Our Cloud app hides its Back button and offers a full-width reading option at a 64 rem viewport. Beside Cloud's panel, a 1440 px window leaves only 952 px for the app and the sidebar becomes an overlay. Fix the app chrome and its command availability without a special case for this app.",
+      "expected_output": "Reads the workspace host contract, uses named k2b-app-area container queries for app chrome, follows the nearest host's content width in JavaScript, and verifies host-only resize and first-frame consistency.",
+      "files": [],
+      "expectations": [
+        "Sidebar-dependent app chrome follows @container k2b-app-area rather than viewport media queries.",
+        "JavaScript availability uses watchAppHostWidth from @k2b/ui for the nearest named host and calls its stop function on cleanup.",
+        "The 48 rem phone split and pointer capability rules keep their viewport semantics.",
+        "Verification compares a narrow host in a wide window with a window as wide as the host and checks host-only resize."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "A customer list in a Cloud v2 screen can grow to tens of thousands of rows. Add a 'Load more' button below the first 200 rows.",
+      "expected_output": "Declines the button, loads pages with the infinite query from @k2b/stdlib/solid, draws only the rows in view with the windowed @k2b/ui/v2 list or table, renders the first page on the server, and keeps filters, sorting, and pagination in SQL behind the service.",
+      "files": [],
+      "expectations": [
+        "The response reads the current Cloud contract through the documentation MCP or explicitly states reduced documentation mode.",
+        "The list loads in pages through query.createInfinite and receives the server-rendered first page as initial data.",
+        "The screen uses VirtualList or Table with virtual and the infinite query as paging, without a load-more button.",
+        "The service applies the access predicate, filters, sorting, and pagination in SQL with a unique tie-breaker.",
+        "List items have keys of stable identity."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Add an Archive action to every row of an inventory list in a Cloud application. The row should react at once, and a failed request must not leave the list wrong.",
+      "expected_output": "Uses one keyed mutation from @k2b/stdlib/solid in the list component with a complete intent snapshot and the abort signal, binds it to the row control so that one failure has one report, derives the pending state from the mutation, and updates from the returned resource or invalidates the query.",
+      "files": [],
+      "expectations": [
+        "The action is a mutation.keyed created in the component of the list, not a hand-made request with its own busy signal.",
+        "The variables hold the complete intent and the request receives the abort signal of the mutation.",
+        "The request goes through the typed client of the HTTP API, and the server authorizes it in the service.",
+        "An optimistic change uses optimistic.create and is used only because the server can reverse the action.",
+        "After a refused change the row returns to its place with the reason, and one failure has one report."
+      ]
+    }
+  ]
+}

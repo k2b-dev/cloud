@@ -1,24 +1,36 @@
 # CLI plugins
 
-## What plugins are
+`cld` itself only signs in, manages profiles and plugins, and updates. Every command of an application comes from a plugin.
 
-Every Cloud app serves its `cld` commands as a plugin, the built-in apps included; `cld` itself only signs in, manages profiles and plugins, and updates. `cld plugins install <name>` downloads one from the current profile's Cloud, verifies every file's SHA-512, and locks that version for the profile. Package plugins (a local path, a `.tgz`, or `npm:<package>`) carry commands and references for every profile. Both sources use the same verified bundle and content-addressed store.
+| Source | Scope | Install |
+| --- | --- | --- |
+| Served plugin: every application of a Cloud serves one | The profile that installs it | `cld plugins install <name>` |
+| Package plugin: a local path, a `.tgz`, or `npm:<package>` | Every profile | `cld plugins install <source>` |
 
-A plugin runs inside `cld`, unsandboxed, with the user's Cloud credentials.
+- `cld` verifies the SHA-512 of every file and locks the installed version.
+- A plugin runs inside `cld`, unsandboxed, with the Cloud credentials of the Cloud user.
 
-## Inspect plugins
+## Inspect
 
 ```bash
-cld plugins list
 cld plugins list --all --json
-cld help
 ```
 
-`cld plugins list` shows, per profile, each plugin's app, installed and available version, status, and source. `available` means the Cloud serves it and it is not installed; `update available` means the Cloud serves another version; `not served` means the Cloud no longer serves an installed plugin; `unknown` means the Cloud could not be reached. Package plugins show profile `*` and `ok`, `shadowed`, `incompatible`, or `error`. `incompatible` means an old-format directory whose author must re-pack it; `error` means a package record points to a missing store entry and must be reinstalled from its recorded source. `cld help` lists the active modules for the current profile.
+`cld plugins list` shows, per profile, the application, installed version, available version, status, and source of each plugin. It also refreshes the saved list of served modules.
 
-The SHORT NAMES column shows aliases and shortcuts, with `(inactive)` for conflicts or a missing served list; JSON rows include `alias` (string or null), `shortcuts` (object, empty when none), and `inactive` (list of names). `cld plugins list` also refreshes the saved list of served modules, so a short name stops taking the name of a module the Cloud started serving.
+| Status | Meaning |
+| --- | --- |
+| `available` | The Cloud serves the plugin. It is not installed. |
+| `update available` | The Cloud serves another version. |
+| `not served` | The Cloud does not serve an installed plugin. |
+| `unknown` | The Cloud could not be reached. |
+| `ok`, `shadowed` | A package plugin (profile `*`) that is active, or hidden by another command. |
+| `incompatible` | A package directory in a format that `cld` refuses. The author packs it again. `cld plugins remove <id>` removes it. |
+| `error` | A package record points to a missing store entry. A new install from its source repairs it. |
 
-`cld help` shows active short names such as `assistant (ai)` and lists command shortcuts. Agents use the full module name in commands they run or write down.
+- The SHORT NAMES column shows aliases and shortcuts, with `(inactive)` for a conflict or a missing served list. JSON rows carry `alias`, `shortcuts`, and `inactive`.
+- `cld help` lists the active modules of the current profile with their short names, such as `assistant (ai)`.
+- The agent MUST use the full module name in commands that it runs or writes down.
 
 ## Install, update, and remove
 
@@ -30,24 +42,22 @@ cld plugins update --all
 cld plugins remove mail
 ```
 
-A command whose plugin is missing fails with `run cld plugins install <name>`: install it when the user's task needs that module. `update` covers every plugin of the current profile (or the one `--profile` names); `update --all` covers every profile, also with `--profile`. A `cld: <profile>: <reason>` line means only that profile failed, for example because it cannot sign in; the other profiles still update and the command exits with 1. Tell the user the reason instead of retrying. A release that ships the same files under a new version only refreshes the version label. `cld login` offers the Cloud's plugins after signing in (`--yes` installs them, `--no-plugins` skips).
+- `update` covers every plugin of the current profile, or of the profile that `--profile` names. `update --all` covers every profile.
+- A line `cld: <profile>: <reason>` means that only this profile failed. The other profiles update and the command exits with `1`.
+- A `403` means that the operator allows plugins only for full accounts.
+- After a failed profile or a `403`, the agent MUST tell the Cloud user the reason and MUST NOT retry.
 
-A `403` means the operator allows plugins only for full accounts; tell the user instead of retrying.
-
-## Read a module's reference
+## References and permalinks
 
 ```bash
 cld mail reference
 cld mail reference compose.md
 ```
 
-`reference` works for every installed module, including package plugins. It prints the entry page; a file argument prints one of the files it links to. An unknown file lists the available ones. The same files are in this skill under `references/<module>/<version>/`; the table in `SKILL.md` shows Profile (`*` for package plugins), Module, Version, Summary, and Start. Open the Start file for the module and profile you operate.
-
-Readable resource objects in JSON/JSONL output carry `permalink`, an absolute
-`/open/<type>/~<encoded-id>` link on the selected profile's server; the `~` prefix
-is required. Share supplied links without building URLs. Generic capability
-commands also make provider semantic `links[].href` absolute. The link opens
-the resource for anyone who may read it; Core checks access when it is followed.
+- `reference` prints the entry page of an installed module. A file argument prints one linked file. An unknown file lists the available files.
+- The same files are in this skill under `references/<module>/<version>/`.
+- A `permalink` is an absolute `/open/<type>/~<encoded-id>` link on the server of the selected profile. The link needs the `~` prefix.
+- A permalink opens the resource for everyone who can read it. Core checks access when the link is followed.
 
 ## Skill targets
 
@@ -57,7 +67,9 @@ cld skills add ~/.claude/skills
 cld skills sync
 ```
 
-`cld` rewrites this skill in every target after each plugin change and each `cld update`. Add a target only when the user asks for it. When `cld` reports that no skill target was chosen, tell the user; `cld skills sync --yes` writes the default `~/.agents/skills` only after they agree.
+- `cld` rewrites this skill in every target after each plugin change and each `cld update`.
+- The agent MUST add a target only when the Cloud user asks for it.
+- When `cld` reports that no skill target was chosen, the agent MUST tell the Cloud user. `cld skills sync --yes` writes the default `~/.agents/skills`. The agent MUST run it only after the Cloud user agrees.
 
 ## Package plugins
 
@@ -69,8 +81,8 @@ cld plugins run inventory items list --json
 cld plugins remove inventory
 ```
 
-Install or remove a package plugin only when the user asks for that exact package or path. `cld` prints the package, version, source, module name, and reference count and asks for confirmation; without a terminal it requires `--yes`. The confirmation says it runs inside `cld` with the user's Cloud credentials. Pass `--yes` only after the user confirmed them. `cld plugins run <name> …` always reaches a plugin, even when a built-in command shadows it.
-
-Update a package plugin by installing the new package again with `cld plugins install <source>`. Authors pack it with `bun run node_modules/@k2b/cloud/scripts/cli-pack.ts`; old packages are refused. Remove an old-format directory with `cld plugins remove <id>`.
-
-Plugins live in `~/.config/cloud/cld/plugins/` (under `$XDG_CONFIG_HOME` when set). Both sources use `store/<digest>/`; global package records are in `packages.json`. Package install and removal rewrite the skill and its references automatically.
+- `cld` prints the package, version, source, module name, and reference count and asks for confirmation. Without a terminal, it requires `--yes`.
+- The agent MUST pass `--yes` only after the Cloud user confirmed these values.
+- `cld plugins run <name> …` reaches a plugin also when a built-in command shadows it.
+- A new install with `cld plugins install <source>` updates a package plugin.
+- Plugins live in `~/.config/cloud/cld/plugins/`, or under `$XDG_CONFIG_HOME` when it is set.

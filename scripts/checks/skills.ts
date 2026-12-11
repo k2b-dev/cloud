@@ -37,6 +37,43 @@ const recipeFindings = (skillDir: string): Finding[] => {
   return findings;
 };
 
+/**
+ * Skills that Fibel publishes, in directory order. Each is one self-contained SKILL.md and keeps the guidance
+ * that only it owns: cloud-dev the documentation sources and the server contract, cloud-ui the browser contract.
+ */
+const publishedSkillSet = [
+  {
+    name: "cloud-dev",
+    required: [
+      "cloud-dev-mcp",
+      "https://cloud.k2b.dev/_fibel/mcp",
+      "list_collections",
+      "search_docs",
+      "read_doc",
+      "actor",
+      "accessSubject",
+      "PermissionSet",
+      "@k2b/sync",
+      "@k2b/cloud/workflows",
+      "cloud-ui",
+    ],
+  },
+  {
+    name: "cloud-ui",
+    required: [
+      "cloud-dev",
+      "k2b-ui",
+      "@k2b/stdlib",
+      "@k2b/ssr",
+      "@k2b/ui",
+      "query.create",
+      "query.createInfinite",
+      "mutation.create",
+      "VirtualList",
+    ],
+  },
+] as const;
+
 /** Keep repository skills as compact routers to their bundled references. */
 const MAX_SKILL_LINES = 260;
 const MAX_PUBLISHED_SKILL_LINES = 180;
@@ -160,7 +197,7 @@ const validateEvals = (violations: Finding[], file: string, skillName: string, r
 
 export const rule: Rule = {
   name: "skills",
-  description: "Repository skills and the published cloud-dev Fibel skill stay valid",
+  description: "Repository skills and the published Fibel skills stay valid",
   run: async ({ workspaceRoot }) => {
     const skillsRoot = join(workspaceRoot, "skills");
     const publishedSkillsRoot = join(workspaceRoot, "docs-site", "agent-skills");
@@ -335,80 +372,70 @@ export const rule: Rule = {
         .filter((entry) => isDirectory(join(publishedSkillsRoot, entry)))
         .sort();
 
-      if (publishedSkills.join(",") !== "cloud-dev") {
+      const expectedPublished = publishedSkillSet.map(({ name }) => name).join(",");
+      if (publishedSkills.join(",") !== expectedPublished) {
         violations.push({
           file: publishedSkillsRoot,
-          message: "Fibel must publish exactly one developer skill named 'cloud-dev'.",
+          message: `Fibel must publish exactly these developer skills: ${expectedPublished}.`,
         });
       }
 
-      const publishedSkillDir = join(publishedSkillsRoot, "cloud-dev");
-      if (isDirectory(publishedSkillDir)) {
+      for (const { name, required } of publishedSkillSet) {
+        const publishedSkillDir = join(publishedSkillsRoot, name);
+        if (!isDirectory(publishedSkillDir)) continue;
+
         const entries = readdirSync(publishedSkillDir).sort();
         if (entries.join(",") !== "SKILL.md") {
           violations.push({
             file: publishedSkillDir,
-            message: "The Fibel skill must be self-contained and contain only SKILL.md.",
+            message: "A Fibel skill must be self-contained and contain only SKILL.md.",
           });
         }
 
         const skillMd = join(publishedSkillDir, "SKILL.md");
-        if (existsSync(skillMd)) {
-          const source = readFileSync(skillMd, "utf8");
-          const fields = parseFrontmatter(source);
-          const frontmatterKeys = fields ? Object.keys(fields).sort().join(",") : "";
-          if (
-            !fields ||
-            frontmatterKeys !== "description,name" ||
-            fields.name !== "cloud-dev" ||
-            !fields.description ||
-            fields.description.length < 80 ||
-            !/^description: >$/m.test(source)
-          ) {
-            violations.push({
-              file: skillMd,
-              message: "Published skill needs valid cloud-dev frontmatter and a useful description.",
-            });
-          }
+        if (!existsSync(skillMd)) continue;
 
-          const lineCount = source.split("\n").length;
-          if (lineCount > MAX_PUBLISHED_SKILL_LINES) {
-            violations.push({
-              file: skillMd,
-              message: `Published skill is ${lineCount} lines (max ${MAX_PUBLISHED_SKILL_LINES}); detailed knowledge belongs in Fibel.`,
-            });
-          }
+        const source = readFileSync(skillMd, "utf8");
+        const fields = parseFrontmatter(source);
+        const frontmatterKeys = fields ? Object.keys(fields).sort().join(",") : "";
+        if (
+          !fields ||
+          frontmatterKeys !== "description,name" ||
+          fields.name !== name ||
+          !fields.description ||
+          fields.description.length < 80 ||
+          !/^description: >$/m.test(source)
+        ) {
+          violations.push({
+            file: skillMd,
+            message: `Published skill needs valid ${name} frontmatter and a useful description.`,
+          });
+        }
 
-          if (/\]\((?:\.\/)?references\//.test(source)) {
-            violations.push({
-              file: skillMd,
-              message: "Published skill must not depend on bundled references; use the Fibel MCP.",
-            });
-          }
+        const lineCount = source.split("\n").length;
+        if (lineCount > MAX_PUBLISHED_SKILL_LINES) {
+          violations.push({
+            file: skillMd,
+            message: `Published skill is ${lineCount} lines (max ${MAX_PUBLISHED_SKILL_LINES}); detailed knowledge belongs in Fibel.`,
+          });
+        }
 
-          for (const required of [
-            "cloud-dev-mcp",
-            "https://cloud.k2b.dev/_fibel/mcp",
-            "list_collections",
-            "search_docs",
-            "read_doc",
-            "actor",
-            "accessSubject",
-            "@k2b/stdlib",
-            "@k2b/ssr",
-            "@k2b/sync",
-            "@k2b/ui",
-            "@k2b/cloud/workflows",
-          ]) {
-            if (!source.includes(required)) {
-              violations.push({ file: skillMd, message: `Published skill is missing required guidance: '${required}'.` });
-            }
+        if (/\]\((?:\.\/)?references\//.test(source)) {
+          violations.push({
+            file: skillMd,
+            message: "Published skill must not depend on bundled references; use the Fibel MCP.",
+          });
+        }
+
+        for (const guidance of required) {
+          if (!source.includes(guidance)) {
+            violations.push({ file: skillMd, message: `Published skill is missing required guidance: '${guidance}'.` });
           }
         }
       }
     }
 
-    validateEvals(violations, join(publishedEvalsRoot, "cloud-dev", "evals.json"), "cloud-dev", true);
+    for (const { name } of publishedSkillSet) validateEvals(violations, join(publishedEvalsRoot, name, "evals.json"), name, true);
 
     return violations;
   },

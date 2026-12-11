@@ -13,7 +13,7 @@ scope.
 
 The source lives in `packages/ssr` of the
 [Cloud repository](https://github.com/k2b-dev/cloud); report issues there.
-Cloud applications combine it with `@k2b/cloud/ssr`; follow the `cloud-dev`
+Cloud applications combine it with `@k2b/cloud/ssr`; follow the `cloud-ui`
 skill for them.
 
 ## Read These When Needed

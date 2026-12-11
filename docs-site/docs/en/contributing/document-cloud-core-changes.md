@@ -3,7 +3,7 @@ title: Document Cloud core changes
 navTitle: Document core changes
 section: Contributing
 order: 1300
-description: Keep developer docs, UI examples, and the Fibel-backed Cloud skill aligned with core changes.
+description: Keep developer docs, UI examples, and the Fibel-backed Cloud skills aligned with core changes.
 tags: [contributing, documentation, maintenance]
 updated: 2026-10-14
 ---
@@ -47,10 +47,12 @@ The Markdown context is the source for people, search, the AI assistant, MCP,
 raw Markdown routes, and `llms.txt`. Do not recover documentation from rendered
 component HTML.
 
-Fibel publishes one self-contained `cloud-dev` skill from
-`docs-site/agent-skills/cloud-dev/SKILL.md`. The skill contains the stable
-public application workflow and cross-cutting boundaries. Detailed contracts
-stay in the canonical documentation and are read through MCP.
+Fibel publishes two self-contained skills from `docs-site/agent-skills`:
+`cloud-dev/SKILL.md` holds the server contract, the shared terms, and the
+documentation sources; `cloud-ui/SKILL.md` holds the page and browser contract.
+Each concept has one owning skill; the other skill refers to it and does not
+restate it. Detailed contracts stay in the canonical documentation and are read
+through MCP.
 
 ## Use the local documentation MCP
 
@@ -152,11 +154,11 @@ UI context should also state:
 
 ## Update agent knowledge
 
-Do not copy API details from a changed guide into the published skill. Fibel
+Do not copy API details from a changed guide into a published skill. Fibel
 search, MCP, raw Markdown, and `llms.txt` expose the canonical page directly.
-Change the skill only when the stable public application workflow or a
+Change a skill only when the stable public application workflow or a
 cross-cutting application invariant changes. Add or update its cases in
-`docs-site/evals/cloud-dev/evals.json` when that workflow changes.
+`docs-site/evals/<skill>/evals.json` when that workflow changes.
 
 ## Run the relevant checks
 
@@ -178,6 +180,6 @@ its `docs` job when documentation or a shared input changed.
 - Breaking or deprecated behavior includes a migration.
 - UI pages include explicit Markdown context and a representative live state.
 - Documentation links, raw Markdown, search, MCP, and `llms.txt` expose the page.
-- The published skill contains workflow and invariants, not duplicated API docs.
+- The published skills contain workflow and invariants, not duplicated API docs.
 - The local MCP returns the current Docs and UI collections.
 - Code, tests, documentation, and agent knowledge ship together.

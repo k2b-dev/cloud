@@ -1,52 +1,43 @@
 # Administrator operations
 
-Use the selected person's `cld login` profile. With their current administrator
-role, the default `read write` scopes cover diagnostics and routine settings.
-Cloud rechecks that role per request. Scopes alone never make a standalone
-OAuth client an administrator.
-
-Read `cld admin reference` first. Start with `admin diagnose --json`, then
-inspect the relevant `nats`, `sync`, `apps status`, `capabilities`, `telemetry
-browser`, `retention show`, or app plugin command. Existing resource
-permissions still apply. No separate diagnostics grant is required.
+- The agent MUST use the `cld login` profile of the selected administrator. The default `read write` scopes cover diagnostics and routine settings.
+- Cloud checks the administrator role on every request. Scopes never make a standalone OAuth client an administrator.
+- Resource permissions still apply. Diagnostics need no separate grant.
+- The agent MUST read `cld admin reference` first. `cld admin diagnose --json` is the first diagnostic.
 
 ## Maintenance mode
 
-`cld admin maintenance on [--message <text>] [--until <HH:MM|ISO>] [--quiesce|--no-quiesce]`,
-`until <time>`, `off` and `status` switch the whole Cloud into maintenance and
-back. `--quiesce` (stage „Ruhe“) also stops background work in every app;
-poll `status --json` until `quiet.quiet` equals `quiet.total` before a migration
-or backup that needs a still Cloud. `--no-quiesce` or `off` resumes it. Ask the
-person before switching it on: everyone else then sees only the maintenance
-page. While it is on, every other command exits with code `75` and one
-sentence such as „Wartungsmodus aktiv, geplant bis 14:30 Uhr.“ Treat that code
-as "wait and retry", not as a failure. Code `75` with "restarting or
-unavailable" means one app is starting; retry after a few seconds.
-`cld admin maintenance bypass` prints a personal link for the administrator
-who runs it: their browser then sees the Cloud during the maintenance. Give
-the link only to that person, never paste it into chats, issues or logs.
+| Command | Effect |
+| --- | --- |
+| `cld admin maintenance on [--message <text>] [--until <HH:MM\|ISO>] [--quiesce\|--no-quiesce]` | Switches the whole Cloud into maintenance. |
+| `cld admin maintenance until <time>` | Sets the planned end. |
+| `cld admin maintenance off` | Ends maintenance and resumes background work. |
+| `cld admin maintenance status` | Shows the state. |
+| `cld admin maintenance bypass` | Prints a personal link for the administrator who runs it. |
+
+- The agent MUST ask the administrator before it switches maintenance on. Every other Cloud user then sees only the maintenance page.
+- `--quiesce` also stops background work in every application. Before a migration or a backup, the agent MUST poll `status --json` until `quiet.quiet` equals `quiet.total`.
+- While maintenance is on, every other command exits with code `75` and names the reason. Code `75` with "restarting or unavailable" means that one application is starting.
+- The bypass link lets its administrator see the Cloud during maintenance. The agent MUST give it only to that administrator and MUST NOT paste it into chats, issues, or logs.
 
 ## Agent API keys
 
 ```bash
 cld admin agents keys create "Release agent" --name automation
-cld admin agents keys create "Release agent" --name models --models --expires 2027-01-01T00:00:00Z
+cld admin agents keys create "Release agent" --name models --models --expires <ISO time>
 cld admin agents keys list "Release agent"
 cld admin agents keys revoke "Release agent" <key-id> --yes
 ```
 
-Use the agent's ID or exact name. Creation prints the token once; store stdout
-securely. New full keys act as their account; no scope flags are offered.
-Listing shows metadata and `full`, `models`, or `legacy, limited` access. Use
-`--page` and `--per-page` for pagination. Older keys keep their limits; issue a
-new key and revoke the old one to replace one. New OAuth clients from
-`cld admin agents create` include `admin`; existing clients are unchanged.
-Scopes never grant an administrator role or resource permissions.
+- The agent account is named by its ID or its exact name.
+- Creation prints the token once. The agent MUST store stdout securely.
+- A full key acts as its account. No scope flags exist. `--models` limits a key to AI models.
+- `list` shows metadata and the access `full`, `models`, or `legacy, limited`. A `legacy, limited` key keeps its limits. A new key and a revocation replace it. `--page` and `--per-page` page the list.
+- An OAuth client from `cld admin agents create` includes the `admin` scope.
 
 ## Settings and secrets
 
 ```bash
-cld admin settings list --json
 cld admin settings list --app gateway-ops --json
 cld admin settings show gateway.nats_admin_access --app gateway-ops --json
 cld admin settings set gateway.webhook_allowed_targets --app gateway-ops \
@@ -55,26 +46,27 @@ cld admin settings set gateway.nats_admin_access --app gateway-ops \
   --from ./private-access.json --yes
 ```
 
-`list` and `show` print types and presence, never values. `--value` accepts
-non-secret JSON. Secret settings require JSON in a private file or stdin
-(`--from -`). Never put a secret in an argument. Confirm the exact key and
-owner before `--yes`; use `--replace-unreadable` only for an approved whole
-replacement. NATS server changes discard the old broker access.
+- `list` and `show` print types and presence, never values.
+- `--value` accepts non-secret JSON. A secret setting requires JSON in a private file or on stdin (`--from -`). The agent MUST NOT put a secret in an argument.
+- The agent MUST confirm the exact key and its owner before `--yes`.
+- The agent MUST use `--replace-unreadable` only for an approved replacement of the whole value.
+- A change of the NATS servers discards the stored broker access.
+- Where a structured command exists, the agent MUST use it: `admin rail` (navigation), `admin geo`, `admin ai projects`, `admin logs retention`, `admin weather config`, `filesv2 admin configuration`, `admin proxy-auth`, and `pulse admin`. A named JSON setter takes `--from <file|->` and `--yes`.
+- Outgoing mail, AI, OAuth, application keys, application domains, accounts, and network settings have their own flags. The agent MUST read the command help and the reference before a write.
 
-Use the owning structured commands for Navigation (`admin rail`), Geo
-(`admin geo`), AI projects (`admin ai projects`), retention (`admin logs
-retention`), Weather (`admin weather config`), Files (`filesv2 admin configuration`),
-Proxy Auth (`admin proxy-auth`) and Pulse (`pulse admin`). New named JSON
-setters take `--from <file|->` and `--yes`. Check command help
-and the module reference before writing. Existing outgoing-mail, AI, OAuth,
-app key/domain, account and network settings keep their own documented flags.
+## AI models
+
+- The commands are `cld admin ai providers list|show|add|update|delete|test|key|models`, `cld admin ai models list|show|add|update|delete`, `cld admin ai variants add|update|delete`, `cld admin ai classes show`, and `cld admin ai classes set <slot> <variant-id|none>`.
+- The slots are `fast`, `balanced`, `thorough`, `maximum`, `vision`, and `audio`.
+- Every mutation requires `--yes`. JSON passes through `--input-file` or stdin. Keys pass through `--key-file`.
+- The agent MUST read the current revision before a change. HTTP `409` means that the agent MUST reconcile with the current object.
+- Delete JSON MUST include `revision`, the assignment replacements, `retarget`, and `retargetTo`.
+- The agent MUST inspect usage first and MUST preserve data boundaries.
+- The `--model` option of an Assistant project accepts a class or a variant ID.
 
 ## Explicit approval for dangerous actions
 
-App access repair, unredacted Sync payload/error content and recovery, app-event mutations, Pulse store backend
-operations and base recovery/deletion, and
-Files machine provisioning/grants still need explicit `admin` scope. Only
-obtain it for an action the user authorized:
+These actions need the `admin` scope: application access repair, unredacted Sync payload or error content and Sync recovery, app-event mutations, Pulse store backend operations, Pulse base recovery and deletion, and Files machine provisioning and grants.
 
 ```bash
 cld login admin-step-up --server https://cloud.example --device --ttl 15m \
@@ -83,7 +75,6 @@ cld --profile admin-step-up admin sync --help
 cld logout admin-step-up
 ```
 
-Relay the printed code and approval URL to the user. They approve it in their
-own browser. `--user` cannot issue `admin`; never request a password or token.
-Explicitly select the temporary profile for the approved action, keep its
-normal `--yes` confirmation, then log out the temporary profile.
+- The agent MUST get the `admin` scope only for an action that the administrator authorized.
+- The agent MUST relay the printed code and the approval URL. The administrator approves in their own browser. `--user` cannot issue `admin`.
+- The agent MUST select the temporary profile explicitly for the approved action, MUST keep the normal `--yes` confirmation, and MUST log out the profile after the action.
