@@ -69,7 +69,11 @@ beforeEach(() => {
   spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["admin", "none"]);
   spyOn(entry, "resolveConversation").mockImplementation(async (input) => ({
     ok: true,
-    data: { ...input, permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [] }) },
+    data: {
+      ...input,
+      kind: "chat",
+      permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [], provider: [] }),
+    },
   }));
 });
 afterEach(() => mock.restore());
@@ -78,7 +82,14 @@ test("SSR reads cursor, sidebar, then the same focused snapshot as the browser",
   const order: string[] = [];
   spyOn(entry, "resolveConversation").mockImplementation(async (input) => {
     order.push("admission");
-    return { ok: true, data: { ...input, permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [] }) } };
+    return {
+      ok: true,
+      data: {
+        ...input,
+        kind: "chat",
+        permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [], provider: [] }),
+      },
+    };
   });
   spyOn(chatLive, "cursor").mockImplementation(async () => {
     order.push("cursor");

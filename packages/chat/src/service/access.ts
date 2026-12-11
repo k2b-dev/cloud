@@ -52,7 +52,8 @@ export type ConversationRow = {
 export type AuthorizedConversation = ConversationRow & { permission: Exclude<PermissionLevel, "none"> };
 export type ConversationContext = ChatContext & {
   conversationId: string;
-  permissions: PermissionSet<"member" | "discovery">;
+  kind: ConversationRow["kind"];
+  permissions: PermissionSet<"member" | "discovery" | "provider">;
 };
 export const messages = (context: Pick<ChatContext, "locale">) => chatMessages.resolve(context.locale ? [context.locale] : []).t;
 export const actingPrincipal = (actor: RequestActor) =>
@@ -142,7 +143,9 @@ export const readableConversationsQuery = (
 export const conversationAccess = (input: ConversationContext, required: PermissionLevel): Result<Exclude<PermissionLevel, "none">> => {
   const member = requirePermission(input.permissions, "member", "read");
   const discovery = requirePermission(input.permissions, "discovery", "read");
-  const granted = member.ok ? member.data : discovery.ok ? "read" : "none";
+  const provider = requirePermission(input.permissions, "provider", "read");
+  const granted =
+    input.kind === "system" ? (provider.ok ? provider.data : "none") : member.ok ? member.data : discovery.ok ? "read" : "none";
   const permission = conversationPermission(input.conversationId, granted, input.actor);
   if (permission === "none") return fail({ code: "NOT_FOUND", message: messages(input).notFound, status: 404 });
   return hasPermission(permission, required) ? ok(permission) : fail(err.forbidden(messages(input).forbidden));

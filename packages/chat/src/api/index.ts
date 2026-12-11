@@ -938,7 +938,7 @@ const app = new Hono<AuthContext>()
     validator("query", ItemEventsQuerySchema, invalidInput),
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
-      if (!admission.ok) return respond(c, admission);
+      if (!admission.ok) return respond(c, fail({ code: "NOT_FOUND", status: 404, message: messages(context(c)).notFound }));
       return respond(
         c,
         chatService.itemEvents.list({
@@ -1011,7 +1011,7 @@ const app = new Hono<AuthContext>()
     validator("param", MessageParamSchema, invalidInput),
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
-      if (!admission.ok) return respond(c, admission);
+      if (!admission.ok) return respond(c, fail({ code: "NOT_FOUND", status: 404, message: messages(context(c)).messageNotFound }));
       return respond(
         c,
         chatService.reactions.list({
@@ -1046,7 +1046,7 @@ const app = new Hono<AuthContext>()
     validator("param", ReactionParamSchema, invalidInput),
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
-      if (!admission.ok) return respond(c, admission);
+      if (!admission.ok) return respond(c, fail({ code: "NOT_FOUND", status: 404, message: messages(context(c)).messageNotFound }));
       const param = c.req.valid("param");
       const result = await chatService.reactions.set({
         ...admission.data,
@@ -1087,7 +1087,7 @@ const app = new Hono<AuthContext>()
     validator("param", ReactionParamSchema, invalidInput),
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
-      if (!admission.ok) return respond(c, admission);
+      if (!admission.ok) return respond(c, fail({ code: "NOT_FOUND", status: 404, message: messages(context(c)).messageNotFound }));
       const param = c.req.valid("param");
       const result = await chatService.reactions.set({
         ...admission.data,

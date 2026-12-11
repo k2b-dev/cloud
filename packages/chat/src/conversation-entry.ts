@@ -16,17 +16,19 @@ export const resolveConversation = async (input: ChatContext & { conversationId:
   const bound = boundConversation(input.actor, input.locale);
   if (!bound.ok || (bound.data !== null && bound.data !== input.conversationId)) return fail(err.forbidden(messages(input).forbidden));
   const allow = await discoveryAllowed();
-  const member = sql`SELECT ca.access_id FROM chat.conversation_access ca
-    JOIN chat.conversations c ON c.id = ca.conversation_id
-    WHERE c.short_id = ${input.conversationId} AND c.kind = 'chat' AND ca.role = 'member'`;
-  const discovery = sql`SELECT ca.access_id FROM chat.conversation_access ca
-    JOIN chat.conversations c ON c.id = ca.conversation_id JOIN auth.access a ON a.id = ca.access_id
-    WHERE c.short_id = ${input.conversationId} AND c.kind = 'chat' AND ca.role = 'discoverable'
-      AND ${discoveryGroupCondition(input.accessSubject)} AND (NOT a.authenticated_only OR ${allow})`;
+  const grants = (kind: "chat" | "system") => ({
+    member: sql`SELECT ca.access_id FROM chat.conversation_access ca
+      JOIN chat.conversations c ON c.id = ca.conversation_id
+      WHERE c.short_id = ${input.conversationId} AND c.kind = ${kind} AND ca.role = 'member'`,
+    discovery: sql`SELECT ca.access_id FROM chat.conversation_access ca
+      JOIN chat.conversations c ON c.id = ca.conversation_id JOIN auth.access a ON a.id = ca.access_id
+      WHERE c.short_id = ${input.conversationId} AND c.kind = ${kind} AND ca.role = 'discoverable'
+        AND ${discoveryGroupCondition(input.accessSubject)} AND (NOT a.authenticated_only OR ${allow})`,
+  });
   // Keep the raw discovery tier: joining a write audience with a read credential must be refused,
   // rather than silently creating a read membership. conversationAccess caps the effective tier.
-  const permissions = await resolvePermissionSet(input, { member, discovery });
-  const context = { ...input, permissions };
+  const permissions = await resolvePermissionSet(input, { ...grants("chat"), provider: [] });
+  const context = { ...input, kind: "chat" as const, permissions };
   const access = conversationAccess(context, "read");
   if (access.ok) return ok(context);
   if (requirePermission(permissions, "member", "read").ok || requirePermission(permissions, "discovery", "read").ok) return access;
@@ -37,9 +39,10 @@ export const resolveConversation = async (input: ChatContext & { conversationId:
   const resource = await readResource(input, { type: binding.resource_type, id: binding.resource_id });
   const system = {
     ...input,
+    kind: "system" as const,
     permissions: await resolvePermissionSet(input, {
-      member: { grants: member, atLeast: resource?.permission ?? "none" },
-      discovery,
+      ...grants("system"),
+      provider: { atLeast: resource?.permission ?? "none" },
     }),
   };
   const admitted = conversationAccess(system, "read");

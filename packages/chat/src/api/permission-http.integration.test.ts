@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { ConversationSchema, MessageViewSchema } from "../service/contracts";
@@ -66,6 +67,59 @@ suite("conversation HTTP admission parity", () => {
       reader.mockRestore();
       catalog.mockRestore();
     }
+  });
+
+  test("system joins require local membership or discovery independently of provider access", async () => {
+    const owner = await f.person();
+    const viewer = await f.person();
+    const chat = await f.fixture(owner);
+    await sql`UPDATE chat.conversations SET kind = 'system', resource_type = 'spaces.space', resource_id = ${chat.shortId} WHERE id = ${chat.id}::uuid`;
+    const reader = spyOn(resources, "readResource").mockResolvedValue({
+      title: "Place",
+      typeTitle: "Space",
+      icon: "folder",
+      permission: "read",
+    });
+    const catalog = mockDiscussionCatalog([]);
+    try {
+      expect((await f.request(viewer.headers, `/${chat.shortId}`)).status).toBe(200);
+      expect((await f.request(viewer.headers, `/${chat.shortId}/join`, "POST")).status).toBe(403);
+      const joined = await f.request(owner.headers, `/${chat.shortId}/join`, "POST");
+      expect(joined.status).toBe(200);
+      expect(ConversationSchema.parse(await joined.json()).permission).toBe("read");
+      const [participant] =
+        await sql`SELECT 1 FROM chat.participants WHERE conversation_id = ${chat.id}::uuid AND principal_id = ${viewer.id}::uuid`;
+      expect(participant).toBeUndefined();
+    } finally {
+      reader.mockRestore();
+      catalog.mockRestore();
+    }
+  });
+
+  test("reaction methods and item events conceal mismatched resource bindings", async () => {
+    const owner = await f.person();
+    const bound = await f.fixture(owner);
+    const foreign = await f.fixture(owner);
+    const posted = await f.request(owner.headers, `/${foreign.shortId}/messages`, "POST", { clientId: "binding-target", body: "Hello" });
+    expect(posted.status).toBe(201);
+    const message = MessageViewSchema.parse(await posted.json());
+    const headers = await f.credential();
+    const credential = await serviceAccountCredentials.authenticateApiToken(headers.authorization.slice("Bearer ".length));
+    if (!credential) throw new Error("Missing fixture credential");
+    await sql`UPDATE auth.service_accounts SET kind = 'resource_bound', app_id = 'chat', resource_type = 'conversation', resource_id = ${bound.shortId}
+      WHERE id = ${credential.serviceAccount.id}::uuid`;
+    const reactions = `/${foreign.shortId}/messages/${message.id}/reactions`;
+    for (const [path, method] of [
+      [reactions, "GET"],
+      [`${reactions}/${encodeURIComponent("👍")}`, "PUT"],
+      [`${reactions}/${encodeURIComponent("👍")}`, "DELETE"],
+      [`/${foreign.shortId}/events`, "GET"],
+    ] as const) {
+      const response = await f.request(headers, path, method);
+      expect(response.status, `${method} ${path}`).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect((await f.request(headers, `/${foreign.shortId}`)).status).toBe(403);
   });
 
   test("message mutations keep fixed statement budgets (DATA-13)", async () => {

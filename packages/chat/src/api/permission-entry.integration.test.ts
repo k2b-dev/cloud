@@ -73,7 +73,7 @@ suite("conversation permission snapshots", () => {
     const chat = await f.fixture(owner);
     const snapshots = [
       await resolvePermissionSet(owner.context, {}),
-      await resolvePermissionSet(owner.context, { member: [], discovery: [] }),
+      await resolvePermissionSet(owner.context, { member: [], discovery: [], provider: [] }),
       await resolvePermissionSet(owner.context, { unrelated: [] }),
     ];
     const meter = await meterSql();
@@ -82,7 +82,7 @@ suite("conversation permission snapshots", () => {
         for (const permissions of snapshots) {
           const statements = await meter.during(async () => {
             // @ts-expect-error Empty or unrelated keys are also rejected at compile time.
-            const result = await run({ ...owner.context, conversationId: chat.shortId, permissions });
+            const result = await run({ ...owner.context, kind: "chat", conversationId: chat.shortId, permissions });
             expect(result.ok, name).toBe(false);
           });
           expect(statements, name).toEqual([]);
@@ -111,11 +111,11 @@ suite("conversation permission snapshots", () => {
     const meter = await meterSql();
     try {
       for (const level of ["read", "write"] as const) {
-        const permissions = await resolvePermissionSet(owner.context, { member: { atLeast: level }, discovery: [] });
+        const permissions = await resolvePermissionSet(owner.context, { member: { atLeast: level }, discovery: [], provider: [] });
         for (const [name, run] of Object.entries(calls)) {
           if (!adminOnly.has(name) && !(level === "read" && writeOnly.has(name))) continue;
           const statements = await meter.during(async () => {
-            expect((await run({ ...owner.context, conversationId: chat.shortId, permissions })).ok, name).toBe(false);
+            expect((await run({ ...owner.context, kind: "chat", conversationId: chat.shortId, permissions })).ok, name).toBe(false);
           });
           expect(statements, name).toEqual([]);
         }
@@ -125,14 +125,41 @@ suite("conversation permission snapshots", () => {
     }
   });
 
+  test("local system grants cannot substitute for provider admission", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const permissions = await resolvePermissionSet(owner.context, {
+      member: { atLeast: "admin" },
+      discovery: { atLeast: "admin" },
+      provider: [],
+    });
+    const meter = await meterSql();
+    try {
+      for (const [name, run] of Object.entries(calls)) {
+        const statements = await meter.during(async () => {
+          expect((await run({ ...owner.context, kind: "system", conversationId: chat.shortId, permissions })).ok, name).toBe(false);
+        });
+        expect(statements, name).toEqual([]);
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+
   test("discovery alone cannot change member-only personal state", async () => {
     const owner = await f.person();
-    const permissions = await resolvePermissionSet(owner.context, { member: [], discovery: { atLeast: "read" } });
+    const permissions = await resolvePermissionSet(owner.context, { member: [], discovery: { atLeast: "read" }, provider: [] });
     const meter = await meterSql();
     try {
       const statements = await meter.during(async () => {
         expect(
-          await chatService.personal.update({ ...owner.context, conversationId: "Chat01", permissions, input: { archived: true } }),
+          await chatService.personal.update({
+            ...owner.context,
+            kind: "chat",
+            conversationId: "Chat01",
+            permissions,
+            input: { archived: true },
+          }),
         ).toMatchObject({ ok: false, error: { status: 403 } });
       });
       expect(statements).toEqual([]);

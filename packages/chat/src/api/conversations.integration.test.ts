@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, sp
 import { sql } from "@k2b/cloud";
 import { UserSchema } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import * as cloudServer from "@k2b/cloud/server";
 import { type AuthContext, createAccess, type PermissionLevel, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { serviceAccountCredentials, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -12,8 +13,8 @@ import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fi
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { app as chatApp } from "../config";
+import { resolveConversation } from "../conversation-entry";
 import { migrate } from "../migrate";
-import { readableConversationsQuery } from "../service/access";
 import {
   ChangesPageSchema,
   ChatSnapshotSchema,
@@ -2348,7 +2349,8 @@ suite("chat conversations, people, and directory groups", () => {
     expect(allowed.ok && allowed.data.member_count).toBe(5000);
     const denied = await authorizedConversation({ ...userContext(outside), conversationId: chat.shortId, required: "write" });
     expect(!denied.ok && denied.error.status).toBe(403);
-    // Explain the exact predicate used by authorizedConversation, without expanding 5000 IDs in JavaScript.
+    // Decorate the canonical resolver executor to explain the exact admission statement,
+    // retaining its original parameters and all three facets.
     type PlanNode = {
       "Node Type": string;
       "Relation Name"?: string;
@@ -2356,19 +2358,47 @@ suite("chat conversations, people, and directory groups", () => {
       "Actual Loops": number;
       Filter?: string;
       "Index Cond"?: string;
+      "Sort Key"?: string[];
       Plans?: PlanNode[];
     };
-    const plan = await sql<{ "QUERY PLAN": { Plan: PlanNode }[] }[]>`
-      EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${readableConversationsQuery(sql, { ...userContext(member), conversationIds: [chat.shortId] }, true)}`;
-    const root = plan[0]!["QUERY PLAN"][0]!.Plan;
+    const plans: PlanNode[] = [];
+    const resolve = cloudServer.getEffectivePermissions;
+    const explain = spyOn(cloudServer, "getEffectivePermissions").mockImplementation((params, db = sql) =>
+      resolve(
+        params,
+        new Proxy(db, {
+          apply(target, _receiver, args: unknown[]) {
+            if (!Array.isArray(args[0])) throw new Error("Expected SQL template");
+            const strings = args[0].map((piece: unknown) => {
+              if (typeof piece !== "string") throw new Error("Expected SQL text");
+              return piece;
+            });
+            const template = Object.defineProperty(Object.assign(strings, { raw: [...strings] }), "raw", { enumerable: false });
+            if (!strings[0]?.includes("SELECT s.position")) return target(template, ...args.slice(1));
+            return target<{ "QUERY PLAN": { Plan: PlanNode }[] }[]>`
+            EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${target(template, ...args.slice(1))}`.then((rows) => {
+              const plan = rows[0]?.["QUERY PLAN"][0]?.Plan;
+              if (!plan) throw new Error("Missing admission plan");
+              plans.push(plan);
+              return target(template, ...args.slice(1));
+            });
+          },
+        }),
+      ),
+    );
+    try {
+      expect((await resolveConversation({ ...userContext(member), conversationId: chat.shortId })).ok).toBe(true);
+    } finally {
+      explain.mockRestore();
+    }
+    expect(plans).toHaveLength(1);
+    const root = plans[0]!;
     const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
     const executed = nodes(root);
-    expect(root["Actual Rows"]).toBe(1);
+    expect(root["Actual Rows"]).toBe(3);
     expect(root["Actual Loops"]).toBe(1);
-    // PostgreSQL reduces the matching grants to one permission rank before returning the conversation.
-    expect(executed.some((node) => node["Node Type"] === "Aggregate" && node["Actual Rows"] === 1 && node["Actual Loops"] === 1)).toBe(
-      true,
-    );
+    // Each facet returns one permission rather than materializing its members in JavaScript.
+    expect(executed.some((node) => node["Node Type"] === "Limit" && node["Actual Rows"] <= 1)).toBe(true);
     expect(executed.some((node) => node["Relation Name"] === "conversation_access")).toBe(true);
     const principalFilters = executed
       .filter((node) => node["Relation Name"] === "access")
@@ -2376,7 +2406,7 @@ suite("chat conversations, people, and directory groups", () => {
       .join(" ");
     expect(principalFilters).toContain(member);
     expect(principalFilters).toContain("user_id");
-    expect(principalFilters).toContain("permission");
+    expect(executed.some((node) => node["Sort Key"]?.some((key) => key.includes("permission")))).toBe(true);
     const full = await request(await cookie(outside), `/${chat.shortId}/join`, "POST");
     expect(full.status).toBe(400);
     expect((await full.json()).message).toContain("5,000");

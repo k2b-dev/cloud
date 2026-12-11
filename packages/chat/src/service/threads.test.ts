@@ -37,10 +37,10 @@ const context: access.ChatContext = {
   accessSubject: { type: "user", userId },
 };
 const at = new Date("2026-10-24T12:00:00Z");
-let permissions: cloudServer.PermissionSet<"member" | "discovery">;
+let permissions: cloudServer.PermissionSet<"member" | "discovery" | "provider">;
 beforeEach(async () => {
   spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["read", "none"]);
-  permissions = await cloudServer.resolvePermissionSet(context, { member: [], discovery: [] });
+  permissions = await cloudServer.resolvePermissionSet(context, { member: [], discovery: [], provider: [] });
 });
 afterEach(() => mock.restore());
 
@@ -111,7 +111,7 @@ for (const selectedOld of [true, false])
       };
     }) as unknown as typeof sql;
     const result = await threads.list(
-      { ...context, permissions, conversationId: "Chat01", query: { short: "true", selected: "OldOne" } },
+      { ...context, kind: "chat", permissions, conversationId: "Chat01", query: { short: "true", selected: "OldOne" } },
       db,
     );
     expect(result.ok).toBe(true);
