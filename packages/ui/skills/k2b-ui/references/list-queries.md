@@ -38,6 +38,8 @@ usual editors; below 1024 px, or before they squeeze that search, they move into
 the existing filter sheet. On the phone search has its own full-width row.
 The filter button always opens the full sheet, also when the worded buttons fit.
 Search and buttons are 36 px high. `quick` stays visible beside the folded filter.
+`search` uses the full bar and cannot be combined with `variant="toolbar"`.
+Keep a toolbar's search in its host.
 
 ```tsx
 <FilterBar

@@ -87,6 +87,9 @@ The editor of a changed required field offers Reset for that field alone, preser
 other filters and search. Unresolved lookup values keep their warning in worded
 buttons. If adding a field folds the strip, its editor opens in the filter sheet.
 
+`search` uses the full bar and cannot be combined with `variant="toolbar"`.
+Keep a toolbar's search in its host.
+
 The search takes the remaining width with a preferred 420 px. Below 1024 px,
 or before the field buttons would take that room, those buttons fold into the
 existing filter sheet. On the phone, search fills a row of its own. Search and

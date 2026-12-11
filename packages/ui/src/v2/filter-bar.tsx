@@ -278,7 +278,7 @@ export type FilterBarViews = {
 };
 
 export type FilterBarProps<F extends Fields, S extends string, G extends string> = {
-  /** A compact row inside a host toolbar: no outer frame; the phone keeps `end` before an icon-only filter. */
+  /** A compact row without `search` inside a host toolbar: no outer frame; the phone keeps `end` before an icon-only filter. */
   variant?: "toolbar";
   /** The declaration from `defineListQuery`, the same one the server parses the address with. */
   query: ListQuery<F, S, G>;
@@ -345,8 +345,9 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   display?: readonly MenuSection[];
 } & (
   | {
-      /** A search Input in its own bar: remaining width, with filters yielding before its preferred width. */
+      /** A search Input in its own bar: remaining width, with filters yielding before its preferred width. Excludes `variant="toolbar"`. */
       search: JSX.Element;
+      variant?: never;
       /** Fields kept as worded buttons alongside search, including unset fields, with the usual editors. */
       fields?: readonly (keyof F & string)[];
     }
