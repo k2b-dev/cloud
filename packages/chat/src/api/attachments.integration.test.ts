@@ -8,6 +8,7 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { tinyJpeg, tinyPng, withCameraMetadata } from "../../../../scripts/fixtures/image-metadata";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import * as attachmentContent from "../service/attachment-content";
 import {
   AttachmentViewSchema,
   ChangesPageSchema,
@@ -81,6 +82,20 @@ suite("Chat message attachments", () => {
     reader?.mockRestore();
     reader = undefined;
     if (readerKeys.length) await redis.send("DEL", readerKeys.splice(0));
+  });
+
+  test("a conversation removed during upload preparation stays a missing conversation", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const prepare = spyOn(attachmentContent, "prepareAttachmentContent").mockImplementation(async (content, mimeType) => {
+      await sql`DELETE FROM chat.conversations WHERE id = ${chat.id}::uuid`;
+      return { content, mimeType, kind: "file", width: null, height: null };
+    });
+    try {
+      expect((await upload(owner, chat.shortId)).status).toBe(404);
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   test("upload requires write access, bounds request and file sizes, and accepts exactly one file", async () => {

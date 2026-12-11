@@ -2,8 +2,8 @@ import { sql } from "@k2b/cloud";
 import { err, fail, getEffectivePermissions, ok } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { principalLabel } from "@k2b/cloud/shared";
-import type { ChatContext, ConversationRow } from "./access";
-import { messages, requireConversation, subjectPrincipal } from "./access";
+import type { ChatContext, ConversationContext, ConversationRow } from "./access";
+import { conversationAccess, messages, readConversation, subjectPrincipal } from "./access";
 import { type Mention, MentionCandidateQuerySchema, PEOPLE_PAGE_SIZE } from "./contracts";
 import { canReadThread } from "./thread-access";
 import { findThread, threadNotFound } from "./threads";
@@ -52,12 +52,14 @@ export const validateMentions = async (db: typeof sql, context: ChatContext, con
   // and nobody learns more than before. Only the remaining people find it under "For you".
   return ok(mentions.filter((mention) => allowed.has(key(mention.principal))));
 };
-const candidates = async (context: ChatContext & { conversationId: string; query?: unknown }) => {
+const candidates = async (context: ConversationContext & { query?: unknown }) => {
+  const admission = conversationAccess(context, "read");
+  if (!admission.ok) return admission;
   const parsed = MentionCandidateQuerySchema.safeParse(context.query ?? {});
   if (!parsed.success) return fail(err.badInput(messages(context).invalidInput));
   const self = subjectPrincipal(context.accessSubject);
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await requireConversation({ ...context, required: "read" }, db);
+    const allowed = await readConversation({ ...context, required: "read" }, db);
     if (!allowed.ok) return allowed;
     const thread = parsed.data.thread === "general" ? null : await findThread(db, allowed.data.id, parsed.data.thread, context);
     if (parsed.data.thread !== "general" && !thread) return threadNotFound(context);

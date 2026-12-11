@@ -1,36 +1,50 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
-import { type ChatContext, messages as catalog, requireConversation, subjectPrincipal } from "./access";
+import {
+  type AuthorizedConversation,
+  type ConversationContext,
+  messages as catalog,
+  conversationAccess,
+  readConversation,
+  subjectPrincipal,
+} from "./access";
 import { EmojiSchema, MessageIdSchema, REACTIONS_PER_MESSAGE, REACTIONS_PER_PERSON } from "./contracts";
 import { chatLive } from "./live";
 import { reactionGroups } from "./reaction-store";
 import { canReadThread } from "./thread-access";
 import { checkWriteRate, type RateLimited } from "./write-rate";
 
-type Input = ChatContext & { conversationId: string; messageId: string };
+type Input = ConversationContext & { messageId: string };
 const notFound = (input: Input) => fail({ code: "NOT_FOUND", status: 404, message: catalog(input).messageNotFound });
-const target = async (db: typeof sql, input: Input) => {
-  const allowed = await requireConversation({ ...input, required: "read" }, db);
-  if (!allowed.ok) return allowed.error.code === "FORBIDDEN" ? notFound(input) : allowed;
+const target = async (db: typeof sql, input: Input, conversation: AuthorizedConversation) => {
   if (!MessageIdSchema.safeParse(input.messageId).success) return fail(err.badInput(catalog(input).invalidInput));
   // Item threads also require their resource reader, exactly like messages.get.
   const [message] = await db<
     { id: string; kind: string; thread_id: string | null; deleted_at: Date | null }[]
   >`SELECT id, kind, thread_id, deleted_at FROM chat.messages
-    WHERE conversation_id = ${allowed.data.id}::uuid AND short_id = ${input.messageId}`;
+    WHERE conversation_id = ${conversation.id}::uuid AND short_id = ${input.messageId}`;
   return message?.kind === "text" && !message.deleted_at && (await canReadThread(db, input, message.thread_id))
-    ? ok({ conversation: allowed.data, message })
+    ? ok({ conversation, message })
     : notFound(input);
 };
-const list = async (input: Input) =>
-  sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const found = await target(db, input);
+const list = async (input: Input) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
+    const allowed = await readConversation({ ...input, required: "read" }, db);
+    if (!allowed.ok) return allowed;
+    const found = await target(db, input, allowed.data);
     if (!found.ok) return found;
     return ok({ items: (await reactionGroups(db, [input.messageId], input.accessSubject, input.locale)).get(input.messageId) ?? [] });
   });
+};
 const set = async (input: Input & { emoji: string; on: boolean }): Promise<Result<null> | RateLimited> => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
   if (!EmojiSchema.safeParse(input.emoji).success) return fail(err.badInput(catalog(input).invalidInput));
-  const found = await target(sql, input);
+  const allowed = await readConversation({ ...input, required: "read" });
+  if (!allowed.ok) return allowed;
+  const found = await target(sql, input, allowed.data);
   if (!found.ok) return found;
   // A reader writes their own state. A write/admin credential is required even with a read-only resource grant.
   const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
@@ -41,7 +55,7 @@ const set = async (input: Input & { emoji: string; on: boolean }): Promise<Resul
   const result = await sql.begin(async (db): Promise<Result<boolean>> => {
     // The same lock serializes sends, access changes and competing reaction budgets.
     await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const current = await target(db, input);
+    const current = await target(db, input, allowed.data);
     if (!current.ok) return current;
     const messageId = current.data.message.id;
     const [existing] = await db<{ emoji: string }[]>`SELECT emoji FROM chat.message_reactions

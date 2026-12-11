@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { resolveConversation } from "../conversation-entry";
 import { migrate } from "../migrate";
 import { chatService } from "../service";
 import {
@@ -13,6 +14,7 @@ import {
   ReactionsSchema,
   ThreadSchema,
 } from "../service/contracts";
+import { value } from "../service/transaction-failure";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(30_000);
@@ -55,7 +57,9 @@ suiteFor(
     const chat = await f.fixture(owner, [{ person: reader, permission: "read" }]);
     const sent = await send(owner, chat.shortId);
     expect(sent.reactions).toEqual([]);
-    const before = await chatService.conversations.get({ ...owner.context, conversationId: chat.shortId });
+    const before = await chatService.conversations.get({
+      ...value(await resolveConversation({ ...owner.context, conversationId: chat.shortId })),
+    });
     const participants = await sql`SELECT * FROM chat.participants WHERE conversation_id = ${chat.id}::uuid ORDER BY principal_id`;
     const outbox = () => sql<{ ordering_key: string; payload: unknown; seq: string }[]>`SELECT ordering_key, payload, seq FROM events.outbox
       WHERE app_id = 'chat' AND ordering_key IN (${"c:" + chat.shortId}, ${"l:" + chat.shortId}, ${"p:" + reader.id}) ORDER BY seq`;
@@ -100,7 +104,9 @@ suiteFor(
       body: "ignored",
     });
     expect(MessageViewSchema.parse(await retry.json()).reactions).toEqual([{ emoji: "👍", count: 1, own: false }]);
-    const after = await chatService.conversations.get({ ...owner.context, conversationId: chat.shortId });
+    const after = await chatService.conversations.get({
+      ...value(await resolveConversation({ ...owner.context, conversationId: chat.shortId })),
+    });
     expect(before.ok && after.ok && { ...after.data, rev: before.data.rev }).toEqual(before.ok && before.data);
     expect(await sql`SELECT * FROM chat.participants WHERE conversation_id = ${chat.id}::uuid ORDER BY principal_id`).toEqual(participants);
     expect((await set(reader, chat.shortId, sent.id, "👍", false)).status).toBe(204);

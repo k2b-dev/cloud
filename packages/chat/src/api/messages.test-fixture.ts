@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { type AuthContext, createAccess } from "@k2b/cloud/server";
+import { type AuthContext, createAccess, type PermissionLevel } from "@k2b/cloud/server";
 import { accounts, serviceAccountCredentials, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
+import { resolveConversation } from "../conversation-entry";
+import { type ChatContext, readConversation } from "../service/access";
 import "../../../../scripts/fixtures/authorization-preload";
 import { migrate } from "../migrate";
 import type { ChatRequestContext } from "../request-context";
@@ -15,6 +17,14 @@ import { CreateOutcomeSchema } from "../service/contracts";
 import chatApi from ".";
 
 export type Person = { id: string; name: string; headers: Record<string, string>; context: ChatRequestContext };
+/** Fixtures that append domain rows use the same admission as a real entry. */
+export const authorizedConversation = async (
+  input: ChatContext & { conversationId: string; required: PermissionLevel },
+  db: typeof sql = sql,
+) => {
+  const admission = await resolveConversation(input);
+  return admission.ok ? readConversation({ ...admission.data, required: input.required }, db) : admission;
+};
 export const messageFixtures = () => {
   const server = new Hono<AuthContext>().route("/api/chat", chatApi);
   const users: string[] = [];

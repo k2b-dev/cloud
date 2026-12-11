@@ -4,7 +4,7 @@ import { ResourceActivityEventSchema } from "@k2b/cloud/contracts";
 import { fail, ok, type Result } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import { z } from "zod";
-import { type ChatContext, messages, requireConversation } from "./access";
+import { type ConversationContext, messages, readConversation } from "./access";
 import { type ItemEventsPageSchema, ItemEventsQuerySchema } from "./contracts";
 import { discussionRead, providerFor } from "./discussion-read";
 import { ContainerRefSchema, ItemRefSchema, invokeDiscussion, readerBatch, readResource } from "./resource-access";
@@ -48,11 +48,11 @@ export const activityQuery = (
 
 export const itemEvents = {
   list: async (
-    input: ChatContext & { conversationId: string; query: unknown; timeZone?: string },
+    input: ConversationContext & { query: unknown; timeZone?: string },
   ): Promise<Result<z.infer<typeof ItemEventsPageSchema>>> => {
     const query = ItemEventsQuerySchema.parse(input.query);
     const notFound = () => fail({ code: "NOT_FOUND", message: messages(input).notFound, status: 404 });
-    const access = await requireConversation({ ...input, required: "read" });
+    const access = await readConversation({ ...input, required: "read" });
     if (!access.ok) return notFound();
     const conversation = access.data;
     const container = ContainerRefSchema.safeParse({ type: conversation.resource_type, id: conversation.resource_id });

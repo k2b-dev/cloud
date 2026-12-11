@@ -7,10 +7,9 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { chatEvents } from "../app-events";
 import { chatCapabilities } from "../capabilities";
 import { MessageReadDataSchema } from "../capability-contracts";
-import { requireConversation } from "../service/access";
 import { MessageViewSchema, ThreadSchema } from "../service/contracts";
 import { appendMessage } from "../service/message-store";
-import { messageFixtures, type Person } from "./messages.test-fixture";
+import { authorizedConversation, messageFixtures, type Person } from "./messages.test-fixture";
 
 suiteFor(
   "database",
@@ -193,7 +192,7 @@ suiteFor(
     await expect(
       sql.begin(async (tx) => {
         await tx`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
-        const allowed = await requireConversation({ ...author.context, conversationId: chat.shortId, required: "write" }, tx);
+        const allowed = await authorizedConversation({ ...author.context, conversationId: chat.shortId, required: "write" }, tx);
         if (!allowed.ok) throw new Error(allowed.error.message);
         const row = await appendMessage(tx, allowed.data, author.context, { kind: "text", clientId: "rollback", body: "Private" });
         id = row.short_id;
@@ -224,7 +223,7 @@ suiteFor(
     expect(deleted.status).toBe(200);
     await sql.begin(async (tx) => {
       await tx`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
-      const allowed = await requireConversation({ ...author.context, conversationId: chat.shortId, required: "write" }, tx);
+      const allowed = await authorizedConversation({ ...author.context, conversationId: chat.shortId, required: "write" }, tx);
       if (!allowed.ok) throw new Error(allowed.error.message);
       await appendMessage(tx, allowed.data, author.context, { kind: "system", system: { code: "conversation_created", params: {} } });
       await tx`UPDATE chat.conversations SET kind = 'system', resource_type = 'fixture.container', resource_id = 'excluded' WHERE id = ${chat.id}::uuid`;

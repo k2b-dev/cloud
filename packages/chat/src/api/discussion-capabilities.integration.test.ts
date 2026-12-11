@@ -6,9 +6,11 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { DiscussionMessageDataSchema } from "../capability-contracts";
+import { resolveConversation } from "../conversation-entry";
 import { changeDiscussionMessage, listDiscussion, postDiscussion, readDiscussionMessage } from "../service/discussions";
 import { mockDiscussionCatalog, providerApp } from "../service/discussions.test-fixture";
 import { messages } from "../service/messages";
+import { value } from "../service/transaction-failure";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
 const originalOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
@@ -346,10 +348,9 @@ suiteFor(
     });
     const holderPid = await locked.promise;
     const sends = Promise.all(
-      ["First", "Changed"].map((body) =>
+      ["First", "Changed"].map(async (body) =>
         messages.send({
-          ...author.context,
-          conversationId: chat.shortId,
+          ...value(await resolveConversation({ ...author.context, conversationId: chat.shortId })),
           replayHash: new Bun.CryptoHasher("sha256").update(body).digest("hex"),
           input: { clientId: "locked-replay", body },
         }),
@@ -363,7 +364,7 @@ suiteFor(
             UNION SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
           ) SELECT count(*)::int AS count FROM pg_stat_activity
           WHERE pid IN (SELECT pid FROM blocked WHERE pid <> ${holderPid}) AND wait_event_type = 'Lock'
-            AND query LIKE 'SELECT id FROM chat.conversations WHERE short_id = % FOR UPDATE'`;
+            AND query LIKE 'SELECT * FROM chat.conversations WHERE short_id = % FOR UPDATE'`;
         if (waiting!.count === 2) break;
         if (performance.now() >= deadline) throw new Error("Both post attempts did not reach the conversation lock");
         await Bun.sleep(10);

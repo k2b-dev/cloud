@@ -9,7 +9,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import "../../../../scripts/fixtures/authorization-preload";
 import { messageFixtures, type Person } from "../api/messages.test-fixture";
-import { requireConversation } from "./access";
+import { resolveConversation } from "../conversation-entry";
 import { mockDiscussionCatalog, providerApp } from "./discussions.test-fixture";
 import { chatLiveChannels } from "./live-channels";
 import { accessKey, authorizationKey, readResource, resourceReaderDependencies } from "./resource-access";
@@ -137,9 +137,7 @@ suite("Chat batched live authorization", () => {
     ];
     const check = async (shortId: string) => {
       const answers = await Promise.all(
-        viewers.map((v) =>
-          requireConversation({ actor: v.actor, accessSubject: v.accessSubject, conversationId: shortId, required: "read" }),
-        ),
+        viewers.map((v) => resolveConversation({ actor: v.actor, accessSubject: v.accessSubject, conversationId: shortId })),
       );
       const allowed = await chatLiveChannels.conversation.authorize(`c:${shortId}`, viewers);
       expect(allowed).toEqual(new Set(viewers.filter((v, i) => answers[i]?.ok).map((v) => v.id)));

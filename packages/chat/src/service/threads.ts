@@ -4,7 +4,15 @@ import { toPgUuidArray } from "@k2b/cloud/services";
 import { crypto } from "@k2b/stdlib";
 import type { z } from "zod";
 import { messagePreview } from "../system-messages";
-import { type ChatContext, messages, requireConversation, subjectPrincipal } from "./access";
+import {
+  type ChatContext,
+  type ConversationContext,
+  type ConversationRow,
+  conversationAccess,
+  messages,
+  readConversation,
+  subjectPrincipal,
+} from "./access";
 import {
   CreateThreadSchema,
   ForResourceSchema,
@@ -22,7 +30,7 @@ import { discussionIncomplete, ItemRefSchema, readResource } from "./resource-ac
 import { canReadThread, inspectedThreadCount, projectResource, SUMMARY_TRAVERSAL_BUDGET, visibleThreadPage } from "./thread-access";
 import { threadStates } from "./thread-state";
 
-type Input = ChatContext & { conversationId: string; query?: unknown; selectedThread?: string };
+type Input = ConversationContext & { query?: unknown; selectedThread?: string };
 export type ThreadRow = {
   resource_type: string | null;
   resource_id: string | null;
@@ -44,14 +52,12 @@ const RECENT_THREADS = 4;
 const projectList = async (
   db: typeof sql,
   input: Input,
-  conversationId: string,
+  conversation: ConversationRow,
   onlyId?: string,
   limit?: number,
 ): Promise<z.infer<typeof ThreadListSchema>> => {
   const query = ThreadQuerySchema.parse(input.query ?? {});
-  const [conversation] = await db<
-    { kind: string; resource_type: string; resource_id: string }[]
-  >`SELECT kind, resource_type, resource_id FROM chat.conversations WHERE id = ${conversationId}::uuid`;
+  const conversationId = conversation.id;
   const system = conversation?.kind === "system";
   const pageLimit = limit ?? (system ? SUMMARY_TRAVERSAL_BUDGET : MAX_THREADS);
   // The opaque thread ID identifies the activity boundary. Page candidates before reader checks and filters,
@@ -164,8 +170,8 @@ const projectList = async (
       ),
   };
 };
-const project = async (db: typeof sql, input: Input, conversationId: string, id: string) => {
-  const row = (await projectList(db, input, conversationId, id)).items.find((row) => row.id === id);
+const project = async (db: typeof sql, input: Input, conversation: ConversationRow, id: string) => {
+  const row = (await projectList(db, input, conversation, id)).items.find((row) => row.id === id);
   if (!row) throw new Error("Thread projection has no thread");
   return row;
 };
@@ -174,29 +180,37 @@ const publish = async (db: typeof sql, conversationId: string) => {
   for (const prefix of ["c", "l"])
     await chatLive.publish(db, { key: `${prefix}:${conversationId}`, data: { type: "threads", conversationId } });
 };
-const read = async (input: Input, db: typeof sql) => {
+export const projectThreads = async (input: Input, conversation: ConversationRow, db: typeof sql) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  if (conversation.short_id !== input.conversationId) return threadNotFound(input);
   if (!ThreadQuerySchema.safeParse(input.query ?? {}).success) return fail(err.badInput(messages(input).invalidInput));
-  const allowed = await requireConversation({ ...input, required: "read" }, db);
-  if (!allowed.ok) return allowed;
-  const selected = allowed.data.kind === "system" && !ThreadQuerySchema.parse(input.query ?? {}).short ? input.selectedThread : undefined;
-  // A place's General stream shows its most recent discussions as cards: those only, never the directory; one
-  // discussion brings only itself.
+  const selected = conversation.kind === "system" && !ThreadQuerySchema.parse(input.query ?? {}).short ? input.selectedThread : undefined;
   return ok(
     selected === "general"
-      ? await projectList(db, input, allowed.data.id, undefined, RECENT_THREADS)
-      : await projectList(db, input, allowed.data.id, selected),
+      ? await projectList(db, input, conversation, undefined, RECENT_THREADS)
+      : await projectList(db, input, conversation, selected),
   );
 };
+const read = async (input: Input, db: typeof sql) => {
+  const allowed = await readConversation({ ...input, required: "read" }, db);
+  return allowed.ok ? projectThreads(input, allowed.data, db) : allowed;
+};
 /** The chat's threads; inside a caller's transaction with `db`, for example the snapshot's. */
-const list = (input: Input, db?: typeof sql) =>
-  db ? read(input, db) : sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", (transaction) => read(input, transaction));
+const list = async (input: Input, db?: typeof sql) => {
+  const admission = conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  return db ? read(input, db) : sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", (transaction) => read(input, transaction));
+};
 type Created = { thread: z.infer<typeof ThreadSchema>; created: boolean };
 const create = async (input: Input & { input: unknown }): Promise<Result<Created>> => {
+  const admission = conversationAccess(input, "admin");
+  if (!admission.ok) return admission;
   const parsed = CreateThreadSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   const result = await sql.begin(async (db): Promise<Result<Created>> => {
     await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await requireConversation({ ...input, required: "admin" }, db);
+    const allowed = await readConversation({ ...input, required: "admin" }, db);
     if (!allowed.ok) return allowed;
     if (allowed.data.kind === "system") return fail(err.forbidden(messages(input).forbidden));
     const conversation = allowed.data;
@@ -213,7 +227,7 @@ const create = async (input: Input & { input: unknown }): Promise<Result<Created
           AND i.principal_id = ${self.id}::uuid AND i.create_key = ${createKey}::uuid`;
       if (retry)
         return retry.same_payload
-          ? ok({ thread: await project(db, input, conversation.id, retry.short_id), created: false })
+          ? ok({ thread: await project(db, input, conversation, retry.short_id), created: false })
           : fail(err.conflict(messages(input).threadCreateIntentChanged));
     }
     const [channel] =
@@ -241,17 +255,19 @@ const create = async (input: Input & { input: unknown }): Promise<Result<Created
       system: { code: "thread_created", params: { thread: { id: row.short_id, name } } },
     });
     await publish(db, input.conversationId);
-    return ok({ thread: await project(db, input, conversation.id, row.short_id), created: true });
+    return ok({ thread: await project(db, input, conversation, row.short_id), created: true });
   });
   if (result.ok && result.data.created) chatLive.wake();
   return result;
 };
 const update = async (input: Input & { threadId: string; input: unknown }) => {
+  const admission = conversationAccess(input, "admin");
+  if (!admission.ok) return admission;
   const parsed = UpdateThreadSchema.safeParse(input.input);
   if (!parsed.success || !ThreadIdSchema.safeParse(input.threadId).success) return fail(err.badInput(messages(input).invalidInput));
   const result = await sql.begin(async (db) => {
     await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await requireConversation({ ...input, required: "admin" }, db);
+    const allowed = await readConversation({ ...input, required: "admin" }, db);
     if (!allowed.ok) return allowed;
     if (allowed.data.kind === "system") return fail(err.forbidden(messages(input).forbidden));
     const row = await findThread(db, allowed.data.id, input.threadId);
@@ -273,17 +289,19 @@ const update = async (input: Input & { threadId: string; input: unknown }) => {
       });
     else await db`UPDATE chat.conversations SET rev = rev + 1, changed_rev = rev + 1 WHERE id = ${allowed.data.id}::uuid`;
     await publish(db, input.conversationId);
-    return ok(await project(db, input, allowed.data.id, row.short_id));
+    return ok(await project(db, input, allowed.data, row.short_id));
   });
   if (result.ok) chatLive.wake();
   return result;
 };
 const forResource = async (input: Input & { input: unknown }): Promise<Result<Created>> => {
+  const admission = conversationAccess(input, "write");
+  if (!admission.ok) return admission;
   const parsed = ForResourceSchema.safeParse(input.input);
   if (!parsed.success || !ItemRefSchema.safeParse(parsed.data.ref).success) return fail(err.badInput(messages(input).invalidInput));
   const result = await sql.begin(async (db): Promise<Result<Created>> => {
     await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await requireConversation({ ...input, required: "write" }, db);
+    const allowed = await readConversation({ ...input, required: "write" }, db);
     if (!allowed.ok) return allowed;
     const c = allowed.data;
     if (c.kind !== "system") return fail(err.badInput(messages(input).invalidInput));
@@ -293,7 +311,7 @@ const forResource = async (input: Input & { input: unknown }): Promise<Result<Cr
       return threadNotFound(input);
     const [existing] = await db<ThreadRow[]>`SELECT * FROM chat.threads WHERE conversation_id = ${c.id}::uuid
       AND resource_type = ${ref.type} AND resource_id = ${ref.id}`;
-    if (existing) return ok({ thread: await project(db, input, c.id, existing.short_id), created: false });
+    if (existing) return ok({ thread: await project(db, input, c, existing.short_id), created: false });
     const self = subjectPrincipal(input.accessSubject);
     let row: ThreadRow | undefined;
     for (let attempt = 0; attempt < 10 && !row; attempt++) {
@@ -311,7 +329,7 @@ const forResource = async (input: Input & { input: unknown }): Promise<Result<Cr
     // No thread_created line: item metadata belongs to its owning application.
     for (const prefix of ["t", "s"])
       await chatLive.publish(db, { key: `${prefix}:${c.short_id}:${row.short_id}`, data: { type: "threads", conversationId: c.short_id } });
-    return ok({ thread: await project(db, input, c.id, row.short_id), created: true });
+    return ok({ thread: await project(db, input, c, row.short_id), created: true });
   });
   if (result.ok && result.data.created) chatLive.wake();
   return result;

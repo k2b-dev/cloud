@@ -2,9 +2,10 @@ import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
 import { crypto } from "@k2b/stdlib";
 import type { z } from "zod";
+import { resolveConversation } from "../conversation-entry";
 import { boundConversation, type ChatContext, type ConversationRow, capPermission, messages, subjectPrincipal } from "./access";
 import { type ResourceDiscussionSchema, type SystemChatPageSchema, SystemChatParamSchema, SystemChatQuerySchema } from "./contracts";
-import { conversations } from "./conversations";
+import { conversations, projectConversation } from "./conversations";
 import { discussionRead, providerFor } from "./discussion-read";
 import { openParticipant } from "./read-state";
 import { discussionIncomplete, readContainers, readResource, resourceDeferred } from "./resource-access";
@@ -21,26 +22,30 @@ const open = async (input: ChatContext & { resourceType: string; resourceId: str
     return fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound });
   const result = await sql.begin(async (db) => {
     await db`SELECT pg_advisory_xact_lock(hashtextextended(${`chat.system:${ref.type}:${ref.id}`}, 0))`;
-    const [existing] = await db<ConversationRow[]>`SELECT * FROM chat.conversations
+    const [existing] = await db<{ short_id: string }[]>`SELECT short_id FROM chat.conversations
       WHERE kind = 'system' AND resource_type = ${ref.type} AND resource_id = ${ref.id}`;
     if (bound.data !== null && existing?.short_id !== bound.data)
       return fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound });
     if (existing) return ok(existing.short_id);
     const self = subjectPrincipal(input.accessSubject);
     for (let attempt = 0; attempt < 10; attempt++) {
-      const [row] = await db<ConversationRow[]>`INSERT INTO chat.conversations
+      const [row] = await db<{ short_id: string }[]>`INSERT INTO chat.conversations
         (short_id, kind, resource_type, resource_id, name, purpose, created_by_type, created_by_id)
         VALUES (${crypto.common.readableId(6)}, 'system', ${ref.type}, ${ref.id}, ${Array.from(resource.title).slice(0, 80).join("")},
           ${resource.context == null ? null : Array.from(resource.context).slice(0, 300).join("")}, ${self.type}, ${self.id}::uuid)
-        ON CONFLICT (short_id) DO NOTHING RETURNING *`;
+        ON CONFLICT (short_id) DO NOTHING RETURNING short_id`;
       if (row) return ok(row.short_id);
     }
     throw new Error("Conversation ID could not be allocated");
   });
   if (!result.ok) return result;
-  const context = { ...input, conversationId: result.data };
+  const admission = await resolveConversation({ ...input, conversationId: result.data });
+  if (!admission.ok) return admission;
+  const context = admission.data;
   const opened = await openParticipant(context);
-  return opened.ok ? conversations.get(context) : opened;
+  if (!opened.ok) return opened;
+  const conversation = await conversations.get(context);
+  return conversation.ok ? ok({ context, conversation: conversation.data }) : conversation;
 };
 /**
  * Where the discussion about one resource is, as the panel beside it shows it. It creates nothing: someone who only
@@ -103,7 +108,7 @@ const openFor = async (
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   if (await providerFor(input, input.ref.type, "container")) {
     const opened = await open({ ...input, ...parsed.data });
-    return opened.ok ? ok({ conversation: opened.data, thread: null, title: opened.data.title }) : opened;
+    return opened.ok ? ok({ conversation: opened.data.conversation, thread: null, title: opened.data.conversation.title }) : opened;
   }
   if (!(await providerFor(input, input.ref.type, "item"))) return missing();
   const item = await readResource(input, input.ref);
@@ -112,8 +117,8 @@ const openFor = async (
   const opened = await open({ ...input, resourceType: container.type, resourceId: container.id });
   if (!opened.ok) return opened;
   // Starting the item's thread checks write access and the item's current container again; a refusal stays one.
-  const thread = await threads.forResource({ ...input, conversationId: opened.data.id, input: { ref: input.ref } });
-  return thread.ok ? ok({ conversation: opened.data, thread: thread.data.thread.id, title: item.title }) : thread;
+  const thread = await threads.forResource({ ...opened.data.context, input: { ref: input.ref } });
+  return thread.ok ? ok({ conversation: opened.data.conversation, thread: thread.data.thread.id, title: item.title }) : thread;
 };
 const list = async (input: ChatContext & { query?: unknown }) => {
   const parsed = SystemChatQuerySchema.safeParse(input.query ?? {});
@@ -178,12 +183,17 @@ const list = async (input: ChatContext & { query?: unknown }) => {
   const visible = [];
   for (const { entry, resource } of entries) {
     input.caller.signal?.throwIfAborted();
-    const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM chat.conversations
-      WHERE kind = 'system' AND resource_type = ${entry.ref.type} AND resource_id = ${entry.ref.id}`;
+    const [row] = await sql<ConversationRow[]>`SELECT * FROM chat.conversations
+      WHERE kind = 'system' AND resource_type = ${entry.ref.type} AND resource_id = ${entry.ref.id}
+        AND ${bound.data === null ? sql`true` : sql`short_id = ${bound.data}`}`;
     if (bound.data !== null && row?.short_id !== bound.data) continue;
     const threadBudget = { remaining: Math.floor(SUMMARY_TRAVERSAL_BUDGET / entries.length) };
     try {
-      const conversation = row ? await conversations.get({ ...input, conversationId: row.short_id, threadBudget }) : null;
+      const permission = capPermission(resource.permission, input.actor);
+      if (permission === "none") continue;
+      const conversation = row
+        ? await projectConversation({ ...input, conversationId: row.short_id, threadBudget }, { ...row, permission }, sql)
+        : null;
       if (conversation && !conversation.ok) continue;
       visible.push({ ...entry, name: resource.title, conversation: conversation?.data ?? null });
       if (discussionIncomplete(input) && !skipped.includes(entry.ref.type)) skipped.push(entry.ref.type);
