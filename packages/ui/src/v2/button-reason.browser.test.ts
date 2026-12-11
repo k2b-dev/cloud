@@ -193,6 +193,37 @@ const inChunks = async (chunk: (route: Route) => Promise<void> | void, run: (pag
 };
 const tipOf = (page: Page, reason: string) => page.locator(".k2-tip:visible").getByText(reason, { exact: true });
 
+for (const open of [false, true])
+  test(`a checkbox enables a button with its reason while the tip is ${open ? "open" : "closed"}`, async () => {
+    await inChunks(
+      (route) => route.continue(),
+      async (page) => {
+        const apply = button(page, "Apply selection");
+        // Wait until MarkReason has mounted, including its PageLayer and cleanup handlers.
+        await page.waitForFunction(() => !document.querySelector('.k2-btn[title="Choose an item first"]'));
+        if (open) {
+          await apply.tap({ force: true });
+          await tipOf(page, "Choose an item first").waitFor();
+        }
+        const selection = page.getByRole("checkbox", { name: "Choose item", exact: true });
+        await selection.check();
+        await settled(page);
+        expect(pageErrors(page)).toEqual([]);
+        expect(await selection.isChecked()).toBe(true);
+        expect(await apply.isEnabled()).toBe(true);
+        await apply.click();
+        expect(await page.locator('[data-probe="applied"]').textContent()).toBe("1");
+        // The same button can acquire another reason and become available again.
+        await selection.uncheck();
+        await settled(page);
+        expect(await apply.getAttribute("aria-disabled")).toBe("true");
+        await selection.check();
+        await apply.click();
+        expect(await page.locator('[data-probe="applied"]').textContent()).toBe("2");
+      },
+    );
+  });
+
 for (const way of ["a press", "the keyboard"] as const)
   test(`a tip that could not load keeps the browser's hint, and ${way} on a button with its reason loads it again`, async () => {
     let requests = 0;

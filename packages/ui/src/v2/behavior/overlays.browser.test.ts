@@ -178,6 +178,28 @@ test("popover: placed start-aligned below the trigger, focus inside, Escape and 
   });
 });
 
+test("without the top layer, a menu's portal opens and closes repeatedly and returns focus", async () => {
+  // An older engine has neither showPopover nor the native rule that hides [popover] elements.
+  const page = await openDemo(browser, bundle, `${css}\n[popover] { display: block; }`, {
+    markup,
+    before: "Object.defineProperty(HTMLElement.prototype, 'showPopover', { value: undefined, configurable: true })",
+  });
+  try {
+    const trigger = page.getByTestId("menu-trigger");
+    for (let turn = 0; turn < 2; turn++) {
+      await trigger.click();
+      await page.locator(menu).waitFor();
+      expect(await page.locator(menu).evaluate((element) => element.closest("#root") === null)).toBe(true);
+      await page.keyboard.press("Escape");
+      expect(await closed(page, menu)).toBe(true);
+      expect(await focusedName(page)).toBe("menu-trigger");
+    }
+    expect(pageErrors(page)).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("phone: the menu and the dialog stay on screen, no horizontal overflow", async () => {
   await withPage(
     async (page) => {
