@@ -235,8 +235,9 @@ service can require `PermissionSet<"item">` instead of accepting any key.
 Keep each actual resource ID paired with the set produced for it at entry.
 
 The resolver returns `Promise<PermissionSet<Key>>` directly, using one SQL
-statement for all keys, or none when all grant arrays are empty. Missing grants
-produce `none`. Infrastructure errors throw.
+statement for all keys, or none when all inputs are empty bare grant arrays.
+Missing grants produce `none` unless the entry has established a minimum as
+described below. Infrastructure errors throw.
 
 The plain input accepts `accessSubject` (or `null` for public access) and an
 optional `ceiling` permission. It requires no Hono context. Levels live in a
@@ -253,7 +254,44 @@ fails closed. The default failure is `fail(err.forbidden())`. Pass
 `err.notFound("Item")` where the existing endpoint conceals resource existence.
 Keep each endpoint's current missing-versus-denied response semantics.
 
-The resolver returns the highest matching permission.
+### Include rights established at entry
+
+An entry adapter may already have established a right through personal
+ownership, current administration of an owning resource or application, or
+installation administration. For that key, pass
+`{ grants?: AccessIds | SQLQuery; atLeast: PermissionLevel }`, where `AccessIds`
+is a readonly array of `auth.access.id` UUIDs. The resolver combines the higher
+of `atLeast` and the matching grant level in the same SQL statement, then caps
+the result by the input's credential `ceiling`. For example, an owner's
+`atLeast: "write"` with `ceiling: "read"` produces only `read`.
+
+Derive `atLeast` only from facts the entry adapter has checked itself. Never
+accept it from a client, request body, or queued payload. This example reads
+only ownership metadata before resolving the item's permission:
+
+```ts
+const subject = c.get("accessSubject");
+const [identity] = await sql<{ owner_user_id: string }[]>`
+  SELECT owner_user_id FROM inventory.items WHERE id = ${itemId}::uuid
+`;
+const permissions = await resolvePermissionSet(
+  { accessSubject: subject, ceiling }, // The entry derives ceiling from the verified credential.
+  {
+    item: {
+      grants: sql`SELECT access_id FROM inventory.item_access WHERE item_id = ${itemId}::uuid`,
+      atLeast: subject?.type === "user" && identity?.owner_user_id === subject.userId ? "write" : "none",
+    },
+  },
+);
+return respond(c, readItem({ id: itemId, permissions }));
+```
+
+Omit `grants` when the resource has no share grants. The derived form still
+uses one statement for all keys, including keys without grants. Bare UUID
+arrays and subqueries keep their existing behavior. Services receive only the
+resulting `PermissionSet`; they do not establish another minimum.
+
+The grant component returns the highest matching permission.
 
 For a user subject it includes:
 

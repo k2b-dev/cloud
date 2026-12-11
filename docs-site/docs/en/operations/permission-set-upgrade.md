@@ -42,3 +42,13 @@ stored workflow state.
 
 See [Resource authorization](/en/docs/identity/authorization) and the complete
 [route, service and job example](/en/docs/server/services-and-results#resolve-at-entry-and-pass-the-set).
+
+## Entry-established minimums
+
+The next Cloud release also accepts `{ grants?, atLeast }` for each resolved
+key. Application entry adapters may use it for rights they have already
+verified, such as ownership or current owner administration. The credential
+ceiling caps both that minimum and matching grants. Existing bare grant arrays
+and subqueries keep their behavior; no database migration or operator setting
+is required. Deploy the supporting Cloud package before application code uses
+the new input. See [rights established at entry](/en/docs/identity/authorization#include-rights-established-at-entry).

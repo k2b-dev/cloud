@@ -91,6 +91,16 @@ not run. A capability handler and a CLI-over-HTTP handler follow the same rule.
 The plain resolver input lets jobs and workflows use the same contract without
 a Hono context.
 
+When an entry has checked ownership or current owner administration itself,
+it can resolve a key with `{ grants, atLeast: "write" }`; omit `grants` if
+there are no share grants. `atLeast` belongs only to entry adapters and must
+never come from a client or queued input. The resolver takes the higher of
+that minimum and the matching grants in the same statement, then applies the
+credential ceiling. An owner with a read-scoped credential remains at `read`.
+See [rights established at entry](/en/docs/identity/authorization#include-rights-established-at-entry)
+for the ownership example. Services still require their operation's level
+from the resulting set.
+
 Resolve again for each job or workflow run and for each batch of a long run.
 Never persist or cache the set across runs, requests or batches. A system job
 that fans out to many recipients filters them in one batched query; a job

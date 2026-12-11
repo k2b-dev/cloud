@@ -10,7 +10,9 @@ export type PermissionSet<Key extends string> = {
 } & (string extends Key ? never : object);
 
 /** auth.access UUIDs, or a subquery selecting those UUIDs from a resource's junction table. */
-type PermissionGrants = readonly string[] | SQLQuery;
+type AccessIds = readonly string[] | SQLQuery;
+/** An optional minimum verified by the entry; the credential ceiling still applies. */
+type PermissionGrants = AccessIds | { grants?: AccessIds; atLeast: PermissionLevel };
 
 type PermissionSetInput = {
   accessSubject: AccessSubject | null;
@@ -26,7 +28,10 @@ export function resolvePermissionSet<Grants extends Record<string, PermissionGra
 export async function resolvePermissionSet(input: PermissionSetInput, grants: Record<string, PermissionGrants>) {
   const entries = Object.entries<PermissionGrants>(grants);
   const permissions = await getEffectivePermissions({
-    resources: entries.map(([, accessIds]) => ({ accessIds, subject: input.accessSubject })),
+    resources: entries.map(([, value]) => ({
+      subject: input.accessSubject,
+      ...("atLeast" in value ? { accessIds: value.grants ?? [], atLeast: value.atLeast } : { accessIds: value }),
+    })),
   });
   const ceiling = input.ceiling ?? "admin";
   const levels = Object.fromEntries(
