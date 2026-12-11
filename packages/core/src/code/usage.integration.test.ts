@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import * as capabilities from "@k2b/cloud/capabilities/server";
+import * as cloudServer from "@k2b/cloud/server";
 import { type AuthContext, auth, type RequestAuthority } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -14,6 +15,7 @@ import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
+import * as access from "./access";
 import { appendCodeCall, finishCodeCall } from "./store";
 import { findCodeUsage, readCodeUsage } from "./usage";
 import { codeUsageRoute } from "./usage-contracts";
@@ -262,6 +264,82 @@ suiteFor("database")("Code usage of one resource (K1)", () => {
       await sql`DELETE FROM code.shares WHERE access_id=${grant.id}::uuid`;
       facts.mockRestore();
       invoke.mockRestore();
+      authenticate.mockRestore();
+    }
+  });
+  test("HTTP usage retains shared resource Codes while owner names follow the one current reader answer", async () => {
+    const id = "c_useresource";
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind)
+      VALUES('code:mail.mailbox:usage-owner','code') RETURNING id`;
+    if (!account) throw new Error("Missing fixture account");
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,service_account_id,title)
+      VALUES(${id},'resource','mail.mailbox','usage-owner',${account.id}::uuid,'Shared resource Code')`;
+    const [version] = await sql<{ id: string }[]>`INSERT INTO code.versions
+      (code_id,number,source_files,bundle,source_hash,bundle_hash,source_bytes,bundle_bytes,created_by)
+      VALUES(${id},1,'{"code.ts":"fixture"}'::jsonb,'fixture',${"a".repeat(64)},${"b".repeat(64)},7,7,${owner}::uuid) RETURNING id`;
+    if (!version) throw new Error("Missing fixture version");
+    await sql`UPDATE code.codes SET state='active',active_version_id=${version.id}::uuid WHERE id=${id}`;
+    const [run] = await sql<{ id: string }[]>`INSERT INTO code.runs(code_id,version_id,trigger,entrypoint,payload_bytes,calls_limit)
+      VALUES(${id},${version.id}::uuid,'manual','run',32768,40) RETURNING id`;
+    if (!run) throw new Error("Missing fixture run");
+    await sql`UPDATE code.runs SET state='running',started_at=clock_timestamp() WHERE id=${run.id}::uuid`;
+    runs.set(id, run.id);
+    await call(id, "query", "pulse.base.sql.run", base, {}, "succeeded", hoursAgo(1.5));
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${viewer}::uuid,'read') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant.id}::uuid)`;
+    const facts = spyOn(capabilities, "getCapabilityCodeReadFacts").mockResolvedValue({
+      inputRefs: { "pulse.sql.run": { baseId: "pulse.base" } },
+      typeReaders: { "pulse.base": "base.read" },
+      publicRoutes: false,
+    });
+    const invoke = spyOn(capabilities, "invokeCapabilityWithDataSchema").mockResolvedValue({
+      ok: true,
+      data: { data: { view: { title: "Base", permission: "read" } } },
+    });
+    const ownerRead = spyOn(access, "readCodeOwner");
+    const typeTitle = spyOn(cloudServer, "codeOwnerKindTitle").mockResolvedValue("Mailbox");
+    const authenticate = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+    const router = new Hono<AuthContext>()
+      .use("*", async (c, next) => {
+        if (authority.actor.kind !== "user") throw new Error("Expected person fixture");
+        c.set("user", authority.actor.user);
+        c.set("actor", authority.actor);
+        c.set("accessSubject", authority.accessSubject);
+        c.set("credentialKind", "session");
+        await next();
+      })
+      .route("/usage", createCodeUsageRoutes());
+    try {
+      for (const permission of ["read", "write"] as const) {
+        await sql`UPDATE auth.access SET permission=${permission} WHERE id=${grant.id}::uuid`;
+        for (const outcome of ["refused", "unavailable", "readable"] as const) {
+          ownerRead.mockClear();
+          ownerRead.mockImplementation(async (owner) => {
+            expect(owner).toEqual({ kind: "resource", ref: { type: "mail.mailbox", id: "usage-owner" } });
+            if (outcome === "unavailable") throw new access.CodeOwnerUnavailableError("Owner reader unavailable");
+            return outcome === "readable" ? { title: "Private mailbox name", admin: false } : null;
+          });
+          const response = await router.request("/usage?type=pulse.base&id=Base01");
+          expect(response.status).toBe(200);
+          const answer = z.object({ data: codeUsageRoute.data }).parse(await response.json()).data;
+          expect(answer.items.map((item) => item.codeId)).toEqual(["c_usetarget", id]);
+          expect(answer.items.map((item) => item.lastCalledAt)).toEqual([hoursAgo(1).toISOString(), hoursAgo(1.5).toISOString()]);
+          expect(answer.others).toBe(2);
+          expect(answer.items[1]?.owner).toBe(outcome === "readable" ? "Private mailbox name" : "Mailbox");
+          if (outcome !== "readable") expect(JSON.stringify(answer)).not.toContain("Private mailbox name");
+          expect(JSON.stringify(answer)).not.toContain("c_useref");
+          expect(JSON.stringify(answer)).not.toContain("c_useinput");
+          expect(ownerRead).toHaveBeenCalledTimes(1);
+        }
+      }
+    } finally {
+      await sql`DELETE FROM code.codes WHERE id=${id}`;
+      await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;
+      facts.mockRestore();
+      invoke.mockRestore();
+      ownerRead.mockRestore();
+      typeTitle.mockRestore();
       authenticate.mockRestore();
     }
   });
