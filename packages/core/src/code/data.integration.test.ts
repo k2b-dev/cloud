@@ -5,7 +5,7 @@ import { migrateCloudAi } from "@k2b/cloud/ai";
 import * as catalog from "@k2b/cloud/capabilities/server";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
-import { requirePermission, resolvePermissionSet } from "@k2b/cloud/server";
+import { getEffectivePermission, requirePermission, resolvePermissionSet } from "@k2b/cloud/server";
 import { canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -85,6 +85,27 @@ import {
   withdrawCodeVersion,
 } from "./versions";
 import { readCodeWorkload } from "./workload-reader";
+
+// Frozen pre-migration oracle for the original admission/credential matrices. Production has no fallback.
+const permissionBeforeMigration = async (
+  code: Code,
+  context: access.CodeContext,
+  db: typeof sql = sql,
+  ownerCheck: "read" | "edit" | "skip" = "read",
+  readOwner: typeof access.readCodeOwner = access.readCodeOwner,
+): Promise<"reader" | "editor" | null> => {
+  const user = access.codePerson(context);
+  if (code.owner.kind === "person" && code.owner.userId === user.id) return "editor";
+  const entries = await db<{ access_id: string }[]>`SELECT access_id FROM code.shares WHERE code_id = ${code.id}`;
+  const permission = await getEffectivePermission(
+    {
+      accessIds: entries.map((row) => row.access_id),
+      subject: context.authority.accessSubject,
+    },
+    db,
+  );
+  return access.codePermissionFromGrant(code, context, permission, ownerCheck, readOwner);
+};
 
 const ids = {
   owner: "11111111-1111-4111-8111-111111111111",
@@ -1036,7 +1057,9 @@ databaseSuite()("Core Code data and Query authorization", () => {
             (operation === "execution" || operation === "database" || (operation === "activation" && target.owner.kind !== "person"));
           if (!before) {
             try {
-              await access.requireCodePermission(target, subject, true);
+              if ((await permissionBeforeMigration(target, subject, sql, "edit")) !== "editor")
+                throw new access.CodeDataError("NOT_FOUND", "Code not found.");
+              access.codePerson(subject, true);
               before = true;
             } catch (error) {
               if (!(error instanceof access.CodeDataError)) throw error;
@@ -1089,7 +1112,7 @@ databaseSuite()("Core Code data and Query authorization", () => {
             authority: { ...authority(id, id === ids.admin), ...credential, scopes: [...credential.scopes] },
           };
           // This is the pre-migration source guard on main: editor rights, with a Read credential.
-          const before = await access.codePermission(target, viewer, sql, "edit").then(
+          const before = await permissionBeforeMigration(target, viewer, sql, "edit").then(
             (permission) => permission === "editor",
             () => false,
           );
@@ -1819,7 +1842,7 @@ databaseSuite()("Core Code data and Query authorization", () => {
       for (const id of [ids.owner, ids.stranger, ids.admin])
         for (const scopes of [["core:read"], ["core:write"]]) {
           const viewer: access.CodeContext = { authority: { ...authority(id, id === ids.admin), credentialKind: "oauth", scopes } };
-          const before = await access.codePermission(target.code, viewer, sql, "edit", actualReadCodeOwner).then(
+          const before = await permissionBeforeMigration(target.code, viewer, sql, "edit", actualReadCodeOwner).then(
             (level) => level === "editor",
             () => false,
           );

@@ -264,6 +264,51 @@ databaseSuite()("Code page label card and page reports", () => {
     const missing = await post(jana, "provenance", { ...page("/"), codeId: "c_missing1" });
     expect(missing).toEqual({ status: 404, body: { code: "code_route_not_found" } });
   });
+  test("HTTP optional metadata follows current read/write grants without restricting the public page", async () => {
+    const [grant] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access(user_id,permission) VALUES(${reporterId}::uuid,'read') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${codeId},${grant.id}::uuid)`;
+    try {
+      for (const permission of ["read", "write", "none"] as const) {
+        await sql`UPDATE auth.access SET permission=${permission} WHERE id=${grant.id}::uuid`;
+        const answer = await post(jana, "provenance", page("/open"));
+        expect(answer.status).toBe(200);
+        expect(answer.body.data?.viewer).toBe(permission === "none" ? "member" : "reader");
+        expect(answer.body.data?.automation === null).toBe(permission === "none");
+        expect(answer.body.data?.owner).toEqual({ kind: "person", name: "Lea Muster" });
+      }
+    } finally {
+      await sql`DELETE FROM code.shares WHERE access_id=${grant.id}::uuid`;
+    }
+  });
+  test("optional metadata has one grant projection and loads no full Code for denied readers", async () => {
+    const [grant] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access(user_id,permission) VALUES(${reporterId}::uuid,'read') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${codeId},${grant.id}::uuid)`;
+    const meter = await meterSql();
+    try {
+      for (const user of [lea, jana]) {
+        const statements = await meter.during(async () => {
+          expect((await post(user, "provenance", page("/open"))).status).toBe(200);
+        });
+        expect(statements).toHaveLength(5);
+        expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
+      }
+      await sql`DELETE FROM code.shares WHERE access_id=${grant.id}::uuid`;
+      const statements = await meter.during(async () => {
+        expect((await post(jana, "provenance", page("/open"))).body.data?.automation).toBeNull();
+      });
+      expect(statements).toHaveLength(3);
+      expect(statements.some((query) => query.startsWith("SELECT c.*,"))).toBe(false);
+    } finally {
+      await meter.close();
+      await sql`DELETE FROM code.shares WHERE access_id=${grant.id}::uuid`;
+    }
+  });
 
   test("a report is stored once, reaches the admins after commit, and the card shows it to the person", async () => {
     const key = crypto.randomUUID();

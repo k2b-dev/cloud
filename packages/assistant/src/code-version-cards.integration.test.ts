@@ -132,7 +132,7 @@ databaseSuite()("the real approval card's SSR and invalidation SQL budget", () =
       await sql`DELETE FROM code.version_submissions WHERE version_id=${version.versionId}::uuid`;
     }
   });
-  test("N server-rendered cards cost two reads; a covering invalidation also costs two", async () => {
+  test("N server-rendered cards and a covering invalidation each cost three reads", async () => {
     const { ApprovalSnapshotView } = await import("./frontend/code-version-card-ssr.test-fixture");
     const meter = await meterSql();
     try {
@@ -144,7 +144,8 @@ databaseSuite()("the real approval card's SSR and invalidation SQL budget", () =
           expect(html).toContain("Öffnen");
           expect(html).not.toContain("Diese Version wird geladen");
         });
-        expect(statements).toHaveLength(2);
+        expect(statements).toHaveLength(3);
+        expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
       }
       const statements = await meter.during(async () => {
         const refreshed = await loadCodeVersionCards(
@@ -154,13 +155,14 @@ databaseSuite()("the real approval card's SSR and invalidation SQL budget", () =
         );
         expect(refreshed.every((entry) => entry.state === "available" && entry.snapshot.pages === undefined)).toBe(true);
       });
-      expect(statements).toHaveLength(2);
+      expect(statements).toHaveLength(3);
+      expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
       expect(statements.every((statement) => !/UPDATE|rsql/i.test(statement))).toBe(true);
     } finally {
       await meter.close();
     }
   });
-  test("several latest inactive cards and their invalidation use four slim reads, independent of N", async () => {
+  test("several latest inactive cards and their invalidation use five slim reads, independent of N", async () => {
     const { ApprovalSnapshotView } = await import("./frontend/code-version-card-ssr.test-fixture");
     const meter = await meterSql();
     try {
@@ -175,8 +177,9 @@ databaseSuite()("the real approval card's SSR and invalidation SQL budget", () =
           expect(html.match(/data-chat-anchor=/g)).toHaveLength(versions.length);
           expect(html).not.toContain("Diese Version wird geladen");
         });
-        // Codes, manifest/hash/decision projection, current policy, and one shared membership snapshot.
-        expect(statements).toHaveLength(4);
+        // Candidate grants, admitted Codes, version projection, policy and shared membership.
+        expect(statements).toHaveLength(5);
+        expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
         expect(statements.some((statement) => /source_files|\bbundle\b|SELECT \*|UPDATE|rsql/i.test(statement))).toBe(false);
       }
     } finally {

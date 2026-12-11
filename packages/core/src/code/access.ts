@@ -214,29 +214,6 @@ export const isCodePageMember = ({ actor, accessSubject, credentialKind }: CodeP
 export const codePageOwnerPersonName = (viewer: CodePageViewerAuthority, name: string | null): string | null =>
   isCodePageMember(viewer) && name ? name : null;
 
-/** Default editors are the personal owner or live owner administrators; explicit shares add editors/readers.
- * Unfiltered lists skip owner providers; edits fail visibly when live owner authority cannot be checked.
- */
-export const codePermission = async (
-  code: Code,
-  context: CodeContext,
-  db: SQL = sql,
-  ownerCheck: "read" | "edit" | "skip" = "read",
-  readOwner: typeof readCodeOwner = readCodeOwner,
-): Promise<CodePermission | null> => {
-  const user = codePerson(context);
-  if (code.owner.kind === "person" && code.owner.userId === user.id) return "editor";
-  const entries = await db<{ access_id: string }[]>`SELECT access_id FROM code.shares WHERE code_id = ${code.id}`;
-  const permission = await getEffectivePermission(
-    {
-      accessIds: entries.map((row) => row.access_id),
-      subject: context.authority.accessSubject,
-    },
-    db,
-  );
-  return codePermissionFromGrant(code, context, permission, ownerCheck, readOwner);
-};
-
 /** Batch reads supply a grant resolved by the platform principal predicate in their own grouped statement. */
 export const codePermissionFromGrant = async (
   code: Pick<Code, "id" | "owner">,
@@ -260,22 +237,8 @@ export const codePermissionFromGrant = async (
   }
   return permission === "read" || cloudAdmin ? "reader" : null;
 };
-/** Missing and inaccessible Code have the same result. */
-export const requireCodePermission = async (
-  code: Code,
-  context: CodeContext,
-  editor = false,
-  db: SQL = sql,
-  readOwner: typeof readCodeOwner = readCodeOwner,
-): Promise<CodePermission> => {
-  const permission = await codePermission(code, context, db, editor ? "edit" : "read", readOwner);
-  if (!permission || (editor && permission !== "editor")) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  if (editor) codePerson(context, true);
-  return permission;
-};
-
 /**
- * Admission and reauthorization use the same owner reader as codePermission("read"), never event delivery.
+ * Admission and reauthorization use the canonical owner reader, never event delivery.
  * Owner administration has no complete Core access feed; the channel opts into the live engine's
  * ten-second reauthorize sweep (LIVE_LIMITS.sweepMs) to pick up its revocation.
  */

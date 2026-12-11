@@ -7,6 +7,7 @@ import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { codeVersionCardTransport } from "../../test/code-version-cards.transport.test-fixture";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
@@ -19,7 +20,7 @@ import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
-import { clearCodeAttentionCache, listCodeAttention, readCodeSummary } from "./attention";
+import { clearCodeAttentionCache, codeAttentionContracts, listCodeAttention, readCodeSummary } from "./attention";
 import { listCodeAutomations } from "./automations";
 import { listCodeRunsWithEvents } from "./events";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
@@ -387,6 +388,60 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     expect(await countOwnCodeRuns({ since: "2026-10-30T00:00:00.000Z" }, ctx(ids.manager))).toEqual({ runs: 3, failed: 1 });
     expect(await countOwnCodeRuns({ since: "2026-10-31T00:00:00.000Z" }, ctx(ids.other))).toEqual({ runs: 0, failed: 0 });
     await expect(countOwnCodeRuns({ since: "2026-10-20T00:00:00.000Z" }, ctx(ids.manager))).rejects.toThrow("7 days");
+  });
+  test("HTTP attention admission keeps owner administration, Cloud-admin and explicit-grant semantics", async () => {
+    for (const [subject, expected] of [
+      [ctx(ids.manager), 4],
+      [ctx(ids.other), 0],
+      [ctx(ids.admin, true), 0],
+    ] as const) {
+      const transport = await codeVersionCardTransport(subject.authority);
+      try {
+        const answer = await transport.invoke(
+          { appId: "core", capabilityId: "code.attention.list", kind: "query", input: {} },
+          codeAttentionContracts.list.data,
+        );
+        expect(answer.ok).toBe(true);
+        if (!answer.ok) throw new Error(JSON.stringify(answer.error));
+        expect(answer.data.data.items).toHaveLength(expected);
+      } finally {
+        transport.dispose();
+      }
+    }
+  });
+
+  test("attention projects 1, 10 and 50 candidates with a constant statement budget", async () => {
+    const meter = await meterSql();
+    const created: string[] = [];
+    try {
+      for (const count of [1, 10, 50]) {
+        for (let n = created.length; n < count; n++) {
+          const id = `c_zzbudget${String(n).padStart(3, "0")}`;
+          created.push(id);
+          const [account] = await sql<
+            { id: string }[]
+          >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`code:mail.mailbox:budget-${n}`},'code') RETURNING id`;
+          if (!account) throw new Error("Missing fixture account");
+          await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,state,service_account_id) VALUES(${id},'resource','mail.mailbox',${`budget-${n}`},'Budget','paused',${account.id}::uuid)`;
+          const [grant] = await sql<
+            { id: string }[]
+          >`INSERT INTO auth.access(user_id,permission) VALUES(${ids.other}::uuid,'write') RETURNING id`;
+          if (!grant) throw new Error("Missing fixture grant");
+          await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant.id}::uuid)`;
+        }
+        clearCodeAttentionCache();
+        const statements = await meter.during(async () => {
+          const result = await listCodeAttention({ cursor: "c_zzbudget" }, ctx(ids.other));
+          expect(result.items).toHaveLength(count);
+          expect(result.items.every((item) => item.reasons.join() === "paused")).toBe(true);
+        });
+        expect(statements).toHaveLength(3);
+        expect(statements.filter((query) => query.startsWith("SELECT c.id,c.owner_kind"))).toHaveLength(1);
+      }
+    } finally {
+      await sql`DELETE FROM code.codes WHERE id=ANY(${sql.array(created, "text")}::text[])`;
+      await meter.close();
+    }
   });
 
   test("counts one Code's runs per local day for its chart, in one statement, and only for its readers", async () => {

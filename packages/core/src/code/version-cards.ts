@@ -4,14 +4,15 @@ import { CodeCheckedVersionManifestSchema, cloudResourceRefAppId } from "@k2b/cl
 import { type CodeVersionCardSnapshot, type CodeVersionCards, codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
 import { isAppSessionActor } from "@k2b/cloud/server";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePerson, readCodeOwner, requireCodePermission } from "./access";
+import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePerson, readCodeOwner } from "./access";
 import { describeCodePages } from "./page-links";
 import { readCodePolicyGroups, readCodePolicySnapshot } from "./policy";
+import { type CodeProjectionCandidate, codeProjectionGrants, codeProjectionPermission } from "./projection-access";
 import { parseCodeQueryOutput } from "./queries";
 import { readModelNames } from "./read-model/names";
 import { presentCodeVersion } from "./read-model/present";
 import { CodeReviewRevisionSchema } from "./review-contracts";
-import { type CodeRow, mapCode } from "./store";
+import { type CodeRow, codeRowOwner, mapCode } from "./store";
 import { cardOrigin } from "./version-card-origin";
 import { fillCodeVersionCardPage } from "./version-card-page";
 import {
@@ -58,22 +59,16 @@ export async function readCodeVersionCards(
   const input = codeVersionCardsContract.input.parse(raw);
   const viewer = codePerson(outerContext);
   const requested = [...new Map(input.versions.map((version) => [`${version.codeId}:${version.versionId}`, version])).values()];
-  const codes = await sql<(CodeRow & { paused_by_name: string | null })[]>`SELECT c.*,
-    COALESCE(NULLIF(trim(u.display_name),''),NULLIF(trim(concat_ws(' ',u.given_name,u.sn)),'')) AS activated_by_name,
-    (SELECT COALESCE(NULLIF(trim(p.display_name),''),p.uid) FROM audit.events e JOIN auth.users p ON p.id=e.actor_user_id
-      WHERE e.target_type='code' AND e.target_id=c.id AND e.action='core.code.paused' AND e.outcome='allowed'
-        AND c.state='paused' AND c.pause_reason='manual' AND e.created_at=c.paused_at
-        AND (${viewer.roles.includes("user")} OR e.actor_user_id=${viewer.id}::uuid) ORDER BY e.id DESC LIMIT 1) AS paused_by_name
-    FROM code.codes c LEFT JOIN auth.users u ON u.id=c.activated_by WHERE c.id=ANY(${sql.array([...new Set(requested.map((v) => v.codeId))], "text")}::text[])`;
+  const candidates = await sql<CodeProjectionCandidate[]>`
+    SELECT c.id,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,grants.*
+    FROM code.codes c CROSS JOIN LATERAL (${codeProjectionGrants(outerContext)}) grants
+    WHERE c.id=ANY(${sql.array([...new Set(requested.map((v) => v.codeId))], "text")}::text[]) AND c.state<>'deleting'`;
   // Authorization is per Code, not per historical version. Answers are request-local and never survive a refresh.
   const allowed = new Map<
     string,
     {
-      code: ReturnType<typeof mapCode>;
       permission: "reader" | "editor";
       context: CodeContext;
-      activatedById: string | null;
-      pausedByName: string | null;
     }
   >();
   const deferred = new Set<string>();
@@ -99,25 +94,38 @@ export async function readCodeVersionCards(
     ownerAnswers.set(key, { context, answer });
     return answer;
   };
-  for (const row of codes) {
-    const code = mapCode(row, viewer),
-      context: CodeContext = { ...outerContext, ownerReaderAnswer: null };
+  for (const row of candidates) {
+    const owner = codeRowOwner(row);
+    if (!owner) continue;
+    const context: CodeContext = { ...outerContext, ownerReaderAnswer: null };
     try {
-      if (code.state === "deleting") continue;
-      const permission = await requireCodePermission(code, context, false, sql, readOwner);
-      allowed.set(code.id, { code, permission, context, activatedById: row.activated_by ?? null, pausedByName: row.paused_by_name });
+      const permission = await codeProjectionPermission({ id: row.id, owner }, context, row, readOwner);
+      if (permission) allowed.set(row.id, { permission, context });
     } catch (error) {
       if (error instanceof OwnerBudgetReached) {
-        deferred.add(code.id);
+        deferred.add(row.id);
         continue;
       }
       if (error instanceof CodeOwnerUnavailableError) {
-        failed.add(code.id);
+        failed.add(row.id);
         continue;
       }
       if (!(error instanceof CodeDataError) || !["NOT_FOUND", "FORBIDDEN"].includes(error.code)) throw error;
     }
   }
+  const codes = allowed.size
+    ? await sql<(CodeRow & { paused_by_name: string | null })[]>`SELECT c.*,
+    COALESCE(NULLIF(trim(u.display_name),''),NULLIF(trim(concat_ws(' ',u.given_name,u.sn)),'')) AS activated_by_name,
+    (SELECT COALESCE(NULLIF(trim(p.display_name),''),p.uid) FROM audit.events e JOIN auth.users p ON p.id=e.actor_user_id
+      WHERE e.target_type='code' AND e.target_id=c.id AND e.action='core.code.paused' AND e.outcome='allowed'
+        AND c.state='paused' AND c.pause_reason='manual' AND e.created_at=c.paused_at
+        AND (${viewer.roles.includes("user")} OR e.actor_user_id=${viewer.id}::uuid) ORDER BY e.id DESC LIMIT 1) AS paused_by_name
+    FROM code.codes c LEFT JOIN auth.users u ON u.id=c.activated_by
+    WHERE c.id=ANY(${sql.array([...allowed.keys()], "text")}::text[])`
+    : [];
+  const codesById = new Map(
+    codes.map((row) => [row.id, { code: mapCode(row, viewer), activatedById: row.activated_by ?? null, pausedByName: row.paused_by_name }]),
+  );
   const readable = requested.filter((v) => allowed.has(v.codeId));
   const rows = readable.length
     ? await sql<VersionRow[]>`SELECT v.id,v.code_id,v.number,v.manifest,v.created_at,v.created_by,v.source_hash,v.bundle_hash,
@@ -154,7 +162,9 @@ export async function readCodeVersionCards(
     ownerReaderAnswer: ownerContext?.ownerReaderAnswer ?? null,
     query: ownerQueryUsed ? undefined : outerContext.query,
   });
-  const needsReadiness = rows.some((row) => row.number === row.latest_number && allowed.get(row.code_id)?.code.activeVersionId !== row.id);
+  const needsReadiness = rows.some(
+    (row) => row.number === row.latest_number && codesById.get(row.code_id)?.code.activeVersionId !== row.id,
+  );
   const policy = needsReadiness ? await readCodePolicySnapshot(sql) : null;
   const memberships = new Map<string, ReturnType<typeof readCodePolicyGroups>>();
   const groupsFor = (userId: string | null) => {
@@ -187,17 +197,19 @@ export async function readCodeVersionCards(
   const items: CodeVersionCards["items"] = [];
   for (const ref of requested) {
     const access = allowed.get(ref.codeId),
+      stored = codesById.get(ref.codeId),
       row = byId.get(ref.versionId);
     if (deferred.has(ref.codeId)) continue;
     if (failed.has(ref.codeId)) {
       items.push({ ...ref, state: "failed" });
       continue;
     }
-    if (!access || !row || row.code_id !== ref.codeId) {
+    if (!access || !stored || !row || row.code_id !== ref.codeId) {
       items.push({ ...ref, state: "denied" });
       continue;
     }
-    const { code, permission, context } = access;
+    const { permission, context } = access;
+    const { code } = stored;
     const manifest = CodeCheckedVersionManifestSchema.parse(row.manifest);
     // Readers see a receipt, not editor-only review messages or controls. Admin access to another person's Code is a reader grant.
     let canManage = permission === "editor";
@@ -260,7 +272,7 @@ export async function readCodeVersionCards(
         latest: row.latest_number,
         activated:
           code.activeVersionId === row.id && code.activatedAt
-            ? { at: code.activatedAt, byYou: access.activatedById === viewer.id, byName: code.activatedBy?.name ?? null }
+            ? { at: code.activatedAt, byYou: stored.activatedById === viewer.id, byName: code.activatedBy?.name ?? null }
             : null,
         allowed: isAppSessionActor(authority.actor)
           ? { allowed: false, reason: "phone" }
@@ -297,7 +309,7 @@ export async function readCodeVersionCards(
         activeVersionId: code.activeVersionId,
         pauseReason: code.pauseReason,
         pausedAt: code.pausedAt ?? null,
-        pausedBy: access.pausedByName ? { name: access.pausedByName } : null,
+        pausedBy: stored.pausedByName ? { name: stored.pausedByName } : null,
       },
       facts: [...words.mayDo.items.slice(0, 2), ...words.timing.items.slice(0, 1)].map((item) => item.text),
       ...(knownPages.has(row.id) && pages.pages.length ? {} : { pages }),

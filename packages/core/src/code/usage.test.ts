@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import * as capabilities from "@k2b/cloud/capabilities/server";
 import { auth, type RequestAuthority } from "@k2b/cloud/server";
 import { createCodeUsageRoutes } from "../api/code-usage";
-import type { codePermission } from "./access";
+import type { codeProjectionPermission } from "./projection-access";
 import { CodeUsageForbidden, type CodeUsageRow, CodeUsageUnavailable, codeUsageInputFields, readCodeUsage } from "./usage";
 import { CODE_USAGE_ITEMS_MAX } from "./usage-contracts";
 
@@ -39,8 +39,15 @@ const pageManifest = manifest([
   { kind: "route", entrypoint: "route:GET:/", file: "code.ts", line: 1, cron: null, route: { method: "GET", path: "/", public: false } },
 ]);
 const automationManifest = manifest([{ kind: "manual", entrypoint: "manual", file: "code.ts", line: 1, cron: null }]);
-const row = (id: string, at: string, rowManifest: unknown = automationManifest, ownerId = other): CodeUsageRow => ({
+const row = (
+  id: string,
+  at: string,
+  rowManifest: unknown = automationManifest,
+  ownerId = other,
+): CodeUsageRow & { permission: "none"; app_admin: boolean } => ({
   id,
+  permission: "none",
+  app_admin: false,
   owner_kind: "person",
   owner_user_id: ownerId,
   owner_type: null,
@@ -168,8 +175,12 @@ test("F4: only openable Codes are named, newest first; the others are only count
   const permission = (async (code: { id: string }) => {
     checked.push(code.id);
     return code.id === "c_hidden" ? null : "reader";
-  }) as unknown as typeof codePermission;
-  const result = await readCodeUsage({ ref: base, now }, { authority: authority(), locale: "en" }, { find: async () => rows, permission });
+  }) satisfies typeof codeProjectionPermission;
+  const result = await readCodeUsage(
+    { ref: base, now },
+    { authority: authority(), locale: "en" },
+    { find: async () => rows, permission, load: async () => rows },
+  );
   expect(checked.sort()).toEqual(["c_auto", "c_hidden", "c_page"]);
   expect(result.items).toEqual([
     {
@@ -202,8 +213,12 @@ test("past the item limit the rest is counted without asking for more permission
   const permission = (async () => {
     checks++;
     return "reader";
-  }) as unknown as typeof codePermission;
-  const result = await readCodeUsage({ ref: base, now }, { authority: authority() }, { find: async () => rows, permission });
+  }) satisfies typeof codeProjectionPermission;
+  const result = await readCodeUsage(
+    { ref: base, now },
+    { authority: authority() },
+    { find: async () => rows, permission, load: async () => rows },
+  );
   expect(result.items).toHaveLength(CODE_USAGE_ITEMS_MAX);
   expect(result.items[0]?.codeId).toBe("c_000");
   expect(result.others).toBe(30);
