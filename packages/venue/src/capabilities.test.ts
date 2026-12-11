@@ -458,7 +458,38 @@ describe("Venue capabilities", () => {
 
         const mine = await invokeQuery("assignment.mine", { venueId: venueShortId, days: 366, limit: 25 }, context);
         expect(mine.ok && mine.data.links).toEqual([{ rel: "open", href: `/app/venue/${venueShortId}/my-shifts` }]);
-        if (signup.ok) expect((await invokeQuery("assignment.read", { id: signup.data.data.id }, context)).ok).toBe(true);
+        const assignmentMeter = await meterSql();
+        try {
+          const readable = await assignmentMeter.during(async () => {
+            expect(await invokeQuery("assignment.read", { id: signup.data.data.id }, context)).toMatchObject({
+              ok: true,
+              data: { data: { id: signup.data.data.id, venueId: venueShortId, venueName: "Agent Venue" } },
+            });
+          });
+          expect(readable).toHaveLength(6);
+          const notOwned = await assignmentMeter.during(async () => {
+            expect(await invokeQuery("assignment.read", { id: signup.data.data.id }, otherContext)).toMatchObject({
+              ok: false,
+              error: { status: 404, message: "Shift assignment not found" },
+            });
+          });
+          expect(notOwned).toHaveLength(1);
+          await sql`DELETE FROM venue.venue_access WHERE venue_id = ${venueId}::uuid AND access_id = ${access.id}::uuid`;
+          try {
+            const denied = await assignmentMeter.during(async () => {
+              expect(await invokeQuery("assignment.read", { id: signup.data.data.id }, context)).toMatchObject({
+                ok: false,
+                error: { status: 404, message: "Venue not found" },
+              });
+            });
+            expect(denied).toHaveLength(2);
+            expect(denied[0]).toStartWith("SELECT id, venue_id FROM venue.shift_assignments");
+          } finally {
+            await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venueId}::uuid, ${access.id}::uuid)`;
+          }
+        } finally {
+          await assignmentMeter.close();
+        }
         expect(mine.ok && mine.data.data).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ id: signup.data.data.id, venueId: venueShortId }),

@@ -79,6 +79,7 @@ import {
 } from "./contracts";
 import { withShortIdDb } from "./lib/short-id";
 import { venueMessages } from "./messages";
+import { isInNoticeWindow, type NoticeWindow, noticeWindowDays } from "./notice-window";
 import { capPublicSections, filterPublicMenuSections } from "./public-menu";
 import {
   enqueueMenuImageCleanup,
@@ -1718,16 +1719,25 @@ const getPersonalAssignment = async (
   return row ? ok(mapAssignment(row)) : fail(err.notFound("Shift assignment"));
 };
 
-const getPersonalAssignmentById = async (assignmentId: string, userId: string): Promise<PersonalShiftAssignment | null> => {
+const getPersonalAssignmentById = async (
+  venueId: string,
+  permissions: PermissionSet<"venue">,
+  assignmentId: string,
+  userId: string,
+): Promise<Result<PersonalShiftAssignment>> => {
+  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  if (!allowed.ok) return allowed;
   const [row] = await sql<(DbShiftAssignment & { venue_name: string; venue_timezone: string })[]>`
     SELECT sa.*, st.title AS template_title, u.display_name AS user_display_name, v.name AS venue_name, v.timezone AS venue_timezone
     FROM venue.shift_assignments sa
     JOIN auth.users u ON u.id = sa.user_id
     JOIN venue.venues v ON v.id = sa.venue_id
     LEFT JOIN venue.shift_templates st ON st.id = sa.template_id
-    WHERE sa.id = ${assignmentId}::uuid AND sa.user_id = ${userId}::uuid
+    WHERE sa.venue_id = ${venueId}::uuid AND sa.id = ${assignmentId}::uuid AND sa.user_id = ${userId}::uuid
   `;
-  return row ? { ...mapAssignment(row), venueName: row.venue_name, venueTimezone: row.venue_timezone } : null;
+  return row
+    ? ok({ ...mapAssignment(row), venueName: row.venue_name, venueTimezone: row.venue_timezone })
+    : fail(err.notFound("Shift assignment"));
 };
 
 /**
@@ -2509,22 +2519,14 @@ const discoverToday = async (
 };
 
 /** Trusted system scan data. Recipient grants are filtered separately in one batched query. */
-const notificationSchedule = async (id: string, window: { from: Date; to: Date }) => {
+const notificationSchedule = async (id: string, window: NoticeWindow) => {
   const venue = await getVenueSummary(id);
   if (!venue) return null;
-  const startDate = localDateKey(window.from, venue.timezone);
-  const endDate = localDateKey(window.to, venue.timezone);
-  const days = (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000 + 1;
+  const { startDate, days } = noticeWindowDays(window, venue.timezone);
   const overrides = await listOverridesForDateRange(id, startDate, dateKeyAfterDays(startDate, days, venue.timezone));
   const closed = new Set(overrides.filter((override) => override.kind === "closed").map((override) => override.date));
   const slots = venue.signupMode === "free" ? [] : await upcomingSlotSummaries(venue, { startDate, days });
-  const gaps = slots.filter(
-    (slot) =>
-      slot.missingPeople > 0 &&
-      !closed.has(slot.date) &&
-      Date.parse(slot.startsAt) > window.from.getTime() &&
-      Date.parse(slot.startsAt) <= window.to.getTime(),
-  );
+  const gaps = slots.filter((slot) => slot.missingPeople > 0 && !closed.has(slot.date) && isInNoticeWindow(slot.startsAt, window));
   const openingRules = gaps.length > 0 ? await listOpeningRules(id) : [];
   return { venue, overrides, gaps, openingRules };
 };

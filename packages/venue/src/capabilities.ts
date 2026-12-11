@@ -42,6 +42,7 @@ import type { ShiftAssignment, Venue } from "./contracts";
 import { venueMessages } from "./messages";
 import { resolveVenuePermissions } from "./permissions";
 import { type UpcomingSlotSummary, venueService } from "./service";
+import { resolvePersonalAssignment } from "./service/public-resources";
 import { notifyShiftCancelled } from "./shift-notices";
 import { TODAY_SHIFTS_LIMIT, todayHours, venueTodayAnswer } from "./today-view";
 
@@ -345,15 +346,17 @@ const mapPersonalAssignment = (assignment: PersonalAssignment) => ({
 const runAssignmentRead = async (input: z.infer<typeof AssignmentReadInputSchema>, context: CapabilityExecutionContext) => {
   const t = messagesFor(context);
   if (!context.user) return fail(err.forbidden("Venue assignments require a user-backed actor"));
-  const assignmentId = await venueService.publicResources.resolve("assignments", input.id);
-  if (!assignmentId) return fail(err.notFound("Shift assignment"));
-  const assignment = await venueService.assignments.getPersonalById(assignmentId, context.user.id);
-  if (!assignment) return fail(err.notFound("Shift assignment"));
-  const publicAssignment = (await venueService.publicResources.projectAssignments([assignment]))[0]!;
+  const target = await resolvePersonalAssignment(input.id, context.user.id);
+  if (!target) return fail(err.notFound("Shift assignment"));
   const scope = scopeFor(context);
   if (!scope.ok) return scope;
-  const venue = await requireVenue(publicAssignment.venueId, scope.data, "read");
-  if (!venue.ok) return venue;
+  const resolved = await resolveVenuePermissions({ id: target.venueId }, scope.data, "none");
+  if (!resolved.ok) return resolved;
+  const allowed = requirePermission(resolved.data.permissions, "venue", "read", err.notFound("Venue"));
+  if (!allowed.ok) return allowed;
+  const assignment = await venueService.assignments.getPersonalById(target.venueId, resolved.data.permissions, target.id, context.user.id);
+  if (!assignment.ok) return assignment;
+  const publicAssignment = (await venueService.publicResources.projectAssignments([assignment.data]))[0]!;
   return ok({
     data: mapPersonalAssignment(publicAssignment),
     summary: t.capabilityReadAssignment({ name: publicAssignment.venueName }),

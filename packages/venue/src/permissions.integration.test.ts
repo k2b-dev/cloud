@@ -94,6 +94,7 @@ databaseSuite()("Venue permission entry", () => {
         { name: "template update", minimum: "admin", run: (p) => venueService.templates.update(id, p, id, template) },
         { name: "template delete", minimum: "admin", run: (p) => venueService.templates.delete(id, p, id) },
         { name: "personal assignment", minimum: "read", run: (p) => venueService.assignments.getPersonal(id, p, id, user.id) },
+        { name: "personal assignment by ID", minimum: "read", run: (p) => venueService.assignments.getPersonalById(id, p, id, user.id) },
         {
           name: "template signup",
           minimum: "write",

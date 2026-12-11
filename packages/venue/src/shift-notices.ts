@@ -5,6 +5,7 @@ import { dates } from "@k2b/stdlib";
 import { regularWindowsOn } from "./availability";
 import { app } from "./config";
 import type { DateOverride, OpeningRule, ShiftTemplate, Venue } from "./contracts";
+import { NOTICE_WINDOW_MS, type NoticeWindow, noticeWindow } from "./notice-window";
 import { type CancelledAssignment, type UpcomingSlotSummary, venueService } from "./service";
 import { publicIds } from "./service/public-resources";
 
@@ -16,8 +17,6 @@ import { publicIds } from "./service/public-resources";
 
 const log = logger("venue:notices");
 
-/** Reminders go out about this long before a shift, and gaps are reported for shifts starting within it. */
-export const NOTICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Venues and sign-ups per query in a scan; the scan renews its lease after each batch. */
 export const NOTICE_SCAN_BATCH_SIZE = 100;
 /** The ceiling of `listUsersWithAccess`: the admins of one venue that a notice reaches. */
@@ -28,28 +27,6 @@ export const noticeKeys = {
   reminder: (assignmentId: string, startsAt: string) => `venue:reminder:${assignmentId}:${startsAt}`,
   understaffed: (templateId: string, date: string, userId: string) => `venue:understaffed:${templateId}:${date}:${userId}`,
   cancelled: (assignmentId: string) => `venue:cancelled:${assignmentId}`,
-};
-
-export type NoticeWindow = { from: Date; to: Date };
-
-/** The shifts a scan at `now` looks at: those that start after `now` and at most 24 hours later. */
-export const noticeWindow = (now: Date): NoticeWindow => ({ from: now, to: new Date(now.getTime() + NOTICE_WINDOW_MS) });
-
-export const isInNoticeWindow = (startsAt: string, window: NoticeWindow): boolean => {
-  const time = Date.parse(startsAt);
-  return time > window.from.getTime() && time <= window.to.getTime();
-};
-
-const dayNumber = (dateKey: string): number => Date.parse(`${dateKey}T00:00:00Z`) / 86_400_000;
-
-/**
- * The local days of the venue that the window touches, for the slot computation. A window that crosses a
- * short night, when clocks move forward, can touch three days.
- */
-export const noticeWindowDays = (window: NoticeWindow, timezone: string): { startDate: string; days: number } => {
-  const startDate = dates.formatDateKey(window.from, { timeZone: timezone });
-  const endDate = dates.formatDateKey(window.to, { timeZone: timezone });
-  return { startDate, days: dayNumber(endDate) - dayNumber(startDate) + 1 };
 };
 
 /**
