@@ -8,6 +8,7 @@ export const list = (config: { bookId: string }): Promise<ContactBookApiKey[]> =
 export const create = async (config: {
   bookId: string;
   bookName: string;
+  permissionLevel: PermissionLevel;
   actor: User;
   caller: { actor: RequestActor; accessSubject: AccessSubject };
   data: {
@@ -31,6 +32,7 @@ export const create = async (config: {
 
   const access = await grantBookAccess({
     bookId: config.bookId,
+    permissionLevel: config.permissionLevel,
     principal: { type: "service_account", serviceAccountId: serviceAccount.data.id },
     permission: config.data.permission,
     caller: { ...config.caller, authority: "grant" },

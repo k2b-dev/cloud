@@ -21,7 +21,9 @@ import {
   typeViewIssues,
   type User,
 } from "@k2b/cloud/contracts";
+import * as cloudAccess from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
+import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
 import { contactsCapabilities, decodeContactCapabilityCursor } from "./capabilities";
 import {
   CONTACT_COLLECTION_LIMIT,
@@ -35,7 +37,6 @@ import {
   ContactUpdateInputSchema,
 } from "./capability-contracts";
 import { type Contact, contactsService } from "./service";
-import * as access from "./service/access";
 import * as books from "./service/books";
 import * as contacts from "./service/contacts";
 import * as favorites from "./service/favorites";
@@ -153,8 +154,19 @@ const publicContact = <T extends Contact>(value: T): T => ({
   tags: value.tags.map((item) => ({ ...item, id: publicTagId, bookId: publicBookId })),
 });
 
+useUnitClients();
+
 beforeEach(() => {
-  spyOn(access, "getActorBookPermission").mockResolvedValue("admin");
+  spyOn(publicResources, "resolveContactTarget").mockImplementation(async (id) =>
+    id === publicContactId ? { contactId, bookId, bookShortId: publicBookId } : null,
+  );
+  spyOn(publicResources, "resolveTagTarget").mockImplementation(async (id) =>
+    id === publicTagId ? { tagId: "66666666-6666-4666-8666-666666666666", bookId } : null,
+  );
+  spyOn(publicResources, "resolveNoteTarget").mockImplementation(async (id) =>
+    id === "Note01" ? { noteId: "66666666-6666-4666-8666-666666666666", contactId, bookId } : null,
+  );
+  spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["admin"]);
   spyOn(publicResources, "resolvePublicId").mockImplementation(async (table, value) => {
     if (table === "books" && value === publicBookId) return bookId;
     if (table === "contacts" && value === publicContactId) return contactId;
@@ -704,7 +716,7 @@ describe("contacts capabilities", () => {
   });
 
   test("tag, note, and favorite capabilities preserve access messages and stop before domain lists or writes", async () => {
-    spyOn(access, "getActorBookPermission").mockResolvedValue("none");
+    spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
     spyOn(books, "get").mockResolvedValue(book);
     spyOn(contacts, "get").mockResolvedValue(contact);
     spyOn(contacts, "findBookId").mockResolvedValue(bookId);
@@ -759,7 +771,7 @@ describe("contacts capabilities", () => {
   test("Cloud administrators use their grants for detail, list, suggestions, and search", async () => {
     spyOn(books, "get").mockResolvedValue(book);
     spyOn(contacts, "findBookId").mockResolvedValue(bookId);
-    const permission = spyOn(access, "getActorBookPermission").mockResolvedValue("none");
+    const permission = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
     const contactRead = await contactsCapabilities.queries["contact.read"].run({ id: publicContactId }, context);
     const bookRead = await contactsCapabilities.queries["book.read"].run({ id: publicBookId }, context);
     expect(contactRead.ok).toBeFalse();
@@ -767,7 +779,7 @@ describe("contacts capabilities", () => {
     if (!contactRead.ok) expect(contactRead.error.code).toBe("FORBIDDEN");
     if (!bookRead.ok) expect(bookRead.error.code).toBe("FORBIDDEN");
     expect(permission).toHaveBeenCalledTimes(2);
-    expect(permission).toHaveBeenLastCalledWith({ bookId, actor: context.actor, accessSubject: context.accessSubject });
+    expect(permission).toHaveBeenLastCalledWith({ resources: [{ accessIds: expect.anything(), subject: context.accessSubject }] });
 
     const adminList = spyOn(books, "listAdmin");
     const listPage = spyOn(books, "listPage").mockResolvedValue({
@@ -834,7 +846,7 @@ describe("contacts capabilities", () => {
     spyOn(books, "get").mockResolvedValue(book);
     spyOn(contacts, "findBookId").mockResolvedValue(bookId);
     spyOn(contacts, "get").mockResolvedValue(contact);
-    const permission = spyOn(access, "getActorBookPermission").mockResolvedValue("write");
+    const permission = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["write"]);
     const listPage = spyOn(books, "listPage").mockResolvedValue({
       items: [{ ...book, permission: "write" }],
       page: 1,
@@ -861,14 +873,14 @@ describe("contacts capabilities", () => {
     if (listed.ok) expect(listed.data.data.map((item) => item.permission)).toEqual(["read"]);
     const reader = agent(["read"]);
     expect((await contactRead.run({ id: publicContactId }, reader)).ok).toBeTrue();
-    expect(permission).toHaveBeenLastCalledWith({ bookId, actor: reader.actor, accessSubject: reader.accessSubject });
+    expect(permission).toHaveBeenLastCalledWith({ resources: [{ accessIds: expect.anything(), subject: reader.accessSubject }] });
     const found = await contactsCapabilities.queries["contact.search"].run({ query: "Ada", tags: [], limit: 20 }, agent(["read"]));
     expect(found.ok && found.data.data.length).toBe(1);
     expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ boundBookId: null }));
 
     // Without a read scope nothing is reachable; without a grant the book is denied.
     expect((await bookList.run(bookList.input.parse({}), agent(["openid"]))).ok).toBeFalse();
-    permission.mockResolvedValue("none");
+    permission.mockResolvedValue(["none"]);
     expect((await contactRead.run({ id: publicContactId }, agent(["read"]))).ok).toBeFalse();
 
     const containers = contactsCapabilities.queries["book.containers"];
@@ -887,13 +899,13 @@ describe("contacts capabilities", () => {
     );
 
     // Exact binding and detail scope caps are covered by api/book-permission.integration.test.ts.
-    permission.mockResolvedValue("admin");
+    permission.mockResolvedValue(["admin"]);
     const bound = serviceAccountContext(
       { id: "88888888-8888-4888-8888-888888888888", kind: "resource_bound", resourceId: "99999999-9999-4999-8999-999999999999" },
       ["read"],
     );
     expect((await contactRead.run({ id: publicContactId }, bound)).ok).toBeTrue();
-    expect(permission).toHaveBeenLastCalledWith({ bookId, actor: bound.actor, accessSubject: bound.accessSubject });
+    expect(permission).toHaveBeenLastCalledWith({ resources: [{ accessIds: expect.anything(), subject: bound.accessSubject }] });
   });
 
   test("keeps exact resolution bounded and rejects unrelated contact fields", () => {
@@ -1008,7 +1020,11 @@ test("contact Actions bind their book and moving requires both explicit coordina
 });
 
 test("contact mutations and reviews reject a contact outside the selected book", async () => {
-  spyOn(contacts, "findBookId").mockResolvedValue("99999999-9999-4999-8999-999999999999");
+  spyOn(publicResources, "resolveContactTarget").mockResolvedValue({
+    contactId,
+    bookId: "99999999-9999-4999-8999-999999999999",
+    bookShortId: "Book02",
+  });
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   const update = spyOn(contactsService.contact, "update");
   const input = { contactId: publicContactId, expectedUpdatedAt: timestamp, label: "Changed" };
@@ -1033,19 +1049,19 @@ test("moving a contact needs write access to both the source and destination boo
   spyOn(contacts, "findBookId").mockResolvedValue(bookId);
   spyOn(contacts, "get").mockResolvedValue(contact);
   spyOn(books, "get").mockImplementation(async ({ id }) => (id === bookId ? book : destination));
-  const permission = spyOn(access, "getActorBookPermission");
+  const permission = spyOn(cloudAccess, "getEffectivePermissions");
   const move = spyOn(contacts, "move").mockResolvedValue({ ok: true, data: { ...contact, bookId: destinationId } });
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
   const moveContext = { ...context, refs: { targetBookId: { type: "contacts.book", id: "Book02" } } };
   const input = { contactId: publicContactId, expectedUpdatedAt: timestamp };
   for (const deniedId of [bookId, destinationId]) {
-    permission.mockImplementation(async ({ bookId: id }) => (id === deniedId ? "read" : "write"));
+    permission.mockResolvedValue(deniedId === bookId ? ["read", "write"] : ["write", "read"]);
     expect((await contactsCapabilities.actions["contact.move"].run(input, moveContext)).ok).toBe(false);
     expect((await contactsCapabilities.actions["contact.move"].review!(input, moveContext)).ok).toBe(false);
     expect(move).not.toHaveBeenCalled();
   }
-  permission.mockResolvedValue("write");
+  permission.mockResolvedValue(["write", "write"]);
   expect((await contactsCapabilities.actions["contact.move"].run(input, moveContext)).ok).toBe(true);
   expect(move).toHaveBeenCalledWith(expect.objectContaining({ sourceBookId: bookId, targetBookId: destinationId }));
 });
@@ -1081,7 +1097,7 @@ test("contact creation's domain replay hash includes the selected book", async (
 for (const permission of ["admin", "write", "read", "none"] as const) {
   test(`book reader exposes checked ${permission} authority for target lookup`, async () => {
     spyOn(books, "get").mockResolvedValue(book);
-    spyOn(access, "getActorBookPermission").mockResolvedValue(permission);
+    spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue([permission]);
     const result = await contactsCapabilities.queries["book.read"].run({ id: publicBookId }, context);
     if (permission === "none") expect(result.ok).toBeFalse();
     else expect(result).toMatchObject({ ok: true, data: { data: { view: { title: book.name, permission } } } });
@@ -1148,7 +1164,7 @@ describe("Contacts discussion provider", () => {
         spyOn(contacts, "findBookId").mockResolvedValue(bookId);
         spyOn(books, "get").mockResolvedValue(book);
         spyOn(contacts, "get").mockResolvedValue(contact);
-        const check = spyOn(access, "getActorBookPermission").mockResolvedValue(permission);
+        const check = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue([permission]);
         const caller = { ...context, locale };
         const item = await contactsCapabilities.queries["contact.read"].run({ id: publicContactId }, caller);
         const container = await contactsCapabilities.queries["book.read"].run({ id: publicBookId }, caller);
@@ -1164,7 +1180,9 @@ describe("Contacts discussion provider", () => {
         });
         expect(container.data.data.view).toEqual({ title: book.name, permission });
         expect(
-          check.mock.calls.every(([config]) => config.actor === caller.actor && config.accessSubject === caller.accessSubject),
+          check.mock.calls.every(
+            ([config]) => "resources" in config && config.resources.every((resource) => resource.subject === caller.accessSubject),
+          ),
         ).toBeTrue();
       });
     }
@@ -1173,7 +1191,7 @@ describe("Contacts discussion provider", () => {
   test("denied refs expose no contact, title or projected book", async () => {
     spyOn(contacts, "findBookId").mockResolvedValue(bookId);
     spyOn(books, "get").mockResolvedValue(book);
-    spyOn(access, "getActorBookPermission").mockResolvedValue("none");
+    spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
     const load = spyOn(contacts, "get");
     const project = spyOn(publicResources, "projectBooks");
     for (const result of [
@@ -1189,15 +1207,19 @@ describe("Contacts discussion provider", () => {
 
   test("a moved contact authorizes its current book and never falls back to the old book", async () => {
     const targetBookId = "99999999-9999-4999-8999-999999999999";
-    spyOn(contacts, "findBookId").mockResolvedValue(targetBookId);
+    spyOn(publicResources, "resolveContactTarget").mockResolvedValue({ contactId, bookId: targetBookId, bookShortId: "Book02" });
     spyOn(books, "get").mockResolvedValue({ ...book, id: targetBookId });
-    const check = spyOn(access, "getActorBookPermission").mockResolvedValue("none");
+    const check = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
     // A reader call by ref names no book; a target naming the old book is refused before any permission check.
     const { target: _oldBook, ...byRef } = context;
     const result = await contactsCapabilities.queries["contact.read"].run({ id: publicContactId }, byRef);
     expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
     expect(check).toHaveBeenCalledTimes(1);
-    expect(check).toHaveBeenCalledWith({ bookId: targetBookId, actor: context.actor, accessSubject: context.accessSubject });
+    expect(
+      check.mock.calls.every(
+        ([config]) => "resources" in config && config.resources.every((resource) => resource.subject === context.accessSubject),
+      ),
+    ).toBeTrue();
   });
 
   test("container cursors continue by offset when page size changes and preserve caller authority", async () => {

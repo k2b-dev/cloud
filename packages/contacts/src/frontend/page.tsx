@@ -5,6 +5,7 @@ import { ok } from "@k2b/stdlib";
 import { AppWorkspace } from "@k2b/ui";
 import { ssr } from "../config";
 import { loadGeoAvailability } from "../geo-caller";
+import { resolveBookPermissions } from "../permissions";
 import { contactsService } from "../service";
 import { captureContactLiveCursor } from "../service/live";
 import {
@@ -41,6 +42,13 @@ export default ssr<AuthContext>(async (c) => {
   const perPage = CONTACTS_PER_PAGE;
   const selectedContactIdFromUrl = c.req.query("contact") ?? null;
   const selectedBookIdFromUrl = c.req.query("contactBook") ?? null;
+  const selectedBookId = selectedBookIdFromUrl ? await resolvePublicId("books", selectedBookIdFromUrl) : null;
+  const selectedResource = selectedBookId
+    ? {
+        bookId: selectedBookId,
+        permissions: await resolveBookPermissions({ bookId: selectedBookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      }
+    : null;
   // The cursor must precede the snapshot reads or an event can fall between them.
   const initialLiveCursor = await captureContactLiveCursor();
   const activeTagInternalId = activeTagId ? await resolvePublicId("tags", activeTagId) : null;
@@ -70,14 +78,15 @@ export default ssr<AuthContext>(async (c) => {
   const selectedContact = await resolveSelectedContact({
     contacts: internalContacts,
     contactId: selectedContactIdFromUrl,
-    bookId: selectedBookIdFromUrl,
+    resource: selectedResource,
     actor: c.get("actor"),
     accessSubject: c.get("accessSubject"),
   });
   const [permissions, notesResult, internalFavoriteKeys, internalGlobalTags] = await Promise.all([
-    loadContactBookPermissions({ books: internalBooks, actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-    selectedContact
+    loadContactBookPermissions({ books: internalBooks }),
+    selectedContact && selectedResource
       ? contactsService.contact.notes.listPage({
+          permissions: selectedResource.permissions,
           bookId: selectedContact.bookId,
           contactId: selectedContact.id,
           actor: c.get("actor"),

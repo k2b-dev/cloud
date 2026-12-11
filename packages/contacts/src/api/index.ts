@@ -21,7 +21,9 @@ import {
   getLocale,
   jsonResponse,
   middleware,
+  type PermissionSet,
   rateLimit,
+  requirePermission,
   requiresAuth,
   respond,
   respondMessage,
@@ -33,6 +35,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { ResourceShortIdSchema } from "../capability-contracts";
 import { geoCaller } from "../geo-caller";
+import { resolveBookPermissions } from "../permissions";
 import { contactsService } from "../service";
 import { readableBookScope } from "../service/access";
 import { geocodeOutcome } from "../service/address-location";
@@ -509,15 +512,15 @@ const requireUserBackedActor = (c: Context<AuthContext>) => {
 };
 
 /** Preserve book errors when a transport step fails before the checking operation runs. */
-const failAfterBookAccess = async (c: Context<AuthContext>, checks: { bookId: string; level: PermissionLevel }[], error: ServiceError) => {
+const failAfterBookAccess = <Key extends "book" | "target">(
+  c: Context<AuthContext>,
+  permissions: PermissionSet<Key>,
+  checks: { key: NoInfer<Key>; level: PermissionLevel }[],
+  error: ServiceError,
+) => {
   for (const check of checks) {
-    const access = await contactsService.book.get({
-      id: check.bookId,
-      level: check.level,
-      actor: c.get("actor"),
-      accessSubject: c.get("accessSubject"),
-    });
-    if (!access.ok) return respond(c, access);
+    const allowed = requirePermission(permissions, check.key, check.level, err.forbidden("Access denied"));
+    if (!allowed.ok) return respond(c, allowed);
   }
   return respond(c, fail(error));
 };
@@ -573,7 +576,17 @@ const adminApi = new Hono<AuthContext>()
     if (!internalBookId) return respond(c, fail(err.notFound("Book")));
     const book = await contactsService.book.admin.get({ id: internalBookId, actor: c.get("actor") });
     if (!book.ok) return respond(c, book);
-    const entries = await contactsService.book.admin.access.list({ bookId: internalBookId!, actor: c.get("actor") });
+    const permissions = await resolveBookPermissions({
+      bookId: internalBookId,
+      actor: c.get("actor"),
+      accessSubject: c.get("accessSubject"),
+    });
+    const entries = await contactsService.book.admin.access.list({
+      permissions,
+      bookId: internalBookId,
+      actor: c.get("actor"),
+      accessSubject: c.get("accessSubject"),
+    });
     return respond(c, entries.ok ? ok(entries.data.items) : entries);
   })
   .post("/books/:bookId/access", v("json", GrantAccessSchema), async (c) => {
@@ -583,7 +596,22 @@ const adminApi = new Hono<AuthContext>()
     if (!internalBookId) return respond(c, fail(err.notFound("Book")));
     const book = await contactsService.book.admin.get({ id: internalBookId, actor: c.get("actor") });
     if (!book.ok) return respond(c, book);
-    return respond(c, contactsService.book.admin.access.grant({ bookId: internalBookId!, principal, permission, actor: c.get("actor") }));
+    const permissions = await resolveBookPermissions({
+      bookId: internalBookId,
+      actor: c.get("actor"),
+      accessSubject: c.get("accessSubject"),
+    });
+    return respond(
+      c,
+      contactsService.book.admin.access.grant({
+        permissions,
+        bookId: internalBookId,
+        principal,
+        permission,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      }),
+    );
   })
   .patch("/books/:bookId/access/:accessId", v("json", UpdateAccessSchema), async (c) => {
     const bookId = c.req.param("bookId") ?? "";
@@ -684,12 +712,20 @@ const resolveApi = new Hono<AuthContext>().use(auth.requireRole("authenticated")
         }),
       );
     const readable = async (bookId: string) => {
-      const access = await contactsService.book.get({ actor: c.get("actor"), accessSubject: c.get("accessSubject"), id: bookId });
-      return access.ok ? access.data.book : null;
+      const permissions = await resolveBookPermissions({ bookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+      const access = await contactsService.book.get({
+        permissions,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+        id: bookId,
+      });
+      return access.ok ? { ...access.data.book, permissions } : null;
     };
-    const found = async (book: ContactBook, contactId: string | null) => {
+    const found = async (book: ContactBook & { permissions: PermissionSet<"book"> }, contactId: string | null) => {
+      const { permissions, ...resource } = book;
       const result = contactId
         ? await contactsService.contact.get({
+            permissions: book.permissions,
             actor: c.get("actor"),
             accessSubject: c.get("accessSubject"),
             bookId: book.id,
@@ -697,7 +733,10 @@ const resolveApi = new Hono<AuthContext>().use(auth.requireRole("authenticated")
           })
         : null;
       const contact = result?.ok ? result.data : null;
-      return respond(c, ok({ book: (await projectBooks([book]))[0]!, contact: contact ? (await projectContacts([contact]))[0]! : null }));
+      return respond(
+        c,
+        ok({ book: (await projectBooks([resource]))[0]!, contact: contact ? (await projectContacts([contact]))[0]! : null }),
+      );
     };
 
     if (query.email) {
@@ -730,7 +769,7 @@ const resolveApi = new Hono<AuthContext>().use(auth.requireRole("authenticated")
     }
 
     // The book: an ID wins; otherwise the exact name among readable books.
-    let book: ContactBook | null = null;
+    let book: (ContactBook & { permissions: PermissionSet<"book"> }) | null = null;
     const bookIdById = RESOURCE_SHORT_ID.test(query.book) ? await resolvePublicId("books", query.book) : null;
     if (bookIdById) {
       book = await readable(bookIdById);
@@ -759,6 +798,7 @@ const resolveApi = new Hono<AuthContext>().use(auth.requireRole("authenticated")
     const byId = RESOURCE_SHORT_ID.test(query.contact) ? await resolveBookPublicIds("contacts", book.id, [query.contact]) : null;
     if (byId?.[0]) return found(book, byId[0]);
     const result = await contactsService.contact.findByDisplayName({
+      permissions: book.permissions,
       actor: c.get("actor"),
       accessSubject: c.get("accessSubject"),
       bookId: book.id,
@@ -769,6 +809,7 @@ const resolveApi = new Hono<AuthContext>().use(auth.requireRole("authenticated")
     if (result.data.length === 0) return notFound(t.noContactWithName({ name: query.contact, book: book.name }));
     if (result.data.length > 1) {
       const loaded = await contactsService.contact.getMany({
+        permissions: book.permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: book.id,
@@ -842,9 +883,15 @@ const app = new Hono<AuthContext>()
       const contactId = c.req.param("contactId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const [internalContactId] = (await resolveBookPublicIds("contacts", internalBookId!, [contactId])) ?? [];
-      if (!internalContactId) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact"));
+      if (!internalContactId) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact"));
       const result = await contactsService.favorite.has({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId,
@@ -874,11 +921,17 @@ const app = new Hono<AuthContext>()
       const { favorite } = c.req.valid("json");
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const [internalContactId] = (await resolveBookPublicIds("contacts", internalBookId!, [contactId])) ?? [];
-      if (!internalContactId) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact"));
+      if (!internalContactId) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact"));
       return respondMessage(
         c,
         contactsService.favorite.set({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId,
@@ -922,7 +975,7 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         ok({
-          data: await projectBooks(result.data.items),
+          data: await projectBooks(result.data.items.map(({ permission: _permission, member: _member, ...book }) => book)),
           pagination: createPagination(pagination, result.data.total),
         }),
       );
@@ -945,7 +998,17 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-      const result = await contactsService.book.get({ actor: c.get("actor"), accessSubject: c.get("accessSubject"), id: internalBookId });
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
+      const result = await contactsService.book.get({
+        permissions,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+        id: internalBookId,
+      });
       if (!result.ok) return respond(c, result);
       const { book } = result.data;
       return respond(c, ok((await projectBooks([book]))[0]!));
@@ -971,8 +1034,14 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       const result = await contactsService.book.settingsContext({
+        permissions,
         id: internalBookId,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
@@ -1027,7 +1096,13 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const result = await contactsService.book.update({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         id: internalBookId!,
@@ -1054,9 +1129,14 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       return respondMessage(
         c,
-        contactsService.book.remove({ actor: c.get("actor"), accessSubject: c.get("accessSubject"), id: internalBookId! }),
+        contactsService.book.remove({ permissions, actor: c.get("actor"), accessSubject: c.get("accessSubject"), id: internalBookId! }),
         "Book deleted",
       );
     },
@@ -1082,8 +1162,14 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       const entries = await contactsService.book.access.list({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1109,9 +1195,20 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const internalBookId = await resolvePublicId("books", c.req.param("bookId") ?? "");
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+        members: true,
+      });
       return respond(
         c,
-        await contactsService.book.access.members({ actor: c.get("actor"), accessSubject: c.get("accessSubject"), bookId: internalBookId }),
+        await contactsService.book.access.members({
+          permissions,
+          actor: c.get("actor"),
+          accessSubject: c.get("accessSubject"),
+          bookId: internalBookId,
+        }),
       );
     },
   )
@@ -1137,10 +1234,16 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       return respond(
         c,
         contactsService.book.access.grant({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId!,
@@ -1173,12 +1276,18 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       if (!isUuid(accessId))
-        return failAfterBookAccess(c, [{ bookId: internalBookId, level: "admin" }], err.notFound("Book or access entry"));
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "admin" }], err.notFound("Book or access entry"));
       return respondMessage(
         c,
         contactsService.book.access.update({
+          permissions,
           bookId: internalBookId!,
           accessId,
           permission,
@@ -1212,12 +1321,18 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       if (!isUuid(accessId))
-        return failAfterBookAccess(c, [{ bookId: internalBookId, level: "admin" }], err.notFound("Book or access entry"));
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "admin" }], err.notFound("Book or access entry"));
       return respondMessage(
         c,
         contactsService.book.access.remove({
+          permissions,
           bookId: internalBookId!,
           accessId,
           actor: c.get("actor"),
@@ -1251,8 +1366,14 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       const result = await contactsService.book.access.apiKeys.list({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId,
@@ -1285,10 +1406,16 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       return respond(
         c,
         contactsService.book.access.apiKeys.create({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId!,
@@ -1324,10 +1451,16 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       return respond(
         c,
         contactsService.book.access.apiKeys.revoke({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId!,
@@ -1362,15 +1495,27 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
 
       const publicTagIds = Array.isArray(query.tag_id) ? query.tag_id : query.tag_id ? [query.tag_id] : undefined;
       const resolvedTagIds = publicTagIds ? await resolveBookPublicIds("tags", internalBookId!, publicTagIds) : undefined;
-      if (publicTagIds && !resolvedTagIds) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Tag"));
+      if (publicTagIds && !resolvedTagIds)
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Tag"));
       const tagIds = resolvedTagIds ?? undefined;
       const user = getUserBackedActor(c);
       if (query.favorites && !user)
-        return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.forbidden("Favorites require a user-backed actor"));
+        return failAfterBookAccess(
+          c,
+          permissions,
+          [{ key: "book", level: "read" }],
+          err.forbidden("Favorites require a user-backed actor"),
+        );
       const result = await contactsService.contact.list({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1414,7 +1559,13 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const result = await contactsService.contact.duplicates.list({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1441,9 +1592,15 @@ const app = new Hono<AuthContext>()
       const data = c.req.valid("json");
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("contacts", internalBookId!, [data.keepId, data.removeId]);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact"));
       const result = await contactsService.contact.duplicates.merge({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1474,13 +1631,19 @@ const app = new Hono<AuthContext>()
       const { contactIds, tagIds } = c.req.valid("json");
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const [ids, internalTagIds] = await Promise.all([
         resolveBookPublicIds("contacts", internalBookId!, contactIds),
         resolveBookPublicIds("tags", internalBookId!, tagIds),
       ]);
       if (!ids || !internalTagIds)
-        return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact or tag"));
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact or tag"));
       const result = await contactsService.contact.bulk.addTags({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1510,18 +1673,26 @@ const app = new Hono<AuthContext>()
       const internalSourceBookId = await resolvePublicId("books", sourceBookId);
       if (!internalSourceBookId) return respond(c, fail(err.notFound("Book")));
       const internalTargetBookId = await resolvePublicId("books", targetBookId);
-      if (!internalTargetBookId) return failAfterBookAccess(c, [{ bookId: internalSourceBookId, level: "write" }], err.notFound("Book"));
+      const permissions = await resolveBookPermissions({
+        bookId: internalSourceBookId,
+        targetBookId: internalTargetBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
+      if (!internalTargetBookId) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Book"));
       const ids = await resolveBookPublicIds("contacts", internalSourceBookId!, contactIds);
       if (!ids)
         return failAfterBookAccess(
           c,
+          permissions,
           [
-            { bookId: internalSourceBookId, level: "write" },
-            { bookId: internalTargetBookId, level: "write" },
+            { key: "book", level: "write" },
+            { key: "target", level: "write" },
           ],
           err.notFound("Contact"),
         );
       const result = await contactsService.contact.bulk.move({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         sourceBookId: internalSourceBookId!,
@@ -1550,9 +1721,15 @@ const app = new Hono<AuthContext>()
       const { contactIds } = c.req.valid("json");
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("contacts", internalBookId!, contactIds);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact"));
       const result = await contactsService.contact.bulk.remove({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1581,7 +1758,13 @@ const app = new Hono<AuthContext>()
       const { contactIds } = c.req.valid("json");
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const bookResult = await contactsService.book.get({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         id: internalBookId,
@@ -1591,6 +1774,7 @@ const app = new Hono<AuthContext>()
       const ids = await resolveBookPublicIds("contacts", internalBookId!, contactIds);
       if (!ids) return respond(c, fail(err.notFound("Contact")));
       const result = await contactsService.contact.getMany({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1621,9 +1805,15 @@ const app = new Hono<AuthContext>()
       const contactId = c.req.param("contactId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact"));
       const result = await contactsService.contact.get({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1658,9 +1848,15 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact"));
       const result = await contactsService.contact.get({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         id: ids[0]!,
@@ -1695,11 +1891,17 @@ const app = new Hono<AuthContext>()
       const contactId = c.req.param("contactId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const [internalContactId] = (await resolveBookPublicIds("contacts", internalBookId, [contactId])) ?? [];
-      if (!internalContactId) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact"));
+      if (!internalContactId) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact"));
       return respond(
         c,
         await contactsService.contact.locateAddress({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId,
@@ -1731,9 +1933,15 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact tree"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact tree"));
       const result = await contactsService.contact.tree({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         id: ids[0]!,
@@ -1770,9 +1978,16 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const internalData = await resolveContactRelations(internalBookId!, data);
-      if (!internalData) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Parent contact or tag"));
+      if (!internalData)
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Parent contact or tag"));
       const result = await contactsService.contact.create({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1804,11 +2019,17 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
       const internalData = await resolveContactRelations(internalBookId!, data);
       if (!ids || !internalData)
-        return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact, parent contact, or tag"));
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact, parent contact, or tag"));
       const result = await contactsService.contact.update({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1844,13 +2065,20 @@ const app = new Hono<AuthContext>()
       if (!internalSourceBookId) return respond(c, fail(err.notFound("Book")));
 
       const internalTargetBookId = await resolvePublicId("books", targetBookId);
-      if (!internalTargetBookId) return failAfterBookAccess(c, [{ bookId: internalSourceBookId, level: "write" }], err.notFound("Book"));
+      const permissions = await resolveBookPermissions({
+        bookId: internalSourceBookId,
+        targetBookId: internalTargetBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
+      if (!internalTargetBookId) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Book"));
       if (internalSourceBookId === internalTargetBookId) {
         return failAfterBookAccess(
           c,
+          permissions,
           [
-            { bookId: internalSourceBookId, level: "write" },
-            { bookId: internalTargetBookId, level: "write" },
+            { key: "book", level: "write" },
+            { key: "target", level: "write" },
           ],
           err.badInput("Choose another contact book"),
         );
@@ -1859,13 +2087,15 @@ const app = new Hono<AuthContext>()
       if (!ids)
         return failAfterBookAccess(
           c,
+          permissions,
           [
-            { bookId: internalSourceBookId, level: "write" },
-            { bookId: internalTargetBookId, level: "write" },
+            { key: "book", level: "write" },
+            { key: "target", level: "write" },
           ],
           err.notFound("Contact"),
         );
       const result = await contactsService.contact.move({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         sourceBookId: internalSourceBookId!,
@@ -1895,11 +2125,17 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact"));
       return respondMessage(
         c,
         contactsService.contact.remove({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId!,
@@ -1932,9 +2168,15 @@ const app = new Hono<AuthContext>()
       const contactId = c.req.param("contactId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const contactIds = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!contactIds) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact"));
+      if (!contactIds) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact"));
       const page = await contactsService.contact.notes.listPage({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1963,9 +2205,15 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const contactIds = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!contactIds) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "read" }], err.notFound("Contact"));
+      if (!contactIds) return failAfterBookAccess(c, permissions, [{ key: "book", level: "read" }], err.notFound("Contact"));
       const notes = await contactsService.contact.notes.list({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -1997,9 +2245,15 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const contactIds = await resolveBookPublicIds("contacts", internalBookId!, [contactId]);
-      if (!contactIds) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact"));
+      if (!contactIds) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact"));
       const result = await contactsService.contact.notes.create({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2034,13 +2288,19 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const [contactIds, internalNoteId] = await Promise.all([
         resolveBookPublicIds("contacts", internalBookId!, [contactId]),
         resolvePublicId("notes", noteId),
       ]);
       if (!contactIds || !internalNoteId)
-        return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact note"));
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact note"));
       const result = await contactsService.contact.notes.update({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2074,16 +2334,22 @@ const app = new Hono<AuthContext>()
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const [contactIds, internalNoteId] = await Promise.all([
         resolveBookPublicIds("contacts", internalBookId!, [contactId]),
         resolvePublicId("notes", noteId),
       ]);
       if (!contactIds || !internalNoteId)
-        return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Contact note"));
+        return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Contact note"));
 
       return respondMessage(
         c,
         contactsService.contact.notes.remove({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId!,
@@ -2113,7 +2379,13 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const items = await contactsService.tag.list({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2139,7 +2411,13 @@ const app = new Hono<AuthContext>()
       const data = c.req.valid("json");
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const result = await contactsService.tag.create({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2167,9 +2445,15 @@ const app = new Hono<AuthContext>()
       const data = c.req.valid("json");
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("tags", internalBookId!, [tagId]);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Tag"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Tag"));
       const result = await contactsService.tag.update({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2196,11 +2480,22 @@ const app = new Hono<AuthContext>()
       const tagId = c.req.param("tagId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const ids = await resolveBookPublicIds("tags", internalBookId!, [tagId]);
-      if (!ids) return failAfterBookAccess(c, [{ bookId: internalBookId, level: "write" }], err.notFound("Tag"));
+      if (!ids) return failAfterBookAccess(c, permissions, [{ key: "book", level: "write" }], err.notFound("Tag"));
       return respondMessage(
         c,
-        contactsService.tag.remove({ actor: c.get("actor"), accessSubject: c.get("accessSubject"), bookId: internalBookId!, id: ids[0]! }),
+        contactsService.tag.remove({
+          permissions,
+          actor: c.get("actor"),
+          accessSubject: c.get("accessSubject"),
+          bookId: internalBookId!,
+          id: ids[0]!,
+        }),
         "Tag deleted",
       );
     },
@@ -2224,7 +2519,13 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const result = await contactsService.contact.exportPages({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId,
@@ -2253,7 +2554,13 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const result = await contactsService.contact.exportPages({
+        permissions,
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId,
@@ -2298,10 +2605,16 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const body = c.req.valid("json");
       return respond(
         c,
         contactsService.import.preview({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId!,
@@ -2334,10 +2647,16 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
+      const permissions = await resolveBookPermissions({
+        bookId: internalBookId,
+        actor: c.get("actor"),
+        accessSubject: c.get("accessSubject"),
+      });
       const body = c.req.valid("json");
       return respond(
         c,
         contactsService.import.commit({
+          permissions,
           actor: c.get("actor"),
           accessSubject: c.get("accessSubject"),
           bookId: internalBookId!,

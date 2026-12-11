@@ -5,6 +5,7 @@ import { accounts } from "@k2b/cloud/services";
 import type { Result } from "@k2b/stdlib";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
+import { resolveBookPermissions } from "../permissions";
 import { type BookCaller, contactsService } from ".";
 import type { AddressGeocodeOutcome } from "./address-location";
 import type { Contact } from "./types";
@@ -84,8 +85,21 @@ suite("Contacts address location", () => {
   const create = async (
     input: Partial<typeof address> & { location?: { point: GeoAddress["point"]; provenance: typeof provenance } } = {},
   ) =>
-    unwrap(await contactsService.contact.create({ ...writer, bookId, data: { firstName: marker, addresses: [{ ...address, ...input }] } }));
-  const get = async (id: string) => unwrap(await contactsService.contact.get({ ...reader, bookId, id })) as Contact;
+    unwrap(
+      await contactsService.contact.create({
+        permissions: await resolveBookPermissions({ ...writer, bookId: bookId }),
+        ...writer,
+        bookId,
+        data: { firstName: marker, addresses: [{ ...address, ...input }] },
+      }),
+    );
+  const get = async (id: string) => {
+    const contact = unwrap(
+      await contactsService.contact.get({ permissions: await resolveBookPermissions({ ...reader, bookId }), ...reader, bookId, id }),
+    );
+    if (!contact) throw new Error("Missing fixture contact");
+    return contact;
+  };
   const geocoder = (outcome: AddressGeocodeOutcome) => {
     const calls: GeoGeocodeInput[] = [];
     return {
@@ -96,8 +110,15 @@ suite("Contacts address location", () => {
       },
     };
   };
-  const locate = (caller: BookCaller, contact: Contact, geocode: (input: GeoGeocodeInput) => Promise<AddressGeocodeOutcome>) =>
-    contactsService.contact.locateAddress({ ...caller, bookId, contactId: contact.id, addressId: contact.addresses[0]!.id, geocode });
+  const locate = async (caller: BookCaller, contact: Contact, geocode: (input: GeoGeocodeInput) => Promise<AddressGeocodeOutcome>) =>
+    contactsService.contact.locateAddress({
+      permissions: await resolveBookPermissions({ ...caller, bookId: bookId }),
+      ...caller,
+      bookId,
+      contactId: contact.id,
+      addressId: contact.addresses[0]!.id,
+      geocode,
+    });
 
   test("saving without a suggestion leaves the location pending; a reader resolves it once on their budget", async () => {
     const contact = await create();
@@ -130,6 +151,7 @@ suite("Contacts address location", () => {
 
     const changed = unwrap(
       await contactsService.contact.update({
+        permissions: await resolveBookPermissions({ ...writer, bookId: bookId }),
         ...writer,
         bookId,
         id: contact.id,
@@ -149,6 +171,7 @@ suite("Contacts address location", () => {
     // Labels, recipients and case changes do not move the building.
     const relabeled = unwrap(
       await contactsService.contact.update({
+        permissions: await resolveBookPermissions({ ...writer, bookId: bookId }),
         ...writer,
         bookId,
         id: contact.id,
@@ -159,6 +182,7 @@ suite("Contacts address location", () => {
 
     const edited = unwrap(
       await contactsService.contact.update({
+        permissions: await resolveBookPermissions({ ...writer, bookId: bookId }),
         ...writer,
         bookId,
         id: contact.id,
@@ -184,6 +208,7 @@ suite("Contacts address location", () => {
     const slow = await create({ line1: "Frauenstraße 42" });
     const result = await locate(reader, slow, async () => {
       await contactsService.contact.update({
+        permissions: await resolveBookPermissions({ ...writer, bookId: bookId }),
         ...writer,
         bookId,
         id: slow.id,
@@ -228,6 +253,7 @@ suite("Contacts address location", () => {
     // A label-only save replaces the row while the lookup runs.
     const relabeled = unwrap(
       await contactsService.contact.update({
+        permissions: await resolveBookPermissions({ ...writer, bookId: bookId }),
         ...writer,
         bookId,
         id: contact.id,
@@ -318,6 +344,7 @@ suite("Contacts address location", () => {
         await sql.unsafe(`CREATE TRIGGER ${barrier} BEFORE DELETE ON contacts.contact_addresses
           FOR EACH STATEMENT EXECUTE FUNCTION contacts.${barrier}()`);
         save = contactsService.contact.update({
+          permissions: await resolveBookPermissions({ ...writer, bookId: bookId }),
           ...writer,
           bookId,
           id: contact.id,

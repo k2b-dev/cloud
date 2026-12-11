@@ -1,3 +1,4 @@
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -251,6 +252,67 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
     await grant(b.id, { serviceAccountId: key });
     await grant(c.id, { serviceAccountId: key });
     bound = await apiToken(key, ["read"]);
+  });
+
+  test("resource entry SQL stays bounded across API, SSR and capability reads", async () => {
+    const context = await capabilityContext(reader);
+    if (!context.user) throw new Error("Missing reader");
+    const readerId = context.user.id;
+    const meter = await meterSql();
+    try {
+      for (const [name, budget, run] of [
+        [
+          "api",
+          5,
+          async () => {
+            expect((await app.request(`/api/contacts/books/${b.shortId}`, { headers: reader.headers })).status).toBe(200);
+          },
+        ],
+        [
+          "ssr",
+          25,
+          async () => {
+            expect((await app.request(`/app/contacts/${b.shortId}`, { headers: reader.headers })).status).toBe(200);
+          },
+        ],
+        [
+          "book reader",
+          4,
+          async () => {
+            expect((await contactsCapabilities.queries["book.read"].run({ id: b.shortId }, context)).ok).toBeTrue();
+          },
+        ],
+        [
+          "contact reader",
+          12,
+          async () => {
+            expect((await contactsCapabilities.queries["contact.read"].run({ id: b.contactId }, context)).ok).toBeTrue();
+          },
+        ],
+      ] as const) {
+        const statements = await meter.during(run);
+        expect(statements, name).toHaveLength(budget);
+      }
+      // The shell caches three preference reads after the first page. Compare warm pages.
+      expect(
+        await meter.during(async () => {
+          expect((await app.request(`/app/contacts/${b.shortId}`, { headers: reader.headers })).status).toBe(200);
+        }),
+      ).toHaveLength(22);
+      const additional = await book("Permission SQL fan-out", owner);
+      const readGrant = await grant(additional.id, { userId: readerId });
+      try {
+        expect(
+          await meter.during(async () => {
+            expect((await app.request(`/app/contacts/${b.shortId}`, { headers: reader.headers })).status).toBe(200);
+          }),
+        ).toHaveLength(22);
+      } finally {
+        await sql`DELETE FROM auth.access WHERE id = ${readGrant}::uuid`;
+      }
+    } finally {
+      await meter.close();
+    }
   });
 
   afterAll(async () => {

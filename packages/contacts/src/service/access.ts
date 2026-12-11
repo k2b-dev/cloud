@@ -5,9 +5,7 @@ import {
   type AccessSubject,
   createAccess,
   ensureManagerRemains,
-  getEffectivePermission,
   getEffectivePermissions,
-  getMemberPermission,
   hasPermission,
   lockAccessMutationAuthority,
   type PermissionLevel,
@@ -200,6 +198,7 @@ export const grantBookAccess = async (config: {
   caller?: { actor: RequestActor; accessSubject: AccessSubject; authority: "grant" | "administration" };
   principal: Principal;
   permission: PermissionLevel;
+  permissionLevel?: PermissionLevel;
   locale?: string;
 }): Promise<Result<AccessEntry>> => {
   const t = contactsMessages(config.locale);
@@ -240,7 +239,7 @@ export const grantBookAccess = async (config: {
         return fail(err.forbidden("Access denied"));
       const [book] = await tx`SELECT id FROM contacts.books WHERE id = ${config.bookId}::uuid FOR UPDATE`;
       if (!book) return fail(err.notFound("Book"));
-      if (config.caller && !(await authorizeBookAccessMutation({ ...config.caller, bookId: config.bookId }, tx)))
+      if (config.caller?.authority === "administration" && !(await authorizeBookAdministration(config.caller.actor, tx)))
         return fail(err.forbidden("Access denied"));
       const result = await createAccess({ principal: config.principal, permission: config.permission }, tx);
       if (!result.ok) return result;
@@ -267,7 +266,7 @@ export const grantBookAccess = async (config: {
     });
   if (!created.ok) return created;
 
-  const permission = config.caller ? await getActorBookPermission({ bookId: config.bookId, ...config.caller }) : "none";
+  const permission = config.permissionLevel ?? "none";
   const entries = await listBookAccess(config.bookId, permission);
   const createdEntry = entries.find((entry) => entry.id === created.data.id);
   if (!createdEntry) {
@@ -303,26 +302,16 @@ const readBookManagerEntries = async (bookId: string, db: SQL) => {
   }));
 };
 
-/** Reload the manager after retaining identity, directory and book locks. */
-const authorizeBookAccessMutation = async (
-  config: {
-    bookId: string;
-    actor: RequestActor;
-    accessSubject: AccessSubject;
-    authority: "grant" | "administration";
-  },
-  db: SQL,
-): Promise<boolean> => {
-  if (config.authority === "grant") return (await getActorBookPermission(config, db)) === "admin";
-  const user = userFromActor(config.actor);
+/** Installation administration remains a transactional role invariant. Resource grants came from entry. */
+const authorizeBookAdministration = async (actor: RequestActor, db: SQL): Promise<boolean> => {
+  const user = userFromActor(actor);
   return Boolean(
-    user &&
-      (await accounts.users.hasInstallationAdminInTransaction(config.actor.kind === "user" ? config.actor : { kind: "user", user }, db)),
+    user && (await accounts.users.hasInstallationAdminInTransaction(actor.kind === "user" ? actor : { kind: "user", user }, db)),
   );
 };
 
 /**
- * Locks authority and then the book so authorization and manager checks see preceding grant changes.
+ * Retain identity and book locks for grant validity and the last-manager invariant.
  */
 export const removeBookAccess = async (config: {
   bookId: string;
@@ -342,7 +331,7 @@ export const removeBookAccess = async (config: {
     const [book] = await tx`SELECT id FROM contacts.books WHERE id = ${bookId}::uuid FOR UPDATE`;
     if (!book) return fail(err.notFound("Book"));
     const before = await readBookManagerEntries(bookId, tx);
-    if (!(await authorizeBookAccessMutation(config, tx))) {
+    if (config.authority === "administration" && !(await authorizeBookAdministration(config.actor, tx))) {
       return fail(err.forbidden("Access denied"));
     }
     if (!before.some((entry) => entry.id === accessId)) {
@@ -379,7 +368,7 @@ export const removeBookAccess = async (config: {
 };
 
 /**
- * Locks authority and then the book so authorization and manager checks see preceding grant changes.
+ * Retain identity and book locks for grant validity and the last-manager invariant.
  */
 export const updateBookAccessPermission = async (config: {
   bookId: string;
@@ -400,7 +389,7 @@ export const updateBookAccessPermission = async (config: {
     const [book] = await tx`SELECT id FROM contacts.books WHERE id = ${bookId}::uuid FOR UPDATE`;
     if (!book) return fail(err.notFound("Book"));
     const before = await readBookManagerEntries(bookId, tx);
-    if (!(await authorizeBookAccessMutation(config, tx))) {
+    if (config.authority === "administration" && !(await authorizeBookAdministration(config.actor, tx))) {
       return fail(err.forbidden("Access denied"));
     }
     if (!before.some((entry) => entry.id === accessId)) {
@@ -443,24 +432,6 @@ export const countBookAccess = async (bookId: string): Promise<number> => {
   return row?.count ?? 0;
 };
 
-/**
- * Resolves the effective permission of a user for one manual book.
- */
-const getBookPermission = async (config: { bookId: string; subject: AccessSubject }, db: SQL = sql): Promise<PermissionLevel> => {
-  if (!isUuid(config.bookId)) return "none";
-
-  const accessRows = await db<{ access_id: string }[]>`
-    SELECT access_id
-    FROM contacts.book_access
-    WHERE book_id = ${config.bookId}::uuid
-  `;
-
-  const accessIds = accessRows.map((row) => row.access_id);
-  if (accessIds.length === 0) return "none";
-
-  return getEffectivePermission({ accessIds, subject: config.subject }, db);
-};
-
 const PERMISSION_RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 
 export const permissionFromScopes = (scopes: readonly string[]): PermissionLevel => {
@@ -477,7 +448,7 @@ export const minPermission = (a: PermissionLevel, b: PermissionLevel): Permissio
  * A resource-bound key holds nothing outside its exact Contacts book binding.
  * `null` leaves the decision to the grants.
  */
-const fixedBookPermission = (actor: RequestActor, bookId: string): PermissionLevel | null => {
+export const fixedBookPermission = (actor: RequestActor, bookId: string): PermissionLevel | null => {
   const account = actor.kind === "service_account" ? actor.serviceAccount : null;
   if (
     account?.kind === "resource_bound" &&
@@ -502,48 +473,10 @@ export const capByCredential = (actor: RequestActor, permission: PermissionLevel
 
 export const credentialPermission = (actor: RequestActor): PermissionLevel => capByCredential(actor, "admin");
 
-/**
- * Resolves one existing book through the actor's exact resource binding and
- * accessSubject grants, capped by credential scopes for every service account
- * that is not user-delegated. API, capabilities, SSR, and live channels share this decision.
- */
-export const getActorBookPermission = async (
-  config: {
-    bookId: string;
-    actor: RequestActor;
-    accessSubject: AccessSubject;
-  },
-  db: SQL = sql,
-): Promise<PermissionLevel> =>
-  fixedBookPermission(config.actor, config.bookId) ??
-  capByCredential(config.actor, await getBookPermission({ bookId: config.bookId, subject: config.accessSubject }, db));
-
-/**
- * The permission an actor holds on a book through access of its own: a direct, group, or all-signed-in grant, never
- * the public tier, with the same binding and scope caps as `getActorBookPermission`. Everyone with read here may see
- * who has access; people who read only through public access may not.
- */
-export const getActorBookMemberPermission = async (config: {
-  bookId: string;
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-}): Promise<PermissionLevel> => {
-  const fixed = fixedBookPermission(config.actor, config.bookId);
-  if (fixed) return fixed;
-  if (!isUuid(config.bookId)) return "none";
-  const accessRows = await sql<{ access_id: string }[]>`
-    SELECT access_id FROM contacts.book_access WHERE book_id = ${config.bookId}::uuid
-  `;
-  return capByCredential(
-    config.actor,
-    await getMemberPermission({ accessIds: accessRows.map((row) => row.access_id), subject: config.accessSubject }),
-  );
-};
-
 /** Who has access to a book, read-only: names and roles without grant IDs or dates. */
 export const listBookAccessMembers = async (bookId: string): Promise<AccessMember[]> => (await listBookAccess(bookId)).map(toAccessMember);
 
-/** `getActorBookPermission` for many actors on one existing book, with one query for all their grants. */
+/** Trusted live fan-out: filter many viewers in one grant query, retaining each binding and scope. */
 export const getActorsBookPermissions = async (
   bookId: string,
   readers: readonly { actor: RequestActor; accessSubject: AccessSubject }[],

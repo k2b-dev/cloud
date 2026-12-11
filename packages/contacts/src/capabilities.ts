@@ -16,6 +16,7 @@ import {
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
 import type { PermissionLevel } from "@k2b/cloud/server";
+import { type PermissionSet, requirePermission } from "@k2b/cloud/server";
 import { type AuditActor, audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
@@ -59,6 +60,7 @@ import {
 import { type ContactCapabilityMessages, contactCapabilityMessages } from "./capability-messages";
 import { contactsCapabilityPresentation } from "./capability-presentation";
 import { ContactComposeInputSchema } from "./commands";
+import { resolveBookPermissions } from "./permissions";
 import { type Contact, type ContactBook, type ContactNote, type ContactTag, contactsService } from "./service";
 import { readableBookScope } from "./service/access";
 import {
@@ -68,8 +70,11 @@ import {
   projectNotes,
   projectTags,
   resolveBookPublicIds,
+  resolveContactTarget,
+  resolveNoteTarget,
   resolvePublicId,
   resolvePublicIds,
+  resolveTagTarget,
 } from "./service/public-resources";
 import { resolveContactName, safeWebsiteHref } from "./shared";
 
@@ -450,77 +455,57 @@ const withCollectionAccessMessage = <T extends Result<unknown>>(result: T): T | 
     : result;
 
 /** Preserve book errors when a transport step fails before the checking operation runs. */
-const failAfterBookAccess = async (
-  context: CapabilityExecutionContext,
-  checks: { bookId: string; level: PermissionLevel }[],
+const failAfterBookAccess = <Key extends "book" | "target">(
+  permissions: PermissionSet<Key>,
+  checks: { key: NoInfer<Key>; level: PermissionLevel }[],
   error: ServiceError,
-): Promise<Result<never>> => {
+): Result<never> => {
   for (const check of checks) {
-    const access = withBookAccessMessage(
-      await contactsService.book.get({ id: check.bookId, level: check.level, actor: context.actor, accessSubject: context.accessSubject }),
-      check.level,
-    );
-    if (!access.ok) return access;
+    const allowed = withBookAccessMessage(requirePermission(permissions, check.key, check.level), check.level);
+    if (!allowed.ok) return allowed;
   }
   return fail(error);
 };
 
-const requireBookPermission = async (
-  publicBookId: string,
-  context: CapabilityExecutionContext,
-  required: PermissionLevel,
-): Promise<Result<{ book: ContactBook; bookId: string; permission: PermissionLevel }>> => {
+const requireBookPermission = async (publicBookId: string, context: CapabilityExecutionContext, required: PermissionLevel) => {
   const bookId = await resolvePublicId("books", publicBookId);
   if (!bookId) return fail(err.notFound("Book"));
-  const access = withBookAccessMessage(
-    await contactsService.book.get({ id: bookId, level: required, actor: context.actor, accessSubject: context.accessSubject }),
-    required,
-  );
-  return access.ok ? ok({ ...access.data, bookId }) : access;
-};
-
-/**
- * Resolve a contact for a following service operation that enforces `required` itself.
- * This only reads at read level; `required` shapes the error message and the level checked
- * when the contact is missing. Action reviews use `resolveContactAtLevel` to load at their intent level.
- */
-const resolveContactForCheckedOperation = async (
-  contactId: string,
-  context: CapabilityExecutionContext,
-  required: PermissionLevel,
-): Promise<Result<{ contact: Contact; bookId: string; contactId: string }>> => {
-  const internalContactId = await resolvePublicId("contacts", contactId);
-  if (!internalContactId) return fail(err.notFound("Contact"));
-  const bookId = await contactsService.contact.findBookId({ id: internalContactId });
-  if (!bookId) return fail(err.notFound("Contact"));
-  if (context.target && (await resolvePublicId("books", context.target.id)) !== bookId) return fail(err.notFound("Contact"));
-  const contact = withBookAccessMessage(
-    await contactsService.contact.get({ actor: context.actor, accessSubject: context.accessSubject, bookId, id: internalContactId }),
-    required,
-  );
-  if (!contact.ok) return contact;
-  if (!contact.data) return failAfterBookAccess(context, [{ bookId, level: required }], err.notFound("Contact"));
-  return ok({ contact: contact.data, bookId, contactId: internalContactId });
+  const permissions = await resolveBookPermissions({ ...context, bookId });
+  const allowed = withBookAccessMessage(requirePermission(permissions, "book", required), required);
+  if (!allowed.ok) return allowed;
+  const access = await contactsService.book.get({ ...context, permissions, id: bookId });
+  return access.ok ? ok({ ...access.data, bookId, permissions }) : access;
 };
 
 const resolveContactAtLevel = async (contactId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
-  const internalContactId = await resolvePublicId("contacts", contactId);
-  if (!internalContactId) return fail(err.notFound("Contact"));
-  const bookId = await contactsService.contact.findBookId({ id: internalContactId });
-  if (!bookId) return fail(err.notFound("Contact"));
-  if (context.target && (await resolvePublicId("books", context.target.id)) !== bookId) return fail(err.notFound("Contact"));
-  const contact = withBookAccessMessage(
-    await contactsService.contact.get({
-      level: required,
-      bookId,
-      id: internalContactId,
-      actor: context.actor,
-      accessSubject: context.accessSubject,
-    }),
-    required,
-  );
-  if (!contact.ok) return contact;
-  return contact.data ? ok({ contact: contact.data, bookId, contactId: internalContactId }) : fail(err.notFound("Contact"));
+  const target = await resolveContactTarget(contactId);
+  if (!target || (context.target && context.target.id !== target.bookShortId)) return fail(err.notFound("Contact"));
+  const permissions = await resolveBookPermissions({ ...context, bookId: target.bookId });
+  const allowed = withBookAccessMessage(requirePermission(permissions, "book", required), required);
+  if (!allowed.ok) return allowed;
+  const contact = await contactsService.contact.get({ ...context, permissions, bookId: target.bookId, id: target.contactId });
+  if (!contact.ok) return withBookAccessMessage(contact, required);
+  return contact.data
+    ? ok({ contact: contact.data, bookId: target.bookId, contactId: target.contactId, permissions })
+    : fail(err.notFound("Contact"));
+};
+
+const resolveContactMove = async (contactId: string, context: CapabilityExecutionContext) => {
+  const source = await resolveContactTarget(contactId);
+  if (!source || (context.target && context.target.id !== source.bookShortId)) return fail(err.notFound("Contact"));
+  const targetBookId = await resolvePublicId("books", context.refs?.targetBookId?.id ?? "");
+  const permissions = await resolveBookPermissions({ ...context, bookId: source.bookId, targetBookId });
+  const sourceAllowed = withBookAccessMessage(requirePermission(permissions, "book", "write"), "write");
+  if (!sourceAllowed.ok) return sourceAllowed;
+  if (!targetBookId) return fail(err.notFound("Book"));
+  const loaded = await contactsService.contact.moveContext({
+    ...context,
+    permissions,
+    bookId: source.bookId,
+    targetBookId,
+    id: source.contactId,
+  });
+  return loaded.ok ? ok({ ...source, targetBookId, ...loaded.data, permissions }) : withBookAccessMessage(loaded, "write");
 };
 
 const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
@@ -656,11 +641,13 @@ const runContactList = async (input: z.infer<typeof ContactListInputSchema>, con
   if (!cursor.ok) return cursor;
   const bookId = await resolvePublicId("books", input.bookId);
   if (!bookId) return fail(err.notFound("Book"));
+  const permissions = await resolveBookPermissions({ ...context, bookId });
   if (input.favoritesOnly && !userBacked(context))
-    return failAfterBookAccess(context, [{ bookId, level: "read" }], err.forbidden("Favorites require a user-backed actor"));
+    return failAfterBookAccess(permissions, [{ key: "book", level: "read" }], err.forbidden("Favorites require a user-backed actor"));
   const tagIds = input.tagIds ? await resolveBookPublicIds("tags", bookId, input.tagIds) : undefined;
-  if (input.tagIds && !tagIds) return failAfterBookAccess(context, [{ bookId, level: "read" }], err.notFound("Tag"));
+  if (input.tagIds && !tagIds) return failAfterBookAccess(permissions, [{ key: "book", level: "read" }], err.notFound("Tag"));
   const result = await contactsService.contact.list({
+    permissions: permissions,
     actor: context.actor,
     accessSubject: context.accessSubject,
     bookId,
@@ -685,11 +672,12 @@ const runContactList = async (input: z.infer<typeof ContactListInputSchema>, con
 };
 
 const runContactRead = async (input: z.infer<typeof ContactReadInputSchema>, context: CapabilityExecutionContext) => {
-  const resolved = await resolveContactForCheckedOperation(input.id, context, "read");
+  const resolved = await resolveContactAtLevel(input.id, context, "read");
   if (!resolved.ok) return resolved;
   const [contact] = await projectContacts([resolved.data.contact]);
   if (!contact) return fail(err.notFound("Contact"));
   const access = await contactsService.book.get({
+    permissions: resolved.data.permissions,
     id: resolved.data.bookId,
     actor: context.actor,
     accessSubject: context.accessSubject,
@@ -752,8 +740,9 @@ const runContactRead = async (input: z.infer<typeof ContactReadInputSchema>, con
 const runBookRead = async (input: z.infer<typeof ContactBookReadInputSchema>, context: CapabilityExecutionContext) => {
   const bookId = await resolvePublicId("books", input.id);
   if (!bookId) return fail(err.notFound("Book"));
+  const permissions = await resolveBookPermissions({ ...context, bookId });
   const access = withBookAccessMessage(
-    await contactsService.book.get({ actor: context.actor, accessSubject: context.accessSubject, id: bookId }),
+    await contactsService.book.get({ permissions: permissions, actor: context.actor, accessSubject: context.accessSubject, id: bookId }),
     "read",
   );
   if (!access.ok) return access;
@@ -778,10 +767,11 @@ const runBookRead = async (input: z.infer<typeof ContactBookReadInputSchema>, co
 };
 
 const runTagRead = async (input: z.infer<typeof ContactTagReadInputSchema>, context: CapabilityExecutionContext) => {
-  const tagId = await resolvePublicId("tags", input.id);
-  if (!tagId) return fail(err.notFound("Tag"));
+  const target = await resolveTagTarget(input.id);
+  if (!target) return fail(err.notFound("Tag"));
+  const permissions = await resolveBookPermissions({ ...context, bookId: target.bookId });
   const tag = withBookAccessMessage(
-    await contactsService.tag.get({ id: tagId, actor: context.actor, accessSubject: context.accessSubject }),
+    await contactsService.tag.get({ ...context, permissions, bookId: target.bookId, id: target.tagId }),
     "read",
   );
   if (!tag.ok) return tag;
@@ -797,21 +787,21 @@ const runTagRead = async (input: z.infer<typeof ContactTagReadInputSchema>, cont
 };
 
 const runNoteRead = async (input: z.infer<typeof ContactNoteReadInputSchema>, context: CapabilityExecutionContext) => {
-  const noteId = await resolvePublicId("notes", input.id);
-  if (!noteId) return fail(err.notFound("Note"));
+  const target = await resolveNoteTarget(input.id);
+  if (!target) return fail(err.notFound("Note"));
+  const permissions = await resolveBookPermissions({ ...context, bookId: target.bookId });
   const note = withBookAccessMessage(
-    await contactsService.contact.notes.get({ id: noteId, actor: context.actor, accessSubject: context.accessSubject }),
+    await contactsService.contact.notes.get({
+      ...context,
+      permissions,
+      id: target.noteId,
+      bookId: target.bookId,
+      contactId: target.contactId,
+    }),
     "read",
   );
   if (!note.ok) return note;
-  const bookId = await contactsService.contact.findBookId({ id: note.data.contactId });
-  if (!bookId) return fail(err.notFound("Contact"));
-  const contact = await contactsService.contact.get({
-    actor: context.actor,
-    accessSubject: context.accessSubject,
-    bookId,
-    id: note.data.contactId,
-  });
+  const contact = await contactsService.contact.get({ ...context, permissions, bookId: target.bookId, id: target.contactId });
   if (!contact.ok) return withBookAccessMessage(contact, "read");
   if (!contact.data) return fail(err.notFound("Contact"));
   const [publicNote] = await projectNotes([note.data]);
@@ -859,8 +849,10 @@ const runTagList = async (input: z.infer<typeof ContactTagListInputSchema>, cont
   if (!cursor.ok) return cursor;
   const bookId = await resolvePublicId("books", input.bookId);
   if (!bookId) return fail(err.notFound("Book"));
+  const permissions = await resolveBookPermissions({ ...context, bookId });
   const result = withBookAccessMessage(
     await contactsService.tag.listPage({
+      permissions: permissions,
       actor: context.actor,
       accessSubject: context.accessSubject,
       bookId,
@@ -881,9 +873,10 @@ const runTagList = async (input: z.infer<typeof ContactTagListInputSchema>, cont
 const runNoteList = async (input: z.infer<typeof ContactNoteListInputSchema>, context: CapabilityExecutionContext) => {
   const cursor = decodeContactCapabilityCursor(input.cursor);
   if (!cursor.ok) return cursor;
-  const resolved = await resolveContactForCheckedOperation(input.contactId, context, "read");
+  const resolved = await resolveContactAtLevel(input.contactId, context, "read");
   if (!resolved.ok) return resolved;
   const result = await contactsService.contact.notes.listPage({
+    permissions: resolved.data.permissions,
     actor: context.actor,
     accessSubject: context.accessSubject,
     bookId: resolved.data.bookId,
@@ -910,13 +903,14 @@ const reviewContactAction = async (
   describe: (
     contact: Contact,
     internalContact: Contact,
+    permissions: PermissionSet<"book">,
   ) => Omit<CapabilityActionReview, "links"> | Result<never> | Promise<Omit<CapabilityActionReview, "links"> | Result<never>>,
 ) => {
   const resolved = await resolveContactAtLevel(contactId, context, required);
   if (!resolved.ok) return resolved;
   const [contact] = await projectContacts([resolved.data.contact]);
   if (!contact) return fail(err.notFound("Contact"));
-  const review = await describe(contact, resolved.data.contact);
+  const review = await describe(contact, resolved.data.contact, resolved.data.permissions);
   if ("ok" in review) return review;
   return ok({ ...review, links: [{ rel: "open" as const, href: contactHref(contact) }] });
 };
@@ -942,10 +936,12 @@ const runContactCreate = async (input: z.infer<typeof ContactCreateInputSchema>,
       if (!context.idempotencyKey) return fail(err.badInput("Idempotency-Key is required"));
       const internalBookId = await resolvePublicId("books", context.target?.id ?? "");
       if (!internalBookId) return fail(err.notFound("Book"));
+      const permissions = await resolveBookPermissions({ ...context, bookId: internalBookId });
       const data = input;
       const internalData = await resolveWriteRelations(internalBookId, data);
-      if (!internalData.ok) return failAfterBookAccess(context, [{ bookId: internalBookId, level: "write" }], internalData.error);
+      if (!internalData.ok) return failAfterBookAccess(permissions, [{ key: "book", level: "write" }], internalData.error);
       const result = await contactsService.contact.createIdempotent({
+        permissions: permissions,
         actor: context.actor,
         accessSubject: context.accessSubject,
         bookId: internalBookId,
@@ -963,13 +959,19 @@ const runContactCreate = async (input: z.infer<typeof ContactCreateInputSchema>,
       if (!result.ok) return withBookAccessMessage(result, "write");
       replayed = result.data.replayed;
       const contact = await contactsService.contact.get({
+        permissions: permissions,
         actor: context.actor,
         accessSubject: context.accessSubject,
         bookId: internalBookId,
         id: result.data.id,
       });
       if (!contact.ok) return withBookAccessMessage(contact, "write");
-      const book = await contactsService.book.get({ actor: context.actor, accessSubject: context.accessSubject, id: internalBookId });
+      const book = await contactsService.book.get({
+        permissions: permissions,
+        actor: context.actor,
+        accessSubject: context.accessSubject,
+        id: internalBookId,
+      });
       if (!book.ok) return withBookAccessMessage(book, "write");
       const [publicContact] = contact.data ? await projectContacts([contact.data]) : [];
       return publicContact
@@ -991,12 +993,13 @@ const runContactCreate = async (input: z.infer<typeof ContactCreateInputSchema>,
 const runContactUpdate = async (input: z.infer<typeof ContactUpdateInputSchema>, context: CapabilityExecutionContext) => {
   const auditParams = actionAudit(context, "contact.update", "contact", input.contactId);
   return audited(auditParams, async () => {
-    const resolved = await resolveContactForCheckedOperation(input.contactId, context, "write");
+    const resolved = await resolveContactAtLevel(input.contactId, context, "write");
     if (!resolved.ok) return resolved;
     const { contactId, expectedUpdatedAt, ...data } = input;
     const internalData = await resolveWriteRelations(resolved.data.bookId, data);
-    if (!internalData.ok) return failAfterBookAccess(context, [{ bookId: resolved.data.bookId, level: "write" }], internalData.error);
+    if (!internalData.ok) return failAfterBookAccess(resolved.data.permissions, [{ key: "book", level: "write" }], internalData.error);
     const result = await contactsService.contact.update({
+      permissions: resolved.data.permissions,
       actor: context.actor,
       accessSubject: context.accessSubject,
       bookId: resolved.data.bookId,
@@ -1024,11 +1027,11 @@ const runContactUpdate = async (input: z.infer<typeof ContactUpdateInputSchema>,
 const runContactMove = async (input: z.infer<typeof ContactMoveInputSchema>, context: CapabilityExecutionContext) => {
   const auditParams = actionAudit(context, "contact.move", "contact", input.contactId);
   return audited(auditParams, async () => {
-    const source = await resolveContactForCheckedOperation(input.contactId, context, "write");
+    const source = await resolveContactMove(input.contactId, context);
     if (!source.ok) return source;
-    const targetBookId = await resolvePublicId("books", context.refs?.targetBookId?.id ?? "");
-    if (!targetBookId) return failAfterBookAccess(context, [{ bookId: source.data.bookId, level: "write" }], err.notFound("Book"));
+    const { targetBookId } = source.data;
     const result = await contactsService.contact.move({
+      permissions: source.data.permissions,
       actor: context.actor,
       accessSubject: context.accessSubject,
       sourceBookId: source.data.bookId,
@@ -1037,12 +1040,10 @@ const runContactMove = async (input: z.infer<typeof ContactMoveInputSchema>, con
       expectedUpdatedAt: input.expectedUpdatedAt,
     });
     if (!result.ok) return withBookAccessMessage(result, "write");
-    const target = await contactsService.book.get({ actor: context.actor, accessSubject: context.accessSubject, id: targetBookId });
-    if (!target.ok) return withBookAccessMessage(target, "write");
     const [contact] = await projectContacts([result.data]);
     return ok({
       data: { contact: mapContactDetail(contact!) },
-      summary: boundedCapabilitySummary(`Moved ${resolveContactName(contact!)} to ${target.data.book.name}.`),
+      summary: boundedCapabilitySummary(`Moved ${resolveContactName(contact!)} to ${source.data.targetBook.name}.`),
       refs: [contactRef(contact!)],
       links: [
         { rel: "open", href: contactHref(contact!) },
@@ -1055,9 +1056,10 @@ const runContactMove = async (input: z.infer<typeof ContactMoveInputSchema>, con
 const runContactDelete = async (input: z.infer<typeof ContactDeleteInputSchema>, context: CapabilityExecutionContext) => {
   const auditParams = actionAudit(context, "contact.delete", "contact", input.contactId);
   return audited(auditParams, async () => {
-    const resolved = await resolveContactForCheckedOperation(input.contactId, context, "write");
+    const resolved = await resolveContactAtLevel(input.contactId, context, "write");
     if (!resolved.ok) return resolved;
     const result = await contactsService.contact.remove({
+      permissions: resolved.data.permissions,
       actor: context.actor,
       accessSubject: context.accessSubject,
       bookId: resolved.data.bookId,
@@ -1078,9 +1080,10 @@ const runFavoriteSet = async (input: z.infer<typeof FavoriteSetInputSchema>, con
   return audited(auditParams, async () => {
     const user = userBacked(context);
     if (!user) return fail(err.forbidden("Favorites require a user-backed actor"));
-    const resolved = await resolveContactForCheckedOperation(input.contactId, context, "read");
+    const resolved = await resolveContactAtLevel(input.contactId, context, "read");
     if (!resolved.ok) return resolved;
     const result = await contactsService.favorite.set({
+      permissions: resolved.data.permissions,
       actor: context.actor,
       accessSubject: context.accessSubject,
       bookId: resolved.data.bookId,
@@ -1102,13 +1105,14 @@ const runFavoriteSet = async (input: z.infer<typeof FavoriteSetInputSchema>, con
 const runTagChange = async (input: z.infer<typeof ContactTagChangeInputSchema>, context: CapabilityExecutionContext) => {
   const auditParams = actionAudit(context, "tag.change", "contact", input.contactId);
   return audited(auditParams, async () => {
-    const resolved = await resolveContactForCheckedOperation(input.contactId, context, "write");
+    const resolved = await resolveContactAtLevel(input.contactId, context, "write");
     if (!resolved.ok) return resolved;
     const addTagIds = await resolveBookPublicIds("tags", resolved.data.bookId, input.addTagIds);
     const removeTagIds = await resolveBookPublicIds("tags", resolved.data.bookId, input.removeTagIds);
     if (!addTagIds || !removeTagIds)
-      return failAfterBookAccess(context, [{ bookId: resolved.data.bookId, level: "write" }], err.notFound("Tag"));
+      return failAfterBookAccess(resolved.data.permissions, [{ key: "book", level: "write" }], err.notFound("Tag"));
     const result = await contactsService.tag.changeAssignments({
+      permissions: resolved.data.permissions,
       actor: context.actor,
       accessSubject: context.accessSubject,
       bookId: resolved.data.bookId,
@@ -1144,9 +1148,10 @@ const runNoteCreate = async (input: z.infer<typeof ContactNoteCreateInputSchema>
       const user = userBacked(context);
       if (!user) return fail(err.forbidden("Notes require a user-backed actor"));
       if (!context.idempotencyKey) return fail(err.badInput("Idempotency-Key is required"));
-      const resolved = await resolveContactForCheckedOperation(input.contactId, context, "write");
+      const resolved = await resolveContactAtLevel(input.contactId, context, "write");
       if (!resolved.ok) return resolved;
       const created = await contactsService.contact.notes.createIdempotent({
+        permissions: resolved.data.permissions,
         actor: context.actor,
         accessSubject: context.accessSubject,
         bookId: resolved.data.bookId,
@@ -1394,6 +1399,7 @@ export const contactsCapabilities = defineCapabilities({
         const tagNames = new Map<string, string>();
         if (fields.includes("tagIds")) {
           const result = await contactsService.tag.list({
+            permissions: access.data.permissions,
             bookId: access.data.bookId,
             actor: context.actor,
             accessSubject: context.accessSubject,
@@ -1443,13 +1449,14 @@ export const contactsCapabilities = defineCapabilities({
       approval: "rememberable",
       review: (input, context) => {
         const { t } = contactCapabilityMessages.resolve([context.locale]);
-        return reviewContactAction(input.contactId, context, "write", async (contact, internalContact) => {
+        return reviewContactAction(input.contactId, context, "write", async (contact, internalContact, permissions) => {
           const changedFields = Object.keys(input).filter(
             (field): field is ContactReviewField => field !== "contactId" && field !== "expectedUpdatedAt",
           );
           const tagNames = new Map<string, string>();
           if (changedFields.includes("tagIds")) {
             const result = await contactsService.tag.list({
+              permissions: permissions,
               bookId: internalContact.bookId,
               actor: context.actor,
               accessSubject: context.accessSubject,
@@ -1509,16 +1516,20 @@ export const contactsCapabilities = defineCapabilities({
       idempotency: "required",
       review: async (input, context) => {
         const { t } = contactCapabilityMessages.resolve([context.locale]);
-        const target = await requireBookPermission(context.refs?.targetBookId?.id ?? "", context, "write");
-        if (!target.ok) return target;
-        return reviewContactAction(input.contactId, context, "write", (contact) => ({
-          message: t.moveReview({ contact: resolveContactName(contact), book: target.data.book.name }),
+        const resolved = await resolveContactMove(input.contactId, context);
+        if (!resolved.ok) return resolved;
+        const [contact] = await projectContacts([resolved.data.contact]);
+        if (!contact) return fail(err.notFound("Contact"));
+        const target = resolved.data.targetBook;
+        return ok({
+          message: t.moveReview({ contact: resolveContactName(contact), book: target.name }),
           details: [
             { label: t.contact, value: resolveContactName(contact) },
-            { label: t.destination, value: target.data.book.name },
+            { label: t.destination, value: target.name },
             { label: t.consequence, value: t.moveConsequence },
           ],
-        }));
+          links: [{ rel: "open" as const, href: contactHref(contact) }],
+        });
       },
       run: runContactMove,
     },
@@ -1581,6 +1592,7 @@ export const contactsCapabilities = defineCapabilities({
         ]);
         if (!addTagIds || !removeTagIds) return fail(err.notFound("Tag"));
         const tagsResult = await contactsService.tag.list({
+          permissions: resolved.data.permissions,
           bookId: resolved.data.bookId,
           actor: context.actor,
           accessSubject: context.accessSubject,

@@ -1,8 +1,12 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import * as cloudAccess from "@k2b/cloud/server";
 import { err, fail } from "@k2b/stdlib";
+import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import type { BookCaller } from ".";
 import { contactsService } from ".";
-import * as access from "./access";
+
+useUnitClients();
+
 import * as apiKeys from "./api-keys";
 import * as books from "./books";
 import * as tags from "./tags";
@@ -50,9 +54,9 @@ test("tag collection uses one readable-book lookup and never checks requested bo
   if (caller.actor.kind !== "service_account") throw new Error("Expected service account");
   const bound = { ...caller, actor: { ...caller.actor, serviceAccount: { ...caller.actor.serviceAccount, resourceId: bookId } } };
   const list = spyOn(books, "list").mockResolvedValue([
-    { id: bookId, name: "Readable", description: null, createdAt: null, updatedAt: null },
+    { id: bookId, name: "Readable", description: null, createdAt: null, updatedAt: null, permission: "read", member: true },
   ]);
-  const permission = spyOn(access, "getActorBookPermission");
+  const permission = spyOn(cloudAccess, "getEffectivePermissions");
   const listTags = spyOn(tags, "listForBooks").mockResolvedValue([]);
   expect(await contactsService.tag.listForBooks({ ...bound, bookIds: [otherBookId, bookId] })).toEqual({ ok: true, data: [] });
   expect(list).toHaveBeenCalledTimes(1);
@@ -65,16 +69,28 @@ test("settings context authorizes once before loading access, keys, and tags", a
   const bookId = "22222222-2222-4222-8222-222222222222";
   const book = { id: bookId, name: "Settings", description: null, createdAt: null, updatedAt: null };
   const get = spyOn(books, "get").mockResolvedValue(book);
-  const permission = spyOn(access, "getActorBookPermission").mockResolvedValue("none");
+  const permission = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
   const entries = spyOn(books.access, "list").mockResolvedValue({ items: [], page: 1, perPage: 100, total: 0, hasNext: false });
   const keys = spyOn(apiKeys, "list").mockResolvedValue([]);
   const listTags = spyOn(tags, "list").mockResolvedValue([]);
-  expect(await contactsService.book.settingsContext({ ...caller, id: bookId })).toEqual(fail(err.forbidden("Access denied")));
+  expect(
+    await contactsService.book.settingsContext({
+      permissions: await cloudAccess.resolvePermissionSet({ accessSubject: caller.accessSubject }, { book: [] }),
+      ...caller,
+      id: bookId,
+    }),
+  ).toEqual(fail(err.forbidden("Access denied")));
   for (const load of [entries, keys, listTags]) expect(load).not.toHaveBeenCalled();
   get.mockClear();
   permission.mockClear();
-  permission.mockResolvedValue("admin");
-  expect(await contactsService.book.settingsContext({ ...caller, id: bookId })).toEqual({
+  permission.mockResolvedValue(["admin"]);
+  expect(
+    await contactsService.book.settingsContext({
+      permissions: await cloudAccess.resolvePermissionSet({ accessSubject: caller.accessSubject }, { book: [] }),
+      ...caller,
+      id: bookId,
+    }),
+  ).toEqual({
     ok: true,
     data: { book, accessEntries: [], apiKeys: [], tags: [] },
   });
