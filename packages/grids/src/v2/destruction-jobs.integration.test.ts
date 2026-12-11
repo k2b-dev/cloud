@@ -960,7 +960,8 @@ describe("Grids durable destruction jobs", () => {
       generation: 2,
       items: [{ kind: "copy", jobId: testUuid(), object: f.id, createdAt: old.createdAt! }],
     };
-    setSystemTime(new Date("2026-12-12T12:00:00Z"));
+    // The restored copy carries the storage clock, not the frozen fixture clock: its retention elapses a day after it.
+    setSystemTime(new Date(Date.parse(old.createdAt!) + 86_400_000));
     await createDestruction(f.id, selection, caller);
     expect(await finishSteps(selection.id)).toMatchObject({ status: "done" });
     expect(await new PlatformHost(async () => 1_048_576).exists(f.id)).toBe(false);
