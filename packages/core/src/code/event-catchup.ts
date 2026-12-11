@@ -16,7 +16,7 @@ import { CODE_EVENT_CONSUMER } from "./event-subscriptions";
 import { codeEventTargetKey } from "./events";
 import type { CodeResourceContext } from "./permissions";
 import { codeSettings } from "./settings";
-import { findCode, insertCodeRun, readCode } from "./store";
+import { findCode, insertCodeRun } from "./store";
 import { requireCodeVersionApproval } from "./versions";
 
 type Input = CodeEventCatchupInput & { codeId: string; requestDigest: string; capacityDeadline: number };
@@ -171,7 +171,8 @@ const status = async (state: PumpState<Input, number>) => {
 async function editor(codeId: string, context: CodeResourceContext) {
   codePerson(context, true);
   if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const { code } = await readCode(codeId, context);
+  const code = await findCode(codeId);
+  if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return code;
 }
 export async function readCodeEventCatchup(codeId: string, operationId: string, context: CodeResourceContext) {

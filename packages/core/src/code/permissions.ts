@@ -16,6 +16,7 @@ import { type CodeRow, codeRowOwner } from "./store";
 export type CodeResourceContext = CodeContext & {
   readonly permissions: PermissionSet<"code" | "source" | "owner">;
   readonly ownerTitle: string | null;
+  readonly ownerUnavailable: CodeOwnerUnavailableError | null;
 };
 
 /** A place name is a hint; preview admission still uses the resolved grants if this reader is unavailable. */
@@ -123,6 +124,7 @@ export async function resolveCodePermissions(
     ...context,
     permissions,
     ownerTitle: presentation?.title ?? null,
+    ownerUnavailable: unavailable ?? null,
     ...(owner.kind === "resource" && presentation ? { ownerReaderAnswer: { ref: owner.ref, ...presentation } } : {}),
   };
 }

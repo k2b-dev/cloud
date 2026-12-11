@@ -898,20 +898,26 @@ databaseSuite()("Core Code data and Query authorization", () => {
       for (const read of secretReads)
         expect(
           await meter.during(async () => {
-            await expect(read({ ...subject, permissions: reader, ownerTitle: null })).rejects.toMatchObject({ code: "FORBIDDEN" });
+            await expect(read({ ...subject, permissions: reader, ownerTitle: null, ownerUnavailable: null })).rejects.toMatchObject({
+              code: "FORBIDDEN",
+            });
           }),
         ).toEqual([]);
       for (const write of writes)
         expect(
           await meter.during(async () => {
-            await expect(write({ ...subject, permissions: readOnly, ownerTitle: null })).rejects.toMatchObject({ code: "NOT_FOUND" });
+            await expect(write({ ...subject, permissions: readOnly, ownerTitle: null, ownerUnavailable: null })).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
           }),
         ).toEqual([]);
       for (const permissions of snapshots)
         for (const read of reads) {
           expect(
             await meter.during(async () => {
-              await expect(read({ ...subject, permissions, ownerTitle: null })).rejects.toMatchObject({ code: "NOT_FOUND" });
+              await expect(read({ ...subject, permissions, ownerTitle: null, ownerUnavailable: null })).rejects.toMatchObject({
+                code: "NOT_FOUND",
+              });
             }),
           ).toEqual([]);
         }

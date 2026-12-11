@@ -82,7 +82,16 @@ import { startCodeRun } from "./code/scheduling";
 import { codeSchedulingContracts } from "./code/scheduling-contracts";
 import { codeSecretContracts } from "./code/secret-contracts";
 import { deleteCodeSecret, listCodeSecrets, reviewCodeSecretDeletion, setCodeSecret } from "./code/secrets";
-import { countCodeRunDays, countOwnCodeRuns, listCodes, readCode, readCodeRun, readCodeRunEntries, readCodeVersion } from "./code/store";
+import {
+  countCodeRunDays,
+  countOwnCodeRuns,
+  findCode,
+  listCodes,
+  readCode,
+  readCodeRun,
+  readCodeRunEntries,
+  readCodeVersion,
+} from "./code/store";
 import { readCodeVersionCards } from "./code/version-cards";
 import { codeVersionContracts } from "./code/version-contracts";
 import {
@@ -140,8 +149,9 @@ const reviewCodeOperation = async (
   operation: CodeOperation,
 ) => {
   const result = await runCodeQuery(context, async (ctx) => {
-    const resolved = await resolveCodePermissions(input.codeId, ctx, "write");
-    const { code } = await readCode(input.codeId, resolved);
+    await resolveCodePermissions(input.codeId, ctx, "write");
+    const code = await findCode(input.codeId);
+    if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
     return codeOperationReview(code, context.locale, operation, input.entrypoint);
   });
   return result.ok ? ok(result.data.data) : result;

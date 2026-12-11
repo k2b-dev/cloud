@@ -53,7 +53,7 @@ test("the store refuses guest creation and version writes before any persistence
   await expect(
     createCodeVersion(
       { codeId: "c_guest", sourceFiles: { "code.ts": "source" }, bundle: "bundle", manifest: null, baseVersionId: null },
-      { ...context, permissions, ownerTitle: null },
+      { ...context, permissions, ownerTitle: null, ownerUnavailable: null },
     ),
   ).rejects.toMatchObject({ code: failure.error.code });
 });

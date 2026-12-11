@@ -436,8 +436,10 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
       const { code, context } = await checkpoint(current, deps);
       // The owner controls activation; event places must additionally be readable by the executing account.
       if (code.owner.kind !== "person" && !canRepairAppAccess(context.authority)) {
-        if (!requirePermission(context.permissions, "owner", "write").ok)
+        if (!requirePermission(context.permissions, "owner", "write").ok) {
+          if (context.ownerUnavailable) throw context.ownerUnavailable;
           refuse(null, "not_owner_manager", "Only someone who manages the Code owner can switch it on.");
+        }
       }
       await requireCodeEventAccess(code, row.version_id);
       await sql.begin(async (tx) => {

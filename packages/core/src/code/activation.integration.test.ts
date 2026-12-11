@@ -1209,20 +1209,39 @@ suiteFor("database", "nats")("durable Code activation", () => {
     await run(active.id);
     const next = await version(code, ["C"], first.version.id),
       activation = await start(code, next.version.id);
-    await expect(
-      processCodeActivation(activation.id, {
-        ...deps,
-        readOwner: async () => {
-          throw new Error("Owner offline");
-        },
-      }),
-    ).rejects.toThrow("Owner offline");
-    expect((await status(code, activation.id)).state).toBe("waiting");
-    expect((await findCode(code.id))!.activeVersionId).toBe(first.version.id);
-    revoked = true;
-    await run(activation.id);
-    expect(await status(code, activation.id)).toMatchObject({ state: "failed", failure: { code: "authority_revoked" } });
-    expect((await findCode(code.id))!.activeVersionId).toBe(first.version.id);
+    expect(await sql`SELECT access_id FROM code.shares WHERE code_id=${code.id}`).toHaveLength(1);
+    const unavailable = new CodeOwnerUnavailableError("Owner offline");
+    const meter = await meterSql();
+    try {
+      const waiting = await meter.during(async () => {
+        await expect(
+          processCodeActivation(activation.id, {
+            ...deps,
+            readOwner: async () => {
+              throw unavailable;
+            },
+          }),
+        ).rejects.toBe(unavailable);
+      });
+      expect(waiting.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      expect(await status(code, activation.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry" } });
+      expect((await findCode(code.id))!.activeVersionId).toBe(first.version.id);
+      expect(await sql`SELECT id FROM auth.mandates WHERE workload_id=${next.version.id}`).toHaveLength(0);
+      ownerChecks.length = 0;
+      const recovered = await meter.during(() => run(activation.id));
+      expect(recovered.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      expect(ownerChecks).toEqual([ownerId]);
+      expect(await status(code, activation.id)).toMatchObject({ state: "active", failure: null });
+      expect((await findCode(code.id))!.activeVersionId).toBe(next.version.id);
+      const later = await version(code, ["D"], next.version.id),
+        revokedActivation = await start(code, later.version.id);
+      revoked = true;
+      await run(revokedActivation.id);
+      expect(await status(code, revokedActivation.id)).toMatchObject({ state: "failed", failure: { code: "authority_revoked" } });
+      expect((await findCode(code.id))!.activeVersionId).toBe(next.version.id);
+    } finally {
+      await meter.close();
+    }
   });
   test("enqueue and cancel remain available during an owner check; cancellation prevents the atomic switch", async () => {
     const code = await newCode(),

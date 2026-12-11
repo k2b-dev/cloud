@@ -479,6 +479,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
         readCodeAdminCode("c_admin1", {
           ...stranger,
           ownerTitle: null,
+          ownerUnavailable: null,
           permissions: await resolvePermissionSet({ accessSubject: stranger.authority.accessSubject }, { code: [], source: [], owner: [] }),
         }),
       () => readCodeAdminPolicy(stranger),

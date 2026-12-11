@@ -864,7 +864,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       source.mockRestore();
     }
   });
-  test("manual run and catch-up reviews resolve once, including the invocation owner query", async () => {
+  test("run, catch-up and redelivery reviews are read-only and resolve one invocation owner query", async () => {
     const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
       ok: true,
       data: { appId: "fixture", appName: "Fixture", appIcon: "box", appDescription: "Fixture", manifest: declaration.manifest },
@@ -914,17 +914,24 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
             signal: AbortSignal.timeout(5000),
           };
           const reviewInput = { operationId: input.operationId, newOperationId: id(981) };
-          for (const review of [
-            () => aiCapabilities.actions["code.run"].review({ entrypoint: "fixture", input: null }, context),
-            () => aiCapabilities.actions["code.event.catchup.resume"].review(reviewInput, context),
-            () => aiCapabilities.actions["code.event.catchup.cancel"].review(reviewInput, context),
-          ]) {
+          for (const [budget, review] of [
+            [3, () => aiCapabilities.actions["code.run"].review({ entrypoint: "fixture", input: null }, context)],
+            [3, () => aiCapabilities.actions["code.event.catchup"].review(input, context)],
+            [3, () => aiCapabilities.actions["code.event.redeliver"].review({ deliveryId: id(982) }, context)],
+            [4, () => aiCapabilities.actions["code.event.catchup.resume"].review(reviewInput, context)],
+            [4, () => aiCapabilities.actions["code.event.catchup.cancel"].review(reviewInput, context)],
+          ] as const) {
+            await sql`UPDATE auth.service_accounts SET title=${"Previous place title"} WHERE id=${principal}::uuid`;
+            const before = await sql`SELECT * FROM auth.service_accounts WHERE id=${principal}::uuid`;
             ownerQueries = 0;
             const statements = await meter.during(async () => {
               const result = await review();
               expect(result).toMatchObject({ ok: true, data: { scope: codeId, slots: { code: { value: "Events" } }, ask: "app_asks" } });
             });
+            expect(statements).toHaveLength(budget);
             expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+            expect(statements.some((statement) => /\b(INSERT|UPDATE|DELETE|MERGE)\b/i.test(statement))).toBe(false);
+            expect(await sql`SELECT * FROM auth.service_accounts WHERE id=${principal}::uuid`).toEqual(before);
             expect(ownerQueries).toBe(1);
           }
         }

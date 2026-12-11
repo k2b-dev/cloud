@@ -99,7 +99,7 @@ test("the compact index keeps every call and event detail except descriptions, w
       { code: [], source: [], owner: [] },
     );
     grant.mockRestore();
-    const context = { authority: { ...testIdentity("u1"), scopes: [] }, permissions, ownerTitle: null };
+    const context = { authority: { ...testIdentity("u1"), scopes: [] }, permissions, ownerTitle: null, ownerUnavailable: null };
     expect(await readCodeChatSdk(CodeChatSdkInputSchema.parse(input), context)).toEqual(index);
     const missingApps = CodeChatSdkInputSchema.safeParse({ ...input, descriptions: true });
     expect(missingApps.success).toBe(false);
