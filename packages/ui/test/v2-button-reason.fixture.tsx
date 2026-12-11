@@ -1,4 +1,4 @@
-import { createSignal, Suspense } from "solid-js";
+import { createSignal, Show, Suspense } from "solid-js";
 import { Button, Pane, Workspace } from "../src/v2";
 
 /**
@@ -29,6 +29,24 @@ const BulkAction = () => {
     </>
   );
 };
+// Closing the selected record removes its area and clears the reason supplied by that record in the same update.
+const RecordAction = () => {
+  const [record, setRecord] = createSignal<{ reason: string }>();
+  return (
+    <>
+      <button type="button" onClick={() => setRecord((record) => (record ? undefined : { reason: "Review the record first" }))}>
+        Toggle record
+      </button>
+      <Show when={record()}>
+        <section data-probe="record">
+          <Button disabled reason={record()?.reason}>
+            Save record
+          </Button>
+        </section>
+      </Show>
+    </>
+  );
+};
 export const Fixture = () => (
   <Workspace>
     <Pane label="Zahlung">
@@ -54,6 +72,7 @@ export const Fixture = () => (
         Prüfen
       </Button>
       <BulkAction />
+      <RecordAction />
     </Pane>
   </Workspace>
 );
