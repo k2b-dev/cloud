@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.71.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.70.0...npm-ui-v0.71.0) (2026-12-11)
+
+
+### Features
+
+* **cloud:** a group's members and a Code's version history draw only the rows in view ([#6228](https://github.com/k2b-dev/cloud/issues/6228)) ([edfc68a](https://github.com/k2b-dev/cloud/commit/edfc68a0d6dc3aaa72c1fa5886094b1800280e79))
+* **ui:** the v2 layout check flags an app wrapper that breaks the spacing between v2 parts ([#6230](https://github.com/k2b-dev/cloud/issues/6230)) ([bf8d641](https://github.com/k2b-dev/cloud/commit/bf8d641ca6154ba3fc9b7d1a561f932b72745d5b))
+
+
+### Bug Fixes
+
+* **ui:** keep buttons usable when their disabled reason clears ([#6261](https://github.com/k2b-dev/cloud/issues/6261)) ([69f4910](https://github.com/k2b-dev/cloud/commit/69f49107430a0ee333b94bc54286889096817c36))
+* **ui:** table text centres on its mark and a head's menu stands after its actions ([#6231](https://github.com/k2b-dev/cloud/issues/6231)) ([4d05800](https://github.com/k2b-dev/cloud/commit/4d058002a0c89ff33323089e0d2c4e8a996c8f7e))
+
 ## [0.70.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.69.0...npm-ui-v0.70.0) (2026-12-09)
 
 

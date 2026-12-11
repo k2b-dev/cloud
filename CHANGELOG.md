@@ -3,6 +3,33 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.91.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.90.0...cloud-v0.91.0) (2026-12-11)
+
+
+### Features
+
+* **cloud:** a group's members and a Code's version history draw only the rows in view ([#6228](https://github.com/k2b-dev/cloud/issues/6228)) ([edfc68a](https://github.com/k2b-dev/cloud/commit/edfc68a0d6dc3aaa72c1fa5886094b1800280e79))
+* **cloud:** resolve resource permissions once at entry ([#6262](https://github.com/k2b-dev/cloud/issues/6262)) ([113f25a](https://github.com/k2b-dev/cloud/commit/113f25a03f53b7dfaabf8b58a2460841a8a58d8f))
+* **grids:** complete confirmed destruction across retained content ([#6256](https://github.com/k2b-dev/cloud/issues/6256)) ([b4660ba](https://github.com/k2b-dev/cloud/commit/b4660ba06dfeddfc42d151dd931b99cb7f048a81))
+* **grids:** erase confirmed audit images with preserved event metadata ([#6242](https://github.com/k2b-dev/cloud/issues/6242)) ([ccdc058](https://github.com/k2b-dev/cloud/commit/ccdc058f7591c1483eb398d4166117de8c764e57))
+* **grids:** persist reviewed draft removals as bounded jobs ([#6253](https://github.com/k2b-dev/cloud/issues/6253)) ([dc927b2](https://github.com/k2b-dev/cloud/commit/dc927b2b7e3e8a0daaf64e684dc1dde1956769c5))
+* **grids:** prevent backup restore after content destruction ([#6247](https://github.com/k2b-dev/cloud/issues/6247)) ([e94322a](https://github.com/k2b-dev/cloud/commit/e94322aac24cecabded3cbfcbea79b23e061c06e))
+* **ui:** the v2 layout check flags an app wrapper that breaks the spacing between v2 parts ([#6230](https://github.com/k2b-dev/cloud/issues/6230)) ([bf8d641](https://github.com/k2b-dev/cloud/commit/bf8d641ca6154ba3fc9b7d1a561f932b72745d5b))
+
+
+### Bug Fixes
+
+* **core:** a code database counts as removed only when rsql says it does not exist ([#6259](https://github.com/k2b-dev/cloud/issues/6259)) ([c3b80ae](https://github.com/k2b-dev/cloud/commit/c3b80ae243d7728748391195f57cc06e5e6e2938))
+* **ui:** keep buttons usable when their disabled reason clears ([#6261](https://github.com/k2b-dev/cloud/issues/6261)) ([69f4910](https://github.com/k2b-dev/cloud/commit/69f49107430a0ee333b94bc54286889096817c36))
+* **ui:** table text centres on its mark and a head's menu stands after its actions ([#6231](https://github.com/k2b-dev/cloud/issues/6231)) ([4d05800](https://github.com/k2b-dev/cloud/commit/4d058002a0c89ff33323089e0d2c4e8a996c8f7e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/ui bumped to 0.71.0
+
 ## [0.90.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.89.0...cloud-v0.90.0) (2026-12-09)
 
 
