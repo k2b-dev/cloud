@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
@@ -93,6 +94,68 @@ suite("conversation HTTP admission parity", () => {
     } finally {
       reader.mockRestore();
       catalog.mockRestore();
+    }
+  });
+
+  test("system joins return the provider tier independently of the discovery tier", async () => {
+    const owner = await f.person();
+    const reader = spyOn(resources, "readResource");
+    const catalog = mockDiscussionCatalog([]);
+    try {
+      for (const provider of ["read", "write", "admin"] as const) {
+        for (const discovery of ["read", "write"] as const) {
+          const viewer = await f.person();
+          const chat = await f.fixture(owner);
+          await sql`UPDATE chat.conversations SET kind = 'system', resource_type = 'spaces.space', resource_id = ${chat.shortId} WHERE id = ${chat.id}::uuid`;
+          const grant = await createAccess({ principal: { type: "user", userId: viewer.id }, permission: discovery });
+          if (!grant.ok) throw new Error(grant.error.message);
+          await sql`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
+            VALUES (${chat.id}::uuid, ${grant.data.id}::uuid, 'discoverable', 'user', ${owner.id}::uuid)`;
+          reader.mockResolvedValue({ title: "Place", typeTitle: "Space", icon: "folder", permission: provider });
+          const joined = await f.request(viewer.headers, `/${chat.shortId}/join`, "POST");
+          expect(joined.status, `${provider}/${discovery}`).toBe(200);
+          expect(ConversationSchema.parse(await joined.json()).permission).toBe(provider);
+          const current = await f.request(viewer.headers, `/${chat.shortId}`);
+          expect(current.status).toBe(200);
+          expect(ConversationSchema.parse(await current.json()).permission).toBe(provider);
+          const [membership] = await sql<{ permission: string }[]>`SELECT a.permission FROM chat.conversation_access ca
+            JOIN auth.access a ON a.id = ca.access_id WHERE ca.conversation_id = ${chat.id}::uuid
+              AND ca.role = 'member' AND a.user_id = ${viewer.id}::uuid`;
+          expect(membership?.permission).toBe(discovery);
+        }
+      }
+    } finally {
+      reader.mockRestore();
+      catalog.mockRestore();
+    }
+  });
+
+  test("read credentials reject scoped writes before resolving missing or unreadable targets", async () => {
+    const owner = await f.person();
+    const viewer = await f.person();
+    const hidden = await f.fixture(owner);
+    const headers = await f.credential(viewer);
+    const meter = await meterSql();
+    try {
+      for (const conversation of ["Absent", hidden.shortId]) {
+        for (const [suffix, method, body] of [
+          ["notifications", "PUT", { level: "all" }],
+          ["threads/Thread/follow", "PUT", undefined],
+          ["threads/Thread/follow", "DELETE", undefined],
+          ["messages/Msg0000001", "PATCH", { clientId: "scope-edit", revision: 0, body: "Changed" }],
+          ["messages/Msg0000001", "DELETE", { clientId: "scope-delete", revision: 0 }],
+        ] as const) {
+          const statements = await meter.during(async () => {
+            const response = await f.request(headers, `/${conversation}/${suffix}`, method, body);
+            expect(response.status, `${method} ${conversation}/${suffix}`).toBe(403);
+            expect(await response.json()).toMatchObject({ code: "FORBIDDEN" });
+          });
+          expect(statements.filter((statement) => statement.startsWith("SELECT s.position"))).toEqual([]);
+          expect(statements.filter((statement) => /\bchat\./.test(statement))).toEqual([]);
+        }
+      }
+    } finally {
+      await meter.close();
     }
   });
 

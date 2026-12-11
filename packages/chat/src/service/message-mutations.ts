@@ -4,7 +4,14 @@ import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { decodeHTML } from "entities";
 import type { z } from "zod";
 import { quoteExcerpt } from "../system-messages";
-import { type ConversationContext, messages as catalog, conversationAccess, readConversation, subjectPrincipal } from "./access";
+import {
+  type ConversationContext,
+  messages as catalog,
+  conversationAccess,
+  readConversation,
+  requireWriteScope,
+  subjectPrincipal,
+} from "./access";
 import {
   DeleteMessageSchema,
   EditMessageSchema,
@@ -60,8 +67,8 @@ export const mutateMessage =
     const parsed = (operation === "edit" ? EditMessageSchema : DeleteMessageSchema).safeParse(input.input);
     const t = catalog(input);
     if (!parsed.success || !MessageIdSchema.safeParse(input.messageId).success) return fail(err.badInput(t.invalidInput));
-    const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
-    if (scopes && !scopes.some((scope) => scope === "write" || scope === "admin")) return fail(err.forbidden(t.forbidden));
+    const scope = requireWriteScope(input);
+    if (!scope.ok) return scope;
     const allowed = await readConversation({ ...input, required: "write" });
     if (!allowed.ok) return allowed;
     const limited = await checkWriteRate(input);

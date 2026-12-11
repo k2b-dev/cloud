@@ -56,6 +56,12 @@ export type ConversationContext = ChatContext & {
   permissions: PermissionSet<"member" | "discovery" | "provider">;
 };
 export const messages = (context: Pick<ChatContext, "locale">) => chatMessages.resolve(context.locale ? [context.locale] : []).t;
+export const requireWriteScope = (input: ChatContext) => {
+  const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
+  return !scopes || scopes.some((scope) => scope === "write" || scope === "admin")
+    ? ok(true)
+    : fail(err.forbidden(messages(input).forbidden));
+};
 export const actingPrincipal = (actor: RequestActor) =>
   actor.kind === "user" ? { type: "user" as const, id: actor.user.id } : { type: "service_account" as const, id: actor.serviceAccount.id };
 export const subjectPrincipal = (subject: AccessSubject) =>

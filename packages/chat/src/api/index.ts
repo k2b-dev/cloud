@@ -22,7 +22,7 @@ import { resolveConversation } from "../conversation-entry";
 import { chatMessages } from "../messages";
 import { chatRequestContext as context, oauthAllowsWrites } from "../request-context";
 import { ChatHealthSchema, chatService } from "../service";
-import { auditActor, conversationAccess, messages } from "../service/access";
+import { auditActor, conversationAccess, messages, requireWriteScope } from "../service/access";
 import { attachmentHeaders } from "../service/attachment-content";
 import { BadgeSchema, badgeCount } from "../service/badge";
 import {
@@ -435,7 +435,10 @@ const app = new Hono<AuthContext>()
     validator("param", ConversationParamSchema, invalidInput),
     validator("json", NotificationUpdateSchema, invalidInput),
     async (c) => {
-      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      const input = context(c);
+      const scope = requireWriteScope(input);
+      if (!scope.ok) return respond(c, scope);
+      const admission = await resolveConversation({ ...input, conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
       return respond(
         c,
@@ -451,7 +454,10 @@ const app = new Hono<AuthContext>()
     description("Follow an item discussion in a system chat", FollowingSchema),
     validator("param", ThreadParamSchema, invalidInput),
     async (c) => {
-      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      const input = context(c);
+      const scope = requireWriteScope(input);
+      if (!scope.ok) return respond(c, scope);
+      const admission = await resolveConversation({ ...input, conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
       return respond(
         c,
@@ -468,7 +474,10 @@ const app = new Hono<AuthContext>()
     description("Stop following an item discussion in a system chat", FollowingSchema),
     validator("param", ThreadParamSchema, invalidInput),
     async (c) => {
-      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      const input = context(c);
+      const scope = requireWriteScope(input);
+      if (!scope.ok) return respond(c, scope);
+      const admission = await resolveConversation({ ...input, conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
       return respond(
         c,
@@ -966,7 +975,10 @@ const app = new Hono<AuthContext>()
     validator("param", MessageParamSchema, invalidInput),
     validator("json", EditMessageSchema, invalidInput),
     async (c) => {
-      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      const input = context(c);
+      const scope = requireWriteScope(input);
+      if (!scope.ok) return respond(c, scope);
+      const admission = await resolveConversation({ ...input, conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
       return respond(
         c,
@@ -984,7 +996,10 @@ const app = new Hono<AuthContext>()
     validator("param", MessageParamSchema, invalidInput),
     validator("json", DeleteMessageSchema, invalidInput),
     async (c) => {
-      const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
+      const input = context(c);
+      const scope = requireWriteScope(input);
+      if (!scope.ok) return respond(c, scope);
+      const admission = await resolveConversation({ ...input, conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
       return respond(
         c,

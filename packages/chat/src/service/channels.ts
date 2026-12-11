@@ -238,7 +238,9 @@ const join = async (input: ConversationContext) => {
     await publishMembership(db, allowed.data, [self.type === "user" ? self.id : `service_account:${self.id}`]);
     await record(db, input, input.conversationId, "chat.member.join");
     const current = await readConversation({ ...input, required: "read" }, db);
-    return current.ok ? projectConversation(input, { ...current.data, permission }, db) : current;
+    return current.ok
+      ? projectConversation(input, current.data.kind === "system" ? current.data : { ...current.data, permission }, db)
+      : current;
   });
 };
 const options = async () => ok({ allowAuthenticated: await discoveryAllowed() });

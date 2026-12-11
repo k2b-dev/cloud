@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok } from "@k2b/cloud/server";
-import { type ConversationContext, conversationAccess, messages, readConversation, subjectPrincipal } from "./access";
+import { type ConversationContext, conversationAccess, messages, readConversation, requireWriteScope, subjectPrincipal } from "./access";
 import { NotificationUpdateSchema } from "./contracts";
 import { record } from "./conversations";
 import { chatLive } from "./live";
@@ -20,8 +20,8 @@ const get = async (input: ConversationContext) => {
 const set = async (input: ConversationContext & { input: unknown }) => {
   const admission = conversationAccess(input, "read");
   if (!admission.ok) return admission;
-  const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
-  if (scopes && !scopes.some((scope) => scope === "write" || scope === "admin")) return fail(err.forbidden(messages(input).forbidden));
+  const scope = requireWriteScope(input);
+  if (!scope.ok) return scope;
 
   const parsed = NotificationUpdateSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
