@@ -6,7 +6,7 @@ import * as catalog from "@k2b/cloud/capabilities/server";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { requirePermission, resolvePermissionSet } from "@k2b/cloud/server";
-import { coreSettings } from "@k2b/cloud/services";
+import { canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
@@ -22,16 +22,19 @@ import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
+import { activateCodeVersion, cancelCodeActivation, previewCodeActivation, readCodeActivation } from "./activation";
 import { readCodeAdminCode, readCodeAdminVersionSource } from "./admin";
 import { clearCodeAttentionCache, readCodeAttention } from "./attention";
 import { codeAuthoringServices } from "./authoring";
 import { createCodeCheckRequest, loadCodeSdkCatalog, verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
+import { getCodeChatBinding, reviewCodeChatBinding, setCodeChatBinding } from "./chat-binding";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import { readCodeChatSdk } from "./chat-sdk";
 import { type Code, codeQueryContracts } from "./contracts";
 import { readCodeDetails } from "./database";
 import { exportCodeDatabase } from "./database-export";
+import { deleteUnusedCodeDatabase } from "./database-retention";
 import { cancelCodeEventCatchup, readCodeEventCatchup, resumeCodeEventCatchup, startCodeEventCatchup } from "./event-catchup";
 import { simulateCodeEvent } from "./event-preview";
 import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./events";
@@ -43,7 +46,10 @@ import { codeReadModelFixtureManifest } from "./read-model/fixtures";
 import { loadCodeVersionReadModel } from "./read-model/load";
 import { loadCodeRunReadModel } from "./read-model/run";
 import { readCodeReview, waitCodeReview } from "./review";
+import { cancelCodeReviewRevision } from "./review-chat";
 import { countCodeRouteRuns, countCodeRunFailures } from "./run-counts";
+import { startCodeRun } from "./scheduling";
+import { checkCodeSecretBinding, deleteCodeSecret, listCodeSecrets, reviewCodeSecretDeletion, setCodeSecret } from "./secrets";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { loadCodeSourceTab } from "./source-tab";
 import {
@@ -71,6 +77,7 @@ import {
   listCodeVersions,
   readCodeVersionDiff,
   requestCodeVersionApprovalAgain,
+  reviewCodeExecutionChange,
   reviewCodeVersionDecision,
   reviewCodeVersionSubmission,
   setCodePaused,
@@ -188,8 +195,18 @@ databaseSuite()("Core Code data and Query authorization", () => {
       await resolveCodePermissions(code.id, ctx(ids.owner), "write"),
     );
     versionId = version.id;
-    await addCodeShare(code.id, { type: "user", userId: ids.editor }, "editor", ctx(ids.owner));
-    await addCodeShare(code.id, { type: "user", userId: ids.reader }, "reader", ctx(ids.owner));
+    await addCodeShare(
+      code.id,
+      { type: "user", userId: ids.editor },
+      "editor",
+      await resolveCodePermissions(code.id, ctx(ids.owner), "write"),
+    );
+    await addCodeShare(
+      code.id,
+      { type: "user", userId: ids.reader },
+      "reader",
+      await resolveCodePermissions(code.id, ctx(ids.owner), "write"),
+    );
     runId = await insertCodeRun({ codeId: code.id, versionId, trigger: "manual", entrypoint: "weekly", input: { private: "run input" } });
     await sql`UPDATE code.runs SET state='running',started_at=${fixed} WHERE id=${runId}::uuid`;
     await sql.begin(async (tx) => {
@@ -243,7 +260,12 @@ databaseSuite()("Core Code data and Query authorization", () => {
       { codeId: automation.id, sourceFiles: { "code.ts": "export default 1" }, bundle: "1", manifest: {}, baseVersionId: null },
       await resolveCodePermissions(automation.id, ctx(ids.owner), "write"),
     );
-    await addCodeShare(automation.id, { type: "user", userId: ids.reader }, "reader", ctx(ids.owner));
+    await addCodeShare(
+      automation.id,
+      { type: "user", userId: ids.reader },
+      "reader",
+      await resolveCodePermissions(automation.id, ctx(ids.owner), "write"),
+    );
     const at = new Date("2026-10-30T09:00:00Z");
     await sql`UPDATE auth.users SET display_name='Visible activator' WHERE id=${ids.owner}::uuid`;
     await sql.begin(async (tx) => {
@@ -739,7 +761,48 @@ databaseSuite()("Core Code data and Query authorization", () => {
       place: { type: "mail.mailbox", id: "Box123" },
       data: {},
     };
+    const lifecycleWrites: ((context: CodeResourceContext) => Promise<unknown>)[] = [
+      (c) => addCodeShare(code.id, { type: "user", userId: ids.reader }, "reader", c),
+      (c) => removeCodeShare(code.id, versionId, c),
+      (c) => startCodeRun({ codeId: code.id, entrypoint: "weekly", idempotencyKey: "denial", input: {} }, c),
+      (c) =>
+        setCodeSecret(
+          {
+            codeId: code.id,
+            name: "API",
+            value: "value",
+            binding_revision: null,
+            binding: { origin: "https://example.test", pathPrefix: "/", headers: ["authorization"] },
+          },
+          c,
+        ),
+      (c) => reviewCodeSecretDeletion({ codeId: code.id, name: "API", binding_revision: versionId }, c),
+      (c) => deleteCodeSecret({ codeId: code.id, name: "API", binding_revision: versionId }, c),
+      (c) => previewCodeActivation(input, c),
+      (c) => activateCodeVersion({ ...input, activationId: runId }, c),
+      (c) => cancelCodeActivation({ codeId: code.id, activationId: runId }, c),
+      (c) => cancelCodeReviewRevision(input, c),
+      (c) => deleteUnusedCodeDatabase({ codeId: code.id, namespace: "code_denied", since: fixed.toISOString() }, c),
+      (c) => reviewCodeExecutionChange(code.id, true, c),
+    ];
+    const secretReads: ((context: CodeResourceContext) => Promise<unknown>)[] = [
+      (c) => listCodeSecrets({ codeId: code.id, limit: 10 }, c),
+      (c) =>
+        checkCodeSecretBinding(
+          { codeId: code.id, binding: { origin: "https://example.test", pathPrefix: "/", headers: ["authorization"] } },
+          c,
+        ),
+    ];
+    const lifecycleReads: ((context: CodeResourceContext) => Promise<unknown>)[] = [
+      ...secretReads,
+      (c) => readCodeActivation({ codeId: code.id, activationId: runId }, c),
+      (c) => getCodeChatBinding({ codeId: code.id }, c),
+      (c) => reviewCodeChatBinding({ codeId: code.id, chatId: "denied", revision: 1 }, c),
+      (c) => setCodeChatBinding({ codeId: code.id, chatId: "denied", revision: 1 }, c),
+    ];
     const reads: ((context: CodeResourceContext) => Promise<unknown>)[] = [
+      ...lifecycleReads,
+      ...lifecycleWrites,
       (c) => readCode(code.id, c),
       (c) => readCodeVersion({ ...input, offset: 0, length: 10 }, c),
       (c) => readCodeVersion({ ...input, offset: 0, length: 10, content: { kind: "source", path: "code.ts" } }, c),
@@ -796,21 +859,22 @@ databaseSuite()("Core Code data and Query authorization", () => {
     ];
     const subject = ctx(ids.owner);
     const snapshots = [
-      await resolvePermissionSet({ accessSubject: subject.authority.accessSubject }, { code: [], source: [] }),
+      await resolvePermissionSet({ accessSubject: subject.authority.accessSubject }, { code: [], source: [], owner: [] }),
       await resolvePermissionSet(
         { accessSubject: subject.authority.accessSubject, ceiling: "none" },
-        { code: { atLeast: "write" }, source: { atLeast: "read" } },
+        { code: { atLeast: "write" }, source: { atLeast: "read" }, owner: [] },
       ),
       await resolvePermissionSet(
         { accessSubject: subject.authority.accessSubject },
-        { code: [], source: [], unrelated: { atLeast: "write" } },
+        { code: [], source: [], owner: [], unrelated: { atLeast: "write" } },
       ),
     ];
     const readOnly = await resolvePermissionSet(
       { accessSubject: subject.authority.accessSubject, ceiling: "read" },
-      { code: { atLeast: "write" }, source: { atLeast: "read" } },
+      { code: { atLeast: "write" }, source: { atLeast: "read" }, owner: [] },
     );
     const writes: ((context: CodeResourceContext) => Promise<unknown>)[] = [
+      ...lifecycleWrites,
       (c) => loadCodeSdkCatalog(code.id, c),
       (c) => createCodeCheckRequest(code.id, sourceFiles, "code.ts", c),
       (c) => verifyCodeSubmission(submission, c),
@@ -827,17 +891,33 @@ databaseSuite()("Core Code data and Query authorization", () => {
     ];
     const meter = await meterSql();
     try {
+      const reader = await resolvePermissionSet(
+        { accessSubject: subject.authority.accessSubject },
+        { code: { atLeast: "read" }, source: [], owner: [] },
+      );
+      for (const read of secretReads)
+        expect(
+          await meter.during(async () => {
+            await expect(read({ ...subject, permissions: reader, ownerTitle: null, ownerUnavailable: null })).rejects.toMatchObject({
+              code: "FORBIDDEN",
+            });
+          }),
+        ).toEqual([]);
       for (const write of writes)
         expect(
           await meter.during(async () => {
-            await expect(write({ ...subject, permissions: readOnly, ownerTitle: null })).rejects.toMatchObject({ code: "NOT_FOUND" });
+            await expect(write({ ...subject, permissions: readOnly, ownerTitle: null, ownerUnavailable: null })).rejects.toMatchObject({
+              code: "NOT_FOUND",
+            });
           }),
         ).toEqual([]);
       for (const permissions of snapshots)
         for (const read of reads) {
           expect(
             await meter.during(async () => {
-              await expect(read({ ...subject, permissions, ownerTitle: null })).rejects.toMatchObject({ code: "NOT_FOUND" });
+              await expect(read({ ...subject, permissions, ownerTitle: null, ownerUnavailable: null })).rejects.toMatchObject({
+                code: "NOT_FOUND",
+              });
             }),
           ).toEqual([]);
         }
@@ -858,7 +938,12 @@ databaseSuite()("Core Code data and Query authorization", () => {
       },
       await resolveCodePermissions(target.id, ctx(ids.owner), "write"),
     );
-    await addCodeShare(target.id, { type: "user", userId: ids.editor }, "editor", ctx(ids.owner));
+    await addCodeShare(
+      target.id,
+      { type: "user", userId: ids.editor },
+      "editor",
+      await resolveCodePermissions(target.id, ctx(ids.owner), "write"),
+    );
     const binding = {
       codeId: target.id,
       versionId: version.id,
@@ -893,13 +978,103 @@ databaseSuite()("Core Code data and Query authorization", () => {
     }
   });
 
+  test("lifecycle sharing entries have a fixed statement budget", async () => {
+    const meter = await meterSql();
+    try {
+      for (const id of [ids.owner, ids.editor]) {
+        let accessId = "";
+        const added = await meter.during(async () => {
+          const result = await addCodeShare(
+            code.id,
+            { type: "user", userId: ids.stranger },
+            "reader",
+            await resolveCodePermissions(code.id, ctx(id), "write"),
+          );
+          accessId = result;
+        });
+        const removed = await meter.during(async () =>
+          removeCodeShare(code.id, accessId, await resolveCodePermissions(code.id, ctx(id), "write")),
+        );
+        expect(added).toHaveLength(9);
+        expect(removed).toHaveLength(6);
+        for (const statements of [added, removed])
+          expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("lifecycle entries preserve administrator, editor and reader rights from main", async () => {
+    const resource = await createCode(
+      { owner: { kind: "resource", ref: { type: "example.mailbox", id: "lifecycle-parity" } }, title: "Lifecycle parity" },
+      ctx(ids.admin, true),
+    );
+    const subjects = [
+      ctx(ids.stranger, true),
+      { authority: { ...authority(ids.stranger, true), credentialKind: "oauth" as const, scopes: ["core:write"] } },
+      ctx(ids.editor),
+      ctx(ids.reader),
+    ];
+    for (const [userId, permission] of [
+      [ids.editor, "write"],
+      [ids.reader, "read"],
+    ] as const) {
+      const [grant] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access(user_id,permission) VALUES(${userId}::uuid,${permission}) RETURNING id`;
+      if (!grant) throw new Error("Missing fixture grant");
+      await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${resource.id},${grant.id}::uuid)`;
+    }
+    for (const target of [code, resource])
+      for (const subject of subjects)
+        for (const operation of ["write", "activation", "execution", "database"] as const) {
+          // Main admits capable administrators only for execution/database and non-personal activation.
+          const admin = canRepairAppAccess(subject.authority);
+          let before =
+            admin &&
+            (operation === "execution" || operation === "database" || (operation === "activation" && target.owner.kind !== "person"));
+          if (!before) {
+            try {
+              await access.requireCodePermission(target, subject, true);
+              before = true;
+            } catch (error) {
+              if (!(error instanceof access.CodeDataError)) throw error;
+            }
+          }
+          let after = false;
+          try {
+            const resolved = await resolveCodePermissions(target.id, subject, operation);
+            after = requirePermission(resolved.permissions, "code", "write").ok;
+          } catch (error) {
+            if (!(error instanceof access.CodeDataError)) throw error;
+          }
+          expect({ operation, personal: target.owner.kind === "person", subject: subject.authority, allowed: after }).toEqual({
+            operation,
+            personal: target.owner.kind === "person",
+            subject: subject.authority,
+            allowed: before,
+          });
+        }
+  });
+
   test("entry source permissions reproduce the existing grant and credential semantics", async () => {
     const resource = await createCode(
       { owner: { kind: "resource", ref: { type: "example.mailbox", id: "source-parity" } }, title: "Source parity" },
       ctx(ids.admin, true),
     );
-    await addCodeShare(resource.id, { type: "user", userId: ids.editor }, "editor", ctx(ids.admin, true));
-    await addCodeShare(resource.id, { type: "user", userId: ids.reader }, "reader", ctx(ids.admin, true));
+    await addCodeShare(
+      resource.id,
+      { type: "user", userId: ids.editor },
+      "editor",
+      await resolveCodePermissions(resource.id, ctx(ids.admin, true), "write"),
+    );
+    await addCodeShare(
+      resource.id,
+      { type: "user", userId: ids.reader },
+      "reader",
+      await resolveCodePermissions(resource.id, ctx(ids.admin, true), "write"),
+    );
     for (const target of [code, resource])
       for (const id of [ids.owner, ids.editor, ids.reader, ids.stranger, ids.admin]) {
         for (const credential of [
@@ -1214,7 +1389,12 @@ databaseSuite()("Core Code data and Query authorization", () => {
       pages: [{ entrypoint: "home", title: null, path: "/", isRoot: true, href: `/code/${own.id}/` }],
     });
     expect((await readCodeVersion(input, await resolveCodePermissions(input.codeId, ctx(ids.owner), "read"))).pages).toEqual(german.pages);
-    await addCodeShare(own.id, { type: "user", userId: ids.reader }, "reader", ctx(ids.owner));
+    await addCodeShare(
+      own.id,
+      { type: "user", userId: ids.reader },
+      "reader",
+      await resolveCodePermissions(own.id, ctx(ids.owner), "write"),
+    );
     expect((await readCodeVersion(input, await resolveCodePermissions(input.codeId, ctx(ids.reader), "read"))).pages).toEqual(german.pages);
     expect(
       (
@@ -1276,11 +1456,24 @@ databaseSuite()("Core Code data and Query authorization", () => {
     ).rejects.toThrow("storage limits");
   });
   test("sharing uses normal grant precedence and revocation; readers cannot share or save versions", async () => {
-    const grant = await addCodeShare(code.id, { type: "user", userId: ids.stranger }, "editor", ctx(ids.editor));
+    const grant = await addCodeShare(
+      code.id,
+      { type: "user", userId: ids.stranger },
+      "editor",
+      await resolveCodePermissions(code.id, ctx(ids.editor), "write"),
+    );
     expect((await readCode(code.id, await resolveCodePermissions(code.id, ctx(ids.stranger), "read"))).permission).toBe("editor");
-    await removeCodeShare(code.id, grant, ctx(ids.owner));
+    await removeCodeShare(code.id, grant, await resolveCodePermissions(code.id, ctx(ids.owner), "write"));
     await expect((async () => readCode(code.id, await resolveCodePermissions(code.id, ctx(ids.stranger), "read")))()).rejects.toThrow();
-    await expect(addCodeShare(code.id, { type: "user", userId: ids.stranger }, "reader", ctx(ids.reader))).rejects.toThrow();
+    await expect(
+      (async () =>
+        addCodeShare(
+          code.id,
+          { type: "user", userId: ids.stranger },
+          "reader",
+          await resolveCodePermissions(code.id, ctx(ids.reader), "write"),
+        ))(),
+    ).rejects.toThrow();
     await expect(
       (async () =>
         createCodeVersion(
@@ -1365,8 +1558,18 @@ databaseSuite()("Core Code data and Query authorization", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   test("shares upsert one principal and permission changes take effect", async () => {
-    const first = await addCodeShare(code.id, { type: "user", userId: ids.editor }, "reader", ctx(ids.owner));
-    const second = await addCodeShare(code.id, { type: "user", userId: ids.editor }, "editor", ctx(ids.owner));
+    const first = await addCodeShare(
+      code.id,
+      { type: "user", userId: ids.editor },
+      "reader",
+      await resolveCodePermissions(code.id, ctx(ids.owner), "write"),
+    );
+    const second = await addCodeShare(
+      code.id,
+      { type: "user", userId: ids.editor },
+      "editor",
+      await resolveCodePermissions(code.id, ctx(ids.owner), "write"),
+    );
     expect(second).toBe(first);
     expect(
       await sql`SELECT a.id FROM code.shares j JOIN auth.access a ON a.id=j.access_id WHERE j.code_id=${code.id} AND a.user_id=${ids.editor}::uuid`,
@@ -1382,14 +1585,27 @@ databaseSuite()("Core Code data and Query authorization", () => {
     await expect(
       (async () => createCodeVersion(version, await resolveCodePermissions(version.codeId, ctx(ids.admin, true), "write")))(),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(addCodeShare(personal.id, { type: "user", userId: ids.stranger }, "editor", ctx(ids.admin, true))).rejects.toMatchObject({
+    await expect(
+      (async () =>
+        addCodeShare(
+          personal.id,
+          { type: "user", userId: ids.stranger },
+          "editor",
+          await resolveCodePermissions(personal.id, ctx(ids.admin, true), "write"),
+        ))(),
+    ).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
-    const grant = await addCodeShare(personal.id, { type: "user", userId: ids.admin }, "editor", ctx(ids.owner));
+    const grant = await addCodeShare(
+      personal.id,
+      { type: "user", userId: ids.admin },
+      "editor",
+      await resolveCodePermissions(personal.id, ctx(ids.owner), "write"),
+    );
     expect((await createCodeVersion(version, await resolveCodePermissions(version.codeId, ctx(ids.admin, true), "write"))).codeId).toBe(
       personal.id,
     );
-    await removeCodeShare(personal.id, grant, ctx(ids.owner));
+    await removeCodeShare(personal.id, grant, await resolveCodePermissions(personal.id, ctx(ids.owner), "write"));
     expect((await readCode(personal.id, await resolveCodePermissions(personal.id, ctx(ids.admin, true), "read"))).permission).toBe(
       "reader",
     );
@@ -1399,7 +1615,12 @@ databaseSuite()("Core Code data and Query authorization", () => {
       { owner: { kind: "resource", ref: { type: "example.mailbox", id: "reader-outage" } }, title: "Readable" },
       ctx(ids.admin, true),
     );
-    await addCodeShare(resource.id, { type: "user", userId: ids.reader }, "reader", ctx(ids.admin, true));
+    await addCodeShare(
+      resource.id,
+      { type: "user", userId: ids.reader },
+      "reader",
+      await resolveCodePermissions(resource.id, ctx(ids.admin, true), "write"),
+    );
     ownerSpy.mockRejectedValueOnce(new access.CodeOwnerUnavailableError("Provider offline"));
     expect((await readCode(resource.id, await resolveCodePermissions(resource.id, ctx(ids.reader), "read"))).permission).toBe("reader");
     ownerSpy.mockRejectedValueOnce(new access.CodeOwnerUnavailableError("Provider offline"));
@@ -1426,7 +1647,12 @@ databaseSuite()("Core Code data and Query authorization", () => {
       { codeId: resource.id, sourceFiles: { "code.ts": "x" }, bundle: "x", manifest: null, baseVersionId: null },
       await resolveCodePermissions(resource.id, ctx(ids.admin, true), "write"),
     );
-    await addCodeShare(resource.id, { type: "user", userId: ids.reader }, "reader", ctx(ids.admin, true));
+    await addCodeShare(
+      resource.id,
+      { type: "user", userId: ids.reader },
+      "reader",
+      await resolveCodePermissions(resource.id, ctx(ids.admin, true), "write"),
+    );
     const finish = async (entrypoint: string, state: "succeeded" | "failed", at: string) => {
       const id = await insertCodeRun({ codeId: resource.id, versionId: version.id, trigger: "schedule", entrypoint, input: null });
       await sql`UPDATE code.runs SET state=${state},created_at=${new Date(at)},started_at=${new Date(at)},ended_at=${new Date(at)} WHERE id=${id}::uuid`;

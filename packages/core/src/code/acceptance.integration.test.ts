@@ -338,11 +338,16 @@ suiteFor(
     },
   });
   async function activate(codeId: string, versionId: string, ctx = manager) {
-    const receipt = await activateCodeVersion({ codeId, versionId, activationId: crypto.randomUUID() }, ctx);
+    const receipt = await activateCodeVersion(
+      { codeId, versionId, activationId: crypto.randomUUID() },
+      await resolveCodePermissions(codeId, ctx, "activation"),
+    );
     await processCodeActivation(receipt.id, {
       restoreAuthority: async () => ctx,
     });
-    expect(await readCodeActivation({ codeId, activationId: receipt.id }, ctx)).toMatchObject({ state: "active", failure: null });
+    expect(await readCodeActivation({ codeId, activationId: receipt.id }, await resolveCodePermissions(codeId, ctx, "read"))).toMatchObject(
+      { state: "active", failure: null },
+    );
   }
   async function completed(codeId: string, runId: string, ctx = author) {
     const signal = AbortSignal.timeout(10_000);
@@ -393,7 +398,7 @@ suiteFor(
   test("Lea checks, Ben activates, both runners execute, the manager revokes and Mail deletion cleans up", async () => {
     const initialized = await code.init({ title: "Rechnungen", owner: { kind: "resource", ref: mailboxRef } }, manager);
     const codeId = initialized.config.codeId;
-    await addCodeShare(codeId, { type: "user", userId: lea.id }, "editor", manager);
+    await addCodeShare(codeId, { type: "user", userId: lea.id }, "editor", await resolveCodePermissions(codeId, manager, "write"));
     const personal = await code.init({ title: "Mein Montagsentwurf" }, author);
     const personalId = personal.config.codeId;
     const personalFiles = source(
@@ -407,10 +412,12 @@ suiteFor(
         binding_revision: null,
         binding: { origin: "https://bank.example", pathPrefix: "/v1", headers: ["authorization"] },
       },
-      author,
+      await resolveCodePermissions(codeId, author, "write"),
     );
     expect(JSON.stringify(secret)).not.toContain(secretValue);
-    expect(JSON.stringify(await code.secretList({ codeId, limit: 20 }, author))).not.toContain(secretValue);
+    expect(
+      JSON.stringify(await code.secretList({ codeId, limit: 20 }, await resolveCodePermissions(codeId, author, "read"))),
+    ).not.toContain(secretValue);
     const checked = await code.check({ codeId, files: creation, entry: "code.ts" }, await resolveCodePermissions(codeId, author, "write"));
     expect(checked.result.ok).toBe(true);
     expect(checked.permissions).toContainEqual(
@@ -448,7 +455,11 @@ suiteFor(
       authority: { ...browser.authority, actor: { kind: "user", user: ben, sessionKind: "app" } },
     };
     await expect(
-      activateCodeVersion({ codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() }, phone),
+      (async () =>
+        activateCodeVersion(
+          { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
+          await resolveCodePermissions(codeId, phone, "activation"),
+        ))(),
     ).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("phone") });
     expect(await sql`SELECT id FROM code.activations WHERE code_id=${codeId}`).toHaveLength(0);
     const account = (await findCode(codeId))!.serviceAccountId!;
@@ -528,7 +539,10 @@ suiteFor(
     expect(await sql<{ instance_id: string }[]>`SELECT instance_id FROM code.runner_instances ORDER BY instance_id`).toEqual(
       fleet.runners.map((runner) => ({ instance_id: runner.instanceId })).sort((a, b) => a.instance_id.localeCompare(b.instance_id)),
     );
-    const repeat = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-repeat" }, author);
+    const repeat = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-repeat" },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
     expect((await completed(codeId, repeat.run.runId)).run.state).toBe("succeeded");
     expect(
       await sql`SELECT id FROM spaces.items WHERE space_id=${internalSpaceId}::uuid AND title='Rechnung 2026-025 prüfen'`,
@@ -536,7 +550,10 @@ suiteFor(
     expect(await sql`SELECT id FROM mail.drafts WHERE mailbox_id=${mailboxId}::uuid AND subject='Montagsbericht'`).toHaveLength(1);
 
     // The original literal version independently refuses an injected target.
-    const undeclared = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-undeclared" }, author);
+    const undeclared = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-undeclared" },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
     fleet.foreignRuns.set(undeclared.run.runId, { target: { type: "spaces.space", id: foreignId }, status: 403 });
     const undeclaredResult = await completed(codeId, undeclared.run.runId);
     expect(undeclaredResult.run.state).toBe("failed");
@@ -569,7 +586,10 @@ suiteFor(
     );
     await approve(dynamicVersion.submission);
     await activate(codeId, dynamicVersion.submission.version.id, proof(manager));
-    const foreign = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-foreign" }, author);
+    const foreign = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-foreign" },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
     fleet.foreignRuns.set(foreign.run.runId, { target: { type: "spaces.space", id: foreignId }, status: 200 });
     const foreignResult = await completed(codeId, foreign.run.runId);
     expect(foreignResult.run.state).toBe("failed");
@@ -584,7 +604,10 @@ suiteFor(
     );
     await approve(updateVersion.submission);
     await activate(codeId, updateVersion.submission.version.id, proof(manager));
-    const amended = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-update" }, author);
+    const amended = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-update" },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
     expect((await completed(codeId, amended.run.runId)).run.state).toBe("succeeded");
     const [mandate] = await sql<
       { policy: unknown }[]
@@ -603,7 +626,10 @@ suiteFor(
     expect(await spaces.permission({ spaceId: internalSpaceId, subject: { type: "service_account", serviceAccountId: account } })).toBe(
       "none",
     );
-    const revoked = await code.run({ codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-revoked" }, author);
+    const revoked = await code.run(
+      { codeId, input: null, entrypoint: "monday", idempotencyKey: "c25-revoked" },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
     const failed = await completed(codeId, revoked.run.runId);
     expect(failed.run.state).toBe("failed");
     expect(failed.calls[0]).toMatchObject({ state: "failed", result: { ok: false, error: { code: "not_found" } } });
@@ -744,7 +770,7 @@ suiteFor(
         binding_revision: null,
         binding: { origin: "https://bank.example", pathPrefix: "/v1", headers: ["authorization"] },
       },
-      author,
+      await resolveCodePermissions(codeId, author, "write"),
     );
     const files = source(`await http.fetch("https://bank.example/v1/echo", { headers: { authorization: "Bearer " + secrets.BANK } });
 try { await http.fetch("https://bank.example/v1/error", { headers: { authorization: "Bearer " + secrets.BANK } }); } catch { /* The run handles the visible HTTP refusal. */ }`);
@@ -766,7 +792,11 @@ try { await http.fetch("https://bank.example/v1/error", { headers: { authorizati
     expect(submitted.submission.status).toBe("pending");
     // Internet approval is required even for personal Code; activation must leave no state before approval.
     await expect(
-      activateCodeVersion({ codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() }, proof(author)),
+      (async () =>
+        activateCodeVersion(
+          { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
+          await resolveCodePermissions(codeId, proof(author), "activation"),
+        ))(),
     ).rejects.toMatchObject({ code: "code_approval_required" });
     expect(await sql`SELECT id FROM code.activations WHERE code_id=${codeId}`).toHaveLength(0);
     await approve(submitted.submission);
@@ -774,7 +804,10 @@ try { await http.fetch("https://bank.example/v1/error", { headers: { authorizati
     const [mandate] = await sql<{ policy: unknown }[]>`
       SELECT policy FROM auth.mandates WHERE workload_id=${submitted.submission.version.id} AND state='active'`;
     expect(mandate!.policy).toBeNull();
-    const requested = await code.run({ codeId, entrypoint: "monday", input: null, idempotencyKey: "c25-http" }, author);
+    const requested = await code.run(
+      { codeId, entrypoint: "monday", input: null, idempotencyKey: "c25-http" },
+      await resolveCodePermissions(codeId, author, "write"),
+    );
     const result = await completed(codeId, requested.run.runId);
     expect(result.run.state).toBe("succeeded");
     expect(sentHttp).toEqual(["https://bank.example/v1/echo", "https://bank.example/v1/error"]);
@@ -801,7 +834,7 @@ try { await http.fetch("https://bank.example/v1/error", { headers: { authorizati
       fleet.responses,
       fleet.logs,
       messages,
-      await code.secretList({ codeId, limit: 20 }, author),
+      await code.secretList({ codeId, limit: 20 }, await resolveCodePermissions(codeId, author, "read")),
       storedRows,
       await sql`SELECT * FROM auth.mandates`,
       await sql`SELECT * FROM audit.events`,

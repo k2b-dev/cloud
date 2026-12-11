@@ -267,10 +267,12 @@ app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "E
       phase = "activate";
       const activation = await activateCodeVersion(
         { codeId, versionId: submitted.submission.version.id, activationId: crypto.randomUUID() },
-        context,
+        await resolveCodePermissions(codeId, context, "activation"),
       );
       await processCodeActivation(activation.id, { restoreAuthority: async () => context });
-      expect(await readCodeActivation({ codeId, activationId: activation.id }, context)).toMatchObject({ state: "active", failure: null });
+      expect(
+        await readCodeActivation({ codeId, activationId: activation.id }, await resolveCodePermissions(codeId, context, "read")),
+      ).toMatchObject({ state: "active", failure: null });
       const version = await codeRequestVersion(codeId);
       phase = "execute";
       const answer = await requestCodeRoute({

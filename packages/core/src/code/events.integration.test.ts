@@ -429,14 +429,14 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     }));
     try {
       const previousBinding = binding;
-      await setCodePaused(codeId, true, await resolveCodePermissions(codeId, editor, "read"));
+      await setCodePaused(codeId, true, await resolveCodePermissions(codeId, editor, "execution"));
       expect(await sql`SELECT id FROM events.app_subscriptions WHERE state='active' AND resource_binding->>'key'=${codeId}`).toHaveLength(
         0,
       );
       const duringPause = await publish(91);
       await broker.work();
       expect(await runs()).toHaveLength(0);
-      await setCodePaused(codeId, false, await resolveCodePermissions(codeId, editor, "read"));
+      await setCodePaused(codeId, false, await resolveCodePermissions(codeId, editor, "execution"));
       const [subscription] = await sql<{ resource_binding: ResourceEventBinding }[]>`SELECT resource_binding FROM events.app_subscriptions
       WHERE state='active' AND resource_binding->>'key'=${codeId}`;
       expect(subscription!.resource_binding.revision).not.toBe(previousBinding.revision);
@@ -738,14 +738,15 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     expect(later?.input).toEqual(event(31, "later"));
     await completeCodeRun(claims(later!), "succeeded");
     await expect(
-      startCodeRun(
-        { codeId, entrypoint: "event:fixture.changed@1", input: event(32), rerunOf: failedId, idempotencyKey: "changed-envelope" },
-        editor,
-      ),
+      (async () =>
+        startCodeRun(
+          { codeId, entrypoint: "event:fixture.changed@1", input: event(32), rerunOf: failedId, idempotencyKey: "changed-envelope" },
+          await resolveCodePermissions(codeId, editor, "write"),
+        ))(),
     ).rejects.toMatchObject({ code: "BAD_INPUT" });
     const replay = await startCodeRun(
       { codeId, entrypoint: "event:fixture.changed@1", input: event(30), rerunOf: failedId, idempotencyKey: "deliberate-replay" },
-      editor,
+      await resolveCodePermissions(codeId, editor, "write"),
     );
     expect(replay.runId).not.toBe(failedId);
     const [again] = await claimCodeRuns(3, limits);
@@ -863,7 +864,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       source.mockRestore();
     }
   });
-  test("catch-up resume and cancel reviews resolve once, including the invocation owner query", async () => {
+  test("run, catch-up and redelivery reviews are read-only and resolve one invocation owner query", async () => {
     const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
       ok: true,
       data: { appId: "fixture", appName: "Fixture", appIcon: "box", appDescription: "Fixture", manifest: declaration.manifest },
@@ -913,13 +914,24 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
             signal: AbortSignal.timeout(5000),
           };
           const reviewInput = { operationId: input.operationId, newOperationId: id(981) };
-          for (const action of [aiCapabilities.actions["code.event.catchup.resume"], aiCapabilities.actions["code.event.catchup.cancel"]]) {
+          for (const [budget, review] of [
+            [3, () => aiCapabilities.actions["code.run"].review({ entrypoint: "fixture", input: null }, context)],
+            [3, () => aiCapabilities.actions["code.event.catchup"].review(input, context)],
+            [3, () => aiCapabilities.actions["code.event.redeliver"].review({ deliveryId: id(982) }, context)],
+            [4, () => aiCapabilities.actions["code.event.catchup.resume"].review(reviewInput, context)],
+            [4, () => aiCapabilities.actions["code.event.catchup.cancel"].review(reviewInput, context)],
+          ] as const) {
+            await sql`UPDATE auth.service_accounts SET title=${"Previous place title"} WHERE id=${principal}::uuid`;
+            const before = await sql`SELECT * FROM auth.service_accounts WHERE id=${principal}::uuid`;
             ownerQueries = 0;
             const statements = await meter.during(async () => {
-              const result = await action.review(reviewInput, context);
+              const result = await review();
               expect(result).toMatchObject({ ok: true, data: { scope: codeId, slots: { code: { value: "Events" } }, ask: "app_asks" } });
             });
+            expect(statements).toHaveLength(budget);
             expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+            expect(statements.some((statement) => /\b(INSERT|UPDATE|DELETE|MERGE)\b/i.test(statement))).toBe(false);
+            expect(await sql`SELECT * FROM auth.service_accounts WHERE id=${principal}::uuid`).toEqual(before);
             expect(ownerQueries).toBe(1);
           }
         }
@@ -1077,7 +1089,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
           rerunOf: historical!.id,
           idempotencyKey: "historical-deliberate-replay",
         },
-        editor,
+        await resolveCodePermissions(codeId, editor, "write"),
       );
       expect(
         await sql`SELECT * FROM code.run_requests WHERE run_id=${replay.runId}::uuid AND request_key LIKE 'historical:%'`,
@@ -1087,16 +1099,17 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       await version("fixture.changed", place, true);
       await activate();
       await expect(
-        startCodeRun(
-          {
-            codeId,
-            entrypoint: "event:fixture.changed@1",
-            input: z.json().parse(historical!.input),
-            rerunOf: replay.runId,
-            idempotencyKey: "historical-ai-replay",
-          },
-          editor,
-        ),
+        (async () =>
+          startCodeRun(
+            {
+              codeId,
+              entrypoint: "event:fixture.changed@1",
+              input: z.json().parse(historical!.input),
+              rerunOf: replay.runId,
+              idempotencyKey: "historical-ai-replay",
+            },
+            await resolveCodePermissions(codeId, editor, "write"),
+          ))(),
       ).rejects.toMatchObject({ code: "BAD_INPUT" });
       // Isolate the account fence from AI approval and the original canceled operation.
       await version();

@@ -124,7 +124,7 @@ databaseSuite()("Code failure and route counts", () => {
     code = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Route counts" }, ctx());
     // Duplicate names cannot multiply counts; historical run names cannot introduce routes.
     versionId = (await version(code.id, [route("page"), route("page"), route("unused"), { kind: "manual", entrypoint: "daily" }])).id;
-    await addCodeShare(code.id, { type: "user", userId: ids.reader }, "reader", ctx());
+    await addCodeShare(code.id, { type: "user", userId: ids.reader }, "reader", await resolveCodePermissions(code.id, ctx(), "write"));
     await run("failed", "2026-10-24T11:59:59.999Z"); // Outside the seven-day window.
     await run("failed", "2026-10-24T12:00:00.000Z", "page", "path", "wall_clock_limit");
     await run("succeeded", "2026-10-30T08:00:00.000Z");

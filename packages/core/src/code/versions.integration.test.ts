@@ -314,7 +314,12 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
         );
         await stopCodeReviewTurn({ conversationId: chat.id, turnId: turn.id });
         expect(submitted.origin).toMatchObject({ automaticAfterReview: true });
-        expect(await cancelCodeReviewRevision({ codeId: code.id, versionId: original.version.id }, author)).toEqual({
+        expect(
+          await cancelCodeReviewRevision(
+            { codeId: code.id, versionId: original.version.id },
+            await resolveCodePermissions(code.id, author, "write"),
+          ),
+        ).toEqual({
           status: "too_late",
           submittedVersionId: submitted.version.id,
           submittedNumber: 2,
@@ -780,7 +785,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     expect([first.summary, second.summary]).toEqual([null, "Frist von 14 auf 10 Tage"]);
     await sql`INSERT INTO code.version_explanations(version_id,locale,text)
       VALUES(${second.version.id}::uuid,'en','Changes an item.'),(${second.version.id}::uuid,'de','Ändert einen Eintrag.')`;
-    await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", author);
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", await resolveCodePermissions(code.id, author, "write"));
     // The author may read the version's target, the other reader may not.
     const realNames = names.readModelNames;
     const mayRead = spyOn(names, "readModelNames").mockImplementation(async (manifests, readerContext, ...rest) => {
@@ -1067,7 +1072,12 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
         await resolveCodePermissions(code.id, author, "write"),
       );
     await expect(retry()).rejects.toMatchObject({ code: "CONFLICT" });
-    const share = await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
+    const share = await addCodeShare(
+      code.id,
+      { type: "user", userId: strangerId },
+      "editor",
+      await resolveCodePermissions(code.id, author, "write"),
+    );
     const listener = spyOn(approvalDecisionHints, "wait").mockImplementation(async () => {
       await sql`DELETE FROM code.shares WHERE code_id=${code.id} AND access_id=${share}`;
     });
@@ -1116,7 +1126,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       { ...input(code, "retry summary"), summary: "Frist von 14 auf 10 Tage" },
       await resolveCodePermissions({ ...input(code, "retry summary"), summary: "Frist von 14 auf 10 Tage" }.codeId, author, "write"),
     );
-    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", await resolveCodePermissions(code.id, author, "write"));
     // The author may read the version's target, the other editor may not.
     const realNames = names.readModelNames;
     const mayRead = spyOn(names, "readModelNames").mockImplementation(async (manifests, readerContext, ...rest) => {
@@ -1221,7 +1231,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
         .sort(),
     ).toEqual([authorId, reviewerId]);
     sent.length = 0;
-    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", await resolveCodePermissions(code.id, author, "write"));
     await decideCodeVersion(
       submitted.binding,
       { outcome: "changes_requested", comment: "Use fewer permissions." },
@@ -1329,7 +1339,12 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
   });
   test("the event's declared Code reader checks the recipient's current grants on every call", async () => {
     const code = await newCode();
-    const share = await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", author);
+    const share = await addCodeShare(
+      code.id,
+      { type: "user", userId: strangerId },
+      "reader",
+      await resolveCodePermissions(code.id, author, "write"),
+    );
     const caller: CapabilityExecutionContext = {
       authority: context(strangerId).authority,
       actor: context(strangerId).authority.actor,
@@ -1381,7 +1396,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       expect(owner).not.toHaveBeenCalled();
       allowed = false;
       expect(await readable(input, appContext)).toEqual([]);
-      await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", author);
+      await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", await resolveCodePermissions(code.id, author, "write"));
       expect(await readable(input, appContext)).toEqual(input.principals);
       await sql`DELETE FROM code.shares WHERE code_id=${code.id}`;
       managers.mockRejectedValue(new Error("Owner check unavailable"));
@@ -1480,6 +1495,30 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       catalogSpy.mockResolvedValue(original);
     }
   });
+  test("lifecycle execution reviews have a fixed statement budget", async () => {
+    const code = await newCode();
+    const submitted = await submitCodeVersion(input(code, "budget"), await resolveCodePermissions(code.id, author, "write"));
+    await decideCodeVersion(submitted.binding, { outcome: "approved" }, await resolveCodePermissions(code.id, reviewer, "read"));
+    await activate(code, submitted);
+    const [grant] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access(user_id,permission) VALUES(${strangerId}::uuid,'write') RETURNING id`;
+    if (!grant) throw new Error("Missing fixture grant");
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${code.id},${grant.id}::uuid)`;
+    const meter = await meterSql();
+    try {
+      for (const ctx of [author, context(strangerId)])
+        for (const paused of [true, false]) {
+          const statements = await meter.during(async () =>
+            reviewCodeExecutionChange(code.id, paused, await resolveCodePermissions(code.id, ctx, "execution")),
+          );
+          expect(statements).toHaveLength(paused ? 7 : 12);
+          expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+        }
+    } finally {
+      await meter.close();
+    }
+  });
   test("resource and application managers can review pause and resume without changing durable state", async () => {
     const owner = spyOn(access, "readCodeOwner").mockResolvedValue({ title: "Original owner", admin: true });
     const manager = context(strangerId);
@@ -1517,7 +1556,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
           const beforeCode = await sql`SELECT * FROM code.codes WHERE id=${code.id}`;
           const beforeAccount = await sql`SELECT * FROM auth.service_accounts WHERE id=${code.serviceAccountId}::uuid`;
           for (const paused of [true, false]) {
-            const review = await reviewCodeExecutionChange(code.id, paused, manager);
+            const review = await reviewCodeExecutionChange(code.id, paused, await resolveCodePermissions(code.id, manager, "execution"));
             expect(CapabilityActionCallReviewSchema.safeParse(review).success).toBe(true);
             const block = review.view?.blocks[0];
             if (block?.kind !== "Text") throw new Error("Missing execution review");
@@ -1571,10 +1610,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     for (const locale of ["en", "de"]) {
       for (const paused of [true, false]) {
         const ctx = { ...author, locale };
-        const review = await reviewCodeExecutionChange(code.id, paused, ctx);
+        const review = await reviewCodeExecutionChange(code.id, paused, await resolveCodePermissions(code.id, ctx, "execution"));
         expect(CapabilityActionCallReviewSchema.safeParse(review).success).toBe(true);
         expect(review.slots.code).toEqual({ kind: "object", title: reviewTitle });
-        expect(review).toEqual(await reviewCodeExecutionChange(code.id, paused, ctx));
+        expect(review).toEqual(await reviewCodeExecutionChange(code.id, paused, await resolveCodePermissions(code.id, ctx, "execution")));
         const block = review.view?.blocks[0];
         expect(block?.kind).toBe("Text");
         if (block?.kind === "Text")
@@ -1610,7 +1649,9 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     ).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    await expect(reviewCodeExecutionChange(code.id, true, reader)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      (async () => reviewCodeExecutionChange(code.id, true, await resolveCodePermissions(code.id, reader, "execution")))(),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   test("submission and decision bindings remain JSON objects in durable storage", async () => {
     const code = await newCode();
@@ -1724,7 +1765,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       { state: "cancelled" },
     ]);
     await expect(
-      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "read")))(),
+      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "execution")))(),
     ).rejects.toMatchObject({ code: "code_approval_revoked" });
     await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     await sql`UPDATE code.codes SET state='active' WHERE id=${code.id}`;
@@ -2046,6 +2087,55 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     expect(await approvals.get(submission.approvalId!)).toMatchObject({ status: "pending" });
     expect(await sql`SELECT * FROM code.version_decisions WHERE version_id=${submission.version.id}::uuid`).toHaveLength(0);
   });
+  test.each([true, false])("admin HTTP pause=%s preserves browser access and rejects phone sessions", async (paused) => {
+    const code = await newCode();
+    const submission = await submitCodeVersion(
+      input(code, "HTTP execution policy", null, ["read"]),
+      await resolveCodePermissions(code.id, author, "write"),
+    );
+    await activate(code, submission);
+    const before = paused ? "active" : "paused";
+    await sql`UPDATE code.codes SET state=${before} WHERE id=${code.id}`;
+    expect(await sql`SELECT access_id FROM code.shares WHERE code_id=${code.id}`).toHaveLength(0);
+    expect(code.owner).toEqual({ kind: "person", userId: authorId });
+    // Supply authenticated authority at the transport seam; the HTTP handler, entry adapter and mutation are real.
+    const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+    const scope = spyOn(auth, "requireOAuthScope").mockReturnValue(async (_c, next) => next());
+    const authority = spyOn(auth, "getAuthority").mockReturnValue({
+      ...reviewer.authority,
+      actor: { kind: "user", user: person(reviewerId), sessionKind: "app" },
+    });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createCodeAdminRoutes().fetch });
+    const post = () =>
+      fetch(new URL("/pause", server.url), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ codeId: code.id, paused }),
+      });
+    const meter = await meterSql();
+    try {
+      const denied = await post();
+      expect({ status: denied.status, body: await denied.json() }).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
+      expect((await findCode(code.id))?.state).toBe(before);
+      authority.mockReturnValue(reviewer.authority);
+      const statements = await meter.during(async () => {
+        const allowed = await post();
+        expect({ status: allowed.status, body: await allowed.json() }).toEqual({
+          status: 200,
+          body: { data: { state: paused ? "paused" : "active" } },
+        });
+      });
+      expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      expect((await findCode(code.id))?.state).toBe(paused ? "paused" : "active");
+    } finally {
+      await meter.close();
+      await server.stop(true);
+      authority.mockRestore();
+      scope.mockRestore();
+      role.mockRestore();
+    }
+  });
+
   test("the admin decision route preserves each platform refusal reason", async () => {
     const code = await newCode();
     const submission = await submitCodeVersion(
@@ -2729,8 +2819,8 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       );
     await activate(code, submission);
     const writer: CodeContext = { ...author, authority: { ...author.authority, credentialKind: "oauth", scopes: ["core:write"] } };
-    expect(await setCodePaused(code.id, true, await resolveCodePermissions(code.id, writer, "read"))).toEqual({ state: "paused" });
-    expect(await setCodePaused(code.id, false, await resolveCodePermissions(code.id, writer, "read"))).toEqual({ state: "active" });
+    expect(await setCodePaused(code.id, true, await resolveCodePermissions(code.id, writer, "execution"))).toEqual({ state: "paused" });
+    expect(await setCodePaused(code.id, false, await resolveCodePermissions(code.id, writer, "execution"))).toEqual({ state: "active" });
   });
   test("deleting the reviewer conservatively revokes approval while retaining its decision", async () => {
     const code = await newCode(),
@@ -2744,11 +2834,11 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       await resolveCodePermissions(submission.binding.codeId, reviewer, "read"),
     );
     await activate(code, submission);
-    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "read"));
+    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "execution"));
     try {
       await sql`DELETE FROM auth.users WHERE id=${reviewerId}::uuid`;
       await expect(
-        (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "read")))(),
+        (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "execution")))(),
       ).rejects.toMatchObject({ code: "code_approval_revoked" });
       expect(
         (await listCodeVersions({ codeId: code.id, limit: 50 }, await resolveCodePermissions(code.id, author, "read"))).items[0]?.decision,
@@ -2967,7 +3057,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       input(code, "pending", first.version.id),
       await resolveCodePermissions(input(code, "pending", first.version.id).codeId, author, "write"),
     );
-    expect(await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "read"))).toEqual({ state: "paused" });
+    expect(await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "execution"))).toEqual({ state: "paused" });
     const originalName =
       (await sql<{ display_name: string | null }[]>`SELECT display_name FROM auth.users WHERE id=${authorId}::uuid`)[0]?.display_name ??
       null;
@@ -2983,14 +3073,14 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     } finally {
       await sql`UPDATE auth.users SET display_name=${originalName} WHERE id=${authorId}::uuid`;
     }
-    expect(await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "read"))).toEqual({ state: "paused" });
-    expect(await setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "read"))).toEqual({ state: "active" });
+    expect(await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "execution"))).toEqual({ state: "paused" });
+    expect(await setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "execution"))).toEqual({ state: "active" });
     expect(await findCode(code.id)).toMatchObject({ activeVersionId: first.version.id, pauseReason: null });
     expect(await approvals.get(next.approvalId!)).toMatchObject({ status: "pending" });
-    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, reviewer, "read"));
+    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, reviewer, "execution"));
     await sql`UPDATE code.policy_rules SET value='never' WHERE row='silent_shared'`;
     await expect(
-      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "read")))(),
+      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "execution")))(),
     ).rejects.toMatchObject({ code: "code_policy_never" });
     expect((await findCode(code.id))?.state).toBe("paused");
     expect(
@@ -3015,10 +3105,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     expect(
       (await listCodeVersions({ codeId: code.id, limit: 20 }, await resolveCodePermissions(code.id, author, "read"))).items[0]?.status,
     ).toBe("approved");
-    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "read"));
+    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "execution"));
     await sql`UPDATE auth.users SET auth_epoch=auth_epoch+1 WHERE id=${reviewerId}::uuid`;
     await expect(
-      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "read")))(),
+      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "execution")))(),
     ).rejects.toMatchObject({ code: "code_approval_revoked" });
   });
   test("Cloud Login device revocation invalidates a Code approval before resume", async () => {
@@ -3033,10 +3123,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       await approvals.decide(submission.approvalId!, { approved: true }, { userId: reviewerId, via: "cloud_login", deviceId }),
     ).toMatchObject({ ok: true });
     await activate(code, submission);
-    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "read"));
+    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "execution"));
     await sql`UPDATE auth.app_devices SET revoked_at=now() WHERE id=${deviceId}::uuid`;
     await expect(
-      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "read")))(),
+      (async () => setCodePaused(code.id, false, await resolveCodePermissions(code.id, author, "execution")))(),
     ).rejects.toMatchObject({ code: "code_approval_revoked" });
   });
   test("the Code tab reads the enabled version while a newer submission waits, and compares any chosen version", async () => {
@@ -3059,7 +3149,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     expect(data.difference?.text).toContain("pending source");
     expect(data.versions.map((v) => v.number)).toEqual([2, 1]);
     expect(data.versions[0]?.submittedAt).toBe(pending.version.createdAt);
-    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "read"));
+    await setCodePaused(code.id, true, await resolveCodePermissions(code.id, author, "execution"));
     expect((await loadCodeSourceTab({ codeId: code.id }, await resolveCodePermissions(code.id, author, "source"))).enabled?.id).toBe(
       first.version.id,
     );
@@ -3092,9 +3182,9 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       code: "NOT_FOUND",
     });
     await expect(
-      (async () => setCodePaused(code.id, true, await resolveCodePermissions(code.id, context(strangerId), "read")))(),
+      (async () => setCodePaused(code.id, true, await resolveCodePermissions(code.id, context(strangerId), "execution")))(),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", await resolveCodePermissions(code.id, author, "write"));
     expect(
       (
         await submitCodeVersion(
@@ -3117,7 +3207,9 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     for (const target of [code.id, "c_missing_preview"]) {
       for (const paused of [true, false]) {
-        await expect(reviewCodeExecutionChange(target, paused, phone)).rejects.toMatchObject({
+        await expect(
+          (async () => reviewCodeExecutionChange(target, paused, await resolveCodePermissions(target, phone, "execution")))(),
+        ).rejects.toMatchObject({
           code: "FORBIDDEN",
           message: "Phone sessions cannot change Code execution authority.",
         });

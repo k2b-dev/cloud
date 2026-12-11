@@ -45,6 +45,13 @@ test("transport and malformed answers expose a recoverable failure", async () =>
     restore();
   }
 });
+test("an unavailable owner leaves the preview retryable and a later attempt can load its pages", async () => {
+  response(503, { code: "code_owner_unavailable", message: "Code owner is temporarily unavailable. Try again." });
+  expect(await loadCodeDecisionPages("c_demo", "v")).toBe("failed");
+  restore();
+  response(200, { data: { codeId: "c_demo", ownerKind: "person", title: "Lieferungen", pages: links } });
+  expect(await loadCodeDecisionPages("c_demo", "v")).toMatchObject({ title: "Lieferungen", pages: links });
+});
 
 test("the overflow destination uses the resource owner's declared Code page", async () => {
   response(200, { data: { codeId: "c_demo", ownerKind: "resource", page: "/app/grids/code/c_demo", title: "Lieferungen", pages: links } });

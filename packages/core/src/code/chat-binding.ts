@@ -2,14 +2,16 @@ import { sql } from "@k2b/cloud";
 import { aiProjects } from "@k2b/cloud/ai";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { requirePermission } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { codeChatDestination, ownedActiveChat, personalCodeRun } from "../ai-code-chat";
-import { type CodeContext, CodeDataError, codePerson, requireCodePermission } from "./access";
+import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { CodeIdSchema } from "./contracts";
-import { type CodeRow, mapCode } from "./store";
+import type { CodeResourceContext } from "./permissions";
+import type { CodeRow } from "./store";
 
 const messages = i18n.define({
   baseLocale: "en",
@@ -151,10 +153,9 @@ export async function resolveCodeChatDestination(
   if (!binding.chat || binding.chat.archived_at) return fail({ code: "chat_unavailable", status: 409, message: t.chat_unavailable });
   return ok({ chatId: binding.chat.short_id, binding: { codeId: current.id, revision: binding.code.chat_binding_revision } });
 }
-async function bindingRow(codeId: string, context: CodeContext, db: SQL, lock = false) {
-  const [row] = await db<BindingRow[]>`SELECT * FROM code.codes WHERE id=${codeId} ${lock ? db`FOR UPDATE` : db``}`;
+async function bindingRow(codeId: string, db: SQL) {
+  const [row] = await db<BindingRow[]>`SELECT * FROM code.codes WHERE id=${codeId} FOR UPDATE`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  await requireCodePermission(mapCode(row), context, false, db);
   return row;
 }
 export function requireCodeChatOwner(row: Pick<BindingRow, "owner_kind" | "owner_user_id">, context: CodeContext) {
@@ -191,16 +192,17 @@ async function presentBinding(row: BindingRow, context: CodeContext, db: SQL, lo
     },
   };
 }
-export async function getCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.read.input>, context: CodeContext) {
+export async function getCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.read.input>, context: CodeResourceContext) {
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   const binding = await readCodeChatBinding(input.codeId, sql);
   if (!binding) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  await requireCodePermission(mapCode(binding.code), context, false, sql);
   return presentBinding(binding.code, context, sql, binding.chat);
 }
 /** The Action transport retains idempotent responses; the revision serializes distinct requests and reviews. */
-export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeContext) {
+export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeResourceContext) {
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return sql.begin(async (db) => {
-    const row = await bindingRow(input.codeId, context, db, true);
+    const row = await bindingRow(input.codeId, db);
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
@@ -209,9 +211,10 @@ export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindin
     return { row, chat, user };
   });
 }
-export async function setCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeContext) {
+export async function setCodeChatBinding(input: z.infer<typeof codeChatBindingContracts.set.input>, context: CodeResourceContext) {
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return sql.begin(async (db) => {
-    const row = await bindingRow(input.codeId, context, db, true);
+    const row = await bindingRow(input.codeId, db);
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");

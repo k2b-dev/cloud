@@ -13,6 +13,7 @@ import type { CodeContext } from "./access";
 import { createCodeBridgeHost } from "./bridge";
 import { dispatchCodeDatabase } from "./database";
 import { syncCodeEventSubscriptions } from "./event-subscriptions";
+import { resolveCodePermissions } from "./permissions";
 import { processCurrentCodeScheduleTick, reconcileCodeRuns, startCodeRun } from "./scheduling";
 import { listCodeSecrets } from "./secrets";
 import { CODE_SETTINGS, codeSettings } from "./settings";
@@ -172,17 +173,20 @@ suiteFor(
   test("secret metadata and schedule admission read cold settings on one connection", async () => {
     await invalidateSettingsCache(keys);
     const secrets = await measureSingleConnectionSql(async () => {
-      expect(await listCodeSecrets({ codeId }, context)).toEqual({ items: [], nextCursor: null });
+      expect(await listCodeSecrets({ codeId }, await resolveCodePermissions(codeId, context, "read"))).toEqual({
+        items: [],
+        nextCursor: null,
+      });
     });
     expect(secrets.filter((statement) => statement.includes("FROM settings.entries"))).toHaveLength(1);
-    expect(secrets).toHaveLength(6);
+    expect(secrets).toHaveLength(7);
     const [clock] = await sql<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
     const schedule = await measureSingleConnectionSql(async () => {
       // A stale definition still reaches the timezone read before declining admission.
       expect(await processCurrentCodeScheduleTick({ codeId, entrypoint: "fixture", cron: "1 0 * * *", slot: clock!.now })).toBeNull();
     });
     expect(schedule.filter((statement) => statement.includes("FROM settings.entries"))).toHaveLength(1);
-    expect(schedule).toHaveLength(10);
+    expect(schedule).toHaveLength(9);
   });
 
   test("a matching schedule admits a run with cold payload and call limits on one connection", async () => {
@@ -202,7 +206,7 @@ suiteFor(
       });
     });
     expect(statements.filter((statement) => statement.includes("FROM settings.entries"))).toHaveLength(3);
-    expect(statements).toHaveLength(24);
+    expect(statements).toHaveLength(23);
   });
 
   test("reconciliation reads the runner poll setting before opening its transaction", async () => {
@@ -282,13 +286,14 @@ suiteFor(
     await invalidateSettingsCache(keys);
     const rerun = await measureSingleConnectionSql(async () => {
       await expect(
-        startCodeRun(
-          { codeId, entrypoint: "event:fixture.renamed@1", idempotencyKey: "backlog-fixture", rerunOf: original!.id, input: envelope },
-          context,
-        ),
+        (async () =>
+          startCodeRun(
+            { codeId, entrypoint: "event:fixture.renamed@1", idempotencyKey: "backlog-fixture", rerunOf: original!.id, input: envelope },
+            await resolveCodePermissions(codeId, context, "write"),
+          ))(),
       ).rejects.toMatchObject({ code: "CONFLICT", message: "Event run backlog is full. Wait for runs to finish before replaying." });
     });
     expect(rerun.filter((statement) => statement.includes("FROM settings.entries"))).toHaveLength(2);
-    expect(rerun).toHaveLength(10);
+    expect(rerun).toHaveLength(12);
   });
 });

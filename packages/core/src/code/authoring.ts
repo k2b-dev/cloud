@@ -304,16 +304,16 @@ export const codeAuthoringServices = {
   async policyUpdate(input: CodeAuthoringInput<"policyUpdate">, context: CodeContext): Promise<CodeAuthoringData<"policyUpdate">> {
     return { version: 1, ...(await updateCodePolicy(input, context)) };
   },
-  async secretSet(input: CodeAuthoringInput<"secretSet">, context: CodeContext): Promise<CodeAuthoringData<"secretSet">> {
+  async secretSet(input: CodeAuthoringInput<"secretSet">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretSet">> {
     return { version: 1, ...(await setCodeSecret(input, context)) };
   },
-  async secretList(input: CodeAuthoringInput<"secretList">, context: CodeContext): Promise<CodeAuthoringData<"secretList">> {
+  async secretList(input: CodeAuthoringInput<"secretList">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretList">> {
     return { version: 1, ...(await listCodeSecrets(input, context)) };
   },
-  async secretDelete(input: CodeAuthoringInput<"secretDelete">, context: CodeContext): Promise<CodeAuthoringData<"secretDelete">> {
+  async secretDelete(input: CodeAuthoringInput<"secretDelete">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretDelete">> {
     return { version: 1, ...(await deleteCodeSecret(input, context)) };
   },
-  async secretCheck(input: CodeAuthoringInput<"secretCheck">, context: CodeContext): Promise<CodeAuthoringData<"secretCheck">> {
+  async secretCheck(input: CodeAuthoringInput<"secretCheck">, context: CodeResourceContext): Promise<CodeAuthoringData<"secretCheck">> {
     return { version: 1, ...(await checkCodeSecretBinding(input, context)) };
   },
   async sdk(input: CodeAuthoringInput<"sdk">, context: CodeResourceContext): Promise<CodeAuthoringData<"sdk">> {
@@ -386,10 +386,10 @@ export const codeAuthoringServices = {
   async diff(input: CodeAuthoringInput<"diff">, context: CodeResourceContext): Promise<CodeAuthoringData<"diff">> {
     return { version: 1, diff: await diffCodeVersion(input, context) };
   },
-  async activate(input: CodeAuthoringInput<"activate">, context: CodeContext): Promise<CodeAuthoringData<"activate">> {
+  async activate(input: CodeAuthoringInput<"activate">, context: CodeResourceContext): Promise<CodeAuthoringData<"activate">> {
     return { version: 1, activation: await activateCodeVersion(input, context) };
   },
-  async run(input: CodeAuthoringInput<"run">, context: CodeContext): Promise<CodeAuthoringData<"run">> {
+  async run(input: CodeAuthoringInput<"run">, context: CodeResourceContext): Promise<CodeAuthoringData<"run">> {
     return { version: 1, run: await startCodeRun(input, context) };
   },
 } satisfies {

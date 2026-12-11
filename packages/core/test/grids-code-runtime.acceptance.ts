@@ -460,10 +460,12 @@ suiteFor(
             );
           const activation = await activateCodeVersion(
             { codeId, versionId: submission.submission.version.id, activationId: crypto.randomUUID() },
-            context,
+            await resolveCodePermissions(codeId, context, "activation"),
           );
           await processCodeActivation(activation.id);
-          expect(await readCodeActivation({ codeId, activationId: activation.id }, context)).toMatchObject({
+          expect(
+            await readCodeActivation({ codeId, activationId: activation.id }, await resolveCodePermissions(codeId, context, "read")),
+          ).toMatchObject({
             state: "active",
             failure: null,
           });
@@ -545,7 +547,7 @@ suiteFor(
           by: { id: `service_account:${code.serviceAccountId}`, kind: "code" },
         });
         phase = "manual pause preserves page reads";
-        expect(await setCodePaused(codeId, true, await resolveCodePermissions(codeId, context, "read"))).toEqual({ state: "paused" });
+        expect(await setCodePaused(codeId, true, await resolveCodePermissions(codeId, context, "execution"))).toEqual({ state: "paused" });
         await scenario.update(scenario.recordId, z.number().parse(after.revision), { order_ref: "paused" });
         await publishChanges();
         await appEventBroker.work();
@@ -557,7 +559,9 @@ suiteFor(
         await scenario.revoke(grantId);
         await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
         // Resume checks the event place afresh and cannot recreate the revoked share.
-        await expect((async () => setCodePaused(codeId, false, await resolveCodePermissions(codeId, context, "read")))()).rejects.toThrow();
+        await expect(
+          (async () => setCodePaused(codeId, false, await resolveCodePermissions(codeId, context, "execution")))(),
+        ).rejects.toThrow();
         expect(await scenario.read(scenario.recordId)).toEqual(revokedSnapshot);
         expect(await scenario.history(scenario.recordId)).toEqual(revokedHistory);
         phase = "prepare invoice PDF and XML through Code";
@@ -676,10 +680,15 @@ suiteFor(
               );
             const refused = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "activation"),
             );
             await processCodeActivation(refused.id);
-            expect(await readCodeActivation({ codeId: installed.codeId, activationId: refused.id }, context)).toMatchObject({
+            expect(
+              await readCodeActivation(
+                { codeId: installed.codeId, activationId: refused.id },
+                await resolveCodePermissions(installed.codeId, context, "read"),
+              ),
+            ).toMatchObject({
               state: "failed",
               failure: { code: "FORBIDDEN" },
             });
@@ -687,10 +696,15 @@ suiteFor(
             phase = `invoice template activation and execution, examples=${examples}`;
             const switched = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "activation"),
             );
             await processCodeActivation(switched.id);
-            expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+            expect(
+              await readCodeActivation(
+                { codeId: installed.codeId, activationId: switched.id },
+                await resolveCodePermissions(installed.codeId, context, "read"),
+              ),
+            ).toMatchObject({
               state: "active",
             });
             const invoke = async (method: "GET" | "POST", groupIds: string[], home: boolean | "dunning" = false) => {
@@ -893,11 +907,16 @@ suiteFor(
               );
             const missingGrant = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "activation"),
             );
             await processCodeActivation(missingGrant.id);
             // Page-only Code can be active without a target grant; SDK calls still check its live access.
-            expect(await readCodeActivation({ codeId: installed.codeId, activationId: missingGrant.id }, context)).toMatchObject({
+            expect(
+              await readCodeActivation(
+                { codeId: installed.codeId, activationId: missingGrant.id },
+                await resolveCodePermissions(installed.codeId, context, "read"),
+              ),
+            ).toMatchObject({
               state: "active",
             });
             const { manifest } = await codeRequestVersion(installed.codeId);
@@ -1174,10 +1193,15 @@ suiteFor(
               );
             const switched = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "activation"),
             );
             await processCodeActivation(switched.id);
-            expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+            expect(
+              await readCodeActivation(
+                { codeId: installed.codeId, activationId: switched.id },
+                await resolveCodePermissions(installed.codeId, context, "read"),
+              ),
+            ).toMatchObject({
               state: "active",
             });
             const { manifest } = await codeRequestVersion(installed.codeId);
@@ -1454,10 +1478,15 @@ suiteFor(
               );
             const switched = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "activation"),
             );
             await processCodeActivation(switched.id);
-            expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+            expect(
+              await readCodeActivation(
+                { codeId: installed.codeId, activationId: switched.id },
+                await resolveCodePermissions(installed.codeId, context, "read"),
+              ),
+            ).toMatchObject({
               state: "active",
             });
             const { manifest } = await codeRequestVersion(installed.codeId);
@@ -1720,10 +1749,15 @@ suiteFor(
               );
             const activation = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "activation"),
             );
             await processCodeActivation(activation.id);
-            expect(await readCodeActivation({ codeId: installed.codeId, activationId: activation.id }, context)).toMatchObject({
+            expect(
+              await readCodeActivation(
+                { codeId: installed.codeId, activationId: activation.id },
+                await resolveCodePermissions(installed.codeId, context, "read"),
+              ),
+            ).toMatchObject({
               state: "active",
             });
             const { manifest } = await codeRequestVersion(installed.codeId);
@@ -1877,10 +1911,15 @@ suiteFor(
               );
             const activation = await activateCodeVersion(
               { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-              context,
+              await resolveCodePermissions(installed.codeId, context, "activation"),
             );
             await processCodeActivation(activation.id);
-            expect(await readCodeActivation({ codeId: installed.codeId, activationId: activation.id }, context)).toMatchObject({
+            expect(
+              await readCodeActivation(
+                { codeId: installed.codeId, activationId: activation.id },
+                await resolveCodePermissions(installed.codeId, context, "read"),
+              ),
+            ).toMatchObject({
               state: "active",
             });
             const { manifest } = await codeRequestVersion(installed.codeId);

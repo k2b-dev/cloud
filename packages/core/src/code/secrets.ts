@@ -1,15 +1,17 @@
 import { sql } from "@k2b/cloud";
 import { codeHttpOriginAllowed } from "@k2b/cloud/api";
 import type { CodeSecretVersionBinding } from "@k2b/cloud/contracts";
+import { requirePermission } from "@k2b/cloud/server";
 import { type PurposeSecretRoots, purposeSecretCipher } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
 import type { SQL } from "bun";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError, codePerson, requireCodePermission } from "./access";
+import { CodeDataError, codePerson } from "./access";
 import { readCodeOwnOrigins } from "./origins";
+import type { CodeResourceContext } from "./permissions";
 import { CodeSecretBindingSchema, type CodeSecretListItem, type CodeSecretMetadata, codeSecretContracts } from "./secret-contracts";
 import { codeSettings } from "./settings";
-import { findCode, lockCode } from "./store";
+import { lockCode } from "./store";
 
 /** Stable purpose and row context for offline APP_SECRET rotation; never an independent encryption root. */
 export const CODE_SECRET_PURPOSE = "cloud.code.secret.v1";
@@ -25,8 +27,9 @@ const badInput = (): never => {
   throw new CodeDataError("BAD_INPUT", "Invalid Code secret input.");
 };
 /** Write-only editor operation. A value replacement keeps its binding; changed destinations create new evidence. */
-export async function setCodeSecret(raw: z.input<typeof codeSecretContracts.set.input>, context: CodeContext) {
+export async function setCodeSecret(raw: z.input<typeof codeSecretContracts.set.input>, context: CodeResourceContext) {
   const person = codePerson(context, true);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   if (context.authority.actor.delegation?.credentialKind === "mandate")
     throw new CodeDataError("FORBIDDEN", "Use private interactive input to set a Code secret.");
   const parsed = codeSecretContracts.set.input.safeParse(raw);
@@ -36,7 +39,7 @@ export async function setCodeSecret(raw: z.input<typeof codeSecretContracts.set.
   const ownOrigins = await readCodeOwnOrigins();
   if (input.binding && !codeHttpOriginAllowed(input.binding.origin, ownOrigins)) return badInput();
   return sql.begin(async (tx) => {
-    await requireCodePermission(await lockCode(input.codeId, tx), context, true, tx);
+    await lockCode(input.codeId, tx);
     const [current] = await tx<MetadataRow[]>`SELECT s.name,s.binding_revision,b.binding,s.encrypted IS NOT NULL AS configured
       FROM code.secrets s JOIN code.secret_bindings b USING(code_id,name,binding_revision)
       WHERE s.code_id=${input.codeId} AND s.name=${input.name}`;
@@ -67,15 +70,13 @@ export async function setCodeSecret(raw: z.input<typeof codeSecretContracts.set.
   });
 }
 /** Editors only, including for metadata. Values and ciphertext never leave this service. */
-export async function listCodeSecrets(raw: z.input<typeof codeSecretContracts.list.input>, context: CodeContext) {
+export async function listCodeSecrets(raw: z.input<typeof codeSecretContracts.list.input>, context: CodeResourceContext) {
   const input = codeSecretContracts.list.input.parse(raw);
   codePerson(context);
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  if (!requirePermission(context.permissions, "source", "read").ok) throw new CodeDataError("FORBIDDEN", "Code editor access required.");
   return sql.begin(async (tx) => {
     await tx`SELECT id FROM code.codes WHERE id=${input.codeId} FOR SHARE`;
-    const code = await findCode(input.codeId, tx);
-    if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
-    if ((await requireCodePermission(code, context, false, tx)) !== "editor")
-      throw new CodeDataError("FORBIDDEN", "Code editor access required.");
     const rows = await tx<
       (MetadataRow & { value_set_by: string | null; value_set_at: Date | null })[]
     >`SELECT s.name,s.binding_revision,b.binding,
@@ -96,12 +97,10 @@ export async function listCodeSecrets(raw: z.input<typeof codeSecretContracts.li
   });
 }
 /** Editors only, like the list. Whether a destination may receive a credential at all; it carries no value. */
-export async function checkCodeSecretBinding(input: z.input<typeof codeSecretContracts.checkBinding.input>, context: CodeContext) {
+export async function checkCodeSecretBinding(input: z.input<typeof codeSecretContracts.checkBinding.input>, context: CodeResourceContext) {
   codePerson(context);
-  const code = await findCode(input.codeId);
-  if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  if ((await requireCodePermission(code, context, false)) !== "editor")
-    throw new CodeDataError("FORBIDDEN", "Code editor access required.");
+  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  if (!requirePermission(context.permissions, "source", "read").ok) throw new CodeDataError("FORBIDDEN", "Code editor access required.");
   return { allowed: codeHttpOriginAllowed(input.binding.origin, await readCodeOwnOrigins()) };
 }
 /**
@@ -118,11 +117,12 @@ export async function currentCodeSecretBindings(codeId: string, db: SQL = sql): 
   });
 }
 /** Permission-aware metadata-only snapshot for the platform's exact delete approval. */
-export async function reviewCodeSecretDeletion(raw: z.input<typeof codeSecretContracts.delete.input>, context: CodeContext) {
+export async function reviewCodeSecretDeletion(raw: z.input<typeof codeSecretContracts.delete.input>, context: CodeResourceContext) {
   const input = codeSecretContracts.delete.input.parse(raw);
   codePerson(context, true);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return sql.begin(async (tx) => {
-    await requireCodePermission(await lockCode(input.codeId, tx), context, true, tx);
+    await lockCode(input.codeId, tx);
     const [row] = await tx<MetadataRow[]>`SELECT s.name,s.binding_revision,b.binding,s.encrypted IS NOT NULL AS configured
       FROM code.secrets s JOIN code.secret_bindings b USING(code_id,name,binding_revision)
       WHERE s.code_id=${input.codeId} AND s.name=${input.name} AND s.binding_revision=${input.binding_revision}::uuid`;
@@ -131,11 +131,12 @@ export async function reviewCodeSecretDeletion(raw: z.input<typeof codeSecretCon
   });
 }
 /** Clear the value immediately for every version, retaining immutable binding evidence. */
-export async function deleteCodeSecret(raw: z.input<typeof codeSecretContracts.delete.input>, context: CodeContext) {
+export async function deleteCodeSecret(raw: z.input<typeof codeSecretContracts.delete.input>, context: CodeResourceContext) {
   const input = codeSecretContracts.delete.input.parse(raw);
   codePerson(context, true);
+  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return sql.begin(async (tx) => {
-    await requireCodePermission(await lockCode(input.codeId, tx), context, true, tx);
+    await lockCode(input.codeId, tx);
     const rows = await tx`UPDATE code.secrets SET encrypted=NULL WHERE code_id=${input.codeId} AND name=${input.name}
       AND binding_revision=${input.binding_revision}::uuid RETURNING name`;
     if (!rows.length) throw new CodeDataError("CONFLICT", "Code secret binding changed or is unavailable.");
