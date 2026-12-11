@@ -121,6 +121,9 @@ Fields and choices in a `<fieldset disabled>` look disabled like fields that are
 
 <Props of="Input" />
 
+`Input format={{ currency: "EUR" }}` formats money using the inherited UI locale, including grouping and the currency’s fraction digits. Its `value` and `onCommit` are canonical major-unit strings (`"1234.56"`); blur or Enter applies a valid edit. `onInput` remains the typed local text. Name the currency in the label or `end`. Invalid text, excess precision and unsafe amounts stay visible and prevent native submission. The form sends canonical major units, including valid text submitted before blur. Invalid canonical values stay invalid until corrected; they are never reinterpreted as local text. Required money fields reject empty or whitespace-only text before blur. Native form reset restores the initial amount, visible text and validity without a commit, including untouched client-rendered fields and repeated resets. `amount` remains a size choice for the one main amount. Plain and multiline Inputs also support `onCommit` when focus leaves.
+
+
 ### Select
 
 One choice from many options, in a list that opens; with `multiple` several, shown as one line of words.
@@ -261,7 +264,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Put every control in a `Field`; give it a `label` unless the control names itself. Use `Field.Row` for fields side by side, which stack on the phone, and one `Field.Beside` for the fields of a short form in a dialog, so their controls start on one edge.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
-- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead; as the pane's last part it draws no line below. A bar or a section right before a pane's `foot` keeps its line where the foot shows: the foot counts as what follows, a floating bar does not, and a `footPhoneOnly` foot counts only on the phone.
+- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead; as the pane's last part it draws no line below. A bar, band or section ending a form draws no line before the pane's `foot`: its buttons belong to the same group. A final band inside a section draws no inner line either, including through a native form; earlier groups keep their separators.
 - Show `busy` while saving, and `disabled` while saving cannot work.
 
 ### Don't

@@ -234,7 +234,7 @@ test("a list ends without a line; only a grid table keeps its clear end line, wh
   }
 });
 
-test("a bar that ends a pane's content draws no line; one with content or a foot after it keeps its line, a bar in a slot its slot's", async () => {
+test("a bar that ends a pane's content draws no line, also before its foot; content after it keeps its line, a slot its own", async () => {
   const page = await open({ app: "#0f766e" });
   try {
     const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
@@ -256,8 +256,7 @@ test("a bar that ends a pane's content draws no line; one with content or a foot
       scroll.append(unsaved);
       const beforeFloating = line(end).split(" ")[0];
       unsaved.remove();
-      // a pane's foot counts as what follows: the bar keeps its line between the content and the foot's buttons, and a
-      // section in its place does the same (one rule for both, maintainer review of #5790)
+      // The form's buttons belong to its content: neither a bar nor a section needs a line before the foot.
       const foot = document.createElement("div");
       foot.className = "k2-slot";
       foot.dataset.slot = "foot";
@@ -306,8 +305,8 @@ test("a bar that ends a pane's content draws no line; one with content or a foot
     expect(found).toEqual({
       atEnd: "0px",
       beforeFloating: "0px",
-      beforeFoot: clear,
-      sectionBeforeFoot: clear,
+      beforeFoot: expect.stringMatching(/^0px /),
+      sectionBeforeFoot: expect.stringMatching(/^0px /),
       sectionBeforeFloating: "0px",
       beforeContent: clear,
       toolbarUnderHead: "0px",
@@ -319,11 +318,10 @@ test("a bar that ends a pane's content draws no line; one with content or a foot
   }
 });
 
-test("a foot for the phone only counts where it shows: hidden on a wide screen, the bar and the section before it end the pane", async () => {
+test("a bar and section before a phone-only foot end without a line at both widths", async () => {
   for (const width of [1440, 390]) {
     const page = await open({ app: "#0f766e", width });
     try {
-      const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
       const found = await page.evaluate(() => {
         const line = (element: Element) => {
           const style = getComputedStyle(element);
@@ -348,9 +346,42 @@ test("a foot for the phone only counts where it shows: hidden on a wide screen, 
       expect({ width, ...found }).toEqual({
         width,
         shown: phone,
-        bar: phone ? clear : expect.stringMatching(/^0px /),
-        section: phone ? clear : expect.stringMatching(/^0px /),
+        bar: expect.stringMatching(/^0px /),
+        section: expect.stringMatching(/^0px /),
       });
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("a final form group has no inner or outer divider before its buttons, including through a native form", async () => {
+  for (const width of [1440, 390]) {
+    const page = await open({ width });
+    try {
+      const found = await page.evaluate(() => {
+        const pane = [...document.querySelectorAll(".k2-pane")].find((each) => each.getClientRects().length > 0)!;
+        const scroll = pane.querySelector(":scope > .k2-scroll")!;
+        const make = (tag: string, className: string) => Object.assign(document.createElement(tag), { className });
+        return [false, true].map((wrapped) => {
+          const previous = make("section", "k2-sec");
+          const section = make("section", "k2-sec");
+          const first = make("div", "k2-band");
+          const last = make("div", "k2-band");
+          const body = wrapped ? make("form", "") : section;
+          body.append(first, last);
+          if (wrapped) section.append(body);
+          const foot = make("div", "k2-slot");
+          foot.dataset.slot = "foot";
+          foot.append(make("div", "k2-bar"));
+          scroll.replaceChildren(previous, section, foot);
+          return [previous, first, last, section, foot.firstElementChild!].map((element) => getComputedStyle(element).borderBottomWidth);
+        });
+      });
+      expect(found).toEqual([
+        ["1px", "1px", "0px", "0px", "0px"],
+        ["1px", "1px", "0px", "0px", "0px"],
+      ]);
     } finally {
       await page.close();
     }

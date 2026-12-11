@@ -161,3 +161,15 @@ const [price, setPrice] = createSignal<number | null>(12.5);
   showSteppers={false}
 />;
 ```
+
+## V2 money input
+
+Use the existing v2 `Input` with `format={{ currency: "EUR" }}` and a label that names the currency. The inherited UI locale sets digits and grouping; the currency sets precision. `value` and `onCommit` use canonical major-unit strings such as `"1234.56"`. Leave `onInput` out when changes should apply only after blur or Enter. `onInput`, when supplied, reports the typed local text.
+
+```tsx
+<Field label="Payment (EUR)" name="payment">
+  <Input format={{ currency: "EUR" }} value={amount()} onCommit={setAmount} align="end" end="EUR" />
+</Field>
+```
+
+Invalid numbers and excess fraction digits stay visible and block native submission. Values are never silently rounded. The form sends canonical major units, including a valid edit submitted before blur. Use `amount` only for the one large amount in a form; it does not enable formatting.

@@ -129,7 +129,7 @@ const useHeadSearch: HeadSearchKit = (props, end) => {
  * its words, unless `onKeyDown` takes Escape itself with `preventDefault`. Its code comes with this part: a page whose
  * heads have no search loads none of it.
  */
-export const HeadSearch = (incoming: InputProps) => {
+export const HeadSearch = (incoming: Extract<InputProps, { format?: undefined }>) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   // its own field takes the kit first (`Input` asks before it makes its end); a search inside the end gets none
