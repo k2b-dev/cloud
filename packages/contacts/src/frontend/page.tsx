@@ -42,6 +42,8 @@ export default ssr<AuthContext>(async (c) => {
   const perPage = CONTACTS_PER_PAGE;
   const selectedContactIdFromUrl = c.req.query("contact") ?? null;
   const selectedBookIdFromUrl = c.req.query("contactBook") ?? null;
+  // The cursor must precede the snapshot reads or an event can fall between them.
+  const initialLiveCursor = await captureContactLiveCursor();
   const selectedBookId = selectedBookIdFromUrl ? await resolvePublicId("books", selectedBookIdFromUrl) : null;
   const selectedResource = selectedBookId
     ? {
@@ -49,8 +51,6 @@ export default ssr<AuthContext>(async (c) => {
         permissions: await resolveBookPermissions({ bookId: selectedBookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
       }
     : null;
-  // The cursor must precede the snapshot reads or an event can fall between them.
-  const initialLiveCursor = await captureContactLiveCursor();
   const activeTagInternalId = activeTagId ? await resolvePublicId("tags", activeTagId) : null;
   const [booksResult, contactsResult] = await Promise.all([
     contactsService.book.list({

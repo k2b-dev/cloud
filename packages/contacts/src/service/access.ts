@@ -484,11 +484,8 @@ export const getActorsBookPermissions = async (
   const fixed = readers.map((reader) => fixedBookPermission(reader.actor, bookId));
   const open = readers.filter((_, position) => fixed[position] === null);
   if (open.length === 0 || !isUuid(bookId)) return fixed.map((permission) => permission ?? "none");
-  const accessRows = await sql<{ access_id: string }[]>`
-    SELECT access_id FROM contacts.book_access WHERE book_id = ${bookId}::uuid
-  `;
   const granted = await getEffectivePermissions({
-    accessIds: accessRows.map((row) => row.access_id),
+    accessIds: sql`SELECT access_id FROM contacts.book_access WHERE book_id = ${bookId}::uuid`,
     subjects: open.map((reader) => reader.accessSubject),
   });
   let next = 0;

@@ -3,6 +3,7 @@ import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { type AccessSubject, buildAccessPrincipalCondition } from "@k2b/cloud/server";
 import { escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
+import type { SQLQuery } from "bun";
 import { contactEventState, contactEventStates, publishContactCreated, publishContactsUpdated, publishContactUpdated } from "../app-events";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
 import { resolveContactName, resolveStoredContactLabel } from "../shared";
@@ -285,7 +286,7 @@ const buildSearchPattern = (query: string | undefined): string | null => {
   return `%${escapeLikePattern(trimmed)}%`;
 };
 
-const loadEmails = async (contactIds: string[]): Promise<Map<string, ContactEmail[]>> => {
+const loadEmails = async (contactIds: string[], scope: SQLQuery): Promise<Map<string, ContactEmail[]>> => {
   const validIds = contactIds.filter(isUuid);
   if (validIds.length === 0) return new Map();
 
@@ -293,6 +294,7 @@ const loadEmails = async (contactIds: string[]): Promise<Map<string, ContactEmai
     SELECT id, contact_id, label, email, position, created_at, updated_at
     FROM contacts.contact_emails
     WHERE contact_id = ANY(${toPgUuidArray(validIds)}::uuid[])
+      AND contact_id IN (SELECT c.id FROM contacts.contacts c WHERE ${scope})
     ORDER BY position ASC, created_at ASC
   `;
 
@@ -303,7 +305,7 @@ const loadEmails = async (contactIds: string[]): Promise<Map<string, ContactEmai
   return grouped;
 };
 
-const loadPhones = async (contactIds: string[]): Promise<Map<string, ContactPhone[]>> => {
+const loadPhones = async (contactIds: string[], scope: SQLQuery): Promise<Map<string, ContactPhone[]>> => {
   const validIds = contactIds.filter(isUuid);
   if (validIds.length === 0) return new Map();
 
@@ -311,6 +313,7 @@ const loadPhones = async (contactIds: string[]): Promise<Map<string, ContactPhon
     SELECT id, contact_id, label, phone, position, created_at, updated_at
     FROM contacts.contact_phones
     WHERE contact_id = ANY(${toPgUuidArray(validIds)}::uuid[])
+      AND contact_id IN (SELECT c.id FROM contacts.contacts c WHERE ${scope})
     ORDER BY position ASC, created_at ASC
   `;
 
@@ -321,7 +324,7 @@ const loadPhones = async (contactIds: string[]): Promise<Map<string, ContactPhon
   return grouped;
 };
 
-const loadAddresses = async (contactIds: string[]): Promise<Map<string, ContactAddress[]>> => {
+const loadAddresses = async (contactIds: string[], scope: SQLQuery): Promise<Map<string, ContactAddress[]>> => {
   const validIds = contactIds.filter(isUuid);
   if (validIds.length === 0) return new Map();
 
@@ -348,6 +351,7 @@ const loadAddresses = async (contactIds: string[]): Promise<Map<string, ContactA
       updated_at
     FROM contacts.contact_addresses
     WHERE contact_id = ANY(${toPgUuidArray(validIds)}::uuid[])
+      AND contact_id IN (SELECT c.id FROM contacts.contacts c WHERE ${scope})
     ORDER BY position ASC, created_at ASC
   `;
 
@@ -358,7 +362,7 @@ const loadAddresses = async (contactIds: string[]): Promise<Map<string, ContactA
   return grouped;
 };
 
-const loadWebsites = async (contactIds: string[]): Promise<Map<string, ContactWebsite[]>> => {
+const loadWebsites = async (contactIds: string[], scope: SQLQuery): Promise<Map<string, ContactWebsite[]>> => {
   const validIds = contactIds.filter(isUuid);
   if (validIds.length === 0) return new Map();
 
@@ -366,6 +370,7 @@ const loadWebsites = async (contactIds: string[]): Promise<Map<string, ContactWe
     SELECT id, contact_id, label, url, position, created_at, updated_at
     FROM contacts.contact_websites
     WHERE contact_id = ANY(${toPgUuidArray(validIds)}::uuid[])
+      AND contact_id IN (SELECT c.id FROM contacts.contacts c WHERE ${scope})
     ORDER BY position ASC, created_at ASC
   `;
 
@@ -376,7 +381,7 @@ const loadWebsites = async (contactIds: string[]): Promise<Map<string, ContactWe
   return grouped;
 };
 
-const loadBankAccounts = async (contactIds: string[]): Promise<Map<string, ContactBankAccount[]>> => {
+const loadBankAccounts = async (contactIds: string[], scope: SQLQuery): Promise<Map<string, ContactBankAccount[]>> => {
   const validIds = contactIds.filter(isUuid);
   if (validIds.length === 0) return new Map();
 
@@ -384,6 +389,7 @@ const loadBankAccounts = async (contactIds: string[]): Promise<Map<string, Conta
     SELECT id, contact_id, label, account_holder_name, iban, bic, bank_name, note, position, created_at, updated_at
     FROM contacts.contact_bank_accounts
     WHERE contact_id = ANY(${toPgUuidArray(validIds)}::uuid[])
+      AND contact_id IN (SELECT c.id FROM contacts.contacts c WHERE ${scope})
     ORDER BY position ASC, created_at ASC
   `;
 
@@ -408,7 +414,7 @@ const loadBankAccounts = async (contactIds: string[]): Promise<Map<string, Conta
  * Emails / phones / addresses keep their batched loaders because they live in
  * separate child tables and are already efficient.
  */
-const getManualContactsByIds = async (ids: string[], signal?: AbortSignal): Promise<Map<string, Contact>> => {
+const getManualContactsByIds = async (ids: string[], scope: SQLQuery, signal?: AbortSignal): Promise<Map<string, Contact>> => {
   signal?.throwIfAborted();
   const validIds = ids.filter(isUuid);
   if (validIds.length === 0) return new Map();
@@ -484,17 +490,17 @@ const getManualContactsByIds = async (ids: string[], signal?: AbortSignal): Prom
         '[]'::jsonb
       ) AS tags_data
     FROM contacts.contacts c
-    WHERE c.id = ANY(${toPgUuidArray(validIds)}::uuid[])
+    WHERE c.id = ANY(${toPgUuidArray(validIds)}::uuid[]) AND ${scope}
   `;
 
   const contactIds = rows.map((row) => row.id);
   signal?.throwIfAborted();
   const [emailsByContact, phonesByContact, addressesByContact, websitesByContact, bankAccountsByContact] = await Promise.all([
-    loadEmails(contactIds),
-    loadPhones(contactIds),
-    loadAddresses(contactIds),
-    loadWebsites(contactIds),
-    loadBankAccounts(contactIds),
+    loadEmails(contactIds, scope),
+    loadPhones(contactIds, scope),
+    loadAddresses(contactIds, scope),
+    loadWebsites(contactIds, scope),
+    loadBankAccounts(contactIds, scope),
   ]);
 
   signal?.throwIfAborted();
@@ -992,7 +998,10 @@ export const list = async (config: {
     OFFSET ${offset}
   `;
 
-  const mapped = await getManualContactsByIds(rows.map((row) => row.id));
+  const mapped = await getManualContactsByIds(
+    rows.map((row) => row.id),
+    sql`c.book_id = ${config.bookId}::uuid`,
+  );
   const items = rows.map((row) => mapped.get(row.id) ?? null).filter((row): row is Contact => row !== null);
 
   const total = countRow?.count ?? 0;
@@ -1021,7 +1030,7 @@ const loadExportPage = async ({ bookId, after, signal }: ExportPageConfig) => {
   `;
   const ids = rows.map((row) => row.id);
   signal.throwIfAborted();
-  return { ids, contacts: await getManualContactsByIds(ids, signal) };
+  return { ids, contacts: await getManualContactsByIds(ids, sql`c.book_id = ${bookId}::uuid`, signal) };
 };
 
 /** Reads a book in bounded ID order, even when contacts disappear during hydration. */
@@ -1049,7 +1058,7 @@ export async function* exportPages(config: { bookId: string; signal: AbortSignal
 export const get = async (config: { bookId: string; id: string }): Promise<Contact | null> => {
   if (!isUuid(config.bookId) || !isUuid(config.id)) return null;
 
-  const mapped = await getManualContactsByIds([config.id]);
+  const mapped = await getManualContactsByIds([config.id], sql`c.book_id = ${config.bookId}::uuid`);
   const contact = mapped.get(config.id);
   if (!contact || contact.bookId !== config.bookId) return null;
   return contact;
@@ -1576,7 +1585,7 @@ export const getMany = async (config: { bookId: string; ids: string[] }): Promis
   const normalized = normalizeContactIds(config.ids);
   if (!normalized.ok) return normalized;
 
-  const contactsById = await getManualContactsByIds(normalized.data);
+  const contactsById = await getManualContactsByIds(normalized.data, sql`c.book_id = ${config.bookId}::uuid`);
   const contacts = normalized.data.flatMap((id) => {
     const contact = contactsById.get(id);
     return contact?.bookId === config.bookId ? [contact] : [];
@@ -1817,7 +1826,10 @@ export const findDuplicates = async (config: { bookId: string; limit?: number })
     ORDER BY first_contact.updated_at DESC, second_contact.updated_at DESC
     LIMIT ${limit}
   `;
-  const contactsById = await getManualContactsByIds(rows.flatMap((row) => [row.first_id, row.second_id]));
+  const contactsById = await getManualContactsByIds(
+    rows.flatMap((row) => [row.first_id, row.second_id]),
+    sql`c.book_id = ${config.bookId}::uuid`,
+  );
   return rows.flatMap((row) => {
     const first = contactsById.get(row.first_id);
     const second = contactsById.get(row.second_id);
@@ -2083,7 +2095,13 @@ export const search = async (config: {
     OFFSET ${offset}
   `;
 
-  const byId = await getManualContactsByIds(rows.map((row) => row.contact_id));
+  const byId = await getManualContactsByIds(
+    rows.map((row) => row.contact_id),
+    sql`${bindingMatch} AND EXISTS (
+      SELECT 1 FROM contacts.book_access ba JOIN auth.access a ON a.id = ba.access_id
+      WHERE ba.book_id = c.book_id AND ${mapManualReadableAccessCondition(config.subject)}
+    )`,
+  );
   const items = rows.map((row) => byId.get(row.contact_id) ?? null).filter((item): item is Contact => item !== null);
 
   const total = countRow?.count ?? 0;

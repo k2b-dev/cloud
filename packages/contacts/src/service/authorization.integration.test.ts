@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { LIVE_LIMITS, type LiveViewer } from "@k2b/cloud/events";
 import { type PermissionSet, resolvePermissionSet } from "@k2b/cloud/server";
 import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
@@ -10,6 +11,7 @@ import { credentialPermission, fixedBookPermission } from "./access";
 import "../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { type BookCaller, contactsService } from ".";
+import { contactsLiveChannels } from "./live-channels";
 import * as notes from "./notes";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -670,6 +672,95 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
         id: fixture.noteId,
       }),
     ).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+  });
+
+  test("single and bulk contact reads never hydrate contacts outside the snapshot book", async () => {
+    const fresh = await makeFixture();
+    await sql`INSERT INTO contacts.contact_addresses (contact_id, line1, postal_code, city, country_code)
+      VALUES (${fresh.contactId}::uuid, 'Foreign address', '10115', 'Berlin', 'DE')`;
+    await sql`INSERT INTO contacts.contact_bank_accounts (contact_id, account_holder_name, iban)
+      VALUES (${fresh.contactId}::uuid, 'Foreign account', 'DE89370400440532013000')`;
+    const source = { ...reader, permissions: await resolveBookPermissions({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
+    const control = unwrap(await contactsService.contact.get({ ...source, id: fresh.contactId }));
+    expect(control?.addresses).toHaveLength(1);
+    expect(control?.bankAccounts).toHaveLength(1);
+    const target = {
+      ...reader,
+      permissions: await resolveBookPermissions({ ...reader, bookId: fresh.targetBookId }),
+      bookId: fresh.targetBookId,
+    };
+    const meter = await meterSql();
+    try {
+      const missing = async (caller: typeof source, id: string) => {
+        // Only the scoped base SELECT runs; none of the five child loaders run.
+        expect(
+          await meter.during(async () => {
+            expect(await contactsService.contact.get({ ...caller, id })).toEqual(ok(null));
+          }),
+        ).toHaveLength(1);
+        expect(
+          await meter.during(async () => {
+            expect(await contactsService.contact.getMany({ ...caller, ids: [id] })).toMatchObject({
+              ok: false,
+              error: { code: "NOT_FOUND" },
+            });
+          }),
+        ).toHaveLength(1);
+      };
+      await missing(target, fresh.contactId);
+      await sql`UPDATE contacts.contacts SET book_id = ${fresh.targetBookId}::uuid WHERE id = ${fresh.contactId}::uuid`;
+      await missing(source, fresh.contactId);
+      expect(await contactsService.contact.getMany({ ...source, ids: [fresh.otherContactId, fresh.contactId] })).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("live admission and mixed viewer batches use one grant statement", async () => {
+    const fresh = await makeFixture();
+    const agent = await account("agent");
+    await grant(fresh.bookId, agent, "read");
+    const boundElsewhere = await account("resource_bound", fresh.targetBookId);
+    await grant(fresh.bookId, boundElsewhere, "read");
+    const candidates = [reader, writer, bookAdmin, stranger, agent, scoped(agent, ["openid"]), boundElsewhere];
+    const viewers: LiveViewer[] = Array.from({ length: LIVE_LIMITS.viewersPerCall }, (_, index) => {
+      const caller = candidates[index % candidates.length];
+      if (!caller) throw new Error("Missing fixture caller");
+      return { id: String(index), ...caller, scopes: caller.actor.kind === "service_account" ? caller.actor.scopes : [] };
+    });
+    const deniedViewer: LiveViewer = { id: "denied", ...stranger, scopes: [] };
+    const [book] = await sql<{ short_id: string }[]>`SELECT short_id FROM contacts.books WHERE id = ${fresh.bookId}::uuid`;
+    if (!book) throw new Error("Missing fixture book");
+    const meter = await meterSql();
+    try {
+      expect(
+        await meter.during(async () => {
+          const keys = await contactsLiveChannels.book.keys({ book: book.short_id });
+          expect(keys).toEqual([fresh.bookId]);
+          expect(await contactsLiveChannels.book.authorize(fresh.bookId, [deniedViewer])).toEqual(new Set());
+        }),
+      ).toHaveLength(2);
+      for (const batch of [viewers.slice(0, 1), viewers]) {
+        expect(
+          await meter.during(async () => {
+            const allowed = await contactsLiveChannels.book.authorize(fresh.bookId, batch);
+            expect(allowed).toEqual(
+              new Set(batch.filter((_, index) => [0, 1, 2, 4].includes(index % candidates.length)).map((viewer) => viewer.id)),
+            );
+          }),
+        ).toHaveLength(1);
+      }
+      expect(
+        await meter.during(async () => {
+          expect(await contactsLiveChannels.book.authorize(crypto.randomUUID(), [deniedViewer])).toEqual(new Set());
+        }),
+      ).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
   });
 
   test("new service reads and writes share identity grants, credential ceilings, and exact bindings", async () => {

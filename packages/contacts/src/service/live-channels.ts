@@ -8,7 +8,6 @@ import { resolvePublicId } from "./public-resources";
 
 /** Viewers who may read one book, decided like the Contacts API, with one query for all of them. Keys are internal book IDs. */
 const bookReaders = async (bookId: string, viewers: readonly LiveViewer[]): Promise<ReadonlySet<string>> => {
-  if (!(await books.get({ id: bookId }))) return new Set();
   const permissions = await getActorsBookPermissions(
     bookId,
     viewers.map((viewer) => ({ actor: viewer.actor, accessSubject: viewer.accessSubject })),

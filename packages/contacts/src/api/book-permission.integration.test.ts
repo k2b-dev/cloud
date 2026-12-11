@@ -2,10 +2,11 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import "../../../../scripts/fixtures/authorization-preload";
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { appAccess, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CloudRuntime } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, userFromActor } from "@k2b/cloud/server";
+import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
+import { type AuthContext, auth, type PermissionSet, userFromActor } from "@k2b/cloud/server";
 import { get as getSetting, serviceAccountCredentials } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -14,6 +15,9 @@ import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { contactsCapabilities } from "../capabilities";
+import * as bookPermissions from "../permissions";
+import * as contactLive from "../service/live";
+import { contactsLiveChannels } from "../service/live-channels";
 import "../frontend/_components/ssr-test-plugin";
 import api from ".";
 
@@ -58,8 +62,10 @@ const grant = async (
   const [row] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, service_account_id, permission)
     VALUES (${"userId" in principal ? principal.userId : null}::uuid,
       ${"serviceAccountId" in principal ? principal.serviceAccountId : null}::uuid, ${permission}::auth.permission_level) RETURNING id`;
-  accessIds.push(row!.id);
-  await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${bookId}::uuid, ${row!.id}::uuid)`;
+  if (!row) throw new Error("Missing fixture grant");
+  accessIds.push(row.id);
+  await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${bookId}::uuid, ${row.id}::uuid)`;
+  return row.id;
 };
 
 // Fixtures use SQL and the HTTP API, never internal Contacts service functions.
@@ -312,6 +318,67 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
       }
     } finally {
       await meter.close();
+    }
+  });
+
+  test("the homepage cursor covers an access change during permission resolution", async () => {
+    const place = await book("Interleaved snapshot", owner);
+    const context = await capabilityContext(reader);
+    if (!context.user) throw new Error("Missing reader");
+    const grantId = await grant(place.id, { userId: context.user.id });
+    const topic = createMemoryLiveTopic();
+    const cursors: string[] = [];
+    const cursorSpy = spyOn(contactLive, "captureContactLiveCursor").mockImplementation(async () => {
+      const cursor = await topic.head();
+      cursors.push(cursor);
+      return cursor;
+    });
+    const resolve = bookPermissions.resolveBookPermissions;
+    type Entry = Parameters<typeof resolve>[0];
+    function interleave(input: Entry & { targetBookId: string | null }): Promise<PermissionSet<"book" | "target">>;
+    function interleave(input: Entry & { members: true }): Promise<PermissionSet<"book" | "members">>;
+    function interleave(input: Entry): Promise<PermissionSet<"book">>;
+    async function interleave(input: Entry & { targetBookId?: string | null; members?: true }) {
+      const permissions = await ("targetBookId" in input
+        ? resolve({ ...input, targetBookId: input.targetBookId ?? null })
+        : input.members
+          ? resolve({ ...input, members: true })
+          : resolve(input));
+      await sql`DELETE FROM auth.access WHERE id = ${grantId}::uuid`;
+      topic.publish({ v: 1, k: place.id, a: true });
+      return permissions;
+    }
+    const permissionSpy = spyOn(bookPermissions, "resolveBookPermissions").mockImplementation(interleave);
+    const viewer = { id: `user:${context.user.id}`, actor: context.actor, accessSubject: context.accessSubject, scopes: [] };
+    const engine = createLiveEngine({ appId: "contacts", topic: () => topic, channels: contactsLiveChannels });
+    const frame = Promise.withResolvers<string>();
+    const connection = engine.open(
+      {
+        send: (data) => frame.resolve(data),
+        close: () => frame.reject(new Error("Live connection closed")),
+        getBufferedAmount: () => 0,
+      },
+      viewer,
+      async () => viewer,
+    );
+    const timeout = setTimeout(() => frame.reject(new Error("Missing live resync")), 5_000);
+    try {
+      const response = await app.request(`/app/contacts?contact=${place.contactId}&contactBook=${place.shortId}`, {
+        headers: reader.headers,
+      });
+      expect(response.status).toBe(200);
+      expect(permissionSpy).toHaveBeenCalledTimes(1);
+      expect(cursors).toEqual([topic.cursorAt(0)]);
+      expect(await response.text()).toContain(topic.cursorAt(0));
+      expect(await contactsLiveChannels.all.keys({}, viewer)).not.toContain(place.id);
+      connection.message(JSON.stringify({ t: "sub", id: "resumed", channel: "all", scope: {}, after: cursors[0] }));
+      expect(await frame.promise).toContain('"t":"resync"');
+    } finally {
+      clearTimeout(timeout);
+      connection.closed();
+      engine.stop();
+      permissionSpy.mockRestore();
+      cursorSpy.mockRestore();
     }
   });
 
