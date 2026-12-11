@@ -49,11 +49,12 @@ test("Contacts shares one book permission decision (ACC-02)", async () => {
     if (file !== "service/access.ts" && file !== "service/index.ts") {
       report(/\bisContactsAdministrator\b/g, "Contacts administration authority belongs only to service/access.ts and service/index.ts");
     }
+    report(/\b(?:getActorBookPermission|getActorBookMemberPermission|authorizeBook)\s*\(/g, "Resource entries resolve one PermissionSet");
     report(/bypassAccess/g, "Book grants cannot be bypassed");
-    if (!file.startsWith("service/")) {
+    if (!file.startsWith("service/") && file !== "permissions.ts") {
       report(
         /\b(?:capByCredential|credentialPermission|permissionFromScopes|minPermission)\b/g,
-        "Credential scope caps belong to the service (service/access.ts)",
+        "Credential scope caps belong to the entry adapter or service/access.ts",
       );
     }
     if (file.startsWith("frontend/") || file.startsWith("api/") || file === "capabilities.ts") {

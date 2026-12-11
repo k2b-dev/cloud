@@ -153,7 +153,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     expect((await request(`/books/${target.shortId}/access/${codeAccess.id}`, manager, "DELETE")).status).toBe(200);
   });
 
-  test("a manager revoked while a new grant waits cannot share with a Code account", async () => {
+  test("an authorized grant may finish after revocation; the next entry is denied", async () => {
     const target = await book();
     const manager = await person(),
       other = await person();
@@ -170,7 +170,15 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
         }),
     ]);
     expect(revoked!.status).toBe(200);
-    expect(stale!.status).toBe(403);
+    expect(stale!.status).toBe(200);
+    expect(
+      (
+        await request(`/books/${target.shortId}/access`, manager, "POST", {
+          principal: { type: "service_account", serviceAccountId: codeId },
+          permission: "read",
+        })
+      ).status,
+    ).toBe(403);
   });
 
   test("two managers lowering their own grants concurrently leave exactly one manager", async () => {
@@ -188,7 +196,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     expect((await permissions(target.id)).filter((entry) => entry.permission === "admin")).toHaveLength(1);
   });
 
-  test("a manager lowered while waiting cannot change another manager's grant", async () => {
+  test("an authorized grant update may finish after the manager is lowered", async () => {
     const target = await book();
     const a = await person();
     const b = await person();
@@ -201,10 +209,11 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
       () => request(`/books/${target.shortId}/access/${ownC}`, b, "PATCH", { permission: "read" }),
     ]);
     expect(first!.status).toBe(200);
-    expect(stale!.status).toBe(403);
+    expect(stale!.status).toBe(200);
     const entries = await permissions(target.id);
     expect(entries.find((entry) => entry.id === ownB)?.permission).toBe("read");
-    expect(entries.find((entry) => entry.id === ownC)?.permission).toBe("admin");
+    expect(entries.find((entry) => entry.id === ownC)?.permission).toBe("read");
+    expect((await request(`/books/${target.shortId}/access/${ownC}`, b, "PATCH", { permission: "read" })).status).toBe(403);
   });
 
   test("an agent can remain as manager when the person leaves, publishing one access change", async () => {

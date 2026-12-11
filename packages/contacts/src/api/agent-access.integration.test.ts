@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { databaseSuite, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { resolveBookPermissions } from "../permissions";
 import "../../../../scripts/fixtures/authorization-preload";
 import { app } from "../config";
 import { contactsService } from "../service";
@@ -74,12 +75,14 @@ suite("Contacts REST access for standalone agents", () => {
       };
       const email = `ada.${suffix}@example.test`;
       const created = await contactsService.contact.create({
+        permissions: await resolveBookPermissions({ ...caller, bookId: granted.id }),
         ...caller,
         bookId: granted.id,
         data: { firstName: "Ada", lastName: `Example ${suffix}`, emails: [{ email }] },
       });
       if (!created.ok) throw new Error(created.error.message);
       const hidden = await contactsService.contact.create({
+        permissions: await resolveBookPermissions({ ...caller, bookId: other.id }),
         ...caller,
         bookId: other.id,
         data: { firstName: "Grace", lastName: `Example ${suffix}` },

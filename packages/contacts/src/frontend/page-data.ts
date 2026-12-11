@@ -1,6 +1,6 @@
-import { type AccessSubject, hasPermission, type PermissionLevel, type RequestActor } from "@k2b/cloud/server";
+import { type AccessSubject, hasPermission, type PermissionLevel, type PermissionSet, type RequestActor } from "@k2b/cloud/server";
 import { type Contact, type ContactBook, contactsService } from "../service";
-import { resolveBookPublicIds, resolvePublicId } from "../service/public-resources";
+import { resolveBookPublicIds } from "../service/public-resources";
 
 export { parseContactsQueryOptions } from "./contacts-query";
 
@@ -15,22 +15,11 @@ export const parseContactsPage = (value: string | undefined): number => {
 export const loadFavoriteKeysForContacts = (actor: RequestActor, contacts: Contact[]): Promise<string[]> =>
   contactsService.favorite.listKeysForContacts({ actor, contacts });
 
-export const loadContactBookPermissions = async (config: { books: ContactBook[]; actor: RequestActor; accessSubject: AccessSubject }) => {
-  const entries = await Promise.all(
-    config.books.map(async (book) => {
-      const caller = { bookId: book.id, actor: config.actor, accessSubject: config.accessSubject };
-      const [permission, member] = await Promise.all([
-        contactsService.book.permission.forActor(caller),
-        contactsService.book.permission.memberForActor(caller),
-      ]);
-      return { book, permission, member };
-    }),
-  );
-
+export const loadContactBookPermissions = (config: { books: (ContactBook & { permission: PermissionLevel; member: boolean })[] }) => {
+  const entries = config.books.map((book) => ({ book, permission: book.permission }));
   return {
     entries,
-    /** Books whose access list the person may read: access of their own, never public access alone. */
-    memberBookIds: entries.filter((entry) => hasPermission(entry.member, "read")).map((entry) => entry.book.id),
+    memberBookIds: config.books.filter((book) => book.member).map((book) => book.id),
     adminBookIds: entries.filter((entry) => entry.permission === "admin").map((entry) => entry.book.id),
     writableBooks: entries
       .filter((entry) => hasPermission(entry.permission, "write"))
@@ -44,14 +33,12 @@ export const permissionForBook = (entries: Array<{ book: ContactBook; permission
 export const resolveSelectedContact = async (config: {
   contacts: Contact[];
   contactId: string | null;
-  bookId: string | null;
+  resource: { bookId: string; permissions: PermissionSet<"book"> } | null;
   actor: RequestActor;
   accessSubject: AccessSubject;
 }): Promise<Contact | null> => {
-  if (!config.contactId || !config.bookId) return null;
-
-  const internalBookId = await resolvePublicId("books", config.bookId);
-  if (!internalBookId) return null;
+  if (!config.contactId || !config.resource) return null;
+  const internalBookId = config.resource.bookId;
   const [internalContactId] = (await resolveBookPublicIds("contacts", internalBookId, [config.contactId])) ?? [];
   if (!internalContactId) return null;
 
@@ -63,6 +50,7 @@ export const resolveSelectedContact = async (config: {
     id: internalContactId,
     actor: config.actor,
     accessSubject: config.accessSubject,
+    permissions: config.resource.permissions,
   });
   return result.ok ? result.data : null;
 };

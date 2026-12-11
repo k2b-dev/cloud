@@ -5,6 +5,7 @@ import { ok } from "@k2b/stdlib";
 import { AppWorkspace } from "@k2b/ui";
 import { ssr } from "../../config";
 import { loadGeoAvailability } from "../../geo-caller";
+import { resolveBookPermissions } from "../../permissions";
 import { contactsService } from "../../service";
 import { captureContactLiveCursor } from "../../service/live";
 import {
@@ -47,8 +48,9 @@ export default ssr<AuthContext>(async (c) => {
   const initialLiveCursor = await captureContactLiveCursor();
   const bookId = await resolvePublicId("books", publicBookId);
   if (!bookId) return ssr.error(c, 404);
+  const permissions = await resolveBookPermissions({ bookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") });
   const [bookResult, booksResult] = await Promise.all([
-    contactsService.book.get({ actor: c.get("actor"), accessSubject: c.get("accessSubject"), id: bookId }),
+    contactsService.book.get({ permissions, actor: c.get("actor"), accessSubject: c.get("accessSubject"), id: bookId }),
     contactsService.book.list({
       actor: c.get("actor"),
       accessSubject: c.get("accessSubject"),
@@ -66,12 +68,13 @@ export default ssr<AuthContext>(async (c) => {
     adminBookIds: internalAdminBookIds,
     memberBookIds: internalMemberBookIds,
     writableBooks: internalWritableBooks,
-  } = await loadContactBookPermissions({ books: internalBooks, actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+  } = loadContactBookPermissions({ books: internalBooks });
   const currentPermission = permissionForBook(permissionEntries, book.id);
   const canWrite = hasPermission(currentPermission, "write");
   const [activeTagInternalId] = activeTagId ? ((await resolveBookPublicIds("tags", bookId, [activeTagId])) ?? []) : [];
   const [contactsResult, internalBookTags] = await Promise.all([
     contactsService.contact.list({
+      permissions,
       actor: c.get("actor"),
       accessSubject: c.get("accessSubject"),
       bookId,
@@ -85,7 +88,7 @@ export default ssr<AuthContext>(async (c) => {
         favoriteUserId: queryOptions.favorites ? user.id : undefined,
       },
     }),
-    contactsService.tag.list({ bookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+    contactsService.tag.list({ permissions, bookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
   ]);
   if (!contactsResult.ok)
     return ssr.error(c, contactsResult.error.code === "NOT_FOUND" ? 404 : 403, {
@@ -99,13 +102,14 @@ export default ssr<AuthContext>(async (c) => {
   const selectedContact = await resolveSelectedContact({
     contacts: internalContacts,
     contactId: selectedContactIdFromUrl,
-    bookId: publicBookId,
+    resource: { bookId, permissions },
     actor: c.get("actor"),
     accessSubject: c.get("accessSubject"),
   });
   const [notesResult, internalFavoriteKeys] = await Promise.all([
     selectedContact
       ? contactsService.contact.notes.listPage({
+          permissions,
           bookId,
           contactId: selectedContact.id,
           actor: c.get("actor"),

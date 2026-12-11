@@ -16,6 +16,31 @@ import type {
 export type ContactResourceTable = "books" | "contacts" | "tags" | "notes";
 export type BookOwnedResourceTable = "contacts" | "tags";
 
+/** Entry locators return only addresses, before a permission snapshot permits domain reads. */
+export const resolveContactTarget = async (shortId: string) => {
+  if (!SHORT_ID_REGEX.test(shortId)) return null;
+  const [row] = await sql<{ id: string; book_id: string; book_short_id: string }[]>`
+    SELECT c.id, c.book_id, b.short_id AS book_short_id FROM contacts.contacts c
+    JOIN contacts.books b ON b.id = c.book_id WHERE c.short_id = ${shortId}
+  `;
+  return row ? { contactId: row.id, bookId: row.book_id, bookShortId: row.book_short_id } : null;
+};
+
+export const resolveTagTarget = async (shortId: string) => {
+  if (!SHORT_ID_REGEX.test(shortId)) return null;
+  const [row] = await sql<{ id: string; book_id: string }[]>`SELECT id, book_id FROM contacts.tags WHERE short_id = ${shortId}`;
+  return row ? { tagId: row.id, bookId: row.book_id } : null;
+};
+
+export const resolveNoteTarget = async (shortId: string) => {
+  if (!SHORT_ID_REGEX.test(shortId)) return null;
+  const [row] = await sql<{ id: string; contact_id: string; book_id: string }[]>`
+    SELECT n.id, n.contact_id, c.book_id FROM contacts.contact_notes n
+    JOIN contacts.contacts c ON c.id = n.contact_id WHERE n.short_id = ${shortId}
+  `;
+  return row ? { noteId: row.id, contactId: row.contact_id, bookId: row.book_id } : null;
+};
+
 export const resolvePublicId = async (table: ContactResourceTable, shortId: string): Promise<string | null> => {
   if (!SHORT_ID_REGEX.test(shortId)) return null;
   let rows: { id: string }[];

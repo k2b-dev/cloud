@@ -67,13 +67,14 @@ const loadNote = async (config: {
   return row ? mapNote(row, config.viewerUserId) : null;
 };
 
-export const get = async (config: { id: string; viewerUserId?: string | null }): Promise<ContactNote | null> => {
+export const get = async (config: { id: string; bookId: string; viewerUserId?: string | null }): Promise<ContactNote | null> => {
   if (!isUuid(config.id)) return null;
   const [row] = await sql<DbContactNote[]>`
     SELECT n.id, n.contact_id, n.author_user_id, n.author_display_name, u.avatar_hash AS author_avatar_hash, n.content, n.created_at, n.updated_at
     FROM contacts.contact_notes n
+    JOIN contacts.contacts c ON c.id = n.contact_id
     LEFT JOIN auth.users u ON u.id = n.author_user_id
-    WHERE n.id = ${config.id}::uuid
+    WHERE n.id = ${config.id}::uuid AND c.book_id = ${config.bookId}::uuid
   `;
   return row ? mapNote(row, config.viewerUserId) : null;
 };
