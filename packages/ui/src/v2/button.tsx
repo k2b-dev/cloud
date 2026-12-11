@@ -391,13 +391,14 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           </span>
         </Show>
         {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
-        <Show when={reason() !== undefined && box()}>
+        {/* The tip's layer and cleanup keep the element even after the reason goes away. */}
+        <Show when={reason() !== undefined && box()} keyed>
           {(at) => {
             setAsked();
             loadTip();
             return (
               <Show when={reasonTip()}>
-                {(tip) => <Dynamic component={tip()} box={at()} reason={reason() ?? ""} asked={asked() === reason()} alone />}
+                {(tip) => <Dynamic component={tip()} box={at} reason={reason() ?? ""} asked={asked() === reason()} alone />}
               </Show>
             );
           }}
