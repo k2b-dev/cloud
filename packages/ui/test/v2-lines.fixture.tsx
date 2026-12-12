@@ -2,13 +2,14 @@ import { Bar, List, Pane, Row, Section, Table, Text, Workspace } from "../src/v2
 
 // The lines and the open row of identity B: a list beside a detail, a section in the detail, a table of the page's
 // app and one of another app (its own `color`, also in its phone form), each with an open row, the other one with a
-// row chosen for a deed.
+// row chosen for a deed. The fourth row keeps a quiet line away from every marked row.
 
 type Order = { key: string; name: string; state: string };
 const orders: Order[] = [
   { key: "AU-101", name: "Einbauschrank Familie Oswald", state: "offen" },
   { key: "AU-102", name: "Treppe Haus am Hang", state: "offen" },
   { key: "AU-103", name: "Küche Lindqvist", state: "fertig" },
+  { key: "AU-104", name: "Regal Werkstatt", state: "fertig" },
 ];
 const columns = [
   { title: "Auftrag", cell: (row: Order) => row.name },
@@ -23,6 +24,7 @@ export const LinesFixture = () => (
           <Row icon="file" lines={["Einbauschrank Familie Oswald"]} time="09:42" />
           <Row icon="file" lines={["Treppe Haus am Hang"]} time="09:10" current />
           <Row icon="file" lines={["Küche Lindqvist"]} time="gestern" />
+          <Row icon="file" lines={["Regal Werkstatt"]} time="Montag" />
         </List>
       </Pane>
       <Pane detail label="Auftrag" head={<Bar start={<Text type="lead">Treppe Haus am Hang</Text>} />}>

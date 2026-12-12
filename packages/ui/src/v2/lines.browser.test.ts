@@ -65,8 +65,9 @@ const lines = (page: Page) =>
     };
     const seam = document.querySelector(".k2-split > .k2-seam");
     return {
-      row: line(".k2-list > .k2-row"),
-      cell: line('table[aria-label="Positionen"] tbody tr:not([aria-current]) > td'),
+      // a row away from a marked one; marked rows part by tint alone (row-separators.browser.test.ts)
+      row: line(".k2-list > .k2-row:not([data-current], [data-selected]):not(:has(+ .k2-row:is([data-current], [data-selected])))"),
+      cell: line('table[aria-label="Positionen"] tbody tr:not([aria-current], [data-selected]):not(:has(+ tr:is([aria-current], [data-selected]))) > td'),
       columnHead: line('table[aria-label="Positionen"] thead th'),
       head: line(".k2-pane[data-detail] .k2-bar"),
       section: line(".k2-sec"),
@@ -107,7 +108,7 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
       expect(await background('table[aria-label="Belege"] tr[aria-current] > td')).toBe(await tint("#7c3aed"));
       // a row chosen in a selection keeps the blue of a selection, apart from the open row (Mail's "2 ausgewählt")
       expect(await background('table[aria-label="Belege"] tr[data-selected] > td')).toBe(await resolved(page, "var(--k2-blue-tint)"));
-      // Every divider stays the same quiet line, including under current and selected rows.
+      // A current or selected row parts by its tint alone: its line keeps its width and loses its ink.
       const under = (selector: string) =>
         page.evaluate((target) => {
           const element = document.querySelector(target);
@@ -120,9 +121,9 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
         'table[aria-label="Positionen"] tr[aria-current] > td',
         'table[aria-label="Belege"] tr[data-selected] > td',
       ])
-        expect([selector, await under(selector)]).toEqual([selector, `1px ${await resolved(page, "var(--k2-line-subtle)")}`]);
-      // a row that is not open keeps its quiet line
-      expect(await under(".k2-list > .k2-row:not([data-current])")).toBe(`1px ${await resolved(page, "var(--k2-line-subtle)")}`);
+        expect([selector, await under(selector)]).toEqual([selector, `1px ${await resolved(page, "transparent")}`]);
+      // a row away from the open one keeps its quiet line
+      expect(await under(".k2-list > .k2-row:not([data-current], [data-selected]):not(:has(+ .k2-row:is([data-current], [data-selected])))")).toBe(`1px ${await resolved(page, "var(--k2-line-subtle)")}`);
     } finally {
       await page.close();
     }
