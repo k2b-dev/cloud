@@ -137,7 +137,14 @@ suite("Chat batched live authorization", () => {
     ];
     const check = async (shortId: string) => {
       const answers = await Promise.all(
-        viewers.map((v) => resolveConversation({ actor: v.actor, accessSubject: v.accessSubject, conversationId: shortId })),
+        viewers.map((v) =>
+          resolveConversation({
+            authority: { actor: v.actor, accessSubject: v.accessSubject, credentialKind: "invocation", scopes: [...v.scopes] },
+            actor: v.actor,
+            accessSubject: v.accessSubject,
+            conversationId: shortId,
+          }),
+        ),
       );
       const allowed = await chatLiveChannels.conversation.authorize(`c:${shortId}`, viewers);
       expect(allowed).toEqual(new Set(viewers.filter((v, i) => answers[i]?.ok).map((v) => v.id)));

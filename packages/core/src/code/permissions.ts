@@ -1,23 +1,22 @@
 import { getApp, sql } from "@k2b/cloud";
-import { isAppSessionActor, type PermissionSet, requirePermission, resolvePermissionSet } from "@k2b/cloud/server";
-import { canRepairAppAccess } from "@k2b/cloud/services";
 import {
-  type CodeContext,
-  CodeDataError,
-  CodeOwnerUnavailableError,
-  codeCredentialCeiling,
-  codePermissionFromGrant,
-  codePerson,
-  readCodeOwner,
-} from "./access";
-import { type CodeRow, codeRowOwner } from "./store";
-
-/** One entry's resource-exact authority and verified owner presentation. */
-export type CodeResourceContext = CodeContext & {
-  readonly permissions: PermissionSet<"code" | "source" | "owner">;
-  readonly ownerTitle: string | null;
-  readonly ownerUnavailable: CodeOwnerUnavailableError | null;
-};
+  type Authorized,
+  authorizedId,
+  createPermissionContext,
+  defineFactLoader,
+  defineRule,
+  getEffectivePermissions,
+  hasPermission,
+  isAppSessionActor,
+  type PermissionContext,
+  type PermissionLevel,
+  type RequestAuthority,
+} from "@k2b/cloud/server";
+import { canRepairAppAccess, logger, toPgTextArray } from "@k2b/cloud/services";
+import type { SQL, TransactionSQL } from "bun";
+import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codeCredentialCeiling, codePerson, readCodeOwner } from "./access";
+import { CodeIdSchema, type CodeOwner } from "./contracts";
+import { type CodeOwnerRow, codeRowOwner } from "./owner-row";
 
 /** A place name is a hint; preview admission still uses the resolved grants if this reader is unavailable. */
 const CODE_PREVIEW_PLACE_TIMEOUT_MS = 1_000;
@@ -37,94 +36,259 @@ async function previewOwner(owner: Parameters<typeof readCodeOwner>[0], context:
   }
 }
 
-/** API, capability, SSR and job entries call this once before loading domain data. */
-export async function resolveCodePermissions(
-  codeId: string,
+type Identity = { owner: CodeOwner; appTitle: string | null; appId: string | null };
+type Grants = { share: PermissionLevel; appAdmin: boolean };
+type OwnerFacts = {
+  personal: boolean;
+  manager: boolean;
+  title: string | null;
+  unavailable: string | null;
+  ownerReaderAnswer: CodeContext["ownerReaderAnswer"];
+};
+type CodeFacts = OwnerFacts & { editor: boolean; reader: boolean };
+type CodeEntry = {
+  ownerFacts: PermissionContext<CodeEntry>["factsMany"];
+  grants: (ids: readonly string[]) => Promise<ReadonlyMap<string, Grants>>;
+  readOwner: typeof readCodeOwner;
+  metadata: Omit<CodeContext, "authority" | "signal">;
+};
+export type CodeResourceContext = CodeContext & { readonly permissions: PermissionContext<CodeEntry> };
+
+/** No operation is selected by the transport. Every rule shares this entry's identity and grant batch. */
+export function createCodeResourceContext(
   context: CodeContext,
-  operation: "read" | "source" | "write" | "execution" | "database" | "activation" | "activationPreview",
-  ownerReader: typeof readCodeOwner = readCodeOwner,
-): Promise<CodeResourceContext> {
-  const person = codePerson(context, operation !== "read" && operation !== "source");
-  if (operation === "execution" && isAppSessionActor(context.authority.actor))
-    throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
-  if (
-    operation === "activation" &&
-    (isAppSessionActor(context.authority.actor) ||
-      context.authority.actor.kind !== "user" ||
-      !["session", "oauth"].includes(context.authority.credentialKind))
-  )
-    throw new CodeDataError(
-      "FORBIDDEN",
-      "Only a browser session or a personal OAuth credential can activate Code; phone sessions cannot activate.",
-    );
-  const [identity] = await sql<Pick<CodeRow, "id" | "owner_kind" | "owner_user_id" | "owner_type" | "owner_id" | "owner_app_id">[]>`
-    SELECT id, owner_kind, owner_user_id, owner_type, owner_id, owner_app_id FROM code.codes WHERE id = ${codeId}
-  `;
-  const owner = identity && codeRowOwner(identity);
-  if (!owner) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const administrator =
-    person.roles.includes("admin") &&
-    canRepairAppAccess(context.authority) &&
-    (operation === "execution" ||
-      operation === "database" ||
-      ((operation === "activation" || operation === "activationPreview") && owner.kind !== "person"));
-  const app = owner.kind === "app" ? await getApp(owner.appId) : null;
-  const ownerAppId = app?.access?.kind === "grants" ? app.id : null;
-  let presentation: Awaited<ReturnType<typeof readCodeOwner>> = app ? { title: app.name, admin: false } : null;
-  let unavailable: CodeOwnerUnavailableError | undefined;
-  if (owner.kind === "resource" && (!administrator || operation === "activationPreview")) {
-    try {
-      presentation =
-        operation === "activationPreview" ? await previewOwner(owner, context, ownerReader) : await ownerReader(owner, context);
-    } catch (error) {
-      if (!(error instanceof CodeOwnerUnavailableError)) throw error;
-      unavailable = error;
-    }
-  }
-  const editor = (owner.kind === "person" && owner.userId === person.id) || presentation?.admin === true;
-  const permissions = await resolvePermissionSet(
-    { accessSubject: context.authority.accessSubject, ceiling: codeCredentialCeiling(context) },
-    {
-      code: {
-        grants: sql`SELECT access_id FROM code.shares WHERE code_id = ${codeId}
-          UNION ALL SELECT j.access_id FROM auth.app_access j JOIN auth.access a ON a.id=j.access_id
-          WHERE j.app_id=${ownerAppId} AND a.permission='admin'`,
-        atLeast: editor || administrator ? "write" : person.roles.includes("admin") ? "read" : "none",
-      },
-      source: {
-        grants: sql`SELECT s.access_id FROM code.shares s JOIN auth.access a ON a.id = s.access_id
-          WHERE s.code_id = ${codeId} AND a.permission IN ('write', 'admin')
-          UNION ALL SELECT j.access_id FROM auth.app_access j JOIN auth.access a ON a.id=j.access_id
-          WHERE j.app_id=${ownerAppId} AND a.permission='admin'`,
-        atLeast: editor ? "read" : "none",
-      },
-      owner: {
-        grants: sql`SELECT j.access_id FROM auth.app_access j JOIN auth.access a ON a.id=j.access_id
-          WHERE j.app_id=${ownerAppId} AND a.permission='admin'`,
-        atLeast: editor ? "write" : "none",
-      },
+  readOwner = readCodeOwner,
+  { db = sql }: { db?: SQL } = {},
+): CodeResourceContext {
+  return { ...context, permissions: codePermissions(context, readOwner, db) };
+}
+
+function codePermissions(
+  { authority, signal, ...metadata }: CodeContext,
+  readOwner: typeof readCodeOwner,
+  db: SQL,
+  owners?: PermissionContext<CodeEntry>,
+) {
+  const permissions: PermissionContext<CodeEntry> = createPermissionContext<CodeEntry>(authority, {
+    db,
+    signal,
+    entry: {
+      metadata,
+      readOwner,
+      ownerFacts: (loader, ids) => (owners ?? permissions).factsMany(loader, ids),
+      grants: (ids) => permissions.factsMany(codeGrants, ids),
     },
-  );
-  // Keep the existing owner-unavailable and grant-precedence rules after the one grant statement.
-  const permission = administrator
-    ? "editor"
-    : await codePermissionFromGrant(
-        { id: codeId, owner },
-        context,
-        requirePermission(permissions, "source", "read").ok ? "write" : requirePermission(permissions, "code", "read").ok ? "read" : "none",
-        operation === "read" ? "read" : "edit",
-        async () => {
-          if (unavailable) throw unavailable;
-          return presentation;
+  });
+  return permissions;
+}
+
+const canonicalize = (id: string) => (CodeIdSchema.safeParse(id).success ? id : null);
+const identities = defineFactLoader<string, Identity>({
+  name: "core.code.identities",
+  canonicalize,
+  async load(scope, ids, db) {
+    codePerson({ authority: scope });
+    const rows = await db<(CodeOwnerRow & { id: string })[]>`
+      SELECT id, owner_kind, owner_user_id, owner_type, owner_id, owner_app_id FROM code.codes WHERE id = ANY(${toPgTextArray([...ids])}::text[])`;
+    const resources = await Promise.all(
+      rows.map(async (row) => {
+        const owner = codeRowOwner(row);
+        if (!owner) throw new CodeDataError("NOT_FOUND", "Code not found.");
+        const app = owner.kind === "app" ? await getApp(owner.appId) : null;
+        return { id: row.id, owner, appTitle: app?.name ?? null, appId: app?.access?.kind === "grants" ? app.id : null };
+      }),
+    );
+    return new Map(resources.map(({ id, ...identity }) => [id, identity]));
+  },
+});
+
+const codeGrants = defineFactLoader<string, Grants, CodeEntry>({
+  name: "core.code.grants",
+  canonicalize,
+  async load(scope, ids, db, entry) {
+    const resources = [...(await entry.ownerFacts(identities, ids))];
+    const levels = await getEffectivePermissions(
+      {
+        resources: resources.flatMap(([id, { appId }]) => [
+          { subject: scope.accessSubject, accessIds: sql`SELECT access_id FROM code.shares WHERE code_id = ${id}` },
+          { subject: scope.accessSubject, accessIds: sql`SELECT access_id FROM auth.app_access WHERE app_id = ${appId}` },
+        ]),
+      },
+      db,
+    );
+    return new Map(
+      resources.map(([id], index) => [
+        id,
+        {
+          share: levels[index * 2] ?? "none",
+          appAdmin: levels[index * 2 + 1] === "admin",
         },
-      );
-  if (!administrator && (!permission || (operation !== "read" && permission !== "editor")))
-    throw new CodeDataError("NOT_FOUND", "Code not found.");
-  return {
-    ...context,
-    permissions,
-    ownerTitle: presentation?.title ?? null,
-    ownerUnavailable: unavailable ?? null,
-    ...(owner.kind === "resource" && presentation ? { ownerReaderAnswer: { ref: owner.ref, ...presentation } } : {}),
-  };
+      ]),
+    );
+  },
+});
+
+const administrator = (authority: RequestAuthority) => codePerson({ authority }).roles.includes("admin") && canRepairAppAccess(authority);
+
+// The provider deadline and administrator bypass belong to the operation. Neither changes the shared grant facts.
+function ownerFacts(mode: "ordinary" | "administrative" | "preview") {
+  return defineFactLoader<string, OwnerFacts, CodeEntry>({
+    name: `core.code.${mode}.owner`,
+    canonicalize,
+    async load(authority, ids, _db, entry, signal) {
+      const context = { ...entry.metadata, authority, signal };
+      const person = codePerson(context);
+      const resources = await entry.ownerFacts(identities, ids);
+      const result = new Map<string, OwnerFacts>();
+      for (const [id, { owner, appTitle }] of resources) {
+        let title = appTitle;
+        let ownerReaderAnswer: CodeContext["ownerReaderAnswer"] = null;
+        let unavailable: string | null = null;
+        let manager = owner.kind === "person" && owner.userId === person.id;
+        if (owner.kind === "resource" && !(mode === "administrative" && administrator(authority))) {
+          try {
+            const answer = mode === "preview" ? await previewOwner(owner, context, entry.readOwner) : await entry.readOwner(owner, context);
+            if (answer) {
+              ownerReaderAnswer = { ref: owner.ref, ...answer };
+              title = answer.title;
+              manager = answer.admin;
+            }
+          } catch (error) {
+            if (!(error instanceof CodeOwnerUnavailableError)) throw error;
+            unavailable = error.message;
+          }
+        }
+        result.set(id, { personal: owner.kind === "person", manager, title, unavailable, ownerReaderAnswer });
+      }
+      return result;
+    },
+  });
+}
+const ordinaryOwner = ownerFacts("ordinary");
+const administrativeOwner = ownerFacts("administrative");
+
+function codeFacts(loader: typeof ordinaryOwner) {
+  return defineFactLoader<string, CodeFacts, CodeEntry>({
+    name: loader.name + ".access",
+    canonicalize,
+    async load(authority, ids, _db, entry) {
+      // A share may change while a remote owner is answering.
+      const owners = await entry.ownerFacts(loader, ids);
+      const grants = await entry.grants([...owners.keys()]);
+      const admin = codePerson({ authority }).roles.includes("admin");
+      const result = new Map<string, CodeFacts>();
+      for (const [id, owner] of owners) {
+        const { share, appAdmin } = grants.get(id)!;
+        const manager = owner.manager || appAdmin;
+        const editor = manager || hasPermission(share, "write");
+        const reader = editor || hasPermission(share, "read") || admin;
+        result.set(id, { ...owner, manager, editor, reader });
+      }
+      return result;
+    },
+  });
+}
+const ordinary = codeFacts(ordinaryOwner);
+const administrative = codeFacts(administrativeOwner);
+const preview = codeFacts(ownerFacts("preview"));
+
+function edit(facts: CodeFacts, authority: RequestAuthority): PermissionLevel {
+  if (facts.editor) return codeCredentialCeiling({ authority });
+  if (facts.unavailable !== null) throw new CodeOwnerUnavailableError(facts.unavailable);
+  return "none";
+}
+function manage(facts: CodeFacts, authority: RequestAuthority): PermissionLevel {
+  return administrator(authority) ? codeCredentialCeiling({ authority }) : edit(facts, authority);
+}
+function activate(facts: CodeFacts, authority: RequestAuthority): PermissionLevel {
+  return facts.personal ? edit(facts, authority) : manage(facts, authority);
+}
+
+export const codeView = defineRule({
+  name: "core.code.view",
+  loader: ordinary,
+  decide(facts) {
+    if (!facts.reader && facts.unavailable !== null) throw new CodeOwnerUnavailableError(facts.unavailable);
+    return facts.reader ? "read" : "none";
+  },
+});
+// After an ordinary read, a provider outage leaves explicit readers visible without granting editor rights.
+export const codeKnownEditor = defineRule({
+  name: "core.code.knownEditor",
+  loader: ordinary,
+  decide: (facts, authority) => (facts.editor ? codeCredentialCeiling({ authority }) : "none"),
+});
+export const codeEdit = defineRule({ name: "core.code.edit", loader: ordinary, decide: edit });
+export const codeRun = defineRule({
+  name: "core.code.execution",
+  loader: administrative,
+  decide: (facts, authority) => (isAppSessionActor(authority.actor) ? "none" : manage(facts, authority)),
+});
+export const codeDatabase = defineRule({ name: "core.code.database", loader: administrative, decide: manage });
+export const codeActivation = defineRule({
+  name: "core.code.activation",
+  loader: administrative,
+  decide: (facts, authority) =>
+    isAppSessionActor(authority.actor) || authority.actor.kind !== "user" || !["session", "oauth"].includes(authority.credentialKind)
+      ? "none"
+      : activate(facts, authority),
+});
+export const codeActivationPreview = defineRule({ name: "core.code.activationPreview", loader: preview, decide: activate });
+export const codeOwner = defineRule({
+  name: "core.code.owner",
+  loader: administrative,
+  decide: (facts, authority) => (facts.manager ? codeCredentialCeiling({ authority }) : "none"),
+});
+
+/** Resolve the provider before opening the transaction. Only its identity and answer are reused inside it. */
+export async function withCodeWrite<T>(
+  context: CodeResourceContext,
+  rule: typeof codeEdit | typeof codeDatabase,
+  id: string,
+  write: (codeId: string, tx: TransactionSQL) => Promise<T>,
+) {
+  codePerson(context, true);
+  const owner = await context.permissions.facts(rule === codeDatabase ? administrativeOwner : ordinaryOwner, id);
+  if (!owner) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  return sql.begin(async (tx) => {
+    const local = codePermissions(context, readCodeOwner, tx, context.permissions);
+    const proof = await local.require(rule, id, "write");
+    if (!proof.ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+    return write(authorizedId(proof.data, rule, "write"), tx);
+  });
+}
+
+export async function requireCodeView(id: string, context: CodeResourceContext) {
+  codePerson(context);
+  const proof = await context.permissions.require(codeView, id, "read");
+  if (!proof.ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  return proof.data;
+}
+export async function requireCodeEdit(id: string, context: CodeResourceContext) {
+  codePerson(context, true);
+  const proof = await context.permissions.require(codeEdit, id, "write");
+  if (!proof.ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  return proof.data;
+}
+export async function codePresentation(proof: Authorized<typeof codeView, "read">, context: CodeResourceContext) {
+  const id = authorizedId(proof, codeView, "read");
+  const facts = await context.permissions.facts(ordinary, id);
+  if (!facts) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  context.ownerReaderAnswer = facts.ownerReaderAnswer;
+  if (facts.unavailable !== null && !facts.editor)
+    logger("core:code-owner").warn("Code owner unavailable; retaining existing reader access", { codeId: id });
+  return { title: facts.title, editor: facts.editor };
+}
+export async function activationPresentation(proof: Authorized<typeof codeActivationPreview, "write">, context: CodeResourceContext) {
+  const facts = await context.permissions.facts(preview, authorizedId(proof, codeActivationPreview, "write"));
+  if (!facts) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  return { title: facts.title, editor: facts.editor };
+}
+export async function requireCodeOwner(id: string, context: CodeResourceContext) {
+  const proof = await context.permissions.require(codeOwner, id, "write");
+  if (!proof.ok) {
+    const facts = await context.permissions.facts(administrative, id);
+    if (facts?.unavailable != null) throw new CodeOwnerUnavailableError(facts.unavailable);
+  }
+  return proof;
 }

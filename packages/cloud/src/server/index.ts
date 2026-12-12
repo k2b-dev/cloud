@@ -115,5 +115,14 @@ export {
   codeMessages,
   codeOwnerKindTitle,
 } from "./services/code-account-display";
+export type { Authorized, FactLoader, PermissionContext, PermissionRule } from "./services/permission-context";
+export {
+  authorizedId,
+  createPermissionContext,
+  defineFactLoader,
+  defineFamily,
+  defineRule,
+  grantRule,
+} from "./services/permission-context";
 export { getDateConfig, getTimeZone, TIMEZONE_COOKIE, time } from "./time";
 export { getWidgetRequest } from "./widget-request";

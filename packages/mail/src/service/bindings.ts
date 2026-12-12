@@ -3,7 +3,7 @@ import { audit, isUniqueViolation, logger, toPgTextArray } from "@k2b/cloud/serv
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { ConnectorVerification, ProviderBinding, RemoteFolder, RemoteNamespace } from "../contracts";
 import { withShortIdDb } from "../lib/short-id";
-import { requireMailboxPermission } from "./access";
+import { requireMailboxPermission, withOneAccessRead } from "./access";
 import { auditActorFromRequest, type MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { imapSmtpConnector } from "./connectors";
@@ -1175,7 +1175,9 @@ export const rediscoverProviderBinding = async (params: {
   }
 };
 
-export const attachProviderBinding = async (params: {
+export const attachProviderBinding = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   connectionId: string;
@@ -1194,7 +1196,7 @@ export const attachProviderBinding = async (params: {
       if (!sameResourceIds(resourceIds, await listMailboxRemoteResourceIds(params.mailboxId))) {
         return fail(err.conflict("Mailbox provider bindings changed before verification; retry the operation"));
       }
-      const currentConnection = await getProviderConnection(params.context, params.connectionId);
+      const currentConnection = await getProviderConnection(withOneAccessRead(params.context), params.connectionId);
       if (!currentConnection.ok) return currentConnection;
       if (currentConnection.data.mailboxId !== params.mailboxId) {
         return fail(err.badInput("Provider connection belongs to another mailbox"));

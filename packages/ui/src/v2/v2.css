@@ -7374,7 +7374,7 @@
 .k2-ui .k2-seg-item > .k2-icon {
   font-size: 16px;
 }
-.k2-ui .k2-seg-item:hover {
+.k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
   color: var(--k2-text-2);
 }
 .k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {

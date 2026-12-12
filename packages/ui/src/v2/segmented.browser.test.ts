@@ -135,3 +135,26 @@ for (const width of [1440, 390])
       expect(found.radios).toBe(0);
     });
   });
+
+test("disabled segment links keep their names and selection but cannot open an address", async () => {
+  await withPage(390, async (page) => {
+    const group = page.getByRole("navigation", { name: "Kontoart" });
+    const links = group.getByRole("link");
+    const box = await group.boundingBox();
+    await page.evaluate(() => window.__disableSegments(true));
+    await settled(page);
+    expect(await group.getByRole("link", { disabled: true }).allTextContents()).toEqual(["Cloud-Konto", "FreeIPA"]);
+    expect(await links.first().getAttribute("aria-current")).toBe("true");
+    expect(await group.locator("[href]").count()).toBe(0);
+    expect(await group.boundingBox()).toEqual(box);
+    await links.last().focus();
+    expect(await group.locator(":focus").count()).toBe(0);
+    await page.getByRole("radiogroup", { name: "Einheit" }).getByRole("radio", { checked: true }).focus();
+    await page.keyboard.press("Tab");
+    expect(await group.locator(":focus").count()).toBe(0);
+    await page.evaluate(() => window.__disableSegments(false));
+    await settled(page);
+    expect(await links.last().getAttribute("href")).toBe("?method=freeipa");
+    expect(await group.getByRole("link", { disabled: true }).count()).toBe(0);
+  });
+});

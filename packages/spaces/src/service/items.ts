@@ -3,8 +3,10 @@ import { isAgentServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   type AccessUser,
+  authorizedId,
+  createPermissionContext,
   listUsersWithAccess,
-  type RequestActor,
+  type RequestAuthority,
   recursiveServiceAccountGroupIdsSubquery,
 } from "@k2b/cloud/server";
 import { escapeLikePattern, logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
@@ -32,9 +34,10 @@ import type {
 import { INACTIVE_ITEM_DAYS, ItemRequestKeySchema, validAssigneeDelta } from "@/contracts";
 import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-events";
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
+import { spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
 import { CompletionInputSchema, type TaskWork } from "../work-contracts";
-import { buildSpacePrincipalCondition, getActorsSpacePermissions, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
+import { buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { assigneeChangeMetadata, itemChangeMetadata } from "./activity-metadata";
@@ -1899,11 +1902,10 @@ export const getRecurringOverride = async (params: {
   return row ? get({ id: row.id, viewer: params.viewer }) : null;
 };
 
-type ItemWriteAccess = { actor: RequestActor; subject: AccessSubject };
-const mayWriteItem = async (spaceId: string, access?: ItemWriteAccess) => {
-  if (!access) return true; // Trusted internal callers retain their existing service contract.
-  const [permission] = await getActorsSpacePermissions(spaceId, [access]);
-  return permission === "write" || permission === "admin";
+const writableSpaceId = async (tx: SqlExecutor, id: string, authority?: RequestAuthority) => {
+  if (!authority) return id; // Trusted internal callers.
+  const access = await createPermissionContext(authority, { db: tx }).require(spaceRule, id, "write");
+  return access.ok ? authorizedId(access.data, spaceRule, "write") : null;
 };
 
 const createRequest = (spaceId: string, data: CreateItem) => ({ spaceId, ...data, requestKey: undefined });
@@ -1938,11 +1940,14 @@ export const replayCreate = async (params: {
   spaceId: string;
   data: CreateItem;
   actor: SpaceActivityIdentity;
-  access: ItemWriteAccess;
+  access: RequestAuthority;
 }): Promise<MutationResult<SpaceItem | null>> => {
-  if (!(await mayWriteItem(params.spaceId, params.access))) return { ok: false, error: "Access denied", status: 403 };
-  if (!params.data.requestKey) return { ok: true, data: null };
-  return sql.begin((tx) => readCreateReceipt(tx, { ...params, publicResponse: true }));
+  const { spaceId: requestedId, access, data, actor } = params;
+  return sql.begin(async (tx): Promise<MutationResult<SpaceItem | null>> => {
+    const replay = data.requestKey ? await readCreateReceipt(tx, { actor, data, spaceId: requestedId, publicResponse: true }) : null;
+    if (!(await writableSpaceId(tx, requestedId, access))) return { ok: false, error: "Access denied", status: 403 };
+    return replay ?? { ok: true, data: null };
+  });
 };
 
 /**
@@ -1954,33 +1959,37 @@ export const create = async (params: {
   createdBy: string | null;
   dateConfig?: DateContext;
   actor?: SpaceActivityIdentity;
-  access?: ItemWriteAccess;
+  access?: RequestAuthority;
   /** REST input before ID conversion; keyed results retain their original public IDs. */
   publicRequest?: CreateItem;
 }): Promise<MutationResult<SpaceItem>> => {
-  const { spaceId, data, createdBy } = params;
-
-  if (!(await mayWriteItem(spaceId, params.access))) return { ok: false, error: "Access denied", status: 403 };
-  const requestKey = data.requestKey?.trim();
-  const actor = params.actor ?? (createdBy ? { kind: "user" as const, id: createdBy } : systemActor);
-  if (requestKey !== undefined && (!ItemRequestKeySchema.safeParse(requestKey).success || !actor.id || actor.kind === "system"))
-    return { ok: false, error: "A request key requires an identified actor and 1–200 characters", status: 400 };
-  const request = createRequest(spaceId, params.publicRequest ?? data);
-
+  const { data, createdBy, spaceId: requestedId, access } = params;
   const result = await withShortIdRetry(["item", "checklist"], () =>
     sql.begin(async (tx): Promise<MutationResult<SpaceItem>> => {
-      if (requestKey !== undefined) {
+      const requestKey = data.requestKey?.trim();
+      const actor = params.actor ?? (createdBy ? { kind: "user" as const, id: createdBy } : systemActor);
+      const keyed = requestKey !== undefined && ItemRequestKeySchema.safeParse(requestKey).success && actor.id && actor.kind !== "system";
+      if (keyed) {
         await tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-create'), hashtext(${`${actor.kind}:${actor.id}:${requestKey}`}))`;
-        // Expiry is enforced even when a quiet installation has not created another item for a day.
-        await tx`DELETE FROM spaces.item_create_requests WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}::uuid AND request_key = ${requestKey} AND expires_at <= now()`;
-        const replay = await readCreateReceipt(tx, {
-          spaceId,
-          data: params.publicRequest ?? data,
-          actor,
-          publicResponse: params.publicRequest !== undefined,
-        });
+      }
+      const replay = keyed
+        ? await readCreateReceipt(tx, {
+            spaceId: requestedId,
+            data: params.publicRequest ?? data,
+            actor,
+            publicResponse: params.publicRequest !== undefined,
+          })
+        : null;
+      const spaceId = await writableSpaceId(tx, requestedId, access);
+      if (!spaceId) return { ok: false, error: "Access denied", status: 403 };
+      if (requestKey !== undefined && !keyed)
+        return { ok: false, error: "A request key requires an identified actor and 1–200 characters", status: 400 };
+      const request = createRequest(spaceId, params.publicRequest ?? data);
+      if (replay) {
         if (!replay.ok) return replay;
         if (replay.data) return { ok: true, data: replay.data };
+        // Expiry is enforced even when a quiet installation has not created another item for a day.
+        await tx`DELETE FROM spaces.item_create_requests WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}::uuid AND request_key = ${requestKey} AND expires_at <= now()`;
       }
       // Verify column belongs to space
       const [column] = await tx<{ id: string }[]>`
@@ -2133,7 +2142,7 @@ export const update = async (params: {
   data: UpdateItem;
   dateConfig?: DateContext;
   actor?: SpaceActivityIdentity;
-  access?: ItemWriteAccess;
+  access?: RequestAuthority;
   expectedSpaceId?: string;
 }): Promise<MutationResult<SpaceItem>> => {
   const { id, data } = params;
@@ -2142,12 +2151,6 @@ export const update = async (params: {
   if (!existing) {
     return { ok: false, error: "Item not found", status: 404 };
   }
-  if (!(await mayWriteItem(existing.spaceId, params.access))) return { ok: false, error: "Access denied", status: 403 };
-  if (!validAssigneeDelta(data))
-    return { ok: false, error: "Do not mix assignee replacement with deltas or add and remove the same assignee", status: 400 };
-  const tagCheck = await validateTagIdsInSpace(existing.spaceId, data.tagIds);
-  if (!tagCheck.ok) return tagCheck;
-
   const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
     const [locked] = await tx<DbItem[]>`
       SELECT id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date,
@@ -2158,8 +2161,15 @@ export const update = async (params: {
       FOR UPDATE
     `;
     if (!locked) return { ok: false, error: "Item not found", status: 404 };
-    if (locked.space_id !== (params.expectedSpaceId ?? existing.spaceId))
+    const spaceId = await writableSpaceId(tx, locked.space_id, params.access);
+    if (!spaceId) return { ok: false, error: "Access denied", status: 403 };
+    if (existing.spaceId !== spaceId || (params.expectedSpaceId && params.expectedSpaceId !== spaceId))
       return { ok: false, error: "Item moved to another Space", status: 409 };
+    if (!validAssigneeDelta(data))
+      return { ok: false, error: "Do not mix assignee replacement with deltas or add and remove the same assignee", status: 400 };
+    const tagCheck = await validateTagIdsInSpace(spaceId, data.tagIds, tx);
+    if (!tagCheck.ok) return tagCheck;
+
     if (data.expectedTitle !== undefined && locked.title !== data.expectedTitle)
       return { ok: false, error: "Title changed; reload and review the current title", status: 409, code: "TITLE_CONFLICT" };
     const eventBefore = await itemEventState(tx, id);
@@ -2570,24 +2580,36 @@ export const splitRecurring = async (params: {
 /**
  * Delete an item
  */
-export const remove = async (params: { id: string; actor?: SpaceActivityIdentity }): Promise<MutationResult<void>> => {
+export const remove = async ({
+  id,
+  expectedSpaceId,
+  access,
+  actor,
+}: {
+  id: string;
+  expectedSpaceId: string;
+  access: RequestAuthority;
+  actor?: SpaceActivityIdentity;
+}): Promise<MutationResult<void>> => {
   const result = await sql.begin(async (tx): Promise<MutationResult<void>> => {
     const [existing] = await tx<{ space_id: string; title: string; starts_at: Date | null; ends_at: Date | null }[]>`
-      SELECT space_id, title, starts_at, ends_at FROM spaces.items WHERE id = ${params.id} FOR UPDATE
+      SELECT space_id, title, starts_at, ends_at FROM spaces.items WHERE id = ${id} FOR UPDATE
     `;
-    if (!existing) return { ok: false, error: "Item not found", status: 404 };
+    if (!existing || existing.space_id !== expectedSpaceId) return { ok: false, error: "Item not found", status: 404 };
+    const spaceId = await writableSpaceId(tx, existing.space_id, access);
+    if (!spaceId) return { ok: false, error: "Access denied", status: 403 };
     await activity.record(
       {
-        spaceId: existing.space_id,
-        actor: params.actor ?? systemActor,
+        spaceId,
+        actor: actor ?? systemActor,
         action: existing.starts_at && existing.ends_at ? "event.deleted" : "task.deleted",
         metadata: { itemTitle: existing.title },
       },
       tx,
     );
-    await publishSpaceChange(tx, { type: "item.deleted", spaceId: existing.space_id, itemId: params.id });
-    await publishDependentsChange(tx, { spaceId: existing.space_id, blockerItemId: params.id });
-    await tx`DELETE FROM spaces.items WHERE id = ${params.id}`;
+    await publishSpaceChange(tx, { type: "item.deleted", spaceId, itemId: id });
+    await publishDependentsChange(tx, { spaceId, blockerItemId: id });
+    await tx`DELETE FROM spaces.items WHERE id = ${id}`;
     return { ok: true, data: undefined };
   });
   if (!result.ok) return result;

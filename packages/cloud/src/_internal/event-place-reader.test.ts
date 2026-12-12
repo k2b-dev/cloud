@@ -3,6 +3,7 @@ import { err } from "@k2b/stdlib";
 import { z } from "zod";
 import { adminAuthority } from "../../../../scripts/fixtures/app-status";
 import type { CapabilityAppExecutionContext, CapabilityDefinitions, CapabilityExecutionContext } from "../contracts/capabilities";
+import { createPermissionContext, defineFactLoader, defineRule, type PermissionContext } from "../server/services/permission-context";
 import * as readers from "../services/identity/resource-readers";
 import { serviceAccounts } from "../services/service-accounts";
 import * as users from "../services/session/user";
@@ -56,6 +57,16 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   });
   mocks.push(accountLookup);
   const seen: CapabilityExecutionContext[] = [];
+  const permissionContexts = new Set<PermissionContext>();
+  let factLoads = 0;
+  const loader = defineFactLoader({
+    name: "event.reader",
+    load: async (_scope, ids) => {
+      factLoads++;
+      return new Map(ids.map((id) => [id, true]));
+    },
+  });
+  const rule = defineRule({ name: "event.reader", loader, decide: () => "read" });
   let allowed = true;
   let throwForAccounts = false;
   const compiled = compileCapabilities("provider", {
@@ -81,6 +92,11 @@ test("an event place without a batch hook uses its ordinary reader and returns o
         run: async (input, projected) => {
           expect(input).toEqual({ id: "known-place" });
           seen.push(projected);
+          if (!projected.authority) throw new Error("Missing projected authority");
+          const permissions = createPermissionContext(projected.authority, { signal: projected.signal });
+          permissionContexts.add(permissions);
+          expect((await permissions.require(rule, input.id, "read")).ok).toBe(true);
+          await permissions.level(rule, input.id);
           if (throwForAccounts && projected.actor.kind === "service_account") throw err.forbidden("Not readable");
           return allowed
             ? { ok: true, data: { data: { secret: "never leaves the provider" } } }
@@ -120,6 +136,10 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   const before = seen.length;
   expect(await invoke()).toEqual({ ok: true, data: { data: { readable: [userPrincipal] } } });
   expect(seen).toHaveLength(before + 1);
+  expect(permissionContexts.size).toBe(seen.length);
+  expect(factLoads).toBe(seen.length);
+  // @ts-expect-error An app caller with subject none is not request authority.
+  expect(() => createPermissionContext(context)).toThrow("Expected request authority");
 });
 
 const containedPlace = (

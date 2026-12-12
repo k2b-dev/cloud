@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
@@ -6,10 +6,12 @@ import { unwrap } from "@k2b/stdlib";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { createConversationComment } from "./collaboration";
 import { createMailbox } from "./mailboxes";
+import * as messages from "./messages";
 
 const suite = suiteFor("database", "nats", "valkey");
 const at = "2026-10-20T06:00:00.000Z";
@@ -40,7 +42,7 @@ suite("Mail capabilities check mailbox access before resolving IDs", () => {
     users.push(row.id);
     const user = await accounts.users.get({ id: row.id });
     if (!user) throw new Error("Missing boundary fixture user");
-    return {
+    return withAuthority({
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId: row.id },
       user,
@@ -48,7 +50,7 @@ suite("Mail capabilities check mailbox access before resolving IDs", () => {
       origin: "assistant",
       locale: "en",
       signal: new AbortController().signal,
-    };
+    });
   };
   const mailContext = (context: CapabilityExecutionContext): MailRequestContext => ({
     actor: context.actor,
@@ -310,6 +312,28 @@ suite("Mail capabilities check mailbox access before resolving IDs", () => {
       expect((await read(id, reader, refs[id])).ok).toBeTrue();
       // The assigned-only reader can read the mailbox but sees no conversation in it.
       expect(await refusal(read(id, assigned, refs[id]))).toEqual(await refusal(read(id, assigned, unknown())));
+    }
+  });
+
+  test("message.read rechecks the grant when hydration finishes between polls", async () => {
+    await sql`UPDATE mail.message_contents SET hydration_status='envelope' WHERE short_id=${messageShortId}`;
+    const getMessage = messages.getMessage;
+    const first = spyOn(messages, "getMessage").mockImplementationOnce(async (params) => {
+      const result = await getMessage(params);
+      expect(result.ok && result.data.hydrationStatus).toBe("envelope");
+      await sql`DELETE FROM mail.mailbox_access WHERE access_id=${grantIds[0]}::uuid`;
+      await sql`UPDATE mail.message_contents SET hydration_status='complete',plain_text='Private' WHERE short_id=${messageShortId}`;
+      return result;
+    });
+    try {
+      const query = mailCapabilities.queries["message.read"];
+      expect(await query.run(query.input.parse({ id: messageShortId, waitForHydration: true }), reader)).toMatchObject({
+        ok: false,
+        error: { status: 403 },
+      });
+      expect(first).toHaveBeenCalledTimes(2);
+    } finally {
+      first.mockRestore();
     }
   });
 

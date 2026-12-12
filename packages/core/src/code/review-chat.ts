@@ -3,14 +3,13 @@ import { AiQuotaError, aiConversations, isAiSettingsError, personalAiModelPolicy
 import { abortAiTurn, appendAiBackgroundMessages, enqueueExistingAiTurn, prepareAiChatTurn } from "@k2b/cloud/ai/runtime";
 import { listResourceManagers } from "@k2b/cloud/capabilities/server";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
-import { requirePermission } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
 import { createPgOutbox, type OutboxRow, PgOutboxDeferred } from "@k2b/cloud/services/outbox";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { schedulerNextRun } from "./automations";
 import { currentChatManagers } from "./manager-recipients";
 import { describeCodePages } from "./page-links";
-import { type CodeResourceContext, resolveCodePermissions } from "./permissions";
+import { type CodeResourceContext, createCodeResourceContext, requireCodeEdit } from "./permissions";
 import { CodeSubmissionOriginSchema, codeVersionChatAnchor } from "./review-contracts";
 import { lockCode } from "./store";
 
@@ -276,7 +275,8 @@ export async function startCodeReviewRevision(versionId: string) {
   if (!authority) return skip("access_lost");
   let context: CodeResourceContext;
   try {
-    context = await resolveCodePermissions(work.code_id, authority, "write");
+    context = createCodeResourceContext(authority);
+    await requireCodeEdit(work.code_id, context);
   } catch (error) {
     if (error instanceof CodeDataError && ["NOT_FOUND", "FORBIDDEN"].includes(error.code)) return skip("access_lost");
     throw error;
@@ -358,7 +358,7 @@ export async function finishCodeReviewRevision(turnId: string, status: string) {
 
 export async function cancelCodeReviewRevision(input: { codeId: string; versionId: string }, context: CodeResourceContext) {
   const person = codePerson(context, true);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeEdit(input.codeId, context);
   const result = await sql.begin(async (tx) => {
     const code = await lockCode(input.codeId, tx);
     const [work] = await tx<

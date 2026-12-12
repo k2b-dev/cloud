@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { migrate } from "../migrate";
+import { testPermissions } from "../permissions.test-fixture";
 import { create, get, getTree, list, move, type Note, type NotePlacement, remove, resetOrder, update } from "./notes";
 import * as workspaceEvents from "./workspace-events";
 
@@ -233,7 +234,13 @@ postgresTest("moves between levels never deadlock with creates, reorders, resets
         resetOrder({ notebookId, parentId: null }),
       ]);
       // Either may win; a move into the deleted folder answers 404 instead of failing.
-      await settle([move({ id: inside.id, parentId: sibling.id, locale: "en" }), remove({ id: folder.id, permission: "admin" })], false);
+      await settle(
+        [
+          move({ id: inside.id, parentId: sibling.id, locale: "en" }),
+          remove({ id: folder.id, notebookId, permissions: testPermissions(crypto.randomUUID(), true) }),
+        ],
+        false,
+      );
     }
     expect(failures).toEqual([]);
   }),

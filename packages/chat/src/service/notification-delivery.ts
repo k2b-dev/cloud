@@ -58,26 +58,33 @@ export const alertKey = (userId: string) => `chat:push:alert:${userId}`;
 const permissions = async (
   conversation: ConversationRow,
   people: { id: string; profile: string }[],
+  db: typeof sql = sql,
 ): Promise<Map<string, PermissionLevel>> => {
   const result = new Map<string, PermissionLevel>();
   // Owner decisions are prepared outside transactions; local Chat grants never authorize system chats.
   if (conversation.kind === "system") return result;
-  const allow = await discoveryAllowed();
+  const allow = await discoveryAllowed(db);
   for (const guest of [false, true]) {
     const group = people.filter((person) => (person.profile === "guest") === guest);
     if (!group.length) continue;
     const subjects = group.map((person) => ({ type: "user" as const, userId: person.id }));
     const [members, discovery] = await Promise.all([
-      getEffectivePermissions({
-        accessIds: sql`SELECT access_id FROM chat.conversation_access WHERE conversation_id = ${conversation.id}::uuid AND role = 'member'`,
-        subjects,
-      }),
-      getEffectivePermissions({
-        accessIds: sql`SELECT ca.access_id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
+      getEffectivePermissions(
+        {
+          accessIds: db`SELECT access_id FROM chat.conversation_access WHERE conversation_id = ${conversation.id}::uuid AND role = 'member'`,
+          subjects,
+        },
+        db,
+      ),
+      getEffectivePermissions(
+        {
+          accessIds: db`SELECT ca.access_id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
           WHERE ca.conversation_id = ${conversation.id}::uuid AND ca.role = 'discoverable'
             AND (NOT a.authenticated_only OR ${allow}) AND (${!guest} OR a.group_id IS NULL)`,
-        subjects,
-      }),
+          subjects,
+        },
+        db,
+      ),
     ]);
     // Discovery grants authorize reading only; joining creates the member grant that can authorize writing.
     for (const [index, person] of group.entries()) {
@@ -498,7 +505,7 @@ export const sendPush = async (
       // Local reads/mutes/expiry can change while the owner is answering. Discard preparation and retry.
       const currentParticipant = await pushParticipant(transaction, userId, conversationId, latest.thread_id, state.last_seq);
       if (JSON.stringify(currentParticipant) !== JSON.stringify(participant)) return PUSH_DELAY_MS;
-      if (conversation.kind !== "system" && (await permissions(conversation, [person])).get(userId) === "none") {
+      if (conversation.kind !== "system" && (await permissions(conversation, [person], transaction)).get(userId) === "none") {
         await clear(transaction);
         return null;
       }

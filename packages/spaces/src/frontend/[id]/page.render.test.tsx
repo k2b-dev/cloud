@@ -12,6 +12,7 @@ import { spacesService } from "../../service";
 import * as mailIntegration from "../../service/mail-integration";
 import * as overview from "../../service/overview";
 import { spacesPublicResources } from "../../service/public-resources";
+import * as grants from "../../service/space-grants";
 import { defaultCalendarFilter } from "./_components/calendar/filter";
 import * as workspaceState from "./_components/workspace/workspace-state";
 import type { SpacesWorkspaceState } from "./_components/workspace/workspace-types";
@@ -80,9 +81,12 @@ const state: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
   selectedItemDetail: null,
   wormholes: [],
 };
+let permission: "read" | "write";
 const spies: { mockRestore(): void }[] = [];
 beforeEach(() => {
+  permission = "read";
   spies.push(
+    spyOn(grants, "loadSpaceGrants").mockImplementation(async () => [permission, permission]),
     spyOn(overview, "loadSpacesSidebar").mockResolvedValue({
       spaces: [],
       pinnedSpaceIds: [],
@@ -290,6 +294,7 @@ test("the Space is named once: by its entry in the sidebar and the phone bar, no
 });
 
 test("a writable Space with a long query still renders its primary command link", async () => {
+  permission = "write";
   spies.push(
     spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue({
       ...state,

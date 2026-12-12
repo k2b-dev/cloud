@@ -30,7 +30,7 @@ process.stdout.write(JSON.stringify(manifests));
 if (compile.exitCode !== 0) throw new Error(compile.stderr.toString());
 const manifests = z.array(CapabilityManifestSchema).parse(JSON.parse(compile.stdout.toString()));
 const sdk = generateCodeSdk(manifests, { mode: "code_run" });
-const docs = await Bun.file(resolve(packages, "../docs-site/docs/en/platform/code-sdk.md")).text();
+const docs = await Bun.file(resolve(packages, "../docs-site/docs/en/platform/code-files-and-pages.md")).text();
 const NOW = new Date("2026-11-11T10:00:00.000Z");
 afterEach(() => setSystemTime());
 

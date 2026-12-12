@@ -5,7 +5,7 @@ section: Frontend
 order: 855
 description: Keep an authorized SSR snapshot current with owner-local Solid queries, pagination, mutations, and live invalidation.
 tags: [frontend, solidjs, queries, state]
-updated: 2026-12-08
+updated: 2026-12-12
 ---
 
 # Keep server-backed island state current
@@ -62,7 +62,8 @@ another module, is not seen, so review such a first load by hand.
    - A server read that failed reaches the island as failed. The island shows
      the failure with a retry and does not fetch by itself: `enabled` keeps the
      query off until the retry. An infinite query with
-     `initial: { pages: [] }` loads its first page.
+     `initial: { source: props.requestUrl, pages: [] }` loads its first page
+     when that source matches the query's current source.
 2. **A later load shows placeholders in the shape of its result.**
    - When the result for the current request is not on screen yet, `Table`,
      `Facts` and `Loading` stand in with the same rows, lines and bands, so
@@ -78,14 +79,18 @@ another module, is not seen, so review such a first load by hand.
      query as `paging` and load the next page before the end. The
      repository rule `v2-windowed-lists` flags such a button in a v2 screen.
    - An empty result keeps its empty state.
-3. **A failed load shows one of two forms.**
+3. **A failed load shows one recovery path.**
    - `Failed` stands only where the data never loaded. That includes a
      failed read for another filter, search, range or page: rows of the old
      one are not its result and must not stay under it.
    - Beside content of the same source that stays on screen, a compact
-     `Notice` strip with a retry reports the failed refresh, confirming read or "load more".
+     `Notice` strip with a retry reports an application-owned failed refresh
+     or confirming read.
      It stays until a read works, also while its retry runs, so nothing
-     moves. Only a "load more" retry appends placeholders.
+     moves.
+   - `VirtualList` and `Table virtual` own failed continuation loads. Their
+     `Failed` tail offers retry and keeps the loaded rows. Do not add a second
+     notice for that paging failure; its retry appends placeholders.
 4. **A change is a mutation bound to its button.**
    - Create it with `mutation.create()` and bind it with
      `<Button mutation={save} action={() => save.mutate(vars)}>`. The button

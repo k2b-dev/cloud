@@ -57,7 +57,8 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
           {(option) => (
             <a
               class="k2-seg-item"
-              href={option.href}
+              href={props.disabled ? undefined : option.href}
+              role={props.disabled ? "link" : undefined}
               aria-current={option.value === props.value ? "true" : undefined}
               aria-disabled={props.disabled ? "true" : undefined}
             >
