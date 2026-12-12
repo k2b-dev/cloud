@@ -172,6 +172,7 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
         {(chat) => (
           <Suspense>
             <ChatDetails
+              basePath={props.nav.basePath}
               conversation={chat()}
               project={props.nav.projects().find((project) => project.id === chat().projectId)}
               onClose={() => setDetailsOf(null)}
