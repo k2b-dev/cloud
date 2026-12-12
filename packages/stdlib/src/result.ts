@@ -124,12 +124,11 @@ function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status
   status: S,
   defaultMessage?: D,
 ) {
-  type Plain = { code: C; message: string; status: S };
-
   function create<const K extends ErrorKey, const P extends ServiceError["params"] = undefined>(
     input: KeyedMessage<K, P>,
-  ): Plain & KeyedMessage<K, P>;
-  function create(...args: D extends string ? [message?: string] : [message: string]): Plain;
+  ): { code: C; message: string; status: S } & KeyedMessage<K, P>;
+  // Keep the string result anonymous. A shared alias breaks inference across unions of failed Results.
+  function create(...args: D extends string ? [message?: string] : [message: string]): { code: C; message: string; status: S };
   function create(input: string | { key: string; params?: ServiceError["params"]; message?: string } | undefined = defaultMessage) {
     if (typeof input === "object") {
       const { key, params, message } = input;
@@ -147,16 +146,16 @@ function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status
  * the key itself becomes the message.
  */
 export const err = {
-  badInput: errorFactory("BAD_INPUT", 400),
-  unauthenticated: errorFactory("UNAUTHENTICATED", 401, "Authentication required"),
-  forbidden: errorFactory("FORBIDDEN", 403, "Insufficient permissions"),
+  badInput: /* #__PURE__ */ errorFactory("BAD_INPUT", 400),
+  unauthenticated: /* #__PURE__ */ errorFactory("UNAUTHENTICATED", 401, "Authentication required"),
+  forbidden: /* #__PURE__ */ errorFactory("FORBIDDEN", 403, "Insufficient permissions"),
   /** A string names the missing subject and gets the suffix " not found". */
-  notFound: errorFactory("NOT_FOUND", 404),
+  notFound: /* #__PURE__ */ errorFactory("NOT_FOUND", 404),
   /** A string is the full conflict message, used as given. */
-  conflict: errorFactory("CONFLICT", 409),
-  tooManyRequests: errorFactory("TOO_MANY_REQUESTS", 429, "Too many requests"),
-  internal: errorFactory("INTERNAL", 500, "Internal server error"),
-  unavailable: errorFactory("UNAVAILABLE", 503, "Service unavailable"),
+  conflict: /* #__PURE__ */ errorFactory("CONFLICT", 409),
+  tooManyRequests: /* #__PURE__ */ errorFactory("TOO_MANY_REQUESTS", 429, "Too many requests"),
+  internal: /* #__PURE__ */ errorFactory("INTERNAL", 500, "Internal server error"),
+  unavailable: /* #__PURE__ */ errorFactory("UNAVAILABLE", 503, "Service unavailable"),
 };
 
 // ==========================

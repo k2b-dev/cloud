@@ -64,6 +64,20 @@ describe("okMany", () => {
 // ==========================
 
 describe("fail", () => {
+  it("infers a common error type for a forwarded failure and a string factory failure", () => {
+    const read = (access: Result, exists: boolean) => {
+      if (!access.ok) return access;
+      return exists ? ok({ id: 1 }) : fail(err.notFound("Item"));
+    };
+    const status = <E extends ServiceError>(failure: Result<never, E>) => {
+      if (failure.ok) throw new Error("Expected failure");
+      return failure.error.status;
+    };
+    const result = read(ok(), false);
+    if (result.ok) throw new Error("Expected failure");
+    expect(status(result)).toBe(404);
+  });
+
   it("creates error result", () => {
     const result = fail(err.notFound("User"));
     expect(result.ok).toBe(false);
