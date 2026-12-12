@@ -46,6 +46,7 @@ export default function MailRecipientInput(props: {
   register?: (field: MailRecipientField) => () => void;
   /** The field the message cannot go without (To). */
   required?: boolean;
+  focusRef?: (focus: () => void) => void;
   /** What a chip shows, such as the name alone in a head; the full recipient stays its hint and its name. */
   chipText?: (recipient: string) => string;
 }) {
@@ -59,13 +60,15 @@ export default function MailRecipientInput(props: {
   const [query, setQuery] = createSignal("");
   const [suggestions, setSuggestionList] = createSignal<RecipientSuggestion[]>([]);
   const [activeIndex, setActiveIndex] = createSignal(-1);
-  /** The query the shown list answers; while a newer lookup is pending the list stays visible but not keyboard-selectable. */
+  /** Both pointer and keyboard selection must still match this query. */
   let suggestionsQuery = "";
   const setSuggestions = (next: RecipientSuggestion[], forQuery = "") => {
     setActiveIndex(-1);
     suggestionsQuery = forQuery;
     setSuggestionList(next);
   };
+  const [lookupFailed, setLookupFailed] = createSignal(false);
+  const [attempt, setAttempt] = createSignal(0);
   const [loading, setLoading] = createSignal(false);
   const [validationError, setValidationError] = createSignal<string | null>(null);
   /**
@@ -151,6 +154,10 @@ export default function MailRecipientInput(props: {
 
   // Formatting quotes a name with a comma ("Kolb, Bernd"), so the list splitter keeps it whole.
   const pick = (suggestion: RecipientSuggestion) =>
+    suggestionsQuery === query().trim() &&
+    suggestions().includes(suggestion) &&
+    !props.disabled &&
+    !props.readOnly &&
     add(formatMailRecipient({ name: suggestion.label === suggestion.address ? null : suggestion.label, address: suggestion.address }));
 
   /** Closes the list and ends a pending lookup, so its answer cannot reopen the list without new input. */
@@ -160,13 +167,14 @@ export default function MailRecipientInput(props: {
     controller?.abort();
     controller = null;
     setLoading(false);
+    setLookupFailed(false);
     setSuggestions([]);
   };
 
   /** Arrow keys move through the open list, Enter takes the highlighted entry, Escape closes the list. */
   const handleSuggestionKey = (event: KeyboardEvent): boolean => {
     const count = suggestions().length;
-    if (event.key === "Escape" && count === 0 && (timer || controller)) {
+    if (event.key === "Escape" && count === 0 && (timer || controller || lookupFailed())) {
       event.preventDefault();
       dismissSuggestions();
       return true;
@@ -206,6 +214,7 @@ export default function MailRecipientInput(props: {
     else queueMicrotask(focus);
   };
 
+  props.focusRef?.(() => focusInput(true));
   const edit = (index: number) => {
     const recipient = props.value()[index];
     if (recipient === undefined || props.disabled) return;
@@ -286,13 +295,13 @@ export default function MailRecipientInput(props: {
   createEffect(() => {
     const value = query().trim();
     const mailboxId = props.mailboxId;
-    // A highlight belongs to the list it was made in; after typing, Enter commits the typed text until new results arrive.
-    setActiveIndex(-1);
+    attempt();
+    setLookupFailed(false);
+    setSuggestions([]);
     if (timer) clearTimeout(timer);
     controller?.abort();
     controller = null;
     if (value.length < 2 || (!suggestTarget && !mailboxId)) {
-      setSuggestions([]);
       setLoading(false);
       return;
     }
@@ -316,16 +325,18 @@ export default function MailRecipientInput(props: {
         if (activeAddress) setActiveIndex(merged.findIndex((item) => item.address === activeAddress));
       };
       try {
+        let succeeded = false;
         await Promise.allSettled([
           (async () => {
             if (!suggestTarget) return;
             const result = await suggestContacts(suggestTarget, { query: value, limit: 8 }, request.signal);
             for (const contact of result.data) {
-              const context = [contact.companyName, contact.jobTitle, contact.phones[0]?.phone].filter(Boolean).join(" · ") || null;
+              const context = contact.companyName || contact.jobTitle || null;
               for (const { email } of contact.emails) {
                 contacts.push({ label: contact.displayName, address: email.trim().toLowerCase(), context, source: "contacts" });
               }
             }
+            succeeded = true;
             publish();
           })(),
           (async () => {
@@ -339,9 +350,11 @@ export default function MailRecipientInput(props: {
               const address = item.address.trim().toLowerCase();
               mailbox.push({ label: item.displayName ?? address, address, context: null, source: "mailbox" });
             }
+            succeeded = true;
             publish();
           })(),
         ]);
+        if (!disposed && controller === request) setLookupFailed(!succeeded);
         publish();
       } finally {
         if (!disposed && controller === request) {
@@ -510,6 +523,22 @@ export default function MailRecipientInput(props: {
           </p>
         )}
       </Show>
+      <Show when={lookupFailed()}>
+        <div role="alert" class="mail-recipient-suggestions absolute inset-x-0 top-full z-30 mt-1 p-2 text-xs">
+          {t().lookupFailed}{" "}
+          <button
+            type="button"
+            class="underline"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              focusInput(true);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {t().retry}
+          </button>
+        </div>
+      </Show>
       <Show when={suggestions().length > 0}>
         <div
           id={listboxId}
@@ -535,13 +564,10 @@ export default function MailRecipientInput(props: {
                   <span class="sr-only">{t().fromThisMailbox}</span>
                 </Show>
                 <span class="min-w-0 flex-1">
-                  <span class="block truncate text-sm text-primary">{suggestion.label}</span>
-                  <Show when={suggestion.label !== suggestion.address}>
-                    <span class="block truncate text-xs text-dimmed">{suggestion.address}</span>
-                  </Show>
-                  <Show when={suggestion.context}>
-                    {(context) => <span class="block truncate text-[10px] text-dimmed">{context()}</span>}
-                  </Show>
+                  <span class="block break-all text-sm text-primary">{suggestion.label}</span>
+                  <span class="block break-all text-xs text-dimmed">
+                    {[suggestion.label !== suggestion.address ? suggestion.address : null, suggestion.context].filter(Boolean).join(" · ")}
+                  </span>
                 </span>
               </button>
             )}

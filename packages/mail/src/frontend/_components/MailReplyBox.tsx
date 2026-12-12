@@ -11,7 +11,7 @@ import type { MailWorkspaceMessage } from "../../service/workspace";
 import { readApiError } from "./api-response";
 import type { MailComposerHost, MailInlineDraftControls } from "./MailComposer";
 import type { MailQuoteOriginal } from "./MailQuoteCard";
-import { deriveReplyIdentityId, forwardMessageBody, forwardSubject, replySubject } from "./mail-compose-derivation";
+import { deriveReplyIdentityId, deriveReplyRecipients, forwardMessageBody, forwardSubject, replySubject } from "./mail-compose-derivation";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import {
   type DraftTextSelection,
@@ -224,12 +224,15 @@ export default function MailReplyBox(props: {
     const current = delivery();
     return current?.kind === "scheduled" ? current : null;
   };
-  /** The message a new reply answers: the newest one that can be answered. */
+  const [picked, setPicked] = createSignal<MailWorkspaceMessage>();
   const sourceMessage = () =>
+    picked() ??
     props.messages.findLast((message) => !message.delivery || messageDeliveryAllowsResponses(message.delivery.state)) ??
     props.messages.at(-1) ??
     null;
 
+  const allowAll = (message = picked()) =>
+    message ? deriveReplyRecipients(message, "reply_all", props.identities).cc.length > 0 : props.canReplyAll;
   const verifiedIdentity = (message: MailWorkspaceMessage): string | null => {
     const derived = deriveReplyIdentityId(message, props.identities);
     if (derived) return derived;
@@ -375,7 +378,9 @@ export default function MailReplyBox(props: {
   };
 
   // The browser loads the box after hydration; the server renders its placeholder at the same height.
-  onMount(() => settle());
+  onMount(() => {
+    if (!loading) settle();
+  });
   // A colleague's new reply draft replaces an untouched seed; a scheduled send ends and the box fills again.
   createEffect(
     on(
@@ -589,18 +594,46 @@ export default function MailReplyBox(props: {
     storeText("note", value);
   };
 
-  props.register({
+  let afterLoad: Parameters<MailReplyBoxApi["open"]> | undefined;
+  const api: MailReplyBoxApi = {
     open: (requested, options = {}) => {
       // Without a verified sender, Reply says why and leads an administrator to the setting that fixes it.
       if (requested !== "note" && !props.identities.some((identity) => identity.status === "verified"))
         return props.onExplainSenderUnavailable();
       if (requested === "note") return enterNote();
-      const intent = requested === "reply_all" && !props.canReplyAll ? "reply" : requested;
+      const current = mount();
+      const message = options.message;
+      if (switching()) {
+        setPending({ kind: "focus" });
+        return;
+      }
+      // A draft summary does not name its source. Compare only once the full draft is here.
+      if (message && !current && (replyDraft() || draftId())) {
+        afterLoad = [requested, options];
+        if (!loading) settle({ autofocus: true });
+        return;
+      }
+      const sourceId = current?.kind === "draft" ? current.draft.sourceMessageId : current?.seed.sourceMessageId;
+      if (message && sourceId !== message.id && (current?.kind === "draft" || draftId() || controls()?.changed() || replyDraft())) {
+        setSwitchError(t().draftKeepsSource);
+        setPending({ kind: "focus" });
+        return;
+      }
+      if (message) {
+        setPicked(message);
+        setSwitchError(null);
+      }
+      const intent = requested === "reply_all" && !allowAll(message) ? "reply" : requested;
       // A quote goes into the reply as typed text; a forward brings its own forwarded text.
       const quote = intent !== "forward" ? options.quote : undefined;
       batch(() => setMode(intent));
-      const current = mount();
-      const message = options.message;
+      if (!current && !replyDraft() && !scheduled() && !detachedId() && !justSent()) {
+        setMailMode(intent);
+        if (quote) setPending({ kind: "quote", text: quote });
+        if (message) void load({ kind: "seed", intent, message, withText: Boolean(quote), quoted: Boolean(quote) }, { autofocus: true });
+        else settle({ autofocus: true });
+        return;
+      }
       // An untouched seed answers the message the person picked; a draft keeps its own source.
       if (current?.kind === "seed" && !draftId() && message && message.id !== current.seed.sourceMessageId && !controls()?.changed()) {
         void load({ kind: "seed", intent, message, withText: Boolean(quote), quoted: Boolean(quote) }, { autofocus: true }).then(
@@ -620,7 +653,7 @@ export default function MailReplyBox(props: {
       if (!current) settle({ autofocus: true });
     },
     openDraft,
-  });
+  };
 
   /** Takes the draft back from its window into the box; from a large window with the caret where it stood. */
   let bringingBack = false;
@@ -751,7 +784,7 @@ export default function MailReplyBox(props: {
   const modeItems = (): DropdownItem[] => [
     {
       items: (["reply", "reply_all", "forward"] as const)
-        .filter((value) => value !== "reply_all" || props.canReplyAll)
+        .filter((value) => value !== "reply_all" || allowAll())
         .map((value) => ({
           label: modeLabel(value),
           icon: `ti ${modeIcon(value)}`,
@@ -817,7 +850,9 @@ export default function MailReplyBox(props: {
           <div class="mail-reply-box-line" data-tone="danger" role="alert" data-mail-reply-switch-failed>
             <i class="ti ti-alert-triangle" aria-hidden="true" />
             <span class="min-w-0 flex-1">
-              {t().modeSwitchFailed} {reason() === t().modeSwitchFailed ? "" : reason()}
+              {reason() === t().draftKeepsSource
+                ? reason()
+                : `${t().modeSwitchFailed} ${reason() === t().modeSwitchFailed ? "" : reason()}`}
             </span>
             <Button variant="ghost" size="xs" type="button" onClick={() => setSwitchError(null)}>
               {t().understood}
@@ -891,6 +926,7 @@ export default function MailReplyBox(props: {
         .finally(() => {
           if (disposed) return;
           setJustSent(false);
+          setPicked(undefined);
           settle({ autofocus: outcome !== "closed" });
         });
     },
@@ -913,7 +949,7 @@ export default function MailReplyBox(props: {
           // The same modes as the v1 menu: Reply all only when someone else was addressed, the note with its hint.
           options: () =>
             frameModes
-              .filter((value) => value !== "reply_all" || props.canReplyAll)
+              .filter((value) => value !== "reply_all" || allowAll())
               .map((value) => ({
                 label: modeLabel(value),
                 value,
@@ -960,6 +996,15 @@ export default function MailReplyBox(props: {
     if (!event.repeat) void saveNote();
   };
 
+  createEffect(
+    on(mount, (current) => {
+      const next = afterLoad;
+      if (!current || !next) return;
+      afterLoad = undefined;
+      if (current.kind === "draft") api.open(...next);
+    }),
+  );
+  props.register(api);
   return (
     <div
       ref={frame}

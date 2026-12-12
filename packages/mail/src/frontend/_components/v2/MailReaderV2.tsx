@@ -86,8 +86,6 @@ function MessageV2(props: {
   controller: MailboxController;
   dateConfig: DateContext;
   text: MailV2Text;
-  /** Starts the reply to this conversation; absent where the person cannot write. */
-  onReply?: () => void;
   /** Answers this message in the conversation's reply: Reply, Reply all or Forward from the message's "…". */
   onRespond?: (intent: MailRespondIntent, message: MailWorkspaceMessage) => void;
   /** "Use as new" of the message's "…" (absent where the person cannot write). */
@@ -254,8 +252,10 @@ function MessageV2(props: {
       time={when()}
       end={
         <>
-          <Show when={props.onReply}>
-            {(reply) => <Button variant="ghost" icon="arrow-back-up" label={props.text.reply} onClick={() => reply()()} />}
+          <Show when={props.onRespond}>
+            {(reply) => (
+              <Button variant="ghost" icon="arrow-back-up" label={props.text.reply} onClick={() => reply()("reply", props.message)} />
+            )}
           </Show>
           {/* its parts keep their headings ("Schreiben", "Darstellung"), in one column */}
           <Menu label={menu.label()} items={mailV2SectionEntries(menu.items(), {})} />
@@ -696,8 +696,14 @@ export default function MailReaderV2(props: {
                   controller={c()}
                   dateConfig={props.dateConfig}
                   text={props.text}
-                  onReply={c().canWrite() ? () => setReplyRequest((count) => count + 1) : undefined}
-                  onRespond={reply()?.shown() ? (intent, message) => reply()?.respond(intent, message) : undefined}
+                  onRespond={
+                    reply()?.shown()
+                      ? (intent, message) => {
+                          reply()?.respond(intent, message);
+                          requestAnimationFrame(() => replyPlace?.scrollIntoView({ block: "start" }));
+                        }
+                      : undefined
+                  }
                   onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
                   onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
                 />

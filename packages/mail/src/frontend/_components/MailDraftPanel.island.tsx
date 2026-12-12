@@ -163,7 +163,7 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
   const currentDraft = (): Action => ({ label: t().openCurrentDraft, href: props.returnHref });
   return (
     <MailContactDirectoryProvider value={props.contactDirectory}>
-      <Show when={reopenError()}>
+      <Show when={callable() && reopenError()}>
         {(error) => (
           <Notice
             tone="bad"

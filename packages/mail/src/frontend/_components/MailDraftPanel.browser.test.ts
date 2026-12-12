@@ -696,6 +696,16 @@ test("a scheduled send names its time and offers Change until that time, then it
     expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(0);
   }));
 
+test("a failed undo can only be retried while the message is waiting", () =>
+  sentPanel(undoWindow(5_000), async (page, state) => {
+    await page.route("**/scheduled-sends/*/cancel", (route) => route.fulfill({ status: 503, json: { message: "Offline" } }));
+    await state.getByRole("button", { name: "Undo", exact: true }).click();
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await retry.waitFor();
+    await page.clock.runFor(5_000);
+    expect(await retry.count()).toBe(0);
+    await state.getByRole("link", { name: "Show the current draft" }).waitFor();
+  }));
 test("Undo asks once: a second press and the deadline passing wait for Mail's late answer", () =>
   sentPanel(undoWindow(5_000), async (page, state) => {
     let answer = () => {};

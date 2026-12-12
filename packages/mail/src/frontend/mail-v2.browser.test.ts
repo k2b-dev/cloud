@@ -1291,6 +1291,27 @@ describe("Mail on the v2", () => {
 
   // One Send (cloud-dev/mail-v3-study v3, V8): Tab goes from Send to its chevron, Enter opens "Später senden" with its
   // times, Escape gives the focus back, and a time chosen by keys sends the draft for then.
+  test("Send later checks the chosen time again when confirmed", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    await answerReplyApi(page);
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
+    await waitForMailV2(page);
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      await window.getByRole("button", { name: "Weitere Sendeoptionen", exact: true }).click();
+      await page.getByRole("menuitem", { name: /Zeitpunkt wählen/ }).click();
+      const schedule = page.getByRole("button", { name: "Planen", exact: true });
+      await schedule.waitFor();
+      await page.evaluate(pinPageClock, Date.parse(MAIL_V2_NOW) + 7_200_000);
+      await schedule.click();
+      await page.getByRole("alert").filter({ hasText: "mindestens eine Minute" }).waitFor();
+      expect(await schedule.isDisabled()).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
   test("a new message's Send carries Später senden in its menu, by keys too, and a chosen time sends for then", async () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
@@ -1937,6 +1958,22 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  test("the reply arrow on an older message prepares only that message", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    try {
+      const sources: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().endsWith("/draft-seeds")) sources.push(request.postDataJSON().origin.input.sourceMessageId);
+      });
+      await page.locator("article.msg").last().getByRole("button", { name: "Antworten", exact: true }).click();
+      await page.locator('[data-mail-reply-box="mail"] [contenteditable=true]').first().waitFor();
+      expect(sources).toEqual(["DemoMsg1"]);
+      expect(await page.locator('.k2-composer-tools .ti-sparkles[data-tone="ai"]').count()).toBe(1);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
   test("the reply rests as one line and starts Mail's reply box on a click", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
@@ -2360,9 +2397,15 @@ describe("Mail on the v2", () => {
     try {
       await answerReplyApi(page);
       const composer = await openReply(page, "Hallo");
-      await composer.locator('[data-k2-part="Button"]', { hasText: /^Cc$/ }).click();
+      await composer.locator('[data-k2-part="Button"]', { hasText: /^Bcc$/ }).click();
       await composer.locator(".mail-inline-draft-rows").waitFor();
       expect(await composer.locator(".mail-inline-draft-rows input").count()).toBe(2);
+      expect(
+        await composer
+          .locator(".mail-inline-draft-rows input")
+          .last()
+          .evaluate((field) => field === document.activeElement),
+      ).toBe(true);
       // Cc and Bcc have their rows now; the head no longer offers them.
       expect(await composer.locator('[data-k2-part="Button"]', { hasText: /^(Cc|Bcc)$/ }).count()).toBe(0);
       expect(errorsOf.get(page)).toEqual([]);

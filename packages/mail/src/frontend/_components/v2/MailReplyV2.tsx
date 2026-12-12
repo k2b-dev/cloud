@@ -71,14 +71,13 @@ export function createMailV2Reply(props: {
     const queued = pending;
     pending = null;
     if (!queued) return;
-    queueMicrotask(() =>
-      "draftId" in queued ? api.openDraft(queued.draftId) : api.open(queued.mode, queued.message ? { message: queued.message } : {}),
-    );
+    // Register before onMount chooses a default seed, so the first request already names the right message.
+    if ("draftId" in queued) api.openDraft(queued.draftId);
+    else api.open(queued.mode, queued.message ? { message: queued.message } : {});
   };
   // To whom the reply goes, by name where the message names them: its sender, or, after a message of one's own, its
   // recipients again.
-  const recipients = createMemo(() => {
-    const message = latest();
+  const recipients = (message = latest()) => {
     if (!message) return [];
     const names = new Map<string, string>();
     for (const address of [...message.cc, ...message.to, ...message.replyTo, ...message.from])
@@ -86,7 +85,7 @@ export function createMailV2Reply(props: {
     return deriveReplyRecipients(message, "reply", identities())
       .to.map((address) => names.get(address.toLowerCase()) ?? address)
       .filter((name, index, all) => all.indexOf(name) === index);
-  });
+  };
   /** Reply all is offered where the latest message has more people than its sender. */
   const canReplyAll = () => {
     const message = latest();
@@ -128,13 +127,15 @@ export function createMailV2Reply(props: {
     );
   };
   // the first recipient and how many more: the resting line stays one line, the open reply lists them all
-  const toLabel = () => {
-    const [first, ...more] = recipients();
+  const toLabel = (sourceMessageId?: string | null) => {
+    const [first, ...more] = recipients(
+      sourceMessageId ? data().detailMessages.find((message) => message.id === sourceMessageId) : latest(),
+    );
     return more.length > 0 ? `${first} +${more.length}` : (first ?? "");
   };
   const frame: MailReplyFrame = {
     render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} />,
-    placeholder: () => props.text().writeReply({ name: toLabel() }),
+    placeholder: (sourceMessageId) => props.text().writeReply({ name: toLabel(sourceMessageId) }),
     pending: () => rest(),
     blocked,
   };
