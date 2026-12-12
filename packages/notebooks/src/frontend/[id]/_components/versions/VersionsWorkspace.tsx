@@ -62,8 +62,8 @@ export type VersionsWorkspaceProps = {
   noteTitle: string;
   /** The note's symbol, in the head's sign. */
   noteIcon?: string | null;
-  /** When the note was made, for the head's meta line; absent when the page has no note row. */
-  noteCreatedAt?: string;
+  /** A saved comparison target, or the live note, when Changes is open. */
+  initialComparison?: string;
   isLocked: boolean;
   currentContentMd: string | null;
   dateConfig: DateContext;
@@ -94,16 +94,29 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const toast = useToast();
   const notebookId = () => props.ctx.notebook.id;
   const listUrl = () => buildVersionsUrl(notebookId(), props.noteId);
-  const versionUrl = (id: string) => `${listUrl()}&${VERSION_PARAM}=${encodeURIComponent(id)}`;
+  const [selectedVersionId, setSelectedVersionId] = createSignal<string | null>(props.initialVersionId);
+  const targetId = (id: string | null, compare?: string | null) => (compare && compare !== id ? compare : CURRENT_ID);
+  const [comparisonId, setComparisonId] = createSignal(targetId(props.initialVersionId, props.initialComparison));
+  const [previewMode, setPreviewMode] = createSignal<PreviewMode>(
+    props.initialComparison && props.initialVersionId ? "changes" : "content",
+  );
+  const versionUrl = (id: string | null) => {
+    if (!id) return listUrl();
+    const params = new URLSearchParams({ [VERSION_PARAM]: id });
+    if (previewMode() === "changes") params.set("compare", targetId(id, comparisonId()));
+    return `${listUrl()}&${params}`;
+  };
   const sidebar = useNotebookSidebar({
     ctx: props.ctx,
-    graphBack: props.initialVersionId ? versionUrl(props.initialVersionId) : listUrl(),
+    get graphBack() {
+      return versionUrl(selectedVersionId());
+    },
   });
-
-  const currentTarget = (): ComparisonTarget => ({ id: CURRENT_ID, label: t().currentNote, createdAt: null });
-  const [selectedVersionId, setSelectedVersionId] = createSignal<string | null>(props.initialVersionId);
-  const [comparisonTarget, setComparisonTarget] = createSignal<ComparisonTarget>(currentTarget());
-  const [previewMode, setPreviewMode] = createSignal<PreviewMode>("content");
+  const updatePreview = (mode: PreviewMode, compare = comparisonId()) => {
+    setComparisonId(compare);
+    setPreviewMode(mode);
+    window.history.replaceState(window.history.state, "", versionUrl(selectedVersionId()));
+  };
 
   const listSource = () => `${notebookId()}:${props.noteId}`;
   const initialTotal = () => props.initialTotal ?? props.initialVersions?.length ?? 0;
@@ -159,7 +172,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
     load: (source, { abortSignal }) => loadVersionData(source!, abortSignal),
   });
   const comparisonVersion = query.create<string, LoadedVersionData>({
-    source: () => comparisonTarget().id,
+    source: () => comparisonId(),
     enabled: () => previewMode() === "changes",
     load: (source, { abortSignal }) => loadVersionData(source, abortSignal),
   });
@@ -169,7 +182,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
   const comparisonVersionData = createMemo(() => {
     const loaded = comparisonVersion.data();
-    return loaded?.source === comparisonTarget().id ? loaded.data : null;
+    return loaded?.source === comparisonId() ? loaded.data : null;
   });
   const contentLoading = () => selectedVersion.loading() || selectedVersion.refreshing();
   const changesLoading = () => contentLoading() || comparisonVersion.loading() || comparisonVersion.refreshing();
@@ -178,12 +191,20 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   // ── The open version, in the address ──
 
   const open = (versionId: string | null) => {
-    if (versionId && comparisonTarget().id === versionId) setComparisonTarget(currentTarget());
+    if (!versionId || comparisonId() === versionId) setComparisonId(CURRENT_ID);
+    if (!versionId) setPreviewMode("content");
     setSelectedVersionId(versionId);
   };
   onMount(() => {
     // Back and forward move between open versions; the address says which.
-    const onPop = () => open(new URLSearchParams(window.location.search).get(VERSION_PARAM));
+    const onPop = () => {
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get(VERSION_PARAM);
+      const compare = params.get("compare");
+      open(id);
+      setPreviewMode(id && compare ? "changes" : "content");
+      setComparisonId(targetId(id, compare));
+    };
     window.addEventListener("popstate", onPop);
     onCleanup(() => window.removeEventListener("popstate", onPop));
   });
@@ -191,7 +212,37 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const formatDate = (iso: string) => dates.formatDateTime(iso, props.dateConfig);
   const selectedVersionMeta = () => versions().find((version) => version.id === selectedVersionId()) ?? null;
 
-  // ── Comparison ──
+  // The other side of a comparison: the live note or any loaded version except the open one.
+  // The other side reaches the newest 100 versions, as v1 did, whatever the list has paged in; they load once, when
+  // the changes are first shown.
+  const comparisonVersions = query.create<string, NoteVersion[]>({
+    source: listSource,
+    enabled: () => previewMode() === "changes",
+    load: async (_source, { abortSignal }) => {
+      const response = await apiClient[":id"].notes[":noteId"].versions.$get(
+        { param: { id: notebookId(), noteId: props.noteId }, query: { page: "1", per_page: String(COMPARISON_LIMIT) } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().savedVersionsLoadFailed);
+      return ((await response.json()) as VersionPage).data;
+    },
+  });
+  const comparisonCandidates = createMemo(() => {
+    const byId = new Map<string, NoteVersion>();
+    for (const version of [...(comparisonVersions.data() ?? []), ...versions()]) byId.set(version.id, version);
+    return [...byId.values()]
+      .filter((version) => version.id !== selectedVersionId())
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+  const comparisonTarget = (): ComparisonTarget => {
+    const id = comparisonId();
+    const version = comparisonCandidates().find((entry) => entry.id === id);
+    return {
+      id,
+      label: id === CURRENT_ID ? t().currentNote : version ? formatDate(version.createdAt) : t().unknownVersion,
+      createdAt: version?.createdAt ?? null,
+    };
+  };
 
   /** Versions in time order, with a comparison target from further back that the list has not loaded. */
   const orderVersions = () => {
@@ -223,37 +274,12 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
     return buildDiffRows(diffLines(fromData.contentMd ?? "", toData.contentMd ?? ""));
   });
   const diffSummary = createMemo(() => summarizeDiff(diffRows()));
-  // The other side of a comparison: the live note or any loaded version except the open one.
-  // The other side reaches the newest 100 versions, as v1 did, whatever the list has paged in; they load once, when
-  // the changes are first shown.
-  const comparisonVersions = query.create<string, NoteVersion[]>({
-    source: listSource,
-    enabled: () => previewMode() === "changes",
-    load: async (_source, { abortSignal }) => {
-      const response = await apiClient[":id"].notes[":noteId"].versions.$get(
-        { param: { id: notebookId(), noteId: props.noteId }, query: { page: "1", per_page: String(COMPARISON_LIMIT) } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().savedVersionsLoadFailed);
-      return ((await response.json()) as VersionPage).data;
-    },
-  });
-  const comparisonCandidates = createMemo(() => {
-    const byId = new Map<string, NoteVersion>();
-    for (const version of [...(comparisonVersions.data() ?? []), ...versions()]) byId.set(version.id, version);
-    return [...byId.values()]
-      .filter((version) => version.id !== selectedVersionId())
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  });
   // k2b-ui gap: Menu has no search, so the 100 versions are a plain list; lane N's `Menu search` (#4237) filters them.
   const comparisonChoices = (): MenuEntry[] => [
     {
       title: t().compareWith,
-      choice: comparisonTarget().id,
-      onChoose: (id) => {
-        const version = comparisonCandidates().find((entry) => entry.id === id);
-        setComparisonTarget(version ? { id, label: formatDate(version.createdAt), createdAt: version.createdAt } : currentTarget());
-      },
+      choice: comparisonId(),
+      onChoose: (id) => updatePreview("changes", id),
       items: [
         { label: t().currentNote, icon: "file-text", value: CURRENT_ID, meta: t().liveContent },
         ...comparisonCandidates().map((version) => ({ label: formatDate(version.createdAt), icon: "history", value: version.id })),
@@ -330,20 +356,12 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
     for (const version of versions()) counts.set(dayOf(version), (counts.get(dayOf(version)) ?? 0) + 1);
     return counts;
   });
-  /** Everyone who changed the loaded versions, the latest first, each once. */
-  const people = createMemo(() => {
-    const byId = new Map<string, Person>();
-    for (const version of versions())
-      for (const one of version.contributors ?? []) if (!byId.has(one.id)) byId.set(one.id, contributor(one));
-    return [...byId.values()];
-  });
   const total = () => pagination()?.total ?? initialTotal();
-  const newest = () => versions()[0]?.createdAt;
   /** Under the open version's time: who saved it, and against the live note while its changes show ("· gegenüber jetzt"). */
   const versionByline = () => {
     const version = selectedVersionMeta();
     const names = version ? contributorNames(version) : "";
-    const versus = previewMode() === "changes" && comparisonTarget().id === CURRENT_ID ? t().versusNow : "";
+    const versus = previewMode() === "changes" && comparisonId() === CURRENT_ID ? t().versusNow : "";
     return [names, versus].filter(Boolean).join(" · ");
   };
   const contributorNames = (version: NoteVersion) => (version.contributors ?? []).map((one) => contributor(one).name).join(", ");
@@ -356,7 +374,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         sidebar={<NotebookSidebarBody sidebar={sidebar} />}
         detail={480}
         // The note's tinted object head as in notebooks-v2-mockup v1, screen 3 (versions.port.css `.nb-vhead`): its sign,
-        // its name as the page's heading, one meta line, three facts and the note's views; the versions are a view of
+        // its name as the page's heading, the notebook and the note's views; the versions are a view of
         // the note. On the phone it heads the list and gives way to the open version's page.
         head={
           <Canvas label={t().versionHistory}>
@@ -367,49 +385,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                 </span>
                 <div class="nb-oname">
                   <h1 title={props.noteTitle || t().untitled}>{props.noteTitle || t().untitled}</h1>
-                  <p class="nb-ometa">
-                    <span class="nb-wide">
-                      {props.noteCreatedAt
-                        ? t().versionsMeta({
-                            notebook: props.ctx.notebook.name,
-                            date: dates.formatDate(props.noteCreatedAt, props.dateConfig),
-                          })
-                        : `${t().versions} · ${props.ctx.notebook.name}`}
-                    </span>
-                    <span class="nb-narrow">
-                      {[
-                        t().savedVersionsCount({ count: total() }),
-                        pagination()?.has_next || people().length === 0 ? "" : t().byPeople({ count: people().length }),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </p>
+                  <p class="nb-ometa">{props.ctx.notebook.name}</p>
                 </div>
-                <Show when={total() > 0}>
-                  <dl class="nb-facts">
-                    <div>
-                      <dt>{t().versions}</dt>
-                      <dd>{new Intl.NumberFormat(locale()).format(total())}</dd>
-                    </div>
-                    <Show when={people().length > 0}>
-                      <div>
-                        <dt>{t().versionsBy}</dt>
-                        <dd>
-                          <Avatar.Stack people={people()} />
-                        </dd>
-                      </div>
-                    </Show>
-                    <Show when={newest()}>
-                      {(at) => (
-                        <div>
-                          <dt>{t().versionsLast}</dt>
-                          <dd>{dates.formatDateTimeRelative(at(), props.dateConfig)}</dd>
-                        </div>
-                      )}
-                    </Show>
-                  </dl>
-                </Show>
               </div>
               <nav class="nb-otabs" aria-label={t().noteViews}>
                 <a href={buildNoteUrl(notebookId(), props.noteId)}>{t().note}</a>
@@ -573,13 +550,13 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                           label: t().content,
                           icon: "file-text",
                           current: previewMode() === "content",
-                          onClick: () => setPreviewMode("content"),
+                          onClick: () => updatePreview("content"),
                         },
                         {
                           label: t().changes,
                           icon: "git-compare",
                           current: previewMode() === "changes",
-                          onClick: () => setPreviewMode("changes"),
+                          onClick: () => updatePreview("changes"),
                         },
                       ]}
                     />

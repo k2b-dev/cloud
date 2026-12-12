@@ -59,7 +59,6 @@ describe("version history pagination", () => {
           ctx,
           noteId: "Note01",
           noteTitle: "Runbook",
-          noteCreatedAt: "2025-10-02T08:00:00.000Z",
           isLocked: false,
           currentContentMd: "Current",
           dateConfig: { locale: "en", timeZone: "UTC" },
@@ -89,12 +88,8 @@ describe("version history pagination", () => {
       expect(head).not.toBeNull();
       // the page has no other h1: the note's name heads it
       expect([...dom.root.querySelectorAll("h1")].map((title) => title.textContent)).toEqual(["Runbook"]);
-      expect(head?.querySelector(".nb-ometa .nb-wide")?.textContent).toBe(`Versions · ${ctx.notebook.name} · created Oct 2, 2025`);
-      expect(head?.querySelector(".nb-ometa .nb-narrow")?.textContent).toBe("2 saved versions · by 2 people");
-      expect([...(head?.querySelectorAll(".nb-facts dt") ?? [])].map((term) => term.textContent)).toEqual(["Versions", "By", "Last"]);
-      expect(head?.querySelector(".nb-facts dd")?.textContent).toBe("2");
-      // everyone who changed the loaded versions, each once
-      expect(head?.querySelector('[data-k2-part="Avatar.Stack"]')?.getAttribute("aria-label")).toBe("Ada Renz, Jonas Kern");
+      expect(head?.querySelector(".nb-ometa")?.textContent).toBe(ctx.notebook.name);
+      expect(head?.querySelectorAll(".nb-facts").length).toBe(0);
       const views = [...(head?.querySelectorAll("nav a") ?? [])];
       expect(
         views.map((view) => [view.textContent?.replace(/\s+/g, " ").trim(), view.getAttribute("href"), view.getAttribute("aria-current")]),
@@ -151,7 +146,7 @@ describe("version history pagination", () => {
       expect(dom.document.querySelectorAll(".nb-versions .nb-vr")).toHaveLength(1);
       expect(dom.document.querySelector(".nb-versions .k2-virtual-end button")).not.toBeNull();
       expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.includes("Load more"))).toBe(false);
-      expect(dom.document.querySelector(".nb-vhead .nb-facts dd")?.textContent).toBe("21");
+      expect(dom.document.querySelector(".nb-vhead .nb-otabs em")?.textContent).toBe("21");
     } finally {
       dispose();
       dom.cleanup();
@@ -370,6 +365,11 @@ describe("version history restore", () => {
       expect(entries[0]).toContain("Current note");
       expect(entries[1]).toContain("2026");
       radios(menu)[1]!.click();
+      const graph = dom.root.querySelector<HTMLAnchorElement>('a[href*="mode=graph"]');
+      expect(new URL(graph!.href).searchParams.get("back")).toBe(
+        `${buildVersionsUrl("Book01", "Note01")}&version=Version01&compare=Older01`,
+      );
+      expect(dom.window.location.search).toContain("compare=Older01");
       // older first: the older version's line was removed, the open version's line added
       await waitFor(() => dom.root.textContent?.includes("Old line") ?? false);
       expect(dom.root.textContent).toContain("+1 −1");

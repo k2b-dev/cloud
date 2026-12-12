@@ -382,3 +382,17 @@ test("notes without links list themselves with the way back, and an empty notebo
     await phone.close();
   }
 }, 60_000);
+
+test("clearing an empty list search keeps the active link filter", async () => {
+  const page = await open(handbook + "&list=1&links=linked&q=nomatchxyz");
+  try {
+    await page.getByText("No notes match this search.").waitFor();
+    await page.getByRole("button", { name: "Clear search", exact: true }).last().click();
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
+    expect(param(page, "links")).toBe("linked");
+    expect(param(page, "list")).toBe("1");
+    await page.locator('[data-k2-part="Table"]').first().waitFor();
+  } finally {
+    await page.close();
+  }
+}, 60_000);
