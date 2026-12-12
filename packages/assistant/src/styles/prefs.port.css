@@ -64,7 +64,7 @@
   cursor: default;
 }
 .gs .gs-toggle:focus-visible {
-  outline: 2px solid var(--k2-ai);
+  outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -74,10 +74,11 @@
 }
 
 /* ── the memories: search, then rows with their sign and their deeds ── */
-.gs {
-  --k2-blue: var(--k2-ai);
-  --k2-blue-tint: var(--k2-ai-tint);
-  --k2-blue-ring: color-mix(in srgb, var(--k2-ai) 18%, transparent);
+/* The personal page's switches (the memories' and the composer's) are on in Gustav's plum, as the mockup's toggles
+   are. Only these: `.gs` is also the root of Project settings and the Skill editor, which keep the platform's colours.
+   The fill plum stays the same in both themes, so the white thumb keeps its contrast on dark too. */
+:is(.gs.gs-ai, .gs .gs-ai) .k2-switch[data-checked] {
+  background: var(--k2-ai-fill);
 }
 /* Both switches align, including when only the learning row has a menu. */
 .gs .gs-switches {
@@ -143,7 +144,7 @@
   text-decoration: underline;
 }
 .gs .gs-open:focus-visible {
-  outline: 2px solid var(--k2-ai);
+  outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -198,7 +199,7 @@
   overflow-wrap: anywhere;
 }
 .gs .gs-pre:focus-visible {
-  outline: 2px solid var(--k2-ai);
+  outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
 }
 

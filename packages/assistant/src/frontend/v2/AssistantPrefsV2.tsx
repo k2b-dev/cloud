@@ -280,7 +280,7 @@ export default function AssistantPrefsV2(props: {
                               <p class="gs-desc">{v2().prefsMemoriesHint}</p>
                             </div>
                             <div class="gs-fields gs-wide">
-                              <ul class="gs-rows gs-switches">
+                              <ul class="gs-rows gs-switches gs-ai">
                                 <For
                                   each={
                                     [

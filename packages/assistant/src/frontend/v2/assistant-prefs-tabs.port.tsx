@@ -93,7 +93,7 @@ export function ChatTab(props: { suggest: boolean; onSuggestChange: (next: boole
     }
   };
   return (
-    <div class="gs" data-port="">
+    <div class="gs gs-ai" data-port="">
       <Section id="gs-composer" title={text("Composer")} wide>
         <Setting label={text("Suggest next message")} hint={text("Press Tab to accept.")}>
           <Check

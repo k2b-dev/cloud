@@ -3925,6 +3925,61 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: in dark, only the personal page's switches are Gustav's plum, and their thumb stands out`, async () => {
+      for (const [name, address, heading] of [
+        ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
+        ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
+      ] as const) {
+        const { context, page, errors, unanswered } = await open(view, address, { open: false, theme: "dark" });
+        try {
+          await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-${name}-dark`);
+          const seen = await page.evaluate(() => {
+            const channel = (value: number) => {
+              const unit = value / 255;
+              return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+            };
+            const light = (color: string) => {
+              const [r, g, b] = (color.match(/[\d.]+/g) ?? []).map(Number);
+              return 0.2126 * channel(r!) + 0.7152 * channel(g!) + 0.0722 * channel(b!);
+            };
+            const contrast = (one: string, two: string) => {
+              const [high, low] = [light(one), light(two)].sort((a, b) => b - a);
+              return (high! + 0.05) / (low! + 0.05);
+            };
+            return {
+              // no settings root re-points the platform's blue (the colour of every other mark and focus ring)
+              blue: [...document.querySelectorAll<HTMLElement>(".gs")].every(
+                (root) =>
+                  getComputedStyle(root).getPropertyValue("--k2-blue") ===
+                  getComputedStyle(root.parentElement!).getPropertyValue("--k2-blue"),
+              ),
+              plum: [...document.querySelectorAll<HTMLElement>(".k2-switch[data-checked]")].map((mark) => ({
+                ai: mark.closest(".gs-ai") !== null,
+                fill: getComputedStyle(mark).backgroundColor,
+                contrast: contrast(getComputedStyle(mark).backgroundColor, getComputedStyle(mark, "::after").backgroundColor),
+              })),
+            };
+          });
+          expect(seen.blue).toBe(true);
+          if (name === "prefs") {
+            // the memories' switch is on: plum fill, white thumb at more than 3:1 (WCAG 1.4.11), on dark as on light
+            expect(seen.plum.filter((mark) => mark.ai).length).toBeGreaterThan(0);
+            for (const mark of seen.plum.filter((entry) => entry.ai)) {
+              expect(mark.fill).toBe("rgb(142, 27, 111)");
+              expect(mark.contrast).toBeGreaterThanOrEqual(3);
+            }
+          } else expect(seen.plum.every((mark) => !mark.ai && mark.fill !== "rgb(142, 27, 111)")).toBe(true);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
   test("a Project's settings open as a page from its head, save, and return to the Project", async () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
     try {
