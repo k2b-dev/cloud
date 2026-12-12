@@ -199,6 +199,8 @@ the main action.
 | Selected file tree row | `FileTree` | `k2b-content-file-tree` |
 | Activity row for the open object | `ActivityList.Row` | `k2b-activity` |
 
+In [v2 lists and tables](/en/ui/v2/lists-and-tables), current and selected rows have no separators above or below them, including their neighbors’ touching lines.
+
 A selected table row (`DataTable`) is a stronger fill of the same app ink and
 never a coloured line or bar; see [Tables](/en/ui/content/tables#presentation).
 

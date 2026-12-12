@@ -3320,6 +3320,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         return (
                           <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
                             <tr
+                              class="k2-table-row"
                               data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
                               data-last={virtualized() && ends(itemPositions().get(item), items()) ? "" : undefined}
                               aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
