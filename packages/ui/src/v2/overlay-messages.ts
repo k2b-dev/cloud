@@ -8,6 +8,8 @@ const overlayMessages = i18n.define({
     en: {
       moreActions: "More actions",
       moreInBar: "More in this bar",
+      stateOn: "On",
+      stateOff: "Off",
       undo: "Undo",
       retry: "Try again",
       close: "Close",
@@ -19,6 +21,8 @@ const overlayMessages = i18n.define({
     de: {
       moreActions: "Weitere Aktionen",
       moreInBar: "Mehr in dieser Leiste",
+      stateOn: "Ein",
+      stateOff: "Aus",
       undo: "Rückgängig",
       retry: "Erneut versuchen",
       close: "Schließen",
