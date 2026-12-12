@@ -1208,6 +1208,11 @@ describe("Assistant on v2", () => {
           // Alarms and Sources, as in the mockup's "Normal" state.
           await tab(panel, "Wecker").click();
           expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual(["Antwort von Berger prüfen"]);
+          // The alarm's lone date at the row's end ("Mo., 30.11. 09:00") sets proportional figures: tabular ones give
+          // each "1" a full figure's width, which read as "30.1 1.".
+          const date = panel.locator(".gv-pbody .gv-r__end").first();
+          expect(await date.textContent()).toContain("30.11.");
+          expect(await date.evaluate((end) => getComputedStyle(end).fontVariantNumeric)).toBe("normal");
           await shoot(page, `${view.name}-chat-panel-alarms-normal`);
           await tab(panel, "Quellen").click();
           expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual(["Aus deiner Cloud"]);
@@ -1229,6 +1234,8 @@ describe("Assistant on v2", () => {
           await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
           const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
           expect(await open.textContent()).not.toMatch(/\d/);
+          // One quiet symbol among the row's symbols: no frame of its own.
+          expect(await open.getAttribute("data-variant")).toBe("ghost");
           await open.click();
           const sheet = page.locator(".gv-sheet");
           await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
@@ -1282,22 +1289,32 @@ describe("Assistant on v2", () => {
   test("keyboard focus on chat history remains visible inside the viewport", async () => {
     const { page, context } = await open(wide, "/app/assistant");
     try {
-      await page.keyboard.press("Tab");
       const history = page.locator(".k2b-chat-timeline__viewport").first();
+      const ringOf = () =>
+        history.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            style: style.outlineStyle,
+            width: parseFloat(style.outlineWidth),
+            offset: parseFloat(style.outlineOffset),
+            color: style.outlineColor,
+            radius: parseFloat(style.borderRadius),
+            shadow: style.boxShadow,
+          };
+        });
+      // A click into the history draws no ring: the reading surface gets no box.
+      await history.click({ position: { x: 40, y: 40 } });
+      expect((await ringOf()).style).toBe("none");
+      await page.keyboard.press("Tab");
       await history.focus();
-      const ring = await history.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return {
-          style: style.outlineStyle,
-          width: parseFloat(style.outlineWidth),
-          offset: parseFloat(style.outlineOffset),
-          color: style.outlineColor,
-        };
-      });
+      // The keyboard's focus: 1 px plum inside, rounded, with a soft ring inside it, never a hard square 2 px box.
+      const ring = await ringOf();
       expect(ring.style).toBe("solid");
-      expect(ring.width).toBeGreaterThan(0);
-      expect(ring.offset).toBeLessThan(0);
+      expect(ring.width).toBe(1);
+      expect(ring.offset).toBe(-1);
       expect(ring.color).toBe("rgb(142, 27, 111)");
+      expect(ring.radius).toBeGreaterThan(0);
+      expect(ring.shadow).toContain("inset");
     } finally {
       await context.close();
     }

@@ -443,7 +443,7 @@ export function AssistantChatContextPlaces(props: {
                 </p>
               )}
             </Show>
-            <PanelButton icon="layout-sidebar-right" label={label()} onClick={() => props.onSheet()} />
+            <PanelButton variant="ghost" icon="layout-sidebar-right" label={label()} onClick={() => props.onSheet()} />
           </div>
         )}
       </Show>

@@ -57,8 +57,13 @@
   padding-inline-end: var(--assistant-chat-context-width);
 }
 
+/* Keyboard focus on the history only (`:focus-visible`, never a click): a 1 px plum line with a soft ring, both inside
+   and rounded, so the reading surface gets no hard square box ("Dünne Ränder"). */
 .k2b-ui .assistant-chat-layout .k2b-chat-timeline__viewport:focus-visible {
-  --k2b-focus-ring: var(--k2-ai, var(--k2b-ai-accent));
+  outline: 1px solid var(--k2-ai, var(--k2b-ai-accent));
+  outline-offset: -1px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--k2-ai, var(--k2b-ai-accent)) 18%, transparent);
 }
 
 /* The floating stack over the field of Gustav's chat, in named layers: "Waiting for you" lies on the timeline's free end,

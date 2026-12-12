@@ -283,7 +283,8 @@
   flex: none;
   font-size: 12px;
   color: var(--k2-n500);
-  font-variant-numeric: tabular-nums;
+  /* proportional figures: a lone date ("30.11.") with tabular ones reads as "30.1 1." */
+  font-variant-numeric: normal;
 }
 /* the row's one action shows while the pointer rests on it, or while it has focus */
 /* a row of Now unfolded: its file under it, then "Groß öffnen" and "Herunterladen" (panel.css .inline) */
