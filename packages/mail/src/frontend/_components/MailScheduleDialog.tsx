@@ -15,13 +15,15 @@ export const chooseScheduledSendTime = (dateConfig: DateContext): Promise<string
     (close) => {
       const messages = createMemo(() => mailRemainingMessages.resolve([dateConfig.locale ?? "en"]).t);
       const [value, setValue] = createSignal<string | null>(nextQuarterHour());
+      const [checkedAt, setCheckedAt] = createSignal(Date.now());
       const error = createMemo(() => {
         const instant = value() ? Date.parse(value()!) : Number.NaN;
         if (!Number.isFinite(instant)) return messages().chooseDeliveryTime;
-        if (instant < Date.now() + 60_000) return messages().deliveryTimeInFuture;
+        if (instant < checkedAt() + 60_000) return messages().deliveryTimeInFuture;
         return null;
       });
       const schedule = () => {
+        setCheckedAt(Date.now());
         if (!value() || error()) return;
         close(value());
       };
@@ -33,7 +35,10 @@ export const chooseScheduledSendTime = (dateConfig: DateContext): Promise<string
             label={messages().deliveryTime}
             placeholder={messages().chooseDateAndTime}
             value={value}
-            onValueChange={setValue}
+            onValueChange={(value) => {
+              setCheckedAt(Date.now());
+              setValue(value);
+            }}
             dateConfig={dateConfig}
           />
           <Show

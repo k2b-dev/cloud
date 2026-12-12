@@ -492,6 +492,10 @@ and restores unsaved changes kept in this browser.
 Replies and forwards are written in the conversation, not on a separate page.
 The reply box stands open at the place the browser chose (see the reader above);
 **Reply**, **Reply all**, **Forward**, a quote, and the **R** key all write into it.
+
+The reply arrow on a message uses that message for the recipients and quote.
+If you have already written a reply to another message, Mail keeps your draft.
+Choose **Cc** or **Bcc** to open both fields and type in the one you chose.
 Focusing an empty reply keeps its starting height; longer replies grow with their content.
 Opening the conversation prepares a seed (`draft-seeds`); the first typed
 character creates the shared draft (`materialize`).

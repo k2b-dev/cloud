@@ -11,7 +11,7 @@ import type { Accessor, JSX } from "solid-js";
 export type MailReplyFrame = {
   render: (parts: MailReplyFrameParts) => JSX.Element;
   /** The words in the empty text, the same as the resting composer's, so opening changes nothing but the caret. */
-  placeholder: () => string;
+  placeholder: (sourceMessageId: string | null) => string;
   /** Stands in the box's place while its draft loads: the resting composer, so the thread below never moves. */
   pending?: () => JSX.Element;
   /** Stands in the box's place when no verified sender can send: why, and who can change it. */
@@ -71,7 +71,7 @@ export type MailReplyFrameParts = {
   /** Someone else writing along in a shared draft. */
   peers: JSX.Element;
   ccShown: Accessor<boolean>;
-  showCc: () => void;
+  showCc: (field: "cc" | "bcc") => void;
   /** The lines above the text: a suggestion, one-time lines, Cc and Bcc, the subject, and why the draft waits. */
   top: JSX.Element;
   /** The text with its attachments, signature and quote, as one scrolling surface. */

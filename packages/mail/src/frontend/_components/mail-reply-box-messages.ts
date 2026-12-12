@@ -13,6 +13,7 @@ export const mailReplyBoxMessages = i18n.define({
       modeNote: "Internal note",
       modeNoteHint: "only for the team",
       changeMode: ({ mode }: { mode: string }) => `${mode}. Change mode`,
+      draftKeepsSource: "Your draft still replies to the original message. Finish or discard it before answering another message.",
       modeSwitchFailed: "The reply mode could not be changed.",
       noteAudience: ({ name }: { name: string }) => `Only for the team. ${name} never sees it.`,
       noteAudienceUnknown: "Only for the team. The customer never sees it.",
@@ -91,6 +92,8 @@ export const mailReplyBoxMessages = i18n.define({
       modeNote: "Interne Notiz",
       modeNoteHint: "nur für das Team",
       changeMode: ({ mode }) => `${mode}. Art ändern`,
+      draftKeepsSource:
+        "Dein Entwurf antwortet weiterhin auf die ursprüngliche Nachricht. Schließe ihn ab oder verwirf ihn, bevor du auf eine andere Nachricht antwortest.",
       modeSwitchFailed: "Die Art der Antwort konnte nicht geändert werden.",
       noteAudience: ({ name }) => `Nur für das Team. ${name} sieht sie nie.`,
       noteAudienceUnknown: "Nur für das Team. Die Kundschaft sieht sie nie.",

@@ -58,11 +58,11 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
     value: parts().to,
     end: (
       <Show when={!parts().ccShown()}>
-        <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
+        <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc("cc")}>
           Cc
         </Button>
         <Text type="meta">·</Text>
-        <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
+        <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc("bcc")}>
           Bcc
         </Button>
       </Show>
@@ -196,7 +196,7 @@ function SendButton(props: { send: MailComposeFrameSend }) {
       icon="send"
       busy={props.send.busy()}
       disabled={props.send.disabled()}
-      title={props.send.blocked() ?? undefined}
+      reason={props.send.blocked() ?? undefined}
       onClick={() => props.send.run()}
     >
       {props.send.label()}
