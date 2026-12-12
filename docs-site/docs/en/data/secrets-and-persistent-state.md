@@ -5,7 +5,7 @@ section: Data
 order: 440
 description: Store sensitive configuration and durable application state in the correct platform service.
 tags: [data, secrets, encryption, settings, valkey, storage, https, ssrf]
-updated: 2026-12-08
+updated: 2026-12-12
 ---
 
 # Secrets and persistent state
@@ -28,10 +28,26 @@ Do not store durable domain state in Valkey or container memory.
 
 ## Store fixed secrets in settings
 
-Declare a fixed credential with `kind: "secret"`:
+Declare the environment fallback in the application's `src/env.ts`:
+
+```ts
+import { defineEnv } from "@k2b/cloud/config";
+import { z } from "zod";
+
+export const appEnv = defineEnv({
+  INVENTORY_PROVIDER_API_KEY: {
+    schema: z.string(),
+    scope: "secret",
+    doc: "Fallback API key for the stock provider when no setting is stored.",
+  },
+});
+```
+
+Declare the fixed credential with `kind: "secret"` in the app configuration:
 
 ```ts
 import { defineApp } from "@k2b/cloud";
+import { appEnv } from "./env";
 
 export const app = defineApp({
   // ...
@@ -41,8 +57,7 @@ export const app = defineApp({
       label: "Provider API key",
       description: "Authenticates requests to the stock provider.",
       default: "",
-      envFallback: () =>
-        process.env.INVENTORY_PROVIDER_API_KEY,
+      envFallback: () => appEnv.INVENTORY_PROVIDER_API_KEY,
     },
   },
 });

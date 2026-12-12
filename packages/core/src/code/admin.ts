@@ -2,7 +2,6 @@ import { getApp, sql } from "@k2b/cloud";
 import { runAiStructured } from "@k2b/cloud/ai";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import type { CodeVersionReadModel } from "@k2b/cloud/contracts";
-import { requirePermission } from "@k2b/cloud/server";
 import { audit, coreSettings } from "@k2b/cloud/services";
 import { listPending, presentPendingApproval } from "@k2b/cloud/services/approvals";
 import { type CodeAdminCounts, readCodeAdminCounts } from "@k2b/cloud/ssr/code-admin-counts";
@@ -17,7 +16,7 @@ import { type CodeDatabaseUsage, readCodeDatabaseUsage } from "./database";
 import { listCodeCleanupJobs } from "./lifecycle";
 import type { CodeCleanupJob } from "./lifecycle-contracts";
 import { codeAdminPermissionChanges } from "./permission-changes";
-import type { CodeResourceContext } from "./permissions";
+import { type CodeResourceContext, requireCodeView } from "./permissions";
 import { readCodePolicyGroups, readCodePolicyGroupsOf, readCodePolicySnapshot, requireCodePolicyAdmin } from "./policy";
 import {
   CODE_POLICY_ROWS,
@@ -780,7 +779,7 @@ export const decodeCodeAdminCursor = (value: string): { title: string; id: strin
 /** One Code for the detail column: versions with decisions, recent runs and pending cleanup. */
 export async function readCodeAdminCode(codeId: string, context: CodeResourceContext): Promise<CodeAdminCodeDetail> {
   requireCodePolicyAdmin(context);
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeView(codeId, context);
   const [row] = await sql<(CodeListRow & { service_account_handle: string | null })[]>`
     SELECT x.*,a.handle AS service_account_handle FROM (${codeListSelect()}) x
     LEFT JOIN auth.service_accounts a ON a.id=x.service_account_id WHERE x.id=${codeId}`;

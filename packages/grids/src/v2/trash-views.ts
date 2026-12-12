@@ -38,7 +38,7 @@ export async function trashRecordsPage(
   const base = await getBase(baseId, caller, { activity: false });
   if (!base.ok) return base;
   // getBase already authorized this caller; no second permission check to read its schema.
-  const opened = await openEngine(baseId);
+  const opened = await openEngine(base.data.id);
   if (!opened.ok) return opened;
   const selected = input.table ? opened.data.schema.tables.find((item) => item.name === input.table) : opened.data.schema.tables[0];
   if (input.table && !selected) return fail(err.notFound("Table not found."));
@@ -52,7 +52,7 @@ export async function trashRecordsPage(
       }
     : undefined;
   const [page, bases] = await Promise.all([
-    table ? listTrashedRecords(baseId, table.name, { after: input.after, limit: 100 }, caller) : undefined,
+    table ? listTrashedRecords(base.data.id, table.name, { after: input.after, limit: 100 }, caller) : undefined,
     listBases(caller, { limit: 1000 }),
   ]);
   if (page && !page.ok && page.error.status !== 503) return page;

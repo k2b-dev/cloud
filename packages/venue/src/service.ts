@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import {
   type AccessEntry,
+  authorizedId,
   buildAccessPrincipalCondition,
   createAccess,
   deleteAccess,
@@ -10,11 +11,10 @@ import {
   hasPermission,
   lockAccessMutationAuthority,
   ok,
+  type PermissionContext,
   type PermissionLevel,
-  type PermissionSet,
   type Principal,
   type Result,
-  requirePermission,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
@@ -33,6 +33,7 @@ import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import type { SQLQuery } from "bun";
 import type { z } from "zod";
+import type { VenuePermissions } from "./access-control";
 import { permissionFromVenueScopes, type VenueAccessScope } from "./access-control";
 import { buildPublicAvailability, OPEN_STATE_DAYS, openStateAt, templateOccursOn } from "./availability";
 import type {
@@ -80,6 +81,7 @@ import {
 import { withShortIdDb } from "./lib/short-id";
 import { venueMessages } from "./messages";
 import { isInNoticeWindow, type NoticeWindow, noticeWindowDays } from "./notice-window";
+import { venueDenied, venueRule } from "./permissions";
 import { capPublicSections, filterPublicMenuSections } from "./public-menu";
 import {
   enqueueMenuImageCleanup,
@@ -462,10 +464,11 @@ const readAccessEntries = async (venueId: string, db: SqlClient = sql): Promise<
 const readResolvedAccess = async (venueId: string, permission: PermissionLevel): Promise<AccessEntry[]> =>
   resolveDisplayNames(await readAccessEntries(venueId), { permission });
 
-const listAccess = async (venueId: string, permissions: PermissionSet<"venue">): Promise<Result<AccessEntry[]>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const listAccess = async (targetId: string, permissions: PermissionContext): Promise<Result<AccessEntry[]>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
-  return ok(await readResolvedAccess(venueId, allowed.data));
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
+  return ok(await readResolvedAccess(venueId, "admin"));
 };
 
 const createOwnerAccessInTx = async (tx: SqlClient, userId: string): Promise<Result<{ id: string }>> => {
@@ -617,25 +620,23 @@ const getVenue = async (id: string): Promise<Venue | null> => {
   return mapVenue(row);
 };
 
-/** Require the entry's read snapshot before loading domain data. */
+/** Private reads require a venue proof. The public path is constrained by SQL. */
 const readVenue = async (
-  input: { id: string; permissions: PermissionSet<"venue"> },
+  input: { id: string; permissions: PermissionContext },
   options: { summary?: boolean; allowPublic?: boolean } = {},
 ): Promise<Result<Venue>> => {
-  const permission = requirePermission(input.permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
-  if (!permission.ok) {
-    if (!options.allowPublic) return permission;
-    const publicKey = requirePermission(input.permissions, "venue", "none");
-    if (!publicKey.ok) return publicKey;
-  }
+  const { id: targetId, permissions } = input;
+  const permission = await permissions.require(venueRule, targetId, "read", venueDenied());
+  if (!permission.ok && !options.allowPublic) return permission;
+  const id = permission.ok ? authorizedId(permission.data, venueRule, "read") : targetId;
   const images = options.summary ? sql`NULL::text AS logo_base64, NULL::text AS banner_base64` : sql`v.logo_base64, v.banner_base64`;
   const [row] = await sql<DbVenue[]>`
     SELECT v.id, v.slug, v.name, v.icon, v.description, v.timezone, v.open_mode, v.signup_mode,
       v.public_enabled, v.feedback_enabled, v.accent_color, ${images}, v.created_at, v.updated_at
     FROM venue.venues v
-    WHERE v.id = ${input.id}::uuid AND (${permission.ok} OR v.public_enabled = true)
+    WHERE v.id = ${id}::uuid AND (${permission.ok} OR v.public_enabled = true)
   `;
-  return row ? ok(mapVenue(row, permission.ok ? permission.data : "none")) : fail(err.notFound("Venue"));
+  return row ? ok(mapVenue(row, await permissions.level(venueRule, id))) : fail(err.notFound("Venue"));
 };
 
 const getVenueSummary = async (id: string): Promise<Venue | null> => {
@@ -743,7 +744,9 @@ const instantiateVenueTemplate = async (
         requireTemplateResult(await createTemplateInTx(tx, venue.data.id, shift));
       }
       for (const [index, section] of template.sections.entries()) {
-        requireTemplateResult(await createSectionInTx(tx, venue.data.id, { ...section, position: index + 1 }));
+        requireTemplateResult(
+          await createSectionInTx(tx, venue.data.id, { ...section, position: index + 1 }, await lockSectionTotals(tx, venue.data.id)),
+        );
       }
       return venue;
     });
@@ -899,9 +902,9 @@ const createSectionInTx = async (
   tx: SqlClient,
   venueId: string,
   input: PublicSectionInput,
+  totals: Awaited<ReturnType<typeof lockSectionTotals>>,
   locale?: string,
 ): Promise<Result<PublicSection>> => {
-  const totals = await lockSectionTotals(tx, venueId);
   if (totals.sections >= MAX_PUBLIC_SECTIONS) return sectionLimitReached(locale);
   const items = totals.items + publicMenuItemCount(input);
   if (items > MAX_PUBLIC_MENU_ITEMS && publicMenuItemCount(input) > 0) return menuItemLimitReached(items, locale);
@@ -919,9 +922,10 @@ const createSectionInTx = async (
   return row ? ok(mapSection(row)) : fail(err.internal("Failed to create public section"));
 };
 
-const updateVenue = async (id: string, permissions: PermissionSet<"venue">, input: VenueInput): Promise<Result<Venue>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const updateVenue = async (targetId: string, permissions: PermissionContext, input: VenueInput): Promise<Result<Venue>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const id = authorizedId(allowed.data, venueRule, "admin");
   const rows = await sql<DbVenue[]>`
     UPDATE venue.venues
     SET
@@ -949,16 +953,26 @@ const updateVenue = async (id: string, permissions: PermissionSet<"venue">, inpu
   return row ? ok(mapVenue(row)) : fail(err.notFound("Venue"));
 };
 
+const currentVenue = async (tx: SqlClient, permissions: VenuePermissions, id: string, minimum: "admin" | "write" = "admin") => {
+  const allowed = await permissions.inTransaction(tx).require(venueRule, id, minimum, venueDenied());
+  return allowed.ok ? ok(authorizedId(allowed.data, venueRule, minimum)) : allowed;
+};
+
 /** Deletes a Venue with its data and, once that commits, every menu image below its prefix. */
-const deleteVenue = async (id: string, permissions: PermissionSet<"venue">): Promise<Result<void>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const deleteVenue = async (targetId: string, permissions: VenuePermissions): Promise<Result<void>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const id = authorizedId(allowed.data, venueRule, "admin");
   const deleted = await sql.begin(async (tx) => {
-    const [venue] = await tx<{ short_id: string | null }[]>`DELETE FROM venue.venues WHERE id = ${id}::uuid RETURNING short_id`;
+    await tx`SELECT id FROM venue.venues WHERE id = ${id}::uuid FOR UPDATE`;
+    const current = await currentVenue(tx, permissions, id);
+    if (!current.ok) return current;
+    const [venue] = await tx<{ short_id: string | null }[]>`DELETE FROM venue.venues WHERE id = ${current.data}::uuid RETURNING short_id`;
     if (venue?.short_id) await enqueueMenuImageCleanup(tx, { venueShortId: venue.short_id }, [menuImagePrefix(venue.short_id)], true);
-    return Boolean(venue);
+    return ok(Boolean(venue));
   });
-  if (!deleted) return fail(err.notFound("Venue"));
+  if (!deleted.ok) return deleted;
+  if (!deleted.data) return fail(err.notFound("Venue"));
   notifyMenuImageCleanup();
 
   await serviceAccounts.deleteForResource({
@@ -970,21 +984,24 @@ const deleteVenue = async (id: string, permissions: PermissionSet<"venue">): Pro
 };
 
 const grantAccess = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: VenuePermissions,
   principal: Principal,
   permission: PermissionLevel,
   actor: UserLike | VenueAccessSubject,
 ): Promise<Result<AccessEntry>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const created = await sql.begin(async (tx) => {
     const subject = toAccessSubject(actor);
     if (!(await lockAccessMutationAuthority({ subject: subject.subject, principal }, tx)))
       return fail(err.forbidden("You do not have access to this venue"));
     const [venue] = await tx`SELECT id FROM venue.venues WHERE id = ${venueId}::uuid FOR UPDATE`;
     if (!venue) return fail(err.notFound("Venue"));
-    const existing = await readAccessEntries(venueId, tx);
+    const current = await currentVenue(tx, permissions, venueId);
+    if (!current.ok) return current;
+    const existing = await readAccessEntries(current.data, tx);
     if (existing.some((entry) => JSON.stringify(entry.principal) === JSON.stringify(principal)))
       return fail(err.conflict("Access entry already exists"));
     const result = await createAccess({ principal, permission }, tx);
@@ -1000,25 +1017,27 @@ const grantAccess = async (
 
 /**
  * Change or remove one grant under the venue row lock, so concurrent changes see
- * each other and none leaves it without a manager. The entry snapshot
- * authorizes the operation; identity, directory and target authority remain
- * locked for the mutation.
+ * each other and none leaves it without a manager. Recheck the grant after
+ * locking identity, directory and the venue.
  */
 const writeAccess = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: VenuePermissions,
   accessId: string,
   permission: PermissionLevel | null,
   actor: UserLike | VenueAccessSubject,
   locale?: string,
 ): Promise<Result<void>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   return sql.begin(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: toAccessSubject(actor).subject, accessId }, tx)))
       return fail(err.forbidden("You do not have access to this venue"));
     await tx`SELECT id FROM venue.venues WHERE id = ${venueId}::uuid FOR UPDATE`;
-    const before = await readAccessEntries(venueId, tx);
+    const current = await currentVenue(tx, permissions, venueId);
+    if (!current.ok) return current;
+    const before = await readAccessEntries(current.data, tx);
     if (!before.some((entry) => entry.id === accessId)) return fail(err.notFound("Access entry"));
     const after =
       permission === null
@@ -1033,7 +1052,7 @@ const writeAccess = async (
 
 const changeAccess = async (
   venueId: string,
-  permissions: PermissionSet<"venue">,
+  permissions: VenuePermissions,
   accessId: string,
   permission: PermissionLevel,
   actor: UserLike | VenueAccessSubject,
@@ -1048,7 +1067,7 @@ const changeAccess = async (
 
 const revokeAccess = (
   venueId: string,
-  permissions: PermissionSet<"venue">,
+  permissions: VenuePermissions,
   accessId: string,
   actor: UserLike | VenueAccessSubject,
   locale?: string,
@@ -1064,23 +1083,25 @@ const listOpeningRules = async (venueId: string): Promise<OpeningRule[]> => {
 };
 
 const createOpeningRule = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   input: OpeningRuleInput,
 ): Promise<Result<OpeningRule>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   return createOpeningRuleInTx(sql, venueId, input);
 };
 
 const updateOpeningRule = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   id: string,
   input: OpeningRuleInput,
 ): Promise<Result<OpeningRule>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const [row] = await sql<DbOpeningRule[]>`
     UPDATE venue.opening_rules
     SET weekday = ${input.weekday},
@@ -1094,9 +1115,10 @@ const updateOpeningRule = async (
   return row ? ok(mapOpeningRule(row)) : fail(err.notFound("Opening rule"));
 };
 
-const deleteOpeningRule = async (venueId: string, permissions: PermissionSet<"venue">, id: string): Promise<Result<void>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const deleteOpeningRule = async (targetId: string, permissions: PermissionContext, id: string): Promise<Result<void>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   await sql`DELETE FROM venue.opening_rules WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid`;
   return ok();
 };
@@ -1125,12 +1147,13 @@ const listOverridesForDateRange = async (venueId: string, startDate: string, end
 };
 
 const upsertOverride = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   input: DateOverrideInput,
 ): Promise<Result<DateOverride>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const rows = await withShortIdDb(
     sql,
     "override",
@@ -1152,13 +1175,14 @@ const upsertOverride = async (
 };
 
 const updateOverride = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   id: string,
   input: DateOverrideInput,
 ): Promise<Result<DateOverride>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const rows = await sql<DbDateOverride[]>`
     UPDATE venue.date_overrides
     SET date = ${input.date}::date,
@@ -1179,9 +1203,10 @@ const updateOverride = async (
   return row ? ok(mapOverride(row)) : fail(err.notFound("Date override"));
 };
 
-const deleteOverride = async (venueId: string, permissions: PermissionSet<"venue">, id: string): Promise<Result<void>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const deleteOverride = async (targetId: string, permissions: PermissionContext, id: string): Promise<Result<void>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   await sql`DELETE FROM venue.date_overrides WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid`;
   return ok();
 };
@@ -1228,28 +1253,31 @@ const getTemplate = async (id: string): Promise<ShiftTemplate | null> => {
 };
 
 const createTemplate = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   input: ShiftTemplateInput,
 ): Promise<Result<ShiftTemplate>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   return createTemplateInTx(sql, venueId, input);
 };
 
 /** Creates every template in one transaction, so a failure leaves none of them behind. */
 const createTemplates = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: VenuePermissions,
   inputs: ShiftTemplateInput[],
 ): Promise<Result<ShiftTemplate[]>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   try {
     return ok(
       await sql.begin(async (tx) => {
+        const currentId = requireTemplateResult(await currentVenue(tx, permissions, venueId));
         const created: ShiftTemplate[] = [];
-        for (const input of inputs) created.push(requireTemplateResult(await createTemplateInTx(tx, venueId, input)));
+        for (const input of inputs) created.push(requireTemplateResult(await createTemplateInTx(tx, currentId, input)));
         return created;
       }),
     );
@@ -1260,13 +1288,14 @@ const createTemplates = async (
 };
 
 const updateTemplate = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: VenuePermissions,
   id: string,
   input: ShiftTemplateInput,
 ): Promise<Result<ShiftTemplate>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const parsed = ShiftTemplateInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput(parsed.error.issues[0]?.message ?? "Invalid shift"));
   input = parsed.data;
@@ -1274,6 +1303,8 @@ const updateTemplate = async (
   const weekday = date === null ? input.weekday : localWeekday(date);
   if (weekday === undefined) return fail(err.badInput("Weekday is required for a weekly shift"));
   return sql.begin(async (tx) => {
+    const current = await currentVenue(tx, permissions, venueId);
+    if (!current.ok) return current;
     const [existing] = await tx<DbShiftTemplate[]>`
       SELECT * FROM venue.shift_templates
       WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid AND deleted_at IS NULL
@@ -1305,9 +1336,10 @@ const updateTemplate = async (
 };
 
 /** Sign-ups keep their shift's name, so a deleted template stays as a row that no list, plan, or edit reaches. */
-const deleteTemplate = async (venueId: string, permissions: PermissionSet<"venue">, id: string): Promise<Result<void>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const deleteTemplate = async (targetId: string, permissions: PermissionContext, id: string): Promise<Result<void>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   await sql`
     UPDATE venue.shift_templates SET active = false, deleted_at = COALESCE(deleted_at, now()), updated_at = now()
     WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid
@@ -1521,60 +1553,61 @@ const upcomingSlotSummaries = async (
   return slots;
 };
 
-const signupTemplate = async (
+const lockSignupTemplate = async (tx: SqlClient, venueId: string, templateId: string) => {
+  const [template] = await tx<DbShiftTemplate[]>`
+    SELECT * FROM venue.shift_templates
+    WHERE id = ${templateId}::uuid AND venue_id = ${venueId}::uuid AND active = true
+    FOR SHARE
+  `;
+  return template ? mapTemplate(template) : null;
+};
+
+const signupTemplateInTx = async (
+  tx: SqlClient,
   venue: Venue,
-  permissions: PermissionSet<"venue">,
-  templateId: string,
-  input: z.infer<typeof TemplateSignupInputSchema>,
+  permissions: VenuePermissions,
+  template: ShiftTemplate | null,
+  date: string,
   user: UserLike,
 ): Promise<Result<ShiftAssignment>> => {
-  const allowed = requirePermission(permissions, "venue", "write", err.forbidden("You do not have access to this venue"));
-  if (!allowed.ok) return allowed;
-  return sql.begin(async (tx) => {
-    const [template] = await tx<DbShiftTemplate[]>`
-      SELECT * FROM venue.shift_templates
-      WHERE id = ${templateId}::uuid AND venue_id = ${venue.id}::uuid AND active = true
-      FOR SHARE
-    `;
-    if (!template) return fail(err.notFound("Shift"));
+  const start = template && instantFor(date, template.startTime, venue.timezone);
+  if (template && start) await tx`SELECT pg_advisory_xact_lock(hashtext(${template.id}), hashtext(${start.toISOString()}))`;
 
-    const startTime = toTime(template.start_time) ?? "00:00";
-    const endTime = toTime(template.end_time) ?? "00:00";
-    const mapped = mapTemplate(template);
-    if (!templateOccursOn(mapped, input.date)) {
-      return fail(
-        err.badInput(
-          mapped.date !== null
-            ? `This one-off shift takes place only on ${mapped.date}`
-            : "The selected date does not match this shift's weekday",
-        ),
-      );
-    }
-    const start = instantFor(input.date, startTime, venue.timezone);
-    const end = endInstantFor(input.date, startTime, endTime, venue.timezone);
-    if (end < new Date()) return fail(err.badInput("This shift has already ended"));
+  // A grant can change while waiting for either the template or this week's slot.
+  const current = await currentVenue(tx, permissions, venue.id, "write");
+  if (!current.ok) return current;
+  if (!template || !start) return fail(err.notFound("Shift"));
+  if (!templateOccursOn(template, date)) {
+    return fail(
+      err.badInput(
+        template.date !== null
+          ? `This one-off shift takes place only on ${template.date}`
+          : "The selected date does not match this shift's weekday",
+      ),
+    );
+  }
+  const end = endInstantFor(date, template.startTime, template.endTime, venue.timezone);
+  if (end < new Date()) return fail(err.badInput("This shift has already ended"));
 
-    await tx`SELECT pg_advisory_xact_lock(hashtext(${templateId}), hashtext(${start.toISOString()}))`;
-
-    const [existing] = await tx<{ id: string }[]>`
+  const [existing] = await tx<{ id: string }[]>`
       SELECT id FROM venue.shift_assignments
-      WHERE venue_id = ${venue.id}::uuid
+      WHERE venue_id = ${current.data}::uuid
         AND user_id = ${user.id}::uuid
         AND starts_at = ${start}
         AND ends_at = ${end}
       LIMIT 1
     `;
-    if (existing) return fail(err.badInput("You are already signed up for this shift"));
+  if (existing) return fail(err.badInput("You are already signed up for this shift"));
 
-    const rows = await withShortIdDb(
-      tx,
-      "assignment",
-      (db, shortId) => db<DbShiftAssignment[]>`
+  const rows = await withShortIdDb(
+    tx,
+    "assignment",
+    (db, shortId) => db<DbShiftAssignment[]>`
       INSERT INTO venue.shift_assignments (short_id, venue_id, template_id, user_id, starts_at, ends_at)
-      SELECT ${shortId}, ${venue.id}::uuid, t.id, ${user.id}::uuid, ${start}, ${end}
+      SELECT ${shortId}, ${current.data}::uuid, t.id, ${user.id}::uuid, ${start}, ${end}
       FROM venue.shift_templates t
-      WHERE t.id = ${templateId}::uuid
-        AND t.venue_id = ${venue.id}::uuid
+      WHERE t.id = ${template.id}::uuid
+        AND t.venue_id = ${current.data}::uuid
         AND t.active = true
         AND (
           t.max_people IS NULL
@@ -1587,44 +1620,69 @@ const signupTemplate = async (
       RETURNING *, ${template.title}::text AS template_title,
         (SELECT display_name FROM auth.users WHERE id = ${user.id}::uuid) AS user_display_name
     `,
-    );
-    const row = rows[0];
-    if (!row) return fail(err.badInput("This shift is already full"));
-    return ok(mapAssignment(row));
+  );
+  const row = rows[0];
+  if (!row) return fail(err.badInput("This shift is already full"));
+  return ok(mapAssignment(row));
+};
+
+const signupTemplate = async (
+  target: Venue,
+  permissions: VenuePermissions,
+  templateId: string,
+  input: z.infer<typeof TemplateSignupInputSchema>,
+  user: UserLike,
+): Promise<Result<ShiftAssignment>> => {
+  const allowed = await permissions.require(venueRule, target.id, "write", venueDenied());
+  if (!allowed.ok) return allowed;
+  const venue = { ...target, id: authorizedId(allowed.data, venueRule, "write") };
+  return sql.begin(async (tx) => {
+    const template = await lockSignupTemplate(tx, venue.id, templateId);
+    return signupTemplateInTx(tx, venue, permissions, template, input.date, user);
   });
 };
 
 const signupTemplateWeeks = async (
-  venue: Venue,
-  permissions: PermissionSet<"venue">,
+  target: Venue,
+  permissions: VenuePermissions,
   templateId: string,
   date: string,
   weeks: number,
   user: UserLike,
 ): Promise<Result<ShiftAssignment[]>> => {
-  const allowed = requirePermission(permissions, "venue", "write", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, target.id, "write", venueDenied());
   if (!allowed.ok) return allowed;
-  const template = await getTemplate(templateId);
-  const count = template && template.date !== null ? 1 : weeks;
-  const created: ShiftAssignment[] = [];
-  for (let week = 0; week < count; week++) {
-    const nextDate = dates.formatDateKey(new Date(instantFor(date, "12:00", venue.timezone).getTime() + week * 7 * 86_400_000), {
-      timeZone: venue.timezone,
+  const venue = { ...target, id: authorizedId(allowed.data, venueRule, "write") };
+  try {
+    return await sql.begin(async (tx) => {
+      const template = await lockSignupTemplate(tx, venue.id, templateId);
+      const count = template && template.date === null ? weeks : 1;
+      const created: ShiftAssignment[] = [];
+      for (let week = 0; week < count; week++) {
+        const nextDate = dates.formatDateKey(new Date(instantFor(date, "12:00", venue.timezone).getTime() + week * 7 * 86_400_000), {
+          timeZone: venue.timezone,
+        });
+        const result = await signupTemplateInTx(tx, venue, permissions, template, nextDate, user);
+        if (result.ok) created.push(result.data);
+        else if (result.error.status === 403) throw new TemplateError(result.error);
+      }
+      return ok(created);
     });
-    const result = await signupTemplate(venue, permissions, templateId, { date: nextDate }, user);
-    if (result.ok) created.push(result.data);
+  } catch (error) {
+    if (error instanceof TemplateError) return fail(error.resultError);
+    throw error;
   }
-  return ok(created);
 };
 
 const signupFree = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   input: z.infer<typeof FreeSignupInputSchema>,
   user: UserLike,
 ): Promise<Result<ShiftAssignment>> => {
-  const allowed = requirePermission(permissions, "venue", "write", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "write", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "write");
   const start = new Date(input.startsAt);
   const end = new Date(input.endsAt);
   if (!(start < end)) return fail(err.badInput("Start must be before end"));
@@ -1658,15 +1716,16 @@ export type CancelledAssignment = {
 };
 
 const cancelAssignment = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   assignmentId: string,
   user: UserLike,
   onlyOwn = false,
 ): Promise<Result<CancelledAssignment>> => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "read", venueDenied());
   if (!allowed.ok) return allowed;
-  const canAdmin = allowed.data === "admin" && !onlyOwn;
+  const venueId = authorizedId(allowed.data, venueRule, "read");
+  const canAdmin = !onlyOwn && (await permissions.require(venueRule, venueId, "admin")).ok;
   const [row] = await sql<
     {
       id: string;
@@ -1700,13 +1759,14 @@ const cancelAssignment = async (
 };
 
 const getPersonalAssignment = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   assignmentId: string,
   userId: string,
 ): Promise<Result<ShiftAssignment>> => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "read");
   const [row] = await sql<DbShiftAssignment[]>`
     SELECT sa.*, st.title AS template_title, u.display_name AS user_display_name
     FROM venue.shift_assignments sa
@@ -1720,13 +1780,14 @@ const getPersonalAssignment = async (
 };
 
 const getPersonalAssignmentById = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: PermissionContext,
   assignmentId: string,
   userId: string,
 ): Promise<Result<PersonalShiftAssignment>> => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "read");
   const [row] = await sql<(DbShiftAssignment & { venue_name: string; venue_timezone: string })[]>`
     SELECT sa.*, st.title AS template_title, u.display_name AS user_display_name, v.name AS venue_name, v.timezone AS venue_timezone
     FROM venue.shift_assignments sa
@@ -1760,13 +1821,14 @@ const listSections = async (venueId: string, onlyEnabled = false): Promise<Publi
  * caps.
  */
 const createSection = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: VenuePermissions,
   input: PublicSectionInput,
   locale?: string,
 ): Promise<Result<PublicSection>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const venueShortId = await venueShortIdOf(venueId);
   if (!venueShortId) return fail(err.notFound("Venue"));
   const images = await storeMenuImages({ id: venueId, shortId: venueShortId }, input, [], locale);
@@ -1779,7 +1841,10 @@ const createSection = async (
     uploaded,
     () =>
       sql.begin(async (tx) => {
-        const created = await createSectionInTx(tx, venueId, prepared, locale);
+        const totals = await lockSectionTotals(tx, venueId);
+        const current = await currentVenue(tx, permissions, venueId);
+        if (!current.ok) return current;
+        const created = await createSectionInTx(tx, current.data, prepared, totals, locale);
         if (created.ok) await keepMenuImageUploads(tx, keptUploads(location, uploaded, created.data.content));
         return created;
       }),
@@ -1794,14 +1859,15 @@ const createSection = async (
  * images it no longer uses are deleted once it commits.
  */
 const updateSection = async (
-  venueId: string,
-  permissions: PermissionSet<"venue">,
+  targetId: string,
+  permissions: VenuePermissions,
   id: string,
   patch: PublicSectionPatch,
   locale?: string,
 ): Promise<Result<PublicSection>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const [stored] = await sql<{ kind: PublicSection["kind"]; content: unknown; venue_short_id: string }[]>`
     SELECT s.kind, s.content, v.short_id AS venue_short_id
     FROM venue.public_sections s JOIN venue.venues v ON v.id = s.venue_id
@@ -1820,7 +1886,7 @@ const updateSection = async (
   const result = await withStoredImages(
     location,
     uploaded,
-    () => updateSectionInTx(venueId, id, patch, { addresses, location, uploaded }, locale),
+    () => updateSectionInTx(venueId, permissions, id, patch, { addresses, location, uploaded }, locale),
     (saved) => saved.section.content,
   );
   if (!result.ok) return result;
@@ -1830,6 +1896,7 @@ const updateSection = async (
 
 const updateSectionInTx = async (
   venueId: string,
+  permissions: VenuePermissions,
   id: string,
   patch: PublicSectionPatch,
   images: { addresses: ReadonlyMap<string, string>; location: MenuImageLocation; uploaded: readonly string[] },
@@ -1837,6 +1904,8 @@ const updateSectionInTx = async (
 ): Promise<Result<{ section: PublicSection; removedImages: number }>> =>
   sql.begin(async (tx) => {
     const others = await lockSectionTotals(tx, venueId, id);
+    const approved = await currentVenue(tx, permissions, venueId);
+    if (!approved.ok) return approved;
     const [row] = await tx<DbPublicSection[]>`
       SELECT * FROM venue.public_sections WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid FOR UPDATE
     `;
@@ -1891,13 +1960,16 @@ const updateSectionInTx = async (
  * someone added a section meanwhile, changes nothing. One statement writes every position, however many sections
  * the Venue has.
  */
-const reorderSections = async (venueId: string, permissions: PermissionSet<"venue">, ids: string[]): Promise<Result<PublicSection[]>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const reorderSections = async (targetId: string, permissions: VenuePermissions, ids: string[]): Promise<Result<PublicSection[]>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   return sql.begin(async (tx) => {
     const rows = await tx<{ id: string }[]>`
       SELECT id FROM venue.public_sections WHERE venue_id = ${venueId}::uuid ORDER BY position, created_at FOR UPDATE
     `;
+    const approved = await currentVenue(tx, permissions, venueId);
+    if (!approved.ok) return approved;
     const current = new Set(rows.map((row) => row.id));
     if (ids.some((id) => !current.has(id))) return fail(err.notFound("Public section"));
     if (new Set(ids).size !== ids.length || ids.length !== current.size) {
@@ -1917,24 +1989,28 @@ const reorderSections = async (venueId: string, permissions: PermissionSet<"venu
 };
 
 /** Deletes a section and, once that commits, the menu images no other section of the Venue uses. */
-const deleteSection = async (venueId: string, permissions: PermissionSet<"venue">, id: string): Promise<Result<void>> => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const deleteSection = async (targetId: string, permissions: VenuePermissions, id: string): Promise<Result<void>> => {
+  const allowed = await permissions.require(venueRule, targetId, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "admin");
   const venueShortId = await venueShortIdOf(venueId);
   if (!venueShortId) return ok();
   const location = await menuImageLocation(venueShortId);
   const removed = await sql.begin(async (tx) => {
     await lockSectionTotals(tx, venueId);
+    const current = await currentVenue(tx, permissions, venueId);
+    if (!current.ok) return current;
     const [deleted] = await tx<{ content: unknown }[]>`
       DELETE FROM venue.public_sections WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid RETURNING content
     `;
-    if (!deleted) return [];
+    if (!deleted) return ok([]);
     const before = sectionImageKeys(location, parsePgJsonRecord(deleted.content) ?? {});
     const keys = await unreferencedMenuImageKeys(tx, venueId, location, before);
     await enqueueMenuImageCleanup(tx, location, keys);
-    return keys;
+    return ok(keys);
   });
-  if (removed.length > 0) notifyMenuImageCleanup();
+  if (!removed.ok) return removed;
+  if (removed.data.length > 0) notifyMenuImageCleanup();
   return ok();
 };
 
@@ -2028,9 +2104,10 @@ const readFeedbackSummary = async (
   };
 };
 
-const feedbackSummary = async (venue: Pick<Venue, "id" | "timezone">, permissions: PermissionSet<"venue">, options: FeedbackQuery = {}) => {
-  const allowed = requirePermission(permissions, "venue", "write", err.forbidden("You do not have access to this venue"));
+const feedbackSummary = async (target: Pick<Venue, "id" | "timezone">, permissions: PermissionContext, options: FeedbackQuery = {}) => {
+  const allowed = await permissions.require(venueRule, target.id, "write", venueDenied());
   if (!allowed.ok) return allowed;
+  const venue = { ...target, id: authorizedId(allowed.data, venueRule, "write") };
   return ok(await readFeedbackSummary(venue, options));
 };
 
@@ -2286,13 +2363,16 @@ const openStates = async (venues: readonly Venue[], now: Date): Promise<Map<stri
 };
 
 /** The figures a venue's sidebar shows on every page (my shifts, feedback), without the schedule a dashboard loads. */
-const navFacts = async (resource: Venue, permissions: PermissionSet<"venue">, user: UserLike | null) => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+const navFacts = async (resource: Venue, permissions: PermissionContext, user: UserLike | null) => {
+  const allowed = await permissions.require(venueRule, resource.id, "read", venueDenied());
   if (!allowed.ok) return allowed;
-  const venue = { ...resource, permission: allowed.data };
+
+  const id = authorizedId(allowed.data, venueRule, "read");
+  const write = await permissions.require(venueRule, id, "write");
+  const venue = { ...resource, id, permission: await permissions.level(venueRule, id) };
   const [myShiftCount, feedback] = await Promise.all([
     countMyShifts(venue, user),
-    canSeeInternal(venue) ? readFeedbackSummary(venue, { includeEntries: false }) : null,
+    write.ok ? readFeedbackSummary(venue, { includeEntries: false }) : null,
   ]);
   return ok({ myShiftCount, feedback: feedback?.summary ?? null });
 };
@@ -2302,17 +2382,20 @@ const navFacts = async (resource: Venue, permissions: PermissionSet<"venue">, us
  */
 const dashboard = async (
   resource: Venue,
-  permissions: PermissionSet<"venue">,
+  permissions: PermissionContext,
   user: UserLike | null,
   options: VenueDashboardOptions = {},
 ): Promise<Result<InternalVenueDashboard>> => {
-  const permission = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  const permission = await permissions.require(venueRule, resource.id, "read", venueDenied());
   if (!permission.ok) return permission;
-  const venue = { ...resource, permission: permission.data };
+
+  const id = authorizedId(permission.data, venueRule, "read");
+  const write = await permissions.require(venueRule, id, "write");
+  const venue = { ...resource, id, permission: await permissions.level(venueRule, id) };
   const start = new Date();
   const end = new Date(start.getTime() + 30 * 86_400_000);
   const slotDays = Math.max(0, options.slotDays ?? 14);
-  const internal = canSeeInternal(venue);
+  const internal = write.ok;
   const [openingRules, overrides, templates, assignments, sections, feedback, myShiftCount] = await Promise.all([
     listOpeningRules(venue.id),
     listOverrides(venue.id),
@@ -2433,65 +2516,70 @@ const generateUserIcs = async (userId: string, baseUrl: string, locale: string):
   return `${lines.join("\r\n")}\r\n`;
 };
 
-const readOpeningRules = async (id: string, permissions: PermissionSet<"venue">) => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+const readOpeningRules = async (targetId: string, permissions: PermissionContext) => {
+  const allowed = await permissions.require(venueRule, targetId, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const id = authorizedId(allowed.data, venueRule, "read");
   return ok(await listOpeningRules(id));
 };
 
-const readOverrides = async (id: string, permissions: PermissionSet<"venue">) => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+const readOverrides = async (targetId: string, permissions: PermissionContext) => {
+  const allowed = await permissions.require(venueRule, targetId, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const id = authorizedId(allowed.data, venueRule, "read");
   return ok(await listOverrides(id));
 };
 
-const readTemplates = async (id: string, permissions: PermissionSet<"venue">) => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+const readTemplates = async (targetId: string, permissions: PermissionContext) => {
+  const allowed = await permissions.require(venueRule, targetId, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const id = authorizedId(allowed.data, venueRule, "read");
   return ok(await listTemplates(id));
 };
 
 const readTemplatesForRange = async (
-  venue: Venue,
-  permissions: PermissionSet<"venue">,
+  target: Venue,
+  permissions: PermissionContext,
   options: { startDate?: string; days?: number; limit?: number },
 ) => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, target.id, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const venue = { ...target, id: authorizedId(allowed.data, venueRule, "read") };
   return ok(await listTemplatesForRange(venue, options));
 };
 
-const readTemplate = async (venueId: string, permissions: PermissionSet<"venue">, id: string) => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+const readTemplate = async (targetId: string, permissions: PermissionContext, id: string) => {
+  const allowed = await permissions.require(venueRule, targetId, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const venueId = authorizedId(allowed.data, venueRule, "read");
   const template = await getTemplate(id);
   return template?.venueId === venueId ? ok(template) : fail(err.notFound("Shift"));
 };
 
 const readShiftSummaries = async (
-  venue: Venue,
-  permissions: PermissionSet<"venue">,
+  target: Venue,
+  permissions: PermissionContext,
   options: UpcomingSlotsOptions & { currentUserId?: string | null },
 ) => {
-  const allowed = requirePermission(permissions, "venue", "read", err.forbidden("You do not have access to this venue"));
+  const allowed = await permissions.require(venueRule, target.id, "read", venueDenied());
   if (!allowed.ok) return allowed;
+  const venue = { ...target, id: authorizedId(allowed.data, venueRule, "read") };
   return ok(await upcomingSlotSummaries(venue, options));
 };
 
-const readStatus = async (venue: Venue, permissions: PermissionSet<"venue">, now = new Date(), includeSections = true, locale?: string) => {
-  const allowed = requirePermission(
-    permissions,
-    "venue",
-    venue.publicEnabled ? "none" : "read",
-    err.forbidden("You do not have access to this venue"),
-  );
-  if (!allowed.ok) return allowed;
+const readStatus = async (venue: Venue, permissions: PermissionContext, now = new Date(), includeSections = true, locale?: string) => {
+  if (!venue.publicEnabled) {
+    const allowed = await permissions.require(venueRule, venue.id, "read", venueDenied());
+    if (!allowed.ok) return allowed;
+    return ok(await statusForVenue({ ...venue, id: authorizedId(allowed.data, venueRule, "read") }, now, includeSections, locale));
+  }
   return ok(await statusForVenue(venue, now, includeSections, locale));
 };
 
-const previewStatus = async (venue: Venue, permissions: PermissionSet<"venue">, now: Date, locale?: string) => {
-  const allowed = requirePermission(permissions, "venue", "admin", err.forbidden("You do not have access to this venue"));
+const previewStatus = async (target: Venue, permissions: PermissionContext, now: Date, locale?: string) => {
+  const allowed = await permissions.require(venueRule, target.id, "admin", venueDenied());
   if (!allowed.ok) return allowed;
+  const venue = { ...target, id: authorizedId(allowed.data, venueRule, "admin") };
   return ok(await statusForVenue(venue, now, true, locale));
 };
 

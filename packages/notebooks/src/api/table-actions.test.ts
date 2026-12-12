@@ -3,6 +3,7 @@ import type { User } from "@k2b/cloud/contracts";
 import type { ServiceAccount } from "@k2b/cloud/services";
 import { toBase64 } from "@k2b/cloud/shared-text";
 import * as Y from "yjs";
+import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { NoteTableActionErrorSchema, NoteTableActionResponseSchema } from "../lib/table-actions";
 import type { Notebook } from "../service/notebooks";
 
@@ -18,6 +19,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
   });
 } else {
   await import("../frontend/[id]/_components/detail/ssr-test-plugin");
+  useUnitClients();
   const server = await import("@k2b/cloud/server");
   const { oauthTokens } = await import("@k2b/cloud/services");
   const rateLimit = spyOn(server, "rateLimit").mockReturnValue(async (_c, next) => next());
@@ -60,7 +62,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
 
   const token = spyOn(oauthTokens, "verifyAccessToken");
   const getNotebook = spyOn(notebooksService.notebook, "getByShortId");
-  const permission = spyOn(notebooksService.notebook.permission, "get");
+  const permission = spyOn(server, "getEffectivePermissions");
   const getNote = spyOn(notebooksService.note, "getByShortId");
   const action = spyOn(notebooksService.note, "tableAction");
   const anchor = toBase64(Y.encodeRelativePosition(new Y.RelativePosition(null, null, Y.createID(100, 1), 0)));
@@ -98,7 +100,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
   beforeEach(() => {
     token.mockReset().mockResolvedValue({ kind: "user", payload: {}, user, scopes: ["read", "write"] });
     getNotebook.mockReset().mockResolvedValue(notebook);
-    permission.mockReset().mockResolvedValue("write");
+    permission.mockReset().mockResolvedValue(["write", "write"]);
     getNote.mockReset().mockResolvedValue(note);
     action.mockReset().mockResolvedValue({ ok: true, data: { changed: false, cursor: null, receipt: null } });
   });
@@ -108,7 +110,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
 
   test("requires authentication and normal write permission", async () => {
     expect((await post(request, "en", false)).status).toBe(401);
-    permission.mockResolvedValue("read");
+    permission.mockResolvedValue(["read", "read"]);
     expect((await post()).status).toBe(403);
     expect(action).not.toHaveBeenCalled();
   });
@@ -134,7 +136,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
     expect(action).toHaveBeenCalledWith({
       notebookId: notebook.id,
       noteId: note.id,
-      permission: "write",
+      permissions: expect.objectContaining({ context: expect.anything(), rule: expect.anything() }),
       createdBy: user.id,
       actor: { kind: "user", id: user.id },
       signal: expect.any(AbortSignal),

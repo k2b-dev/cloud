@@ -8,6 +8,7 @@ import { dates } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { withAuthority } from "./permissions.test-fixture";
 import "../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import { venueCapabilities } from "./capabilities";
@@ -71,15 +72,16 @@ const insertPerson = async (label: string) => {
   };
   return { user, cookie: `session_token=${await createTestSession(user.id)}` };
 };
-const contextFor = (user: User): CapabilityExecutionContext => ({
-  actor: { kind: "user", user },
-  accessSubject: { type: "user", userId: user.id },
-  user,
-  locale: "en",
-  requestId: crypto.randomUUID(),
-  origin: "app",
-  signal: new AbortController().signal,
-});
+const contextFor = (user: User): CapabilityExecutionContext =>
+  withAuthority({
+    actor: { kind: "user", user },
+    accessSubject: { type: "user", userId: user.id },
+    user,
+    locale: "en",
+    requestId: crypto.randomUUID(),
+    origin: "app",
+    signal: new AbortController().signal,
+  });
 
 suite("Venue one-off shifts", () => {
   let admin: Awaited<ReturnType<typeof insertPerson>>;
@@ -177,6 +179,12 @@ suite("Venue one-off shifts", () => {
       weeks: 4,
     });
     expect(ShiftAssignmentSchema.array().parse(await json(again, 201))).toEqual([]);
+    // Staff already has the first slot and the second is full. The third week is still available.
+    const weeklySignup = `/api/venue/venues/${venue.id}/templates/${weekly.id}/signup`;
+    await json(await send("POST", weeklySignup, admin.cookie, { date: afterDays(tomorrow, 7) }), 201);
+    const batch = await send("POST", `${weeklySignup}-weeks`, staff.cookie, { date: tomorrow, weeks: 3 });
+    const created = ShiftAssignmentSchema.array().parse(await json(batch, 201));
+    expect(created.map((item) => dates.formatDateKey(new Date(item.startsAt), { timeZone: timezone }))).toEqual([afterDays(tomorrow, 14)]);
   });
 
   test("capability list/read/review/signup use short IDs and the same dated occurrence", async () => {
