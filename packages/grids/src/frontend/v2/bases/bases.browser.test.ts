@@ -310,6 +310,34 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("a submitted table stays open until the server answers", async () => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { tab, context } = await openV2(wide, HOME + "?new=table", async (tab) => {
+      await tab.route("**/tables", async (route) => {
+        await hold;
+        await route.fulfill({ status: 409, json: { code: "CONFLICT" } });
+      });
+    });
+    try {
+      const dialog = tab.getByRole("dialog", { name: "Neue Tabelle" });
+      const name = dialog.getByRole("textbox", { name: "Name der Tabelle" });
+      await name.fill("Lieferanten");
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      expect(await name.isDisabled()).toBe(true);
+      await tab.keyboard.press("Escape");
+      expect(await dialog.isVisible()).toBe(true);
+      release();
+      await dialog.getByRole("button", { name: "Abbrechen", disabled: false }).click();
+      await dialog.waitFor({ state: "hidden" });
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 30000);
+
   test("Neu › Tabelle opens the dialog from the address; a name the base has is said before anything is sent", async () => {
     const { context, tab, errors } = await openV2(wide, `${HOME}?new=table`);
     try {

@@ -12,7 +12,6 @@ import {
   Nav,
   Notice,
   Pane,
-  Prose,
   Row,
   Tabs,
   Text,
@@ -247,9 +246,6 @@ export default function TrashScreen(props: TrashScreenProps) {
         ) : undefined
       }
     >
-      <Prose>
-        <Text type="meta">{props.base ? t().draftHint : t().basesHint}</Text>
-      </Prose>
       <Show when={items.data() && readFailed()}>
         <Notice tone="bad" title={t().failed} actions={[{ label: t().retry, onClick: retryRead }]}>
           {""}
@@ -340,7 +336,10 @@ export default function TrashScreen(props: TrashScreenProps) {
                   </For>
                 </List>
                 <Show when={!page().entries.length}>
-                  <Empty icon="trash" text={t().empty} />
+                  <Empty
+                    icon="trash"
+                    text={props.after ? t().emptyPage : props.table ? t().emptyTable : draftsBase() ? t().emptyBases : t().empty}
+                  />
                 </Show>
                 <Show when={props.after || page().next}>
                   <Bar

@@ -265,9 +265,13 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                   <Empty
                     icon="hourglass-empty"
                     tone="app"
-                    title={t().expiredEmptyTitle}
-                    text={t().expiredEmpty}
-                    action={{ label: t().toRetention, href: v2Paths.settings(props.base.id) }}
+                    title={props.after ? undefined : t().expiredEmptyTitle}
+                    text={props.after ? t().emptyPage : t().expiredEmpty}
+                    action={
+                      props.after
+                        ? { label: t().first, href: v2Paths.expired(props.base.id) }
+                        : { label: t().toRetention, href: v2Paths.settings(props.base.id) }
+                    }
                   />
                 }
               >
