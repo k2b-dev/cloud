@@ -1,7 +1,7 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { Avatar, Bar, Button, Canvas, confirm, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, confirm, Done, Facts, Icon, type NavProps, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { SharePage, ShareView } from "../../contracts";
@@ -95,6 +95,19 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
   const reserved = () => props.uploads.items.reduce((sum, upload) => sum + upload.size, 0);
   const storageName = (share: ShareView) => share.base.name || t().unknownStorage;
 
+  const copyId = (id: string) => (
+    <Button
+      variant="ghost"
+      icon="copy"
+      label={t().copySession}
+      onClick={() =>
+        void navigator.clipboard.writeText(id).then(
+          () => toast(t().copied, { status: "ok" }),
+          () => toast(t().failed, { status: "bad" }),
+        )
+      }
+    />
+  );
   return (
     <AdminWorkspace
       nav={props.nav}
@@ -111,13 +124,6 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                 },
                 {
                   label: t().unresolvedUploads,
-                  // the count only while there are some; "50+" when the first page is full
-                  count:
-                    props.uploads.items.length > 0
-                      ? props.uploads.next
-                        ? `${props.uploads.items.length}+`
-                        : props.uploads.items.length
-                      : undefined,
                   href: adminHref({ ...location(), view: "shares" }, { tab: "uploads", open: undefined, after: undefined }),
                   current: uploadsTab(),
                 },
@@ -321,18 +327,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
               }
             >
               <>
-                <Show
-                  when={props.uploads.items.length > 0}
-                  fallback={
-                    <div class="fa-empty">
-                      <span class="fa-ic">
-                        <Icon name="circle-check" />
-                      </span>
-                      <div class="fa-t1">{t().uploadsEmpty}</div>
-                      <div class="fa-t2">{t().uploadsEmptyText}</div>
-                    </div>
-                  }
-                >
+                <Show when={props.uploads.items.length > 0} fallback={<Done label={t().uploadsEmpty} />}>
                   <div class="fa-exc" data-top="">
                     <Icon name="info-circle" />
                     <div class="fa-pb">
@@ -360,17 +355,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                             <td>
                               <div class="fa-cell">
                                 <code class="fa-muted">{upload.id.slice(0, 8)}…</code>
-                                <Button
-                                  variant="ghost"
-                                  icon="copy"
-                                  label={t().copySession}
-                                  onClick={() =>
-                                    void navigator.clipboard.writeText(upload.id).then(
-                                      () => toast(t().copied, { status: "ok" }),
-                                      () => toast(t().failed, { status: "bad" }),
-                                    )
-                                  }
-                                />
+                                {copyId(upload.id)}
                               </div>
                             </td>
                             <td data-num="">{f.bytes(upload.size)}</td>
@@ -400,6 +385,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                             {upload.id.slice(0, 8)}… · {f.when(upload.updatedAt)}
                           </div>
                         </div>
+                        {copyId(upload.id)}
                       </div>
                     )}
                   </For>

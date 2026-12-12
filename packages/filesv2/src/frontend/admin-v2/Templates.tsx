@@ -10,6 +10,7 @@ import {
   Canvas,
   confirm,
   Dialog,
+  Empty,
   Field,
   HeadSearch,
   Icon,
@@ -198,13 +199,10 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
   return (
     <AdminWorkspace
       nav={props.nav}
+      primary={{ label: t().newTemplate, icon: "plus", onClick: () => startEdit("new") }}
       head={
         <Bar
-          start={
-            <Text muted>
-              {t().templateCount({ count: items().length })} · {t().templateLimit({ size: limit() })}
-            </Text>
-          }
+          start={<Text weight="strong">{t().templates}</Text>}
           end={
             <>
               <HeadSearch
@@ -231,22 +229,10 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
             <Show
               when={items().length > 0}
               fallback={
-                <div class="fa-empty">
-                  <span class="fa-ic">
-                    <Icon name="file-description" />
-                  </span>
-                  <Show when={location().q} fallback={<div class="fa-t1">{t().templatesEmpty}</div>}>
-                    <div class="fa-t2">{t().noTemplatesSearch({ search: location().q! })}</div>
-                  </Show>
-                  <Show when={!location().q}>
-                    <div class="fa-t2">{t().templatesEmptyText}</div>
-                    <div class="fa-acts">
-                      <Button variant="primary" icon="plus" onClick={() => startEdit("new")}>
-                        {t().newTemplate}
-                      </Button>
-                    </div>
-                  </Show>
-                </div>
+                <Empty
+                  icon="file-description"
+                  text={location().q ? t().noTemplatesSearch({ search: location().q! }) : t().templatesEmpty}
+                />
               }
             >
               <table class="fa-t" data-rows="">

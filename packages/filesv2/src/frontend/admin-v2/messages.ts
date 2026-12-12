@@ -300,7 +300,7 @@ export const filesAdminMessages = i18n.define({
       tokenPlaceholder: "Enter token",
       cloudStorages: "Cloud storages",
       cloudStoragesLead:
-        "Personal storages and group folders for Cloud accounts. Personal directories and local POSIX group folders need local Linux identities; machine storages use explicit path grants and need none. New files belong to the Filegate system user.",
+        "Personal directories and local POSIX group folders need local Linux identities, while machine storages use explicit path grants and need none. Filegate owns new files.",
       freeipaStorages: "FreeIPA storages",
       freeipaStoragesLead:
         "Storages for FreeIPA accounts, for example on NFS. Access follows the Unix identities. Group folders and archiving stay manual here.",
@@ -342,8 +342,7 @@ export const filesAdminMessages = i18n.define({
       retentionRange: "30 to 3,650 days",
       retentionInvalid: "Enter a whole number of days from 30 to 3,650.",
       unreadableTitle: "The stored configuration cannot be read",
-      unreadableText:
-        "Usually it was saved with another APP_SECRET. Files runs with the default values below until then. Enter all values and the Filegate token again and save, or reset the configuration. Both apply to all Files instances.",
+      unreadableText: "Files is using defaults. Enter the settings and token again or reset all instances to their defaults.",
       resetConfiguration: "Reset configuration",
       resetQuestion: "Reset the configuration of Files?",
       resetText: "All values go back to their defaults and the stored token is removed. This applies to all Files instances.",
@@ -634,7 +633,7 @@ export const filesAdminMessages = i18n.define({
       tokenPlaceholder: "Token eingeben",
       cloudStorages: "Cloud-Ablagen",
       cloudStoragesLead:
-        "Persönliche Ablagen und Gruppenordner für Cloud-Konten. Persönliche Verzeichnisse und lokale POSIX-Gruppenordner brauchen lokale Linux-Identitäten; Maschinenablagen arbeiten mit Pfadberechtigungen und brauchen keine. Neue Dateien gehören dem Systembenutzer von Filegate.",
+        "Persönliche und POSIX-Gruppenordner brauchen lokale Linux-Konten. Maschinenablagen brauchen nur Pfadfreigaben. Neue Dateien gehören Filegate.",
       freeipaStorages: "FreeIPA-Ablagen",
       freeipaStoragesLead:
         "Ablagen für Konten aus FreeIPA, etwa auf NFS. Zugriff folgt den Unix-Identitäten. Gruppenordner und Archivieren bleiben hier Handarbeit.",
@@ -676,7 +675,7 @@ export const filesAdminMessages = i18n.define({
       retentionInvalid: "Gib eine ganze Zahl von 30 bis 3.650 Tagen ein.",
       unreadableTitle: "Die gespeicherte Konfiguration ist nicht lesbar",
       unreadableText:
-        "Meist wurde sie mit einem anderen APP_SECRET gespeichert. Dateien läuft bis dahin mit den Standardwerten unten. Gib alle Werte und den Filegate-Token neu ein und speichere, oder setze die Konfiguration zurück. Beides gilt für alle Dateien-Instanzen.",
+        "Dateien nutzt die Standardwerte. Gib Einstellungen und Token neu ein oder setze alle Instanzen auf die Standardwerte zurück.",
       resetConfiguration: "Konfiguration zurücksetzen",
       resetQuestion: "Konfiguration von Dateien zurücksetzen?",
       resetText:

@@ -92,6 +92,26 @@ const open = async (state: string) => {
   await settled(page);
   return page;
 };
+const openVersions = async (page: Page, width: number) => {
+  await page.setViewportSize({ width, height: 900 });
+  await settled(page);
+  if (width <= 640) {
+    const file = page
+      .locator(".fa-prow:visible")
+      .filter({ has: page.locator("button.fa-open") })
+      .first();
+    await file.getByRole("button", { name: /^Aktionen für/ }).click();
+    await page
+      .getByText(/^Versionen von/)
+      .filter({ visible: true })
+      .first()
+      .click();
+  } else {
+    const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+    await versions.locator("xpath=ancestor::tr").hover();
+    await versions.click();
+  }
+};
 const posted = (path: string) => sent.filter((request) => request.method !== "GET" && request.path === path);
 // A request event and its loading UI can precede Playwright entering the route handler.
 const responseGate = () => {
@@ -280,10 +300,8 @@ test.each([1440, 390])(
           await route.fulfill({ json: [] });
         }
       });
-      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
       const loaded = page.waitForResponse("**/api/filesv2/admin/versions*");
-      await versions.locator("xpath=ancestor::tr").hover();
-      await versions.click();
+      await openVersions(page, width);
       await loaded;
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
       await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
@@ -445,12 +463,9 @@ test.each([1440, 390])(
           json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, pinned: false, comment: "Alte Fassung", author: "Mira" }],
         });
       });
-      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
-      await versions.locator("xpath=ancestor::tr").hover();
-      await versions.click();
+      await openVersions(page, width);
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
       await dialog.locator("table[data-loading]").waitFor();
-      await page.setViewportSize({ width, height: 900 });
       await settled(page);
       const table = dialog.locator("table");
       const before = (await table.boundingBox())!;
@@ -510,7 +525,7 @@ test.each([1440, 390])(
         if (phase === "first") {
           await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
           await dialog.waitFor({ state: "hidden" });
-          await versions.evaluate((node: HTMLButtonElement) => node.click());
+          await openVersions(page, width);
           await dialog.locator("table[data-loading]").waitFor();
           await settled(page);
         }
@@ -538,8 +553,7 @@ test.each([1440, 390])(
           json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author, pinned: false }],
         });
       });
-      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
-      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      await openVersions(page, width);
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
       await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
       const table = dialog.locator("table");
@@ -549,7 +563,7 @@ test.each([1440, 390])(
       expect(loaded!.height).toBeGreaterThan(40);
       await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
       await dialog.waitFor({ state: "hidden" });
-      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      await openVersions(page, width);
       await dialog.locator("table[data-loading]").waitFor();
       await settled(page);
       expect(await row.boundingBox()).toEqual(loaded);
@@ -576,14 +590,13 @@ test("versions opened on a narrower screen do not retain the previous container 
         json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author: "Mira", pinned: false }],
       });
     });
-    const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
-    await versions.evaluate((node: HTMLButtonElement) => node.click());
+    await openVersions(page, 1440);
     const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
     await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
     await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
     await dialog.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 390, height: 900 });
-    await versions.evaluate((node: HTMLButtonElement) => node.click());
+    await openVersions(page, 390);
     const table = dialog.locator("table[data-loading]");
     await table.waitFor();
     await settled(page);
@@ -619,8 +632,7 @@ test.each([1024, 1440])(
           ],
         });
       });
-      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
-      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      await openVersions(page, 390);
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
       await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
       await settled(page);
@@ -628,7 +640,7 @@ test.each([1024, 1440])(
       await dialog.waitFor({ state: "hidden" });
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
-      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      await openVersions(page, width);
       const table = dialog.locator("table");
       await dialog.locator("table[data-loading]").waitFor();
       await settled(page);
@@ -677,10 +689,7 @@ test.each([1440, 390])(
           ],
         }),
       );
-      await page
-        .getByRole("button", { name: /^Versionen von/, includeHidden: true })
-        .first()
-        .evaluate((node: HTMLButtonElement) => node.click());
+      await openVersions(page, width);
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
       await dialog.getByRole("cell", { name: /Erste Fassung/ }).waitFor();
       await settled(page);
@@ -1052,12 +1061,50 @@ test("settings save the changed values with the floating bar; the token only whe
   }
 }, 60_000);
 
+test("a fractional retention is dirty immediately and discard restores the stored days", async () => {
+  const page = await open("einstellungen");
+  try {
+    const input = page.getByRole("spinbutton", { name: "Aufbewahren für" });
+    await input.fill("365.5");
+    await page.getByText("Gib eine ganze Zahl von 30 bis 3.650 Tagen ein.").first().waitFor();
+    await page.getByRole("button", { name: "Verwerfen", exact: true }).click();
+    expect(await input.inputValue()).toBe("365");
+    expect(posted("/api/filesv2/admin/configuration")).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+test("administration shows one creation action and no page-local totals", async () => {
+  for (const state of ["vorlagen-leer", "vorlagen", "uploads"]) {
+    const page = await open(state);
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settled(page);
+      if (state === "uploads") {
+        await page.getByRole("button", { name: "Sitzungs-ID kopieren" }).first().waitFor();
+        expect(
+          await page
+            .getByText("Ungeklärte Uploads", { exact: true })
+            .first()
+            .evaluate((node) => node.closest("a")?.textContent?.trim()),
+        ).toBe("Ungeklärte Uploads");
+      } else {
+        expect(await page.getByText(/^\d+ Vorlagen/).count()).toBe(0);
+        expect(await page.getByRole("button", { name: "Neue Vorlage" }).count()).toBe(1);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+}, 30000);
+
 test("a retention outside 30 to 3,650 days is not sent and the bar says why", async () => {
   const page = await open("einstellungen");
   try {
     await page.getByRole("spinbutton", { name: "Aufbewahren für" }).fill("20");
     await page.getByRole("button", { name: "Speichern" }).click();
-    await page.getByText("Gib eine ganze Zahl von 30 bis 3.650 Tagen ein.").waitFor({ state: "visible" });
+    await page.getByText("Gib eine ganze Zahl von 30 bis 3.650 Tagen ein.").first().waitFor({ state: "visible" });
     expect(posted("/api/filesv2/admin/configuration")).toEqual([]);
   } finally {
     await page.close();

@@ -167,6 +167,60 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       deed: () => actions.deleteEntry(browse, entry),
     });
   const [versionsOf, setVersionsOf] = createSignal<FileEntry>();
+  const archiveActions = (row: ArchiveEntry) => (
+    <>
+      <Show
+        when={row.canRetry && row.operationId}
+        fallback={
+          <Show when={row.canRestore}>
+            <Button variant="ghost" disabled={busy()} onClick={() => void restore(row)}>
+              {t().restore}
+            </Button>
+          </Show>
+        }
+      >
+        <Button disabled={busy()} onClick={() => void retry(row.operationId!)}>
+          {t().retry}
+        </Button>
+      </Show>{" "}
+      <Show when={row.canRestore || row.canDelete}>
+        <Menu
+          label={t().actionsFor({ name: row.name })}
+          items={[
+            ...(row.state === "archived"
+              ? [
+                  {
+                    label: t().viewContent,
+                    icon: "folder-open",
+                    href: href({ archiveId: row.id, path: "", after: undefined }),
+                  },
+                ]
+              : []),
+            ...(row.canRestore ? [{ label: t().restore, icon: "restore", disabled: busy(), onClick: () => void restore(row) }] : []),
+            ...(row.canDelete
+              ? [
+                  {
+                    label: t().deleteForever,
+                    icon: "trash",
+                    danger: true,
+                    disabled: busy(),
+                    onClick: () => deleteArchive(row),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </Show>
+    </>
+  );
+  const downloadFile = (browse: AdminBrowseResult, entry: FileEntry) =>
+    void downloadEntry(browse, entry, t().failed).catch((error) => toast(error.message, { status: "bad" }));
+  const entryMenu = (browse: AdminBrowseResult, entry: FileEntry, phone = false): MenuEntry[] => [
+    ...(phone && !entry.directory && browse.versioningEnabled
+      ? [{ label: t().versionsOf({ name: entry.name }), icon: "history", onClick: () => setVersionsOf(entry) }]
+      : []),
+    { label: t().delete, icon: "trash", danger: true, onClick: () => deleteEntry(browse, entry) },
+  ];
   const [creatingMachine, setCreatingMachine] = createSignal(false);
 
   const directoryMenu = (row: InventoryEntry): MenuEntry[] => [
@@ -375,7 +429,15 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   // an open thing on the phone is a page of its own: the root's head gives way (CSS by data-det)
   const somethingOpen = () => detailOpen() || (view() === "machines" && !!location().open);
   return (
-    <AdminWorkspace nav={props.nav} head={props.browse ? undefined : head()}>
+    <AdminWorkspace
+      nav={props.nav}
+      primary={
+        !props.browse && view() === "machines"
+          ? { label: t().newMachineStorage, icon: "plus", onClick: () => setCreatingMachine(true) }
+          : undefined
+      }
+      head={props.browse ? undefined : head()}
+    >
       <Pane label={t().storages} scrollKey={`files-admin-${view()}`}>
         <Canvas label={t().storages} height="fill">
           <div class="fa" data-det={somethingOpen() ? "" : undefined}>
@@ -492,21 +554,12 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                         variant="ghost"
                                         icon="download"
                                         label={t().downloadName({ name: entry.name })}
-                                        onClick={() =>
-                                          void downloadEntry(browse(), entry, t().failed).catch((error) =>
-                                            toast(error.message, { status: "bad" }),
-                                          )
-                                        }
+                                        onClick={() => downloadFile(browse(), entry)}
                                       />
                                     </span>
                                   </Show>{" "}
                                   <span class="fa-dots">
-                                    <Menu
-                                      label={t().actionsFor({ name: entry.name })}
-                                      items={[
-                                        { label: t().delete, icon: "trash", danger: true, onClick: () => deleteEntry(browse(), entry) },
-                                      ]}
-                                    />
+                                    <Menu label={t().actionsFor({ name: entry.name })} items={entryMenu(browse(), entry)} />
                                   </span>
                                 </td>
                               </tr>
@@ -516,18 +569,35 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                       </table>
                       <For each={browse().items}>
                         {(entry) => (
-                          <a class="fa-prow" href={entry.directory ? href({ path: entry.path, after: undefined }) : undefined}>
+                          <div class="fa-prow">
                             <span class="fa-sign" data-kind={fileKind(entry).kind} aria-hidden="true">
                               <Icon name={fileKind(entry).icon} />
                             </span>
                             <div class="fa-pb">
-                              <div class="fa-l1">{entry.name}</div>
+                              <Show
+                                when={entry.directory}
+                                fallback={
+                                  <button
+                                    type="button"
+                                    class="fa-open fa-l1"
+                                    aria-label={t().downloadName({ name: entry.name })}
+                                    onClick={() => downloadFile(browse(), entry)}
+                                  >
+                                    {entry.name}
+                                  </button>
+                                }
+                              >
+                                <a class="fa-open fa-l1" href={href({ path: entry.path, after: undefined })}>
+                                  {entry.name}
+                                </a>
+                              </Show>
                               <div class="fa-l2">
                                 {entry.directory ? "" : `${f.bytes(entry.size)} · `}
                                 {f.when(entry.modified)}
                               </div>
                             </div>
-                          </a>
+                            <Menu label={t().actionsFor({ name: entry.name })} items={entryMenu(browse(), entry, true)} />
+                          </div>
                         )}
                       </For>
                       <Show when={browse().next}>
@@ -895,53 +965,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                     </Show>
                                   </td>
                                   <td data-end="">
-                                    <Show
-                                      when={row.canRetry && row.operationId}
-                                      fallback={
-                                        <Show when={row.canRestore}>
-                                          <span class="fa-ra">
-                                            <Button variant="ghost" disabled={busy()} onClick={() => void restore(row)}>
-                                              {t().restore}
-                                            </Button>
-                                          </span>
-                                        </Show>
-                                      }
-                                    >
-                                      <Button disabled={busy()} onClick={() => void retry(row.operationId!)}>
-                                        {t().retry}
-                                      </Button>
-                                    </Show>{" "}
-                                    <Show when={row.canRestore || row.canDelete}>
-                                      <span class="fa-dots">
-                                        <Menu
-                                          label={t().actionsFor({ name: row.name })}
-                                          items={[
-                                            ...(row.state === "archived"
-                                              ? [
-                                                  {
-                                                    label: t().viewContent,
-                                                    icon: "folder-open",
-                                                    href: href({ archiveId: row.id, path: "", after: undefined }),
-                                                  },
-                                                ]
-                                              : []),
-                                            ...(row.canRestore
-                                              ? [{ label: t().restore, icon: "restore", onClick: () => void restore(row) }]
-                                              : []),
-                                            ...(row.canDelete
-                                              ? [
-                                                  {
-                                                    label: t().deleteForever,
-                                                    icon: "trash",
-                                                    danger: true,
-                                                    onClick: () => deleteArchive(row),
-                                                  },
-                                                ]
-                                              : []),
-                                          ]}
-                                        />
-                                      </span>
-                                    </Show>
+                                    <span class="fa-ra">{archiveActions(row)}</span>
                                   </td>
                                 </tr>
                               )}
@@ -950,21 +974,23 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                         </table>
                         <For each={props.archives?.items ?? []}>
                           {(row) => (
-                            <a
-                              class="fa-prow"
-                              href={row.state === "archived" ? href({ archiveId: row.id, path: "", after: undefined }) : undefined}
-                            >
+                            <div class="fa-prow">
                               <span class="fa-sign" aria-hidden="true">
                                 <Icon name={row.kind === "groups" ? "users" : "user"} />
                               </span>
                               <div class="fa-pb">
-                                <div class="fa-l1">{row.name}</div>
+                                <Show when={row.state === "archived"} fallback={<div class="fa-l1">{row.name}</div>}>
+                                  <a class="fa-l1 fa-open" href={href({ archiveId: row.id, path: "", after: undefined })}>
+                                    {row.name}
+                                  </a>
+                                </Show>
                                 <div class="fa-l2">
                                   {row.state === "pending" ? <State tone="run">{t().archiving}</State> : f.when(row.createdAt)} ·{" "}
                                   <span class="fa-mono">{row.originalPath}</span>
                                 </div>
                               </div>
-                            </a>
+                              {archiveActions(row)}
+                            </div>
                           )}
                         </For>
                         <div class="fa-lfoot">

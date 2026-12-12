@@ -598,7 +598,9 @@ assignments.
 
 **History → Keep history for** (`activityRetentionDays`) sets how long Files
 keeps its history: 365 days by default, 30 to 3,650 days allowed. A
-configuration saved before this setting existed uses the default.
+configuration saved before this setting existed uses the default. Enter a whole
+number of days. Files rejects empty or fractional values and keeps your draft until you
+correct it or discard it.
 
 Filegate reports `managed` and `execution` independently for every root.
 **Managed** means that all content and namespace writes use Filegate; it enables
@@ -960,6 +962,10 @@ download address. `put` needs `--replace` to replace an existing file.
 `rm` moves entries to the trash and needs `--yes`; `mv` renames or moves only
 inside one area. Multi-entry commands exit with status 1 when any entry
 failed.
+
+On a phone, tap a file name to download it. Open the row menu to inspect
+versions, delete entries or manage an archive. Unresolved uploads provide a
+copy action for the full ID.
 
 Administrator commands use the same permissions as the UI. Configuration
 updates accept a complete JSON configuration through `--input-file` or
