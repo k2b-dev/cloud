@@ -1403,6 +1403,38 @@ describe("Assistant on v2", () => {
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
         // The head keeps sending the next one, as in the mockup; every entry has its own.
         expect(await queue.locator(".gq-list").getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        // One edge per column: the rows start at the head's icon and end at the head's button; in rows the actions
+        // stay quiet (ghost), only the head's "Jetzt senden" is framed.
+        const edges = await queue.evaluate((element) => {
+          const head = element.querySelector(".gq-head")!;
+          const icon = head.querySelector(":scope > .ti")!.getBoundingClientRect();
+          const sendButton = head.querySelector(":scope > .k2-btn")!;
+          const send = sendButton.getBoundingClientRect();
+          const items = [...element.querySelectorAll(".gq-item")];
+          return {
+            starts: items.map((item) => Math.round(item.querySelector(".gq-item__text")!.getBoundingClientRect().left - icon.left)),
+            ends: items.map((item) => Math.round(item.lastElementChild!.getBoundingClientRect().right - send.right)),
+            variants: items.map((item) => item.lastElementChild!.getAttribute("data-variant")),
+            head: sendButton.getAttribute("data-variant"),
+          };
+        });
+        expect(edges.starts).toEqual([0, 0]);
+        if (view.width > 480) expect(edges.ends).toEqual([0, 0]);
+        expect(edges.variants).toEqual(["ghost", "ghost"]);
+        expect(edges.head).not.toBe("ghost");
+        // On the phone one's own message is never cut: it shows whole, wrapping to up to two lines.
+        if (view.width <= 480)
+          expect(
+            await queue
+              .locator(".gq-item__text > span")
+              .first()
+              .evaluate(
+                (span) =>
+                  span.scrollHeight <= span.clientHeight &&
+                  span.scrollWidth <= span.clientWidth &&
+                  getComputedStyle(span).getPropertyValue("-webkit-line-clamp") === "2",
+              ),
+          ).toBe(true);
         expect(await queue.locator(".gq-item__text > small").allTextContents()).toEqual(["Wecker „Belege der Woche zählen“"]);
         expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
         await queue.getByText("Der Reihe nach.").waitFor();

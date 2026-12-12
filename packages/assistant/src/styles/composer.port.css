@@ -157,8 +157,9 @@
   color: var(--k2-bad);
   font-size: 11.5px;
 }
+/* the list sits in the head's grid: no own inset, so text and actions share the head's edges */
 .gq-list {
-  padding: 4px 8px 6px 12px;
+  padding: 4px 0 6px;
   border-top: 1px solid var(--k2-line-subtle);
 }
 .gq-item {
@@ -222,5 +223,17 @@
   }
   .gq-item__text {
     flex-basis: 100%;
+  }
+  /* one's own words wrap to two lines instead of being cut; the actions already have their own line */
+  .gq-item__text > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  /* the first quiet action starts on the text's edge, as a flush ghost button does */
+  .gq .gq-item__text + .k2-btn[data-variant="ghost"] {
+    padding-inline: 7px;
+    margin-inline-start: -8px;
   }
 }

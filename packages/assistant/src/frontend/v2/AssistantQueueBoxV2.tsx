@@ -30,8 +30,14 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
   const failure = (entry: AssistantQueueEntry) =>
     stateOf(entry) !== "failed" ? null : entry.retrying ? t().dispatchRetrying : entry.error ? t().dispatchFailed : t().notSent;
 
-  const Send = (send: { entry: AssistantQueueEntry }) => (
-    <Button busy={stateOf(send.entry) === "sending"} disabled={locked()} onClick={() => props.onSendNow(send.entry)}>
+  // Framed only in the head; inside the list rows the action stays quiet.
+  const Send = (send: { entry: AssistantQueueEntry; quiet?: boolean }) => (
+    <Button
+      variant={send.quiet ? "ghost" : undefined}
+      busy={stateOf(send.entry) === "sending"}
+      disabled={locked()}
+      onClick={() => props.onSendNow(send.entry)}
+    >
       {stateOf(send.entry) === "failed" ? t().retrySendNow : t().sendNow}
     </Button>
   );
@@ -72,7 +78,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
                       <Button variant="ghost" disabled={locked()} onClick={() => props.onRemove(entry)}>
                         {t().remove}
                       </Button>
-                      <Send entry={entry} />
+                      <Send entry={entry} quiet />
                     </div>
                   )}
                 </For>
