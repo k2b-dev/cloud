@@ -6991,6 +6991,27 @@
 .k2-ui .k2-btn-label[data-reserve] > [data-value]::before {
   content: attr(data-value);
 }
+/* A picker value is a field control: its words use the available width, with the full value kept in the DOM. */
+.k2-ui .k2-btn[data-field-value] {
+  width: 100%;
+  height: var(--k2-h-control);
+  justify-content: flex-start;
+  font-weight: 400;
+  text-align: start;
+}
+.k2-ui .k2-btn[data-field-value] > .k2-btn-label {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+}
+.k2-ui .k2-btn[data-field-value][data-invalid] {
+  border-color: var(--k2-bad);
+}
+.k2-ui .k2-btn[data-field-value]:disabled {
+  opacity: 1;
+  background: var(--k2-n100);
+  border-color: var(--k2-line);
+  color: var(--k2-subtle);
+}
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
 /* A button a bar or `Tools` makes small (28 px, below) still gives a finger 44 px on a touch screen: a hit area around
@@ -17803,7 +17824,7 @@
    A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
 @media not all and (min-width: 1024px) {
   /* A lazy field's reserved space uses the same height as the field it replaces. */
-  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
+  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space, .k2-btn[data-field-value]) {
     --k2-h-control: 44px;
   }
   /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
@@ -17812,6 +17833,7 @@
     min-height: var(--k2-h-control);
   }
   .k2-ui .k2-input[data-select],
+  .k2-ui .k2-btn[data-field-value],
   .k2-ui .k2-fed-field > .k2-input > input,
   .k2-ui .k2-input[data-tags] > .k2-chip,
   .k2-ui .k2-input > :is(input, textarea, .k2-time-seg, .k2-time-sep),

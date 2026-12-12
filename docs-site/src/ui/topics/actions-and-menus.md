@@ -96,6 +96,16 @@ The same menu on the thing itself: a right-click or a long press at the pointer,
 
 A panel behind a button: Escape and a press outside close it, the focus moves in and back. With `tip`, a hint after a moment on hover or focus. The panel is at most as high as the room on the side it opens on, so its end stays in the window, and a longer content scrolls inside it.
 
+For a custom picker in a form, pass `value` and put it inside a `Field`. The trigger fills the field width; a long value shows an ellipsis while its complete words remain available to assistive technology and in the native title. Children supply the empty-value prompt. The field supplies label, hint and error; the picker content supplies its own controls and labels. `disabled` locks the trigger and closes its panel, as does an inherited field lock. The caller owns selection and form submission: `Popover` does not add a hidden input. A plain list of options uses `Select`.
+
+```tsx
+<Field label="Destination" hint="Where the copies should arrive.">
+  <Popover value={destination()} title="Choose destination" open={open()} onOpenChange={setOpen} content={picker}>
+    Choose a destination
+  </Popover>
+</Field>
+```
+
 Menus, popovers and drawers keep their room and their drag in registered custom properties. `popupPropertiesScript`, an inline script in the page's `<head>`, registers them before the first paint. Cloud puts it in the head of every page; a page outside Cloud adds `<script>${popupPropertiesScript}</script>` itself. Without it the page works the same, but the first popup registers them after the page is drawn, and WebKit then restyles the whole page once.
 
 <Props of="Popover" />

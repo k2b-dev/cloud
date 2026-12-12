@@ -2117,6 +2117,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
   which a swipe down also closes. `open` and `onOpenChange` let the caller
   close it itself, such as after a pick. With `tip` instead, a short hint on its one
   child (a `Button`) after a moment on hover or focus.
+  With `value`, it is a full-width field control: the string is the current
+  value, children the prompt when it is empty. Long values show an ellipsis;
+  their full words remain available to assistive technology and in the native
+  title. A surrounding `Field` supplies label, hint and error. The trigger
+  respects its own and the inherited field lock; locking closes the panel.
+  Controls inside the picker keep their own field labels. The caller owns
+  selection and form submission; `Popover` submits no value by itself. Use
+  `Select` for a plain list of options.
 - `ActionBar`: `label` (for assistive technology, "Aktionen für …") and
   `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
   onClick?, disabled?, busy? }`. The actions on one thing as a floating

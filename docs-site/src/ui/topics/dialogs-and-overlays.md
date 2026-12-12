@@ -93,6 +93,10 @@ The call returns an id; `toast.dismiss(id)` closes just that toast without runni
 
 A panel or a hint behind a button; its parts and props are in [Actions and menus](/en/ui/v2/actions-and-menus).
 
+`Popover value` is the field-value trigger for a custom picker. It fills its
+`Field`, clips long values visually and keeps their full accessible text.
+The caller supplies the picker, selection and form submission.
+
 ## Not in v2 yet
 
 A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog steps` at that place.

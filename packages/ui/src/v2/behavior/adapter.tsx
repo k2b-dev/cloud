@@ -229,12 +229,13 @@ export function part<P extends Primitive>(
       watched.attrs();
       const now = current();
       takeOwnId(now, user.id);
-      return toSolidAttrs(
-        wordsOfAuthor(
-          yieldToAuthor(partAttrs(now, now.props), (name) => user[name] != null),
-          user,
-        ),
+      const attrs = wordsOfAuthor(
+        yieldToAuthor(partAttrs(now, now.props), (name) => user[name] != null),
+        user,
       );
+      // Core records authored ids for references, but attrs() still returns its generated element id.
+      // Keep the author's id on the element too, including after a state update.
+      return toSolidAttrs(typeof user.id === "string" ? { ...attrs, id: user.id } : attrs);
     },
     undefined,
     { equals: sameRecord },
@@ -377,7 +378,8 @@ export function slotComponent<P extends Primitive>(
   return (props) => {
     const ids: Props = {};
     for (const name of made) ids[name] = partId();
-    const [, element] = splitProps(props, own);
+    // A schema string id keys an internal part (such as a group label), not its DOM element.
+    const [, element] = splitProps(props, names.includes("id") && kindOf(spec.id) !== "id" ? names : own);
     const partProps = () => {
       const named: Props = { ...ids, ...fixed() };
       for (const name of names) if (props[name] !== undefined) named[name] = props[name];
