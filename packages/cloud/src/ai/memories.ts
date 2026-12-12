@@ -226,6 +226,8 @@ const search = async (input: { userId: string; query?: string; limit?: number; o
   const query = input.query?.trim() ?? "";
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
   const offset = input.offset ?? 0;
+  // HTTP validates the offset; a direct caller gets the same rule before any backend is chosen or SQL runs.
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError("Memory offset must be a nonnegative integer.");
   const backend = query ? await getAiMemorySearchBackend() : "native";
   try {
     return await searchRows({ userId: input.userId, query, limit, offset, backend });

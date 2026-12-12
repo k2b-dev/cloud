@@ -527,17 +527,28 @@ export const aiRoutes = (() => {
         if (!userId) return respond(c, fail(err.forbidden("AI preferences require a user context.")));
         return respond(c, ok(await aiUserPrefs.update(userId, c.req.valid("json"))));
       })
-      .get("/memories", v("query", MemoryListQuerySchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const userId = aiPrefsUserId(ctx.actor);
-        if (!userId) return respond(c, fail(err.forbidden("AI memories require a user context.")));
-        const query = c.req.valid("query");
-        return respond(
-          c,
-          ok(await publicMemories(userId, await aiMemories.list({ userId, query: query.q, limit: query.limit, offset: query.offset }))),
-        );
-      })
+      .get(
+        "/memories",
+        describeRoute({
+          tags: ["AI"],
+          summary: "List or search personal memories",
+          description:
+            "The current user's memories, pinned first and then newest first, or by relevance when `q` is set. `limit` sets the page size (default 20, maximum 50). `offset` skips that many entries of the ordered results as they are at the time of each request: a memory that is added, changed or removed between two requests shifts the later pages, so restart at `offset=0` after such a change.",
+          ...requiresAuth,
+        }),
+        v("query", MemoryListQuerySchema),
+        async (c) => {
+          const ctx = await resolveContext(c);
+          if (ctx instanceof Response) return ctx;
+          const userId = aiPrefsUserId(ctx.actor);
+          if (!userId) return respond(c, fail(err.forbidden("AI memories require a user context.")));
+          const query = c.req.valid("query");
+          return respond(
+            c,
+            ok(await publicMemories(userId, await aiMemories.list({ userId, query: query.q, limit: query.limit, offset: query.offset }))),
+          );
+        },
+      )
       .get(
         "/memory-learning-runs",
         describeRoute({
