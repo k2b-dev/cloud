@@ -4,11 +4,13 @@ import type { Context, Next, TypedResponse } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { type DraftSeedOrigin, ResourceShortIdSchema } from "../contracts";
+import { requestContext } from "../request-context";
 import { mailboxAccess, publicResources, resourceParents, scheduledSends } from "../service";
 import type { MailboxAccess } from "../service/access";
 import type { MailRequestContext } from "../service/auth";
 import { localizeMailError } from "../service/error-messages";
 
+export { requestContext };
 export type MailApiContext = AuthContext & {
   Variables: AuthContext["Variables"] & Partial<Record<InternalVariable, string>>;
 };
@@ -192,11 +194,7 @@ const requireAssignedResourceVisibility = async (
 /** Body/query references and special message IDs use the same assigned visibility boundary as route parameters. */
 const assertAssignedRelationsVisible = async (c: Context<MailApiContext>, resources: Map<RelationTable, string[]>) => {
   if (resources.size === 0) return;
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-  };
+  const context = requestContext(c);
   const mailboxId = internalMailboxId(c);
   const access = await mailboxAccess.requireMailboxAccess(context, mailboxId, "read");
   if (!access.ok || access.data.scope !== "assigned") return;
@@ -464,7 +462,7 @@ const mayResolveMailbox = async (context: MailRequestContext, mailboxId: string)
 export const resolveMailboxParam = auth.readOnlyMiddleware(async (c: Context<MailApiContext>, next: Next) => {
   const shortId = c.req.param("mailboxId");
   const mailboxId = shortId ? await publicResources.resolvePublicId("mailboxes", shortId) : null;
-  const context = { actor: c.get("actor"), accessSubject: c.get("accessSubject"), requestId: c.req.header("x-request-id") ?? null };
+  const context = requestContext(c);
   if (!mailboxId || !(await mayResolveMailbox(context, mailboxId))) return respondPublic(c, fail(err.notFound("Mailbox")));
   c.set("internalMailboxId", mailboxId);
   await next();
@@ -477,11 +475,7 @@ export const resolveMailboxResourceParam =
     const id = shortId ? await publicResources.resolveMailboxPublicId(table, internalMailboxId(c), shortId) : null;
     if (!id) return respondPublic(c, fail(err.notFound(label)));
     // Resolve assigned visibility before validators and write checks can disclose a hidden child ID.
-    const context: MailRequestContext = {
-      actor: c.get("actor"),
-      accessSubject: c.get("accessSubject"),
-      requestId: c.req.header("x-request-id") ?? null,
-    };
+    const context = requestContext(c);
     const mailboxId = internalMailboxId(c);
     const access = await mailboxAccess.requireMailboxAccess(context, mailboxId, "read");
     if (access.ok && access.data.scope === "assigned") {

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
+import { withAuthority } from "@/permissions.test-fixture";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { runSpaceActivity } from "../capabilities";
@@ -21,7 +22,7 @@ suite("space.activity permission and paging contract", () => {
     await sql`INSERT INTO auth.users (id, uid, display_name, provider, profile) VALUES (${userId}::uuid, ${`activity-${userId}`}, 'Mara', 'local', 'user')`;
     const user = await accounts.users.get({ id: userId });
     if (!user) throw new Error("Missing test user");
-    context = {
+    context = withAuthority({
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId },
       user,
@@ -29,7 +30,7 @@ suite("space.activity permission and paging contract", () => {
       requestId: "activity-test",
       origin: "app",
       signal: new AbortController().signal,
-    };
+    });
     for (let index = 0; index < spaces.length; index++)
       await sql`INSERT INTO spaces.spaces (id, short_id, name) VALUES (${spaces[index]!}::uuid, ${publicIds[index]!}, 'Activity')`;
     await sql`INSERT INTO auth.access (id, user_id, permission) VALUES (${accessId}::uuid, ${userId}::uuid, 'read')`;

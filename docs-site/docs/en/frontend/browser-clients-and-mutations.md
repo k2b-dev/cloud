@@ -5,7 +5,7 @@ section: Frontend
 order: 850
 description: Call typed application APIs and handle user-initiated writes consistently.
 tags: [browser, api, mutations]
-updated: 2026-11-16
+updated: 2026-12-12
 ---
 
 # Browser clients and mutations
@@ -164,14 +164,17 @@ A deed that each row of a list runs on its own belongs to the list, not to the
 row: create it in the list's component with `mutation.keyed`, which gives one
 mutation per key and keeps a running call when the row is drawn again:
 
-```ts
+```tsx
 const removals = mutation.keyed((id: string) => ({
   mutation: (_: void, { abortSignal }) => remove(id, abortSignal),
-  onError: (error, _context, run) => toast(error.message, { retry: () => void run.retry() }),
 }));
 // in the row
 <Button mutation={removals(row.id)} action={() => removals(row.id).mutate()}>Delete</Button>;
 ```
+
+The bound button reports failures and offers retry. Add no `onError` toast to
+the same mutation; if another reporter owns the failure, set `failed={false}`
+on the button.
 
 A second call while one is `pending` or `loading` is dropped: it runs nothing,
 changes no state, runs no hook (also not `onFinally`), and its Promise resolves
@@ -197,8 +200,11 @@ if ((await archive.mutate(id)) === "success") announce("Archived");
 ```
 
 In a v2 island, bind the mutation to its button instead of keeping a busy flag:
-`<Button mutation={archive} action={() => archive.mutate(vars)}>` is busy while
-the call runs and reports its failure (see
+`<Button mutation={archive} failed={false} action={() => archive.mutate(vars)}>`
+is busy while the call runs. The `onError` hook above owns this mutation's
+failure toast, so `failed={false}` prevents a second report. Without an
+`onError` reporter, omit `failed` so the button reports the failure and offers
+retry (see
 [The one pattern for v2 islands](/en/docs/frontend/server-backed-island-state#the-one-pattern-for-v2-islands)).
 Where a local busy flag remains, release it in `finally` after awaiting the
 call, because a dropped call runs no hook. Errors thrown by abort hooks reject

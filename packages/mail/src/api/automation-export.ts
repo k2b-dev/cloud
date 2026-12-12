@@ -3,7 +3,13 @@ import { Hono } from "hono";
 import { mailAutomationExportPageSchema, mailAutomationExportQuerySchema } from "../automation-export-contracts";
 import { exportMailAutomation } from "../service/automation-export";
 import { historyOperation } from "./history-openapi";
-import { internalMailboxId, type MailApiContext, mailboxParamSchema, resolveMailboxParam } from "./public-resource-boundary";
+import {
+  internalMailboxId,
+  type MailApiContext,
+  mailboxParamSchema,
+  requestContext,
+  resolveMailboxParam,
+} from "./public-resource-boundary";
 
 // The service already returns public IDs. Do not rewrite IDs inside source, bindings or guided definitions.
 export default new Hono<MailApiContext>()
@@ -16,13 +22,7 @@ export default new Hono<MailApiContext>()
     v("query", mailAutomationExportQuerySchema),
     async (c) => {
       c.header("Cache-Control", "no-store");
-      return respond(
-        c,
-        await exportMailAutomation(
-          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-          { mailboxId: internalMailboxId(c), ...c.req.valid("query") },
-        ),
-      );
+      return respond(c, await exportMailAutomation(requestContext(c), { mailboxId: internalMailboxId(c), ...c.req.valid("query") }));
     },
   )
   .get(
@@ -33,6 +33,6 @@ export default new Hono<MailApiContext>()
     v("query", mailAutomationExportQuerySchema),
     async (c) => {
       c.header("Cache-Control", "no-store");
-      return respond(c, await exportMailAutomation({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.valid("query")));
+      return respond(c, await exportMailAutomation(requestContext(c), c.req.valid("query")));
     },
   );

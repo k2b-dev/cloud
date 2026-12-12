@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.40.0...npm-stdlib-v0.41.0) (2026-12-12)
+
+
+### Features
+
+* **stdlib:** let service errors carry a catalog key and parameters ([#6308](https://github.com/k2b-dev/cloud/issues/6308)) ([14e0533](https://github.com/k2b-dev/cloud/commit/14e05337e056bb7d088bbd82b953c1c0ab72a47e))
+
 ## [0.40.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.39.0...npm-stdlib-v0.40.0) (2026-12-09)
 
 

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:
 import { getProcessSync, type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
 import { type CapabilityExecutionContext, type CloudRuntime, UniversalSearchDataSchema, UserSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
-import { type AuthContext, type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type AuthContext, createPermissionContext, type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -4182,20 +4182,24 @@ suite("Files service and durable bindings", () => {
     directory("freeipa", "users/catalog-admin/protocol.md", 1001, 2001, "0600", false);
     contents.set("freeipa:users/catalog-admin/protocol.md", "original template");
     const templates = createTemplateService(service);
+    const readerRequest = () => {
+      const call = testCall(reader);
+      return { ...call, permissions: createPermissionContext({ ...call, credentialKind: "session", scopes: [] }, { app: "filesv2" }) };
+    };
     const template = await templates.import(testCall(owner), {
       name: "Protocol",
       description: "Independent",
       source: { baseId: sourceBase, path: "protocol.md" },
     });
     expect((await templates.list(testCall(reader), { q: "" })).items).toHaveLength(0);
-    await expect(templates.use(testCall(reader), template.id, { baseId: targetBase, path: "copy.md" })).rejects.toMatchObject({
+    await expect(templates.use(readerRequest(), template.id, { baseId: targetBase, path: "copy.md" })).rejects.toMatchObject({
       code: "forbidden",
     });
     const grant = await templates.grant(testCall(owner), template.id, { type: "user", userId: id(reader) });
     expect((await templates.list(testCall(reader), { q: "pro" })).items.map((x) => x.id)).toEqual([template.id]);
     nodes.delete("freeipa:users/catalog-admin/protocol.md");
     contents.delete("freeipa:users/catalog-admin/protocol.md");
-    await templates.use(testCall(reader), template.id, { baseId: targetBase, path: "copy.md" });
+    await templates.use(readerRequest(), template.id, { baseId: targetBase, path: "copy.md" });
     expect(contents.get("freeipa:users/catalog-reader/copy.md")).toBe("original template");
     expect(
       (await sql`SELECT action,state,actor_user_id,detail FROM filesv2.activity WHERE path_after='users/catalog-reader/copy.md'`)[0],
@@ -4205,18 +4209,18 @@ suite("Files service and durable bindings", () => {
       actor_user_id: id(reader),
       detail: { template: template.id },
     });
-    await expect(templates.use(testCall(reader), template.id, { baseId: targetBase, path: "copy.md" })).rejects.toMatchObject({
+    await expect(templates.use(readerRequest(), template.id, { baseId: targetBase, path: "copy.md" })).rejects.toMatchObject({
       status: 409,
     });
     await templates.replace(testCall(owner), template.id, { filename: "updated.md", content: Buffer.from("updated").toString("base64") });
     expect(contents.get("freeipa:users/catalog-reader/copy.md")).toBe("original template");
     directory("freeipa", "users/catalog-reader/readonly", 999, 2001, "0550");
-    await expect(templates.use(testCall(reader), template.id, { baseId: targetBase, path: "readonly/denied.md" })).rejects.toMatchObject({
+    await expect(templates.use(readerRequest(), template.id, { baseId: targetBase, path: "readonly/denied.md" })).rejects.toMatchObject({
       code: "forbidden",
     });
     await templates.revoke(testCall(owner), template.id, grant.id);
     expect((await templates.list(testCall(reader), { q: "" })).items).toHaveLength(0);
-    await expect(templates.use(testCall(reader), template.id, { baseId: targetBase, path: "denied.md" })).rejects.toMatchObject({
+    await expect(templates.use(readerRequest(), template.id, { baseId: targetBase, path: "denied.md" })).rejects.toMatchObject({
       code: "forbidden",
     });
     await expect(templates.upload(testCall(reader), { name: "Denied", description: "", filename: "x", content: "" })).rejects.toThrow();
@@ -4226,10 +4230,10 @@ suite("Files service and durable bindings", () => {
     await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${id(reader)}::uuid,${child!.id}::uuid)`;
     await templates.grant(testCall(owner), template.id, { type: "group", groupId: parent!.id });
     expect((await templates.list(testCall(reader), { q: "" })).items).toHaveLength(1);
-    await templates.use(testCall(reader), template.id, { baseId: targetBase, path: "nested.md" });
+    await templates.use(readerRequest(), template.id, { baseId: targetBase, path: "nested.md" });
     expect(contents.get("freeipa:users/catalog-reader/nested.md")).toBe("updated");
     await sql`DELETE FROM auth.group_groups_v2 WHERE parent_group_id=${parent!.id}::uuid`;
-    await expect(templates.use(testCall(reader), template.id, { baseId: targetBase, path: "no-membership.md" })).rejects.toMatchObject({
+    await expect(templates.use(readerRequest(), template.id, { baseId: targetBase, path: "no-membership.md" })).rejects.toMatchObject({
       code: "forbidden",
     });
     await templates.update(testCall(owner), template.id, {
@@ -4237,7 +4241,7 @@ suite("Files service and durable bindings", () => {
       description: "Atomic",
       file: { filename: "atomic.md", content: Buffer.from("atomic").toString("base64") },
     });
-    expect(await templates.get(testCall(owner), template.id, true)).toMatchObject({
+    expect(await templates.read(testCall(owner), template.id)).toMatchObject({
       name: "Renamed",
       filename: "atomic.md",
       size: 6,

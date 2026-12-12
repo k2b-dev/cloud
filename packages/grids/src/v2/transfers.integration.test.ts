@@ -24,6 +24,7 @@ import { GridsDbError } from "../engine/store";
 import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
+import { testCaller, testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, openBase } from "./bases";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, TransferSchema } from "./transfer-contracts";
@@ -46,7 +47,7 @@ import {
 
 const transferTest = testFor("database", "valkey", "rsql", "nats");
 const router = new Hono().route("/api/grids/transfers", v2TransfersApi);
-const actor = (user: User): BaseCaller => ({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
+const actor = (user: User): BaseCaller => testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
 const person = (id: string, name: string): User => ({
   id,
   uid: `transfer-${id}`,
@@ -165,10 +166,10 @@ describe("Grids v2 transfers", () => {
       createdBy: null,
       createdAt: "2026-12-03T12:00:00Z",
     });
-    const machine: BaseCaller = {
+    const machine: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:write"] },
       accessSubject: { type: "service_account", serviceAccountId: accountId },
-    };
+    });
     try {
       for (const owner of [caller, machine]) {
         const made = await createTransfer({ kind: "import", key: testUuid(), name: "Owner", fileName: "base.sqlite", bytes: 1 }, owner);
@@ -392,10 +393,10 @@ describe("Grids v2 transfers", () => {
       createdBy: null,
       createdAt: "2026-12-03T12:00:00Z",
     });
-    const delegated: BaseCaller = {
+    const delegated: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: ben, scopes: ["grids:write"] },
       accessSubject: actor(ben).accessSubject,
-    };
+    });
     const imported = await createTransfer(
       {
         kind: "import",
@@ -852,6 +853,30 @@ describe("Grids v2 transfers", () => {
           })
         ).length,
       ).toBe(1);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  transferTest("export creation, replay and retry have bounded admission costs", async () => {
+    const source = await fixture();
+    const input = { kind: "export" as const, key: testUuid(), baseId: source.id };
+    const meter = await meterSql();
+    try {
+      let id = "";
+      const created = await meter.during(async () => {
+        const result = await createTransfer(input, testCaller(caller));
+        if (!result.ok) throw new Error(result.error.message);
+        id = result.data.id;
+      });
+      const replay = await meter.during(async () => {
+        expect(await createTransfer(input, testCaller(caller))).toMatchObject({ ok: true, data: { id } });
+      });
+      await sql`UPDATE grids.transfers SET status='failed' WHERE id=${id}::uuid`;
+      const retry = await meter.during(async () => {
+        expect((await retryTransfer(id, testCaller(caller))).ok).toBe(true);
+      });
+      expect([created.length, replay.length, retry.length]).toEqual([11, 2, 9]);
     } finally {
       await meter.close();
     }

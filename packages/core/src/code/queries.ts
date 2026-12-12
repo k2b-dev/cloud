@@ -2,8 +2,9 @@ import { CAPABILITY_MAX_RESULT_BYTES, type CapabilityExecutionContext, capabilit
 import { logger } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { ZodError, type z } from "zod";
-import { type CodeContext, CodeDataError, CodeOwnerUnavailableError } from "./access";
+import { CodeDataError, CodeOwnerUnavailableError } from "./access";
 import { CodeJobError } from "./job-errors";
+import { type CodeResourceContext, createCodeResourceContext } from "./permissions";
 import { CodeVersionDecisionError, CodeVersionError } from "./versions";
 
 class CodeQueryOutputError extends Error {
@@ -26,17 +27,17 @@ export function parseCodeQueryOutput<T>(query: string, schema: z.ZodType<T>, val
   return result.data;
 }
 
-const contextFor = (context: CapabilityExecutionContext): CodeContext => {
+const contextFor = (context: CapabilityExecutionContext): CodeResourceContext => {
   if (!context.authority) throw new CodeDataError("FORBIDDEN", "Code requires request authority.");
-  return {
+  return createCodeResourceContext({
     authority: context.authority,
     locale: context.locale,
     signal: context.signal,
     requestId: context.requestId,
     query: context.query,
-  };
+  });
 };
-export async function runCodeQuery<T>(context: CapabilityExecutionContext, run: (context: CodeContext) => Promise<T>) {
+export async function runCodeQuery<T>(context: CapabilityExecutionContext, run: (context: CodeResourceContext) => Promise<T>) {
   try {
     const data = await run(contextFor(context));
     const next = data && typeof data === "object" && "nextCursor" in data ? data.nextCursor : undefined;

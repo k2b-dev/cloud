@@ -68,6 +68,7 @@ import {
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
 import { isTablerName } from "@/lib/tabler-signs";
+import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
 import { notebooksService, reindexRuntime } from "../service";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../service/activity";
@@ -890,21 +891,12 @@ const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
   return ok(user);
 };
 
-const PERMISSION_RANK: Record<PermissionLevel, number> = {
-  none: 0,
-  read: 1,
-  write: 2,
-  admin: 3,
-};
-
 const permissionFromScopes = (scopes: string[]): PermissionLevel => {
   if (scopes.includes("admin")) return "admin";
   if (scopes.includes("write")) return "write";
   if (scopes.includes("read")) return "read";
   return "none";
 };
-
-const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b);
 
 const getNotebookAccessSubject = (c: Context<AuthContext>) => {
   const user = getUserBackedActor(c);
@@ -943,7 +935,7 @@ const getCollectionNotebookBinding = (subject: ReturnType<typeof getNotebookAcce
 };
 
 /** Resolve the public notebook ID once, then authorize and operate on its UUID. */
-const checkNotebookAccess = async (c: Context<AuthContext>, shortId: string, requiredLevel: PermissionLevel = "read") => {
+const checkNotebookAccess = async (c: Context<AuthContext>, shortId: string, requiredLevel: NotebookMinimum = "read") => {
   const subject = getNotebookAccessSubject(c);
   const notebook = await notebooksService.notebook.getByShortId({ shortId });
 
@@ -955,34 +947,11 @@ const checkNotebookAccess = async (c: Context<AuthContext>, shortId: string, req
     };
   }
 
-  if (subject.user && hasRole(subject.user, "admin")) {
-    return { notebook, permission: "admin" as PermissionLevel, user: subject.user };
-  }
-
-  if (
-    subject.serviceAccount?.kind === "resource_bound" &&
-    (subject.serviceAccount.appId !== NOTEBOOKS_APP_ID ||
-      subject.serviceAccount.resourceType !== NOTEBOOK_RESOURCE_TYPE ||
-      subject.serviceAccount.resourceId !== notebook.id)
-  ) {
-    return {
-      notebook: null,
-      permission: "none" as PermissionLevel,
-      error: await respond(c, fail(err.forbidden(messages(c).accessDenied))),
-    };
-  }
-
-  let permission = await notebooksService.notebook.permission.get({
+  const permission = await notebooksService.notebook.permission.get({
     notebookId: notebook.id,
-    userId: subject.userId,
-    serviceAccountId: subject.serviceAccountId,
+    permissions: c.get("notebookPermissions"),
+    requiredLevel,
   });
-
-  // Only a user-delegated credential acts as its user; every other service account is capped by its scopes.
-  if (subject.serviceAccount && subject.serviceAccount.kind !== "user_delegated") {
-    permission = minPermission(permission, permissionFromScopes(subject.serviceAccountScopes));
-  }
-
   if (!hasPermission(permission, requiredLevel)) {
     return {
       notebook: null,
@@ -1257,6 +1226,7 @@ const app = new Hono<AuthContext>()
   .route("/ws", wsRoutes)
   .use(rateLimit())
   .use(auth.requireRole("authenticated"))
+  .use(notebookPermissionMiddleware)
   .route("/templates", templatesRoutes)
   .route("/annotations", annotationResourceRoutes)
   .route("/notes/:noteId/annotations", annotationRoutes)
@@ -1631,14 +1601,14 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const userResult = requireUserBackedActor(c);
       if (!userResult.ok) return respond(c, userResult);
-      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
       const [favoriteRows, tags, attachmentCount, pageTemplates] = await Promise.all([
         notebooksService.note.favorites.listIds({ notebookId: notebook!.id, userId: userResult.data.id }),
         notebooksService.tag.listForNotebook({ notebookId: notebook!.id }),
         notebooksService.attachment.count({ notebookId: notebook!.id }),
-        notebooksService.pageTemplate.list({ notebookId: notebook!.id, permission, locale: getLocale(c) }),
+        notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions: c.get("notebookPermissions"), locale: getLocale(c) }),
       ]);
       if (!pageTemplates.ok) return respond(c, pageTemplates);
       return respond(
@@ -1767,6 +1737,7 @@ const app = new Hono<AuthContext>()
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
       const result = await loadBookRoute({
+        permissions: c.get("notebookPermissions"),
         notebookId: notebook!.id,
         notebookShortId: notebook!.shortId,
         userId: actor.data.id,
@@ -1813,6 +1784,7 @@ const app = new Hono<AuthContext>()
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, markdown === undefined ? "read" : "write");
       if (error) return error;
       const result = await loadBookBlockPreview({
+        permissions: c.get("notebookPermissions"),
         notebookId: notebook!.id,
         notebookShortId: notebook!.shortId,
         noteShortId: c.req.param("noteId")!,
@@ -2073,9 +2045,12 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
-      return respond(c, notebooksService.pageTemplate.list({ notebookId: notebook!.id, permission, locale: getLocale(c) }));
+      return respond(
+        c,
+        notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions: c.get("notebookPermissions"), locale: getLocale(c) }),
+      );
     },
   )
 
@@ -2096,7 +2071,7 @@ const app = new Hono<AuthContext>()
     }),
     v("json", CreatePageTemplateSchema),
     async (c) => {
-      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
       const body = c.req.valid("json");
       const note = await requireNoteInNotebook(notebook!.id, body.noteId, getLocale(c));
@@ -2105,7 +2080,7 @@ const app = new Hono<AuthContext>()
         c,
         notebooksService.pageTemplate.create({
           notebookId: notebook!.id,
-          permission,
+          permissions: c.get("notebookPermissions"),
           name: body.name,
           noteId: note.data.id,
           createdBy: getUserBackedActor(c)?.id ?? null,
@@ -2133,7 +2108,7 @@ const app = new Hono<AuthContext>()
     v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
     v("json", UpdatePageTemplateSchema),
     async (c) => {
-      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
       const body = c.req.valid("json");
       let noteId: string | undefined;
@@ -2147,7 +2122,7 @@ const app = new Hono<AuthContext>()
         notebooksService.pageTemplate.update({
           notebookId: notebook!.id,
           templateId: c.req.valid("param").templateId,
-          permission,
+          permissions: c.get("notebookPermissions"),
           name: body.name,
           noteId,
           locale: getLocale(c),
@@ -2172,14 +2147,14 @@ const app = new Hono<AuthContext>()
     }),
     v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
     async (c) => {
-      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
       return respondMessage(
         c,
         notebooksService.pageTemplate.remove({
           notebookId: notebook!.id,
           templateId: c.req.valid("param").templateId,
-          permission,
+          permissions: c.get("notebookPermissions"),
           locale: getLocale(c),
         }),
         messages(c).pageTemplateDeleted,
@@ -2203,14 +2178,14 @@ const app = new Hono<AuthContext>()
     }),
     v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
     async (c) => {
-      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
       return respond(
         c,
         notebooksService.pageTemplate.draft({
           notebookId: notebook!.id,
           templateId: c.req.valid("param").templateId,
-          permission,
+          permissions: c.get("notebookPermissions"),
           placeholders: pageTemplatePlaceholders(c),
           locale: getLocale(c),
         }),
@@ -2239,7 +2214,7 @@ const app = new Hono<AuthContext>()
       let notebookId = c.req.param("id")!;
       const data = c.req.valid("json");
 
-      const { notebook, user, permission, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, user, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
       let contentMd = data.contentMd;
@@ -2247,7 +2222,7 @@ const app = new Hono<AuthContext>()
         const drafted = await notebooksService.pageTemplate.draft({
           notebookId,
           templateId: data.templateId,
-          permission,
+          permissions: c.get("notebookPermissions"),
           placeholders: pageTemplatePlaceholders(c),
           locale: getLocale(c),
         });
@@ -2796,7 +2771,7 @@ const app = new Hono<AuthContext>()
     }),
     v("json", NoteTableActionRequestSchema),
     async (c) => {
-      const { notebook, user, permission, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
+      const { notebook, user, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
       const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
@@ -2804,7 +2779,7 @@ const app = new Hono<AuthContext>()
       const result = await notebooksService.note.tableAction({
         notebookId: notebook!.id,
         noteId: noteCheck.data.id,
-        permission,
+        permissions: c.get("notebookPermissions"),
         intent: decodeTableActionIntent(data.intent),
         focus: data.focus ? decodeTableFocus(data.focus) : undefined,
         caret: data.caret,
@@ -2991,13 +2966,13 @@ const app = new Hono<AuthContext>()
       let notebookId = c.req.param("id")!;
       let noteId = c.req.param("noteId")!;
 
-      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
       const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
-      const removed = await notebooksService.note.remove({ id: noteId, permission });
+      const removed = await notebooksService.note.remove({ id: noteId, notebookId, permissions: c.get("notebookPermissions") });
       if (!removed.ok && removed.error.code === NOTE_DELETE_ADMIN_ONLY) {
         return respond(c, fail({ ...removed.error, message: messages(c).noteDeleteAdminOnly }));
       }
@@ -3024,13 +2999,13 @@ const app = new Hono<AuthContext>()
       let notebookId = c.req.param("id")!;
       let noteId = c.req.param("noteId")!;
 
-      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId, "write");
+      const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
       const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
-      const locked = await notebooksService.note.lock({ id: noteId, permission });
+      const locked = await notebooksService.note.lock({ id: noteId, notebookId, permissions: c.get("notebookPermissions") });
       if (!locked.ok && "code" in locked && locked.code === NOTE_LOCK_ADMIN_ONLY) {
         return respond(c, fail({ code: locked.code, message: messages(c).noteLockAdminOnly, status: locked.status }));
       }
@@ -3704,11 +3679,11 @@ const app = new Hono<AuthContext>()
       const subject = getNotebookAccessSubject(c);
       // A global admin already holds `admin`; everyone else needs a grant of their own, a group's, or all signed-in users'.
       if (!(subject.user && hasRole(subject.user, "admin"))) {
-        let member = await notebooksService.notebook.access.memberPermission({ notebookId: notebook!.id, subject: c.get("accessSubject") });
-        if (subject.serviceAccount && subject.serviceAccount.kind !== "user_delegated") {
-          member = minPermission(member, permissionFromScopes(subject.serviceAccountScopes));
-        }
-        if (!hasPermission(minPermission(member, permission), "read")) return respond(c, fail(err.forbidden(messages(c).accessDenied)));
+        const member = await notebooksService.notebook.access.memberPermission({
+          notebookId: notebook!.id,
+          permissions: c.get("notebookPermissions"),
+        });
+        if (!hasPermission(member, "read")) return respond(c, fail(err.forbidden(messages(c).accessDenied)));
       }
       const entries = await notebooksService.notebook.access.list({
         notebookId: notebook!.id,
@@ -3748,7 +3723,7 @@ const app = new Hono<AuthContext>()
             notebookId,
             principal,
             permission,
-            caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+            caller: { ...auth.getAuthority(c), locale: getLocale(c) },
           }),
           getLocale(c),
         ),
@@ -3787,7 +3762,7 @@ const app = new Hono<AuthContext>()
           notebookId,
           accessId,
           permission,
-          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+          caller: { ...auth.getAuthority(c), locale: getLocale(c) },
         }),
         messages(c).accessUpdated,
       );
@@ -3823,7 +3798,7 @@ const app = new Hono<AuthContext>()
         notebooksService.notebook.access.remove({
           notebookId,
           accessId,
-          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+          caller: { ...auth.getAuthority(c), locale: getLocale(c) },
         }),
         messages(c).accessRevoked,
       );

@@ -42,7 +42,7 @@ import {
   replayCodeOutput,
 } from "./output";
 import * as redaction from "./output-redaction";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import { loadCodeRunReadModel } from "./read-model/run";
 import { createCodeRunnerRoutes } from "./runner-routes";
 import { secretEchoReplacements } from "./secret-echo";
@@ -251,7 +251,7 @@ suiteFor(
         ["failed", null],
       ] as const) {
         await sql`UPDATE code.runs SET state='failed',outcome=${outcome},ended_at=${new Date(fixed)} WHERE id=${proof.runId}::uuid`;
-        const words = await loadCodeRunReadModel({ codeId, runId: proof.runId }, await resolveCodePermissions(codeId, context, "read"));
+        const words = await loadCodeRunReadModel({ codeId, runId: proof.runId }, createCodeResourceContext(context));
         expect(words.state).toBe("failed");
         expect(words.reason).toBe(reason);
       }
@@ -270,9 +270,9 @@ suiteFor(
         scopes: [],
       };
       const context = { authority };
-      const result = await readCodeRun({ codeId, runId }, await resolveCodePermissions(codeId, context, "read"));
+      const result = await readCodeRun({ codeId, runId }, createCodeResourceContext(context));
       expect(result.contents === null).toBe(id === reader);
-      const entries = await readCodeRunEntries({ codeId, runId }, await resolveCodePermissions(codeId, context, "read"));
+      const entries = await readCodeRunEntries({ codeId, runId }, createCodeResourceContext(context));
       expect(entries.output === null).toBe(id === reader);
       if (id === owner) {
         if (!result.contents) throw new Error("Missing owner output");
@@ -335,11 +335,11 @@ suiteFor(
           scopes: [],
         },
       };
+      await expect((async () => readCodeRunEntries({ codeId, runId }, createCodeResourceContext(context)))()).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
       await expect(
-        (async () => readCodeRunEntries({ codeId, runId }, await resolveCodePermissions(codeId, context, "read")))(),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      await expect(
-        (async () => readCodeRunEntries({ codeId: "c_deleted", runId }, await resolveCodePermissions("c_deleted", context, "read")))(),
+        (async () => readCodeRunEntries({ codeId: "c_deleted", runId }, createCodeResourceContext(context)))(),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
     }
   });
@@ -381,12 +381,7 @@ suiteFor(
     };
     try {
       expect(
-        (
-          await readCodeRunEntries(
-            { codeId: resourceCodeId, runId: resourceRunId },
-            await resolveCodePermissions(resourceCodeId, { authority }, "read"),
-          )
-        ).output,
+        (await readCodeRunEntries({ codeId: resourceCodeId, runId: resourceRunId }, createCodeResourceContext({ authority }))).output,
       ).toEqual(output);
       const viewer = { id: `user:${owner}`, actor: authority.actor, accessSubject: authority.accessSubject, scopes: [] };
       const socket = engine.open(
@@ -409,11 +404,7 @@ suiteFor(
       await until(() => frames.some((frame) => frame.t === "revoked"));
       expect(frames.at(-1)).toMatchObject({ t: "revoked", code: "access_denied" });
       await expect(
-        (async () =>
-          readCodeRunEntries(
-            { codeId: resourceCodeId, runId: resourceRunId },
-            await resolveCodePermissions(resourceCodeId, { authority }, "read"),
-          ))(),
+        (async () => readCodeRunEntries({ codeId: resourceCodeId, runId: resourceRunId }, createCodeResourceContext({ authority })))(),
       ).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
@@ -421,11 +412,7 @@ suiteFor(
       manager = true;
       await sql`DELETE FROM code.codes WHERE id=${resourceCodeId}`;
       await expect(
-        (async () =>
-          readCodeRunEntries(
-            { codeId: resourceCodeId, runId: resourceRunId },
-            await resolveCodePermissions(resourceCodeId, { authority }, "read"),
-          ))(),
+        (async () => readCodeRunEntries({ codeId: resourceCodeId, runId: resourceRunId }, createCodeResourceContext({ authority })))(),
       ).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
@@ -741,18 +728,14 @@ suiteFor(
         if (!user) throw new Error("Missing step fixture user");
         const result = await readCodeRun(
           { codeId, runId: proof.runId },
-          await resolveCodePermissions(
-            codeId,
-            {
-              authority: {
-                actor: { kind: "user", user },
-                accessSubject: { type: "user", userId: id },
-                credentialKind: "session",
-                scopes: [],
-              },
+          createCodeResourceContext({
+            authority: {
+              actor: { kind: "user", user },
+              accessSubject: { type: "user", userId: id },
+              credentialKind: "session",
+              scopes: [],
             },
-            "read",
-          ),
+          }),
         );
         if (id === reader) expect(result.contents).toBeNull();
         else expect(result.contents?.consoleOutput).toEqual(window);
@@ -915,18 +898,14 @@ suiteFor(
       const read = async () =>
         readCodeRun(
           { codeId, runId: proof.runId },
-          await resolveCodePermissions(
-            codeId,
-            {
-              authority: {
-                actor: { kind: "user", user },
-                accessSubject: { type: "user", userId: owner },
-                scopes: [],
-                credentialKind: "session",
-              },
+          createCodeResourceContext({
+            authority: {
+              actor: { kind: "user", user },
+              accessSubject: { type: "user", userId: owner },
+              scopes: [],
+              credentialKind: "session",
             },
-            "read",
-          ),
+          }),
         );
       const page = await read();
       expect(page.contents?.consoleOutput?.entries.filter(isCodeOutputLogEntry).flatMap((entry) => entry.text)).toEqual([

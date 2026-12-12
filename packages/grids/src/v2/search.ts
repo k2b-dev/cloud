@@ -18,7 +18,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * through it, and describes the bases a person searched for before (`refs`). Refs of other types, such as bases of
  * the old Grids, are left out like gone bases. A resource-bound key finds only its own base.
  */
-export const searchBases = async (caller: BaseCaller, input: UniversalSearchInput): Promise<CloudResourceView[]> => {
+export const searchBases = async (
+  caller: Pick<BaseCaller, "actor" | "accessSubject">,
+  input: UniversalSearchInput,
+): Promise<CloudResourceView[]> => {
   if (scopeCap(caller.actor) === "none") return [];
   let ids = input.refs ? input.refs.filter((ref) => ref.type === REF_TYPE && UUID.test(ref.id)).map((ref) => ref.id) : null;
   const account = caller.actor.kind === "service_account" ? caller.actor.serviceAccount : null;

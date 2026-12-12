@@ -4,7 +4,7 @@ import { fail, type Result } from "@k2b/stdlib";
 /** Leaves 15 seconds of the query budget for transport and the final authorized read. */
 const WAIT_MS = 30_000;
 export async function waitForMessageHydration<T extends { hydrationStatus: string }>(options: {
-  read: () => Promise<Result<T>>;
+  read: (afterWait: boolean) => Promise<Result<T>>;
   terminal: () => Promise<boolean>;
   signal: AbortSignal;
   now?: () => number;
@@ -13,9 +13,10 @@ export async function waitForMessageHydration<T extends { hydrationStatus: strin
   const now = options.now ?? Date.now;
   const end = now() + WAIT_MS;
   const wait = options.wait ?? ((ms, signal) => delay(ms, undefined, { signal }));
+  let afterWait = false;
   while (true) {
     options.signal.throwIfAborted();
-    const result = await options.read();
+    const result = await options.read(afterWait);
     options.signal.throwIfAborted();
     if (!result.ok || result.data.hydrationStatus === "complete") return result;
     if (await options.terminal())
@@ -26,6 +27,7 @@ export async function waitForMessageHydration<T extends { hydrationStatus: strin
       });
     const remaining = end - now();
     if (remaining <= 0) return result;
+    afterWait = true;
     await wait(Math.min(1_000, remaining), options.signal);
   }
 }

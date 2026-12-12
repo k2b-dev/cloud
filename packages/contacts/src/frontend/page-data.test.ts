@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
 import * as cloudAccess from "@k2b/cloud/server";
-import { resolvePermissionSet } from "@k2b/cloud/server";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { createBookContext } from "../permissions.test-fixture";
 import type { ContactBook } from "../service";
 
 useUnitClients();
@@ -78,7 +78,7 @@ test("SSR groups the permissions and membership visibility returned by the list 
 });
 
 test("SSR selection checks the shared permission before loading a contact outside the page", async () => {
-  spyOn(publicResources, "resolvePublicId").mockResolvedValue("internal-book");
+  spyOn(publicResources, "resolvePublicId").mockResolvedValue("11111111-1111-4111-8111-111111111111");
   spyOn(publicResources, "resolveBookPublicIds").mockResolvedValue(["internal-contact"]);
   spyOn(booksService, "get").mockResolvedValue(books[0]!);
   const permission = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
@@ -86,7 +86,7 @@ test("SSR selection checks the shared permission before loading a contact outsid
   const selection = {
     contacts: [],
     contactId: "Cont01",
-    resource: { bookId: "internal-book", permissions: await resolvePermissionSet({ accessSubject }, { book: [] }) },
+    resource: { bookId: "11111111-1111-4111-8111-111111111111", permissions: createBookContext({ actor, accessSubject }) },
     actor,
     accessSubject,
   };
@@ -94,9 +94,9 @@ test("SSR selection checks the shared permission before loading a contact outsid
   expect(permission).toHaveBeenCalledTimes(1);
   expect(get).not.toHaveBeenCalled();
   permission.mockResolvedValue(["read"]);
-  selection.resource.permissions = await resolvePermissionSet({ accessSubject }, { book: [] });
+  selection.resource.permissions = createBookContext({ actor, accessSubject });
   expect(await resolveSelectedContact(selection)).toBeNull();
-  expect(get).toHaveBeenCalledWith({ bookId: "internal-book", id: "internal-contact" });
+  expect(get).toHaveBeenCalledWith({ bookId: "11111111-1111-4111-8111-111111111111", id: "internal-contact" });
 });
 
 test("SSR favorite projection derives user identity from the actor and skips machine actors", async () => {

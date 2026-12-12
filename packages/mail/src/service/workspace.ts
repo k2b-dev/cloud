@@ -27,7 +27,7 @@ import {
   replaceMailSearchReferences,
   resolveMailSearchRoute,
 } from "../search-state";
-import { type MailboxAccess, requireMailboxAccess, requireVisibleConversation, requireVisibleMessages, withOneAccessRead } from "./access";
+import { forMailboxView, type MailboxAccess, requireMailboxAccess, requireVisibleConversation, requireVisibleMessages } from "./access";
 import type { MailRequestContext } from "./auth";
 import type {
   ConversationCollaboration,
@@ -614,14 +614,16 @@ export type MailConversationDetailData = MailSelectionDetail & {
   selectedSubject: string;
 };
 
-export const loadMailboxConversationDetail = async (params: {
+export const loadMailboxConversationDetail = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   conversationId: string;
   preferredFolderId?: string | null;
   locale?: string | null;
 }): Promise<MailConversationDetailData | null> => {
-  const context = withOneAccessRead(params.context);
+  const context = forMailboxView(params.context);
   const permission = await requireMailboxAccess(context, params.mailboxId, "read");
   if (!permission.ok) return null;
   // Mailbox-wide visibility alone does not check conversation existence or mailbox ownership.
@@ -1113,7 +1115,7 @@ const buildMailboxListView = async (
 
 export const loadMailboxListView = async (listParams: MailboxListParams): Promise<Result<MailboxListView>> => {
   // cold counts may hold the list only for a fixed wait from the start of the request
-  const params = { ...listParams, context: withOneAccessRead(listParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
+  const params = { ...listParams, context: forMailboxView(listParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
   const permission = await requireMailboxAccess(params.context, params.mailboxId, "read");
   if (!permission.ok) return fail(permission.error);
   const [mailboxResult, folderResult, savedViewResult] = await Promise.all([
@@ -1203,7 +1205,7 @@ export const loadMailboxPageData = async (pageParams: {
   timeZone?: string;
 }): Promise<Result<MailboxPageData>> => {
   // cold counts may hold the page only for a fixed wait from the start of the request
-  const params = { ...pageParams, context: withOneAccessRead(pageParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
+  const params = { ...pageParams, context: forMailboxView(pageParams.context), countsBy: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
   const permission = await requireMailboxAccess(params.context, params.mailboxId, "read");
   if (!permission.ok) return fail(permission.error);
 

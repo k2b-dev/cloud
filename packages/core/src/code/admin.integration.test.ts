@@ -4,7 +4,7 @@ import * as provider from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { CloudResourceReaderViewSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { type AuthContext, resolvePermissionSet } from "@k2b/cloud/server";
+import type { AuthContext } from "@k2b/cloud/server";
 import { countPending } from "@k2b/cloud/services/approvals";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { preloadAdminCodeApprovals } from "@k2b/cloud/ssr/admin-status";
@@ -34,7 +34,7 @@ import {
 } from "./admin";
 import * as authoringChecks from "./authoring-check";
 import type { CodeSourceFiles } from "./contracts";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import { readCodePolicySnapshot, updateCodePolicy } from "./policy";
 import { createCodeReviewComment } from "./review-comments";
 import * as runnerJobs from "./runner-jobs";
@@ -176,7 +176,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by,created_at) VALUES('c_admin1','person',${authorId}::uuid,'Wochenbericht',${authorId}::uuid,${fixed})`;
     const first = await submitCodeVersion(
       submission("c_admin1", "export const one = 1;\nexample.item.change();", null),
-      await resolveCodePermissions(submission("c_admin1", "export const one = 1;\nexample.item.change();", null).codeId, author, "write"),
+      createCodeResourceContext(author),
     );
     expect(first.status).toBe("pending");
 
@@ -226,11 +226,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
     expect(review.binding).toEqual(first.binding);
     expect(review.files?.[0]?.lines.map((line) => line.kind)).toEqual(["add", "add"]);
     await expect(
-      (async () =>
-        diffCodeVersion(
-          { codeId: first.version.codeId, versionId: first.version.id },
-          await resolveCodePermissions(first.version.codeId, reviewer, "source"),
-        ))(),
+      (async () => diffCodeVersion({ codeId: first.version.codeId, versionId: first.version.id }, createCodeResourceContext(reviewer)))(),
     ).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
@@ -245,14 +241,14 @@ databaseSuite()("C22 Administration › Code read model", () => {
     expect((await listCodeAdminCodes({ app: "person", q: "lea" }, reviewer)).total).toBe(1);
     expect((await listCodeAdminCodes({ app: "mail" }, reviewer)).total).toBe(0);
     expect((await listCodeAdminCodes({ q: "100%_" }, reviewer)).total).toBe(0);
-    expect(await readCodeAdminCode("c_admin1", await resolveCodePermissions("c_admin1", reviewer, "read"))).toMatchObject({
+    expect(await readCodeAdminCode("c_admin1", createCodeResourceContext(reviewer))).toMatchObject({
       pendingVersionId: first.version.id,
       runs: [],
       cleanup: [],
       versions: [{ status: "pending" }],
     });
 
-    await decideCodeVersion(first.binding, { outcome: "approved" }, await resolveCodePermissions(first.binding.codeId, reviewer, "read"));
+    await decideCodeVersion(first.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
     expect((await codeVersions()).total).toBe(0);
     expect(
       (
@@ -322,7 +318,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by,created_at) VALUES('c_origin','person',${authorId}::uuid,'Wochenbericht',${authorId}::uuid,${fixed})`;
     const version = await submitCodeVersion(
       submission("c_origin", "export const c = 3;\nexample.item.change();", null),
-      await resolveCodePermissions(submission("c_origin", "export const c = 3;\nexample.item.change();", null).codeId, author, "write"),
+      createCodeResourceContext(author),
     );
     const runId = await insertCodeRun({
       codeId: "c_origin",
@@ -333,37 +329,33 @@ databaseSuite()("C22 Administration › Code read model", () => {
     });
     const next = submission("c_origin", "export const c = 4;\nexample.item.change();", version.version.id);
     next.manifest.entrypoints[0]!.title = "Lieferungen prüfen";
-    await submitCodeVersion(next, await resolveCodePermissions(next.codeId, author, "write"));
+    await submitCodeVersion(next, createCodeResourceContext(author));
     // Run labels remain pinned to the run's version after a newer title is submitted.
-    const read = await readCodeWorkload(`${version.version.id}~${runId}`, await resolveCodePermissions("c_origin", author, "read"));
+    const read = await readCodeWorkload(`${version.version.id}~${runId}`, createCodeResourceContext(author));
     expect(read.view).toEqual({ title: "Wochenbericht", context: "Lieferungen eintragen", permission: "write" });
-    expect(
-      (await listCodeRuns({ codeId: "c_origin", limit: 10 }, await resolveCodePermissions("c_origin", author, "read"))).items[0],
-    ).toMatchObject({
+    expect((await listCodeRuns({ codeId: "c_origin", limit: 10 }, createCodeResourceContext(author))).items[0]).toMatchObject({
       entrypoint: "weekly",
       title: "Lieferungen eintragen",
     });
-    expect((await readCodeRun({ codeId: "c_origin", runId }, await resolveCodePermissions("c_origin", author, "read"))).run).toMatchObject({
+    expect((await readCodeRun({ codeId: "c_origin", runId }, createCodeResourceContext(author))).run).toMatchObject({
       entrypoint: "weekly",
       title: "Lieferungen eintragen",
     });
     // Administration names the run from the version it ran, schedule included, as the Code page names its automation.
-    expect((await readCodeAdminCode("c_origin", await resolveCodePermissions("c_origin", reviewer, "read"))).runs[0]).toMatchObject({
+    expect((await readCodeAdminCode("c_origin", createCodeResourceContext(reviewer))).runs[0]).toMatchObject({
       entrypoint: "weekly",
       automation: { entrypoint: "weekly", title: "Lieferungen eintragen", cron: "0 8 * * 1" },
     });
     // A person's Code has no owner page to link to.
     expect(read.links).toEqual([]);
-    expect(
-      (await readCodeWorkload(version.version.id, await resolveCodePermissions("c_origin", author, "read"))).view.context,
-    ).toBeUndefined();
+    expect((await readCodeWorkload(version.version.id, createCodeResourceContext(author))).view.context).toBeUndefined();
     for (const id of [
       `${version.version.id}~${runId}`,
       "not-a-version",
       `${version.version.id}~nope`,
       "e0000000-0000-4000-8000-000000000009",
     ])
-      await expect((async () => readCodeWorkload(id, await resolveCodePermissions("c_origin", stranger, "read")))()).rejects.toMatchObject({
+      await expect((async () => readCodeWorkload(id, createCodeResourceContext(stranger)))()).rejects.toMatchObject({
         code: "NOT_FOUND",
       });
   });
@@ -398,11 +390,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
     const fixture = JSON.stringify({ version: 1, name: "weekly", now: 0, seed: 1, mocks: [], runs: [{ entrypoint: "weekly" }] });
     const tested = await submitCodeVersion(
       { ...submission("c_check1", "export const a = 1;\nexample.item.change();", null), tests: { "test/weekly.json": fixture } },
-      await resolveCodePermissions(
-        { ...submission("c_check1", "export const a = 1;\nexample.item.change();", null), tests: { "test/weekly.json": fixture } }.codeId,
-        author,
-        "write",
-      ),
+      createCodeResourceContext(author),
     );
     check.mockRestore();
     host.mockRestore();
@@ -417,11 +405,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
     // No tests submitted is its own recorded state, and the fixtures never run.
     const plain = await submitCodeVersion(
       submission("c_check1", "export const b = 2;\nexample.item.change();", tested.version.id),
-      await resolveCodePermissions(
-        submission("c_check1", "export const b = 2;\nexample.item.change();", tested.version.id).codeId,
-        author,
-        "write",
-      ),
+      createCodeResourceContext(author),
     );
     expect((await readCodeAdminApproval(plain.version.id, reviewer)).evidence?.tests.state).toBe("none");
 
@@ -475,13 +459,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
       () => listCodeAdminApprovals(stranger),
       () => listCodeAdminDecided(stranger),
       () => listCodeAdminCodes({}, stranger),
-      async () =>
-        readCodeAdminCode("c_admin1", {
-          ...stranger,
-          ownerTitle: null,
-          ownerUnavailable: null,
-          permissions: await resolvePermissionSet({ accessSubject: stranger.authority.accessSubject }, { code: [], source: [], owner: [] }),
-        }),
+      () => readCodeAdminCode("c_admin1", createCodeResourceContext(stranger)),
       () => readCodeAdminPolicy(stranger),
       () => readCodeAdminPolicyHistory(stranger),
       () => readCodeAdminEffective(authorId, stranger),
@@ -502,7 +480,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
       const codes = await listCodeAdminCodes({ app: "example" }, reviewer);
       expect(codes.items).toMatchObject([{ id: "c_place", ownerName: null }]);
       expect(owner).not.toHaveBeenCalled();
-      const detail = await readCodeAdminCode("c_place", await resolveCodePermissions("c_place", reviewer, "read"));
+      const detail = await readCodeAdminCode("c_place", createCodeResourceContext(reviewer));
       expect(detail.code.ownerName).toBeNull();
       expect(JSON.stringify({ codes, detail })).not.toContain("rechnung@example.test");
       // Detail permission checks may read the owner and refresh its snapshot without exposing the title.
@@ -513,7 +491,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
       owner.mockResolvedValue(null);
       expect((await listCodeAdminCodes({ app: "example" }, reviewer)).items[0]?.ownerName).toBeNull();
       owner.mockRejectedValue(new access.CodeOwnerUnavailableError("down"));
-      expect((await readCodeAdminCode("c_place", await resolveCodePermissions("c_place", reviewer, "read"))).code.ownerName).toBeNull();
+      expect((await readCodeAdminCode("c_place", createCodeResourceContext(reviewer))).code.ownerName).toBeNull();
     } finally {
       owner.mockRestore();
     }
@@ -523,7 +501,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by,created_at) VALUES('c_feedback','person',${authorId}::uuid,'Feedback fixture',${authorId}::uuid,${fixed})`;
     const first = await submitCodeVersion(
       submission("c_feedback", "export const one = 1;\nexample.item.change();", null),
-      await resolveCodePermissions(submission("c_feedback", "export const one = 1;\nexample.item.change();", null).codeId, author, "write"),
+      createCodeResourceContext(author),
     );
     await createCodeReviewComment(
       { codeId: "c_feedback", versionId: first.version.id, path: "code.ts", line: 2, body: "Use the right destination." },
@@ -532,15 +510,11 @@ databaseSuite()("C22 Administration › Code read model", () => {
     await decideCodeVersion(
       first.binding,
       { outcome: "changes_requested", comment: "Restrict the destination." },
-      await resolveCodePermissions(first.binding.codeId, reviewer, "read"),
+      createCodeResourceContext(reviewer),
     );
     const next = await submitCodeVersion(
       submission("c_feedback", "export const two = 2;\nexample.item.change();", first.version.id),
-      await resolveCodePermissions(
-        submission("c_feedback", "export const two = 2;\nexample.item.change();", first.version.id).codeId,
-        author,
-        "write",
-      ),
+      createCodeResourceContext(author),
     );
     const own = await readCodeAdminApproval(next.version.id, reviewer);
     expect(own.previousChangesRequest).toMatchObject({
@@ -557,11 +531,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
     try {
       const privateVersion = await submitCodeVersion(
         submission("c_private1", "export const one = 1;\nexample.item.change();", null),
-        await resolveCodePermissions(
-          submission("c_private1", "export const one = 1;\nexample.item.change();", null).codeId,
-          author,
-          "write",
-        ),
+        createCodeResourceContext(author),
       );
       owner.mockResolvedValue(null);
       const row = (await listCodeAdminApprovals(reviewer)).items.find((item) => item.codeId === "c_private1");
@@ -581,18 +551,14 @@ databaseSuite()("C22 Administration › Code read model", () => {
       owner.mockRestore();
     }
     // Keep this fixture out of later unfiltered list/count assertions.
-    await decideCodeVersion(
-      next.binding,
-      { outcome: "rejected", comment: "Fixture complete." },
-      await resolveCodePermissions(next.binding.codeId, reviewer, "read"),
-    );
+    await decideCodeVersion(next.binding, { outcome: "rejected", comment: "Fixture complete." }, createCodeResourceContext(reviewer));
   });
   test("review SSR uses the common human population for ordinary and emergency authors", async () => {
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by,created_at)
       VALUES('c_sole1','person',${authorId}::uuid,'Only admin review',${authorId}::uuid,${fixed})`;
     const pending = await submitCodeVersion(
       submission("c_sole1", "export const one = 1;\nexample.item.change();", null),
-      await resolveCodePermissions(submission("c_sole1", "export const one = 1;\nexample.item.change();", null).codeId, author, "write"),
+      createCodeResourceContext(author),
     );
     const review = () => readCodeAdminApproval(pending.version.id, author);
     const allowed = { own: true, canApprove: true, soleAdminNotice: expect.any(String) };
@@ -618,7 +584,7 @@ databaseSuite()("C22 Administration › Code read model", () => {
       VALUES('c_count1','person',${authorId}::uuid,'Sole admin count',${authorId}::uuid,${fixed})`;
     const pending = await submitCodeVersion(
       submission("c_count1", "export const count = 1;\nexample.item.change();", null),
-      await resolveCodePermissions(submission("c_count1", "export const count = 1;\nexample.item.change();", null).codeId, author, "write"),
+      createCodeResourceContext(author),
     );
     await sql`INSERT INTO code.page_reports(code_id,reporter_id,path,text,locale,idempotency_key)
       VALUES('c_count1',${strangerId}::uuid,'/','Check this page','en',gen_random_uuid())`;
@@ -641,17 +607,13 @@ databaseSuite()("C22 Administration › Code read model", () => {
     await decideCodeVersion(
       pending.binding,
       { outcome: "approved" },
-      await resolveCodePermissions(
-        pending.binding.codeId,
-        {
-          ...author,
-          authority: {
-            ...author.authority,
-            credentialProof: { kind: "session", userId: authorId, sid: signIn.sid, authEpoch: 0, expiresAt: "2099-01-01T00:00:00Z" },
-          },
+      createCodeResourceContext({
+        ...author,
+        authority: {
+          ...author.authority,
+          credentialProof: { kind: "session", userId: authorId, sid: signIn.sid, authEpoch: 0, expiresAt: "2099-01-01T00:00:00Z" },
         },
-        "read",
-      ),
+      }),
     );
     expect(await (await app.request("/admin/code")).json()).toEqual({ sidebar: 1, bar: 0, approvals: 0, reports: 1 });
   });
