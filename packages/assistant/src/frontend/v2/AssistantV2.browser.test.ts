@@ -3750,7 +3750,8 @@ describe("Assistant on v2", () => {
             const search = tool.querySelector('.gc-search [data-k2-part="Input"]')!;
             const menu = [...tool.children].find((child) => !child.classList.contains("gc-search"))!;
             const trigger = menu.matches("button") ? menu : menu.querySelector("button")!;
-            return [search, trigger].map((control) => Math.round(control.getBoundingClientRect().height));
+            const height = (control: Element) => Math.round(control.getBoundingClientRect().height);
+            return [height(search), height(trigger)] as const;
           });
         const [wideSearch, wideMenu] = await toolHeights();
         expect(wideSearch).toBe(wideMenu);
