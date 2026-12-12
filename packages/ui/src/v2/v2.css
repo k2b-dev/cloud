@@ -3750,12 +3750,20 @@
   min-width: 0;
 }
 /* a chip longer than the row breaks its own words onto a second line rather than leaving the row */
-.k2-ui .k2-row-states > .k2-chip {
+.k2-ui .k2-row-states > .k2-chip,
+.k2-ui .k2-row-states > .k2-held > .k2-chip {
   max-width: 100%;
   height: auto;
   min-height: 24px;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.k2-ui .k2-row-states:has(> .k2-skel[data-over]) {
+  position: relative;
+}
+.k2-ui .k2-row-states > .k2-skel[data-over] {
+  top: 6px;
+  max-width: 100%;
 }
 .k2-ui .k2-row-marks .k2-icon {
   font-size: 14px;
@@ -4120,6 +4128,14 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
   border-radius: 2px;
+}
+/* Row selection leaves opening on the title. The empty opening control is a sibling of arbitrary title JSX. */
+.k2-ui .k2-table-phone[data-select-row] .k2-row-title {
+  position: relative;
+}
+.k2-ui .k2-table-phone[data-select-row] .k2-row-title > .k2-row-open {
+  position: absolute;
+  inset: 0;
 }
 /* in a row of two lines the marks stand at the end of the second line (mail.html), they open no third */
 .k2-ui .k2-row[data-lines="2"]:not(:has(> .k2-row-end)) > .k2-row-marks {
@@ -4560,7 +4576,7 @@
   }
 }
 .k2-ui .k2-table-phone[data-virtual] .k2-row {
-  height: 56px;
+  height: auto;
   min-height: 56px;
 }
 .k2-ui .k2-table-phone[data-virtual] [data-group] {

@@ -253,6 +253,8 @@ export const PlaceholderRows = (
     lines: NonNullable<LoadingProps["lines"]>;
     /** A table's single-row call already knows its marks: keep their layout unseen beneath the bar. */
     marks?: LoadingProps["marks"] | (() => JSX.Element);
+    /** Keep a phone table’s wrapping states in their exact loading shape. */
+    states?: () => JSX.Element;
   },
 ) => {
   const wide = () => (typeof props.lines === "number" ? Array.from({ length: props.lines }, () => 1) : props.lines.wide);
@@ -274,6 +276,7 @@ export const PlaceholderRows = (
           data-action={props.action ? "" : undefined}
           data-end={props.action || props.end ? "" : undefined}
           data-time={props.time ? "" : undefined}
+          data-states={props.states ? "" : undefined}
           data-mark={props.lead === "mark" ? "" : undefined}
           data-avatar={props.lead === "avatar" ? "" : undefined}
           aria-hidden="true"
@@ -353,6 +356,15 @@ export const PlaceholderRows = (
                 )}
               </Show>
             </span>
+          </Show>
+          <Show when={props.states}>
+            {(states) => (
+              <span class="k2-row-states">
+                <HeldValue loading said={false}>
+                  {states()()}
+                </HeldValue>
+              </span>
+            )}
           </Show>
         </div>
       )}
