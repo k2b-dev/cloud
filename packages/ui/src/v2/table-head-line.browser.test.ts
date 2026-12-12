@@ -42,7 +42,26 @@ for (const width of [1440, 390])
           const tableShown = kind !== "list" && (!phone || width === 1440);
           expect(lines.table).toBe(tableShown);
           expect(lines.bars).toBe(tableShown ? 0 : 1);
-          if (tableShown) expect(lines.head).toEqual(["0px", "1px"]);
+          if (tableShown) {
+            expect(lines.head).toEqual(["0px", "1px"]);
+            // A marked first row and "select all" keep the block's closing line: it is the head's, no row's separator.
+            const ink = () =>
+              page
+                .locator(".k2-table-scroll th")
+                .first()
+                .evaluate((head) => getComputedStyle(head).borderBottomColor);
+            const plain = await ink();
+            expect(plain).not.toBe("rgba(0, 0, 0, 0)");
+            await page
+              .locator(".k2-table-scroll tbody > tr")
+              .first()
+              .evaluate((row) => row.setAttribute("aria-current", "true"));
+            expect(await ink()).toBe(plain);
+            await page.locator(".k2-table-scroll tbody > tr").evaluateAll((rows) => {
+              for (const row of rows) row.setAttribute("data-selected", "");
+            });
+            expect(await ink()).toBe(plain);
+          }
         } finally {
           await page.close();
         }

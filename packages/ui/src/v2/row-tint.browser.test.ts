@@ -82,8 +82,9 @@ for (const theme of ["light", "dark"])
         expect(look.rows[1]!.height).toBe(look.rows[2]!.height);
         expect(look.rows[0]!.border).toBe(look.rows[2]!.border);
         expect(look.rows.every((row) => row.mark)).toBe(true);
-        expect(look.rows[0]!.divider).toBe(look.rows[2]!.divider);
-        expect(look.rows[1]!.divider).toBe(look.rows[2]!.divider);
+        expect(look.rows[0]!.divider).toBe("1px rgba(0, 0, 0, 0)");
+        expect(look.rows[2]!.divider).toBe("1px rgba(0, 0, 0, 0)");
+        expect(look.rows[1]!.divider).not.toBe(look.rows[2]!.divider);
         expect(look.rows[0]!.divider.startsWith("1px ")).toBe(true);
         expect(await rows.nth(3).evaluate((row) => getComputedStyle(row).borderBottomWidth)).toBe("0px");
       } finally {
