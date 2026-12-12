@@ -10,7 +10,7 @@ import {
   query,
 } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, announce, Button, Chip, Menu, Tools, useToast } from "@k2b/ui/v2";
+import { Avatar, announce, Button, Chip, Menu, Notice, Tools, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -272,7 +272,9 @@ export default function KanbanBoard(props: Props) {
           }
         }),
     });
-    return { initialBucket, pages };
+    const failedPage = createMemo<boolean>((failed) => pages.loadingMore() || (Boolean(pages.error()) && failed), false);
+    const retry = () => (failedPage() ? pages.loadMore() : pages.refresh());
+    return { initialBucket, pages, retry };
   });
   const canonicalBuckets = () =>
     bucketQueries.map(({ initialBucket, pages }) => {
@@ -1386,7 +1388,6 @@ export default function KanbanBoard(props: Props) {
     }
   };
 
-  const bucketQuery = (bucketKey: string) => bucketQueries.find(({ initialBucket }) => initialBucket.key === bucketKey)?.pages;
   const isDropIndicatorVisible = (bucketKey: string, index: number) => {
     const intent = cardDropIntent();
     return intent?.kind === "column" && intent.bucketKey === bucketKey && intent.indicatorIndex === index;
@@ -1515,6 +1516,7 @@ export default function KanbanBoard(props: Props) {
           <For each={bucketKeys()}>
             {(key, bucketIndex) => {
               const bucket = createMemo<KanbanBucketInitial>((previous) => getBucketByKey(key) ?? previous, getBucketByKey(key)!);
+              const paging = bucketQueries.find(({ initialBucket }) => initialBucket.key === key);
               const itemsById = createMemo(() => new Map(bucket().items.map((item) => [item.id, item])));
               const itemIds = createMemo(() => bucket().items.map((item) => item.id));
               const canDropInBucket = props.canWrite && !!resolveTargetColumnId(bucket());
@@ -2013,30 +2015,27 @@ export default function KanbanBoard(props: Props) {
                           <DropLine bucketKey={key} index={bucket().items.length} />
                         </Show>
 
-                        <Show when={bucketQuery(key)?.hasMore()}>
-                          {/* The next page, as a quiet link under the cards (mockup v6): it names the cards it loads, at most
-                              a page, and its name starts with what it shows, then its column. */}
-                          <button
-                            type="button"
-                            class="sp-colmore"
-                            aria-label={t.moreInColumn({ more: moreLabel(), group: bucket().label })}
-                            onClick={() => void bucketQuery(key)?.loadMore()}
-                            disabled={bucketQuery(key)?.loadingMore()}
-                            aria-busy={bucketQuery(key)?.loadingMore() ? "true" : undefined}
-                          >
-                            {moreLabel()}
-                          </button>
-                        </Show>
-
-                        <Show when={bucketQuery(key)?.error()}>
+                        <Show
+                          when={paging?.pages.error()}
+                          fallback={
+                            <Show when={paging?.pages.hasMore()}>
+                              <div class="sp-colmore">
+                                <Button
+                                  variant="text"
+                                  label={t.moreInColumn({ more: moreLabel(), group: bucket().label })}
+                                  onClick={() => void paging?.pages.loadMore()}
+                                  busy={paging?.pages.loadingMore()}
+                                >
+                                  {moreLabel()}
+                                </Button>
+                              </div>
+                            </Show>
+                          }
+                        >
                           {(error) => (
-                            <button
-                              type="button"
-                              class="focus-ui mx-1 mb-1 rounded-[var(--ui-radius-control)] px-2 py-1.5 text-left text-xs text-red-600"
-                              onClick={() => void bucketQuery(key)?.refresh()}
-                            >
-                              {error().message} {t.retry}
-                            </button>
+                            <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void paging?.retry() }]}>
+                              {error().message}
+                            </Notice>
                           )}
                         </Show>
                       </div>

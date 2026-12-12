@@ -416,24 +416,7 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
 /* "Show n more" under the cards */
 .sp-colmore {
   align-self: flex-start;
-  margin: 0;
-  padding: 4px 4px 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-blue-ink);
-  cursor: pointer;
 }
-.sp-colmore:hover {
-  text-decoration: underline;
-}
-.sp-colmore:disabled {
-  color: var(--k2-n500);
-  cursor: default;
-}
-.sp-colmore:focus-visible,
 .sp-fold:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;

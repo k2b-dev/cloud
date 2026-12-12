@@ -75,6 +75,9 @@ Activity is recorded by the Spaces service, so authorized changes made through
 the web interface, CLI, or capabilities appear consistently. Repeated edits
 to the same item are grouped to keep the feed useful.
 
+On a Kanban board, **Show more** loads another page in that column. If the
+request fails, **Retry** fetches the missing page and keeps the visible cards.
+
 Use one Space for work that shares a team and access boundary. Create another
 when the audience or lifecycle is different.
 
