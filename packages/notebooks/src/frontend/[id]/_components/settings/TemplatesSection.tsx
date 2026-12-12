@@ -1,5 +1,6 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, IconButton, Placeholder, prompts, SettingsCollection, toast, useLocale } from "@k2b/ui";
+import { prompts, toast, useLocale } from "@k2b/ui";
+import { Empty, Failed, List, Loading, Menu, Row, Section } from "@k2b/ui/v2";
 import { For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { PAGE_TEMPLATE_NAME_MAX_LENGTH, type PageTemplateSummary } from "@/lib/page-templates";
@@ -94,76 +95,61 @@ export function TemplatesSection(props: { notebook: Notebook; canWrite: boolean 
   };
 
   return (
-    <Show
-      when={!templates.loading() || templates.data()}
-      fallback={<Placeholder state="loading" variant="panel" title={t().loadingTemplates} />}
-    >
-      <Show
-        when={templates.data()}
-        fallback={
-          <Placeholder
-            state="error"
-            variant="panel"
-            title={t().templatesLoadFailed}
-            description={templates.error()?.message}
-            action={
-              <Button type="button" variant="secondary" size="sm" onClick={() => void templates.refresh()}>
-                <i class="ti ti-refresh" aria-hidden="true" />
-                {t().retry}
-              </Button>
-            }
-          />
-        }
-      >
-        <SettingsCollection
-          title={t().ownTemplates}
-          description={props.canWrite ? t().ownTemplatesDescription : t().templatesReadOnly}
-          empty={t().noOwnTemplates}
-        >
-          <For each={own()}>
-            {(template) => (
-              <SettingsCollection.Item
-                title={template.name}
-                icon={<i class={`${template.icon} text-base text-dimmed`} aria-hidden="true" />}
-              >
-                <Show when={props.canWrite}>
-                  <SettingsCollection.Item.Actions>
-                    <IconButton
-                      label={t().renameTemplateLabel({ name: template.name })}
-                      tooltip={t().rename}
-                      size="sm"
-                      disabled={busy()}
-                      onClick={() => void askRename(template)}
-                    >
-                      <i class="ti ti-pencil" aria-hidden="true" />
-                    </IconButton>
-                    <IconButton
-                      label={t().deleteTemplateLabel({ name: template.name })}
-                      tooltip={t().delete}
-                      size="sm"
-                      disabled={busy()}
-                      onClick={() => void askDelete(template)}
-                    >
-                      <i class="ti ti-trash" aria-hidden="true" />
-                    </IconButton>
-                  </SettingsCollection.Item.Actions>
-                </Show>
-              </SettingsCollection.Item>
-            )}
-          </For>
-        </SettingsCollection>
-        <SettingsCollection title={t().builtInTemplates} description={t().builtInTemplatesDescription}>
-          <For each={builtIn()}>
-            {(template) => (
-              <SettingsCollection.Item
-                title={template.name}
-                description={template.description ?? undefined}
-                icon={<i class={`${template.icon} text-base text-dimmed`} aria-hidden="true" />}
-              />
-            )}
-          </For>
-        </SettingsCollection>
+    <>
+      <Show when={templates.error()}>{(error) => <Failed text={error().message} onRetry={() => void templates.refresh()} />}</Show>
+      <Show when={!templates.data() && !templates.error()}>
+        <Loading rows={3} lead="icon" />
       </Show>
-    </Show>
+      <Show when={templates.data()}>
+        <Section level={3} title={t().ownTemplates}>
+          <Show when={own().length} fallback={<Empty icon="template" text={t().noOwnTemplates} />}>
+            <List label={t().ownTemplates}>
+              <For each={own()}>
+                {(template) => (
+                  <Row
+                    icon={template.icon.replace(/^ti ti-/, "")}
+                    lines={[template.name]}
+                    end={
+                      props.canWrite ? (
+                        <Menu
+                          label={template.name}
+                          items={[
+                            {
+                              label: t().renameTemplateLabel({ name: template.name }),
+                              icon: "pencil",
+                              disabled: busy(),
+                              onClick: () => void askRename(template),
+                            },
+                            {
+                              label: t().deleteTemplateLabel({ name: template.name }),
+                              icon: "trash",
+                              danger: true,
+                              disabled: busy(),
+                              onClick: () => void askDelete(template),
+                            },
+                          ]}
+                        />
+                      ) : undefined
+                    }
+                  />
+                )}
+              </For>
+            </List>
+          </Show>
+        </Section>
+        <Section level={3} title={t().builtInTemplates}>
+          <List label={t().builtInTemplates}>
+            <For each={builtIn()}>
+              {(template) => (
+                <Row
+                  icon={template.icon.replace(/^ti ti-/, "")}
+                  lines={template.description ? [template.name, template.description] : [template.name]}
+                />
+              )}
+            </For>
+          </List>
+        </Section>
+      </Show>
+    </>
   );
 }

@@ -25,3 +25,34 @@ window.mountSettings = (locale) => {
     host,
   );
 };
+
+import { openNotebookSettingsDialog } from "../[id]/_components/settings/NotebookSettingsPanel";
+
+const notebook = {
+  id: "Book01",
+  name: "Research",
+  description: "",
+  icon: "ti ti-flask",
+  homepageNoteId: null,
+  defaultPresentationMode: "write" as const,
+  noteDeletePermission: "write" as const,
+  defaultNoteTitleTemplate: "{{ date }}",
+  createdBy: "user01",
+  createdAt: "2026-08-10T10:00:00.000Z",
+  updatedAt: "2026-08-10T10:00:00.000Z",
+};
+declare global {
+  interface Window {
+    openBookSettings: (tab: string) => void;
+  }
+}
+window.openBookSettings = (initialTab) => {
+  void openNotebookSettingsDialog({
+    notebook,
+    isAdmin: true,
+    canWrite: true,
+    dateConfig: { locale: "en", timeZone: "UTC" },
+    initialTab,
+    host: () => document.documentElement,
+  });
+};

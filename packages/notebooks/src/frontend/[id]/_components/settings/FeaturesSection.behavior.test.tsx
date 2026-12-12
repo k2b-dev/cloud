@@ -20,7 +20,7 @@ const notebook: Notebook = {
 
 const switchByLabel = (root: HTMLElement, label: string) =>
   Array.from(root.querySelectorAll("label"))
-    .find((element) => element.textContent?.trim() === label)
+    .find((element) => element.textContent?.trim().startsWith(label))
     ?.querySelector<HTMLInputElement>('input[role="switch"]');
 
 // The settings dialog mounts outside the app, as Cloud's dialogs do: an element inside an app host of `width`

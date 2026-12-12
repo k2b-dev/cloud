@@ -17,6 +17,7 @@ import { buildNoteTitleTemplateContext, renderNoteTitleTemplate } from "@/lib/no
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
 import type { Notebook } from "../sidebar/types";
 import { notebookSettingsMessages } from "./messages";
+import { NewNoteTitlePreview } from "./shared";
 import type { NoteSelectOption } from "./types";
 import { readErrorMessage } from "./utils";
 
@@ -144,6 +145,7 @@ export function GeneralSection(props: {
         homepageNoteId: next.homepageNoteId ?? "",
         defaultNoteTitleTemplate: next.defaultNoteTitleTemplate,
       });
+      discard();
       props.onNotebookChange(next);
     },
     onError: (err) => prompts.error(err.message),
@@ -165,7 +167,7 @@ export function GeneralSection(props: {
               onValueChange={setName}
               icon="ti ti-notebook"
               required
-              disabled={!props.canWrite}
+              disabled={!props.canWrite || mutation.loading()}
             />
           </SettingsField>
           <SettingsField label={t().icon} description={t().iconDescription} error={() => undefined} changed={() => icon() !== base().icon}>
@@ -174,7 +176,7 @@ export function GeneralSection(props: {
               value={icon}
               onValueChange={(value) => setIcon(value ?? "")}
               placeholder={t().searchIcons}
-              disabled={!props.canWrite}
+              disabled={!props.canWrite || mutation.loading()}
             />
           </SettingsField>
         </div>
@@ -192,7 +194,7 @@ export function GeneralSection(props: {
             lines={2}
             placeholder={t().descriptionPlaceholder}
             icon="ti ti-align-left"
-            disabled={!props.canWrite}
+            disabled={!props.canWrite || mutation.loading()}
           />
         </SettingsField>
       </SettingsGroup>
@@ -214,7 +216,7 @@ export function GeneralSection(props: {
             icon="ti ti-home"
             activeIcon="ti ti-search"
             clearable
-            disabled={!props.canWrite}
+            disabled={!props.canWrite || mutation.loading()}
           />
         </SettingsField>
 
@@ -232,23 +234,13 @@ export function GeneralSection(props: {
             lines={3}
             icon="ti ti-template"
             required
-            disabled={!props.canWrite}
+            disabled={!props.canWrite || mutation.loading()}
             monospace
             maxLength={2_000}
           />
         </SettingsField>
 
-        <div class="flex flex-col gap-1 text-xs">
-          <div class="flex items-baseline gap-2">
-            <span class="font-semibold">{t().preview}</span>
-            <span class={titlePreview().error ? "text-dimmed" : "font-medium"}>{titlePreview().title ?? t().unavailable}</span>
-          </div>
-          <p class="text-dimmed">
-            {t().variables}: <code>notebook.id</code>, <code>notebook.name</code>, <code>note.id</code>, <code>note.depth</code>,{" "}
-            <code>parent.exists</code>, <code>parent.id</code>, <code>parent.title</code>, <code>parent.path</code>, <code>date</code>,{" "}
-            <code>time</code>, <code>datetime</code>, {t().and} <code>timezone</code>.
-          </p>
-        </div>
+        <NewNoteTitlePreview title={titlePreview().title ?? t().unavailable} />
       </SettingsGroup>
 
       <Show when={!props.canWrite}>

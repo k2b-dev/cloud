@@ -351,7 +351,7 @@ test("command, ViewMenu and the settings switch stay with a narrowed host and sa
       expect((await page.evaluate(() => window.harness.command()))?.description === narrow).toBe(!offered);
       expect(await toggle(page).count()).toBe(1);
       await page.evaluate(() => window.harness.preferences());
-      const option = page.locator(".k2b-ui-portal .notebooks-full-width-option");
+      const option = page.locator(".k2b-ui-portal").getByRole("switch", { name: "Volle Breite" });
       expect(await option.count()).toBe(1);
       for (const next of [1023, 1023.75, 1024]) {
         await page.locator("#app-host").evaluate((element, width) => (element.style.width = `${width}px`), next);
