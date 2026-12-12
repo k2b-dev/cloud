@@ -17,8 +17,6 @@ export const queueMessages = i18n.define({
       dispatchFailed: "Could not start. Please retry or remove.",
       order: "In order.",
       showAllShort: "Show all",
-      showAllCount: ({ count }: { count: number }) => `Show all ${count}`,
-      showLess: "Show less",
       showAll: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "Show the queued message", other: `Show all ${count} queued messages` }),
       fromAutomation: ({ name }: { name: string }) => `Code “${name}”`,
@@ -42,8 +40,6 @@ export const queueMessages = i18n.define({
       dispatchFailed: "Start fehlgeschlagen. Bitte erneut versuchen oder entfernen.",
       order: "Der Reihe nach.",
       showAllShort: "Alle zeigen",
-      showAllCount: ({ count }) => `Alle ${count} zeigen`,
-      showLess: "Weniger",
       showAll: ({ count }) =>
         i18n.plural(count, "de", { one: "Vorgemerkte Nachricht zeigen", other: `Alle ${count} vorgemerkten Nachrichten zeigen` }),
       fromAutomation: ({ name }) => `Code „${name}“`,

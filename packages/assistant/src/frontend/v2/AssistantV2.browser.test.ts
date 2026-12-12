@@ -1391,8 +1391,17 @@ describe("Assistant on v2", () => {
         expect(await page.locator(".k2b-chat-tasks").getAttribute("data-paused")).toBeNull();
         await settled(page);
         await shoot(page, `${view.name}-chat-busy`);
-        // "Alle 2 zeigen" opens every waiting message with its ways out, in order.
-        await queue.getByRole("button", { name: "Alle 2 zeigen" }).click();
+        // One grid, one step (Valentin on v3: rhythm and structure): the head is a row like the others, as high as the
+        // plan's head (34 px, 44 px on the phone), and keeps its height when it opens, so nothing below moves.
+        const step = view.width > 480 ? 34 : 44;
+        const side = view.width > 480 ? 28 : 44;
+        const head = queue.locator(".gq-head");
+        expect(await head.getAttribute("aria-expanded")).toBe("false");
+        expect(await queue.locator(".gq-count").textContent()).toBe("2");
+        expect(Math.round((await head.boundingBox())!.height)).toBe(step);
+        await head.click();
+        expect(await head.getAttribute("aria-expanded")).toBe("true");
+        expect(Math.round((await head.boundingBox())!.height)).toBe(step);
         const list = await queue.locator(".gq-list").boundingBox();
         const box = await queue.boundingBox();
         expect(list!.width).toBeGreaterThan(box!.width * 0.9);
@@ -1404,65 +1413,88 @@ describe("Assistant on v2", () => {
         // an x and an arrow; the head has no deed of its own, and no text button is left.
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
         expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
-        expect(await queue.locator(".gq-head > .k2-btn").count()).toBe(0);
-        // One edge per column: the rows start at the head's icon and end at the head's fold; the head is as low as its
-        // fold (36 px, 44 px on the phone) and its corners are concentric with the box's.
-        const edges = await queue.evaluate((element) => {
-          const head = element.querySelector(".gq-head")!;
-          const icon = head.querySelector(":scope > .ti")!.getBoundingClientRect();
-          const fold = head.querySelector<HTMLElement>(".k2-disc-head")!;
-          const items = [...element.querySelectorAll(".gq-item")];
+        expect(await queue.locator(".gq-head .k2-btn").count()).toBe(0);
+        const grid = await page.evaluate(() => {
+          const element = document.querySelector<HTMLElement>(".gq")!;
+          const frame = element.getBoundingClientRect();
+          const field = document.querySelector<HTMLElement>(".assistant-chat-composer__column textarea")!;
+          const center = (rect: DOMRect) => rect.left + rect.width / 2;
+          const items = [...element.querySelectorAll<HTMLElement>(".gq-item")];
+          const chevron = element.querySelector(".gq-head > .ti")!.getBoundingClientRect();
+          const styles = new Set(
+            [...element.querySelectorAll<HTMLElement>(".gq-label, .gq-count, .gq-text, .gq-item__text > *")].map((text) => {
+              const style = getComputedStyle(text);
+              return `${style.fontSize} ${style.fontWeight}`;
+            }),
+          );
           return {
-            starts: items.map((item) => Math.round(item.querySelector(".gq-item__text")!.getBoundingClientRect().left - icon.left)),
-            ends: items.map((item) =>
-              Math.round(item.lastElementChild!.getBoundingClientRect().right - fold.getBoundingClientRect().right),
-            ),
-            symbols: items.map((item) =>
-              [...item.querySelectorAll(":scope > .k2-btn")].map((button) => ({
-                icon: button.querySelector('[data-k2-part="Icon"]')?.getAttribute("data-name") ?? "",
-                variant: button.getAttribute("data-variant"),
-                words: button.textContent?.trim() ?? "",
-                width: Math.round(button.getBoundingClientRect().width),
-                height: Math.round(button.getBoundingClientRect().height),
-              })),
-            ),
-            headHeight: Math.round(fold.getBoundingClientRect().height + 8),
-            foldRadius: getComputedStyle(fold).borderTopRightRadius,
-            boxRadius: getComputedStyle(element).borderTopRightRadius,
-            foldInset: Math.round(element.getBoundingClientRect().right - 1 - fold.getBoundingClientRect().right),
+            fieldEdge: Math.round(field.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(field).paddingLeft)),
+            headEdge: Math.round(element.querySelector(".gq-head__start > .ti")!.getBoundingClientRect().left),
+            chevron: Math.round(center(chevron)),
+            plan: [
+              Math.round(document.querySelector(".k2b-chat-tasks__title")!.getBoundingClientRect().left),
+              Math.round(center(document.querySelector(".k2b-chat-tasks__header > .ti")!.getBoundingClientRect())),
+            ],
+            styles: [...styles],
+            lines: [element.querySelector(".gq-list")!, ...items].map((part) => getComputedStyle(part).borderTopWidth),
+            rows: items.map((item) => {
+              const text = item.querySelector<HTMLElement>(".gq-item__text > span")!;
+              const words = text.getBoundingClientRect();
+              const second = item.querySelector(".gq-item__text > small");
+              const lines = Math.round(words.height / 18) + (second ? 1 : 0);
+              return {
+                edge: Math.round(words.left),
+                height: Math.round(item.getBoundingClientRect().height),
+                lines,
+                clamp: getComputedStyle(text).getPropertyValue("-webkit-line-clamp"),
+                whole: text.scrollHeight <= text.clientHeight,
+                symbols: [...item.querySelectorAll<HTMLElement>(":scope > .k2-btn")].map((button) => {
+                  const rect = button.getBoundingClientRect();
+                  return {
+                    icon: button.querySelector('[data-k2-part="Icon"]')?.getAttribute("data-name") ?? "",
+                    variant: button.getAttribute("data-variant"),
+                    words: button.textContent?.trim() ?? "",
+                    center: Math.round(center(rect)),
+                    // the symbol's middle on the middle of the first line of words
+                    middle: Math.round(rect.top + rect.height / 2 - (words.top + 9)),
+                    side: [Math.round(rect.width), Math.round(rect.height)],
+                    radius: getComputedStyle(button).borderTopRightRadius,
+                    end: Math.round(frame.right - 1 - rect.right),
+                    bottom: Math.round(frame.bottom - 1 - rect.bottom),
+                  };
+                }),
+              };
+            }),
           };
         });
-        expect(edges.starts).toEqual([0, 0]);
-        expect(edges.ends).toEqual([0, 0]);
-        const side = view.width > 480 ? 28 : 44;
-        expect(edges.symbols.map((row) => row.map((symbol) => symbol.icon))).toEqual([
-          ["pencil", "x", "arrow-up"],
-          ["x", "arrow-up"],
-        ]);
-        expect(edges.symbols.flat().every((symbol) => symbol.variant === "ghost" && symbol.words === "")).toBe(true);
-        expect(edges.symbols.flat().every((symbol) => symbol.width === side && symbol.height === side)).toBe(true);
-        expect(edges.headHeight).toBe(view.width > 480 ? 36 : 44);
-        expect(parseFloat(edges.boxRadius) - parseFloat(edges.foldRadius)).toBe(edges.foldInset);
-        // On the phone the head's fold takes a finger's 44 px too, though it looks 36 px.
-        if (view.width <= 480)
-          expect(
-            await queue
-              .locator(".k2-disc-head")
-              .evaluate((fold) => getComputedStyle(fold, "::after").content !== "none" && getComputedStyle(fold, "::after").inset),
-          ).toBe("-4px");
-        // On the phone one's own message is never cut: it shows whole, wrapping to up to two lines.
-        if (view.width <= 480)
-          expect(
-            await queue
-              .locator(".gq-item__text > span")
-              .first()
-              .evaluate(
-                (span) =>
-                  span.scrollHeight <= span.clientHeight &&
-                  span.scrollWidth <= span.clientWidth &&
-                  getComputedStyle(span).getPropertyValue("-webkit-line-clamp") === "2",
-              ),
-          ).toBe(true);
+        // the words of every row start on the field's text edge, under the head's sign
+        expect(grid.rows.map((row) => row.edge)).toEqual([grid.fieldEdge, grid.fieldEdge]);
+        expect(grid.headEdge).toBe(grid.fieldEdge);
+        // every row is one step plus 18 px for each further line, with the same padding; no line inside the box
+        expect(grid.rows.map((row) => row.height)).toEqual(grid.rows.map((row) => step + 18 * (row.lines - 1)));
+        expect(grid.lines.every((width) => width === "0px")).toBe(true);
+        // the symbols' column is fixed: the arrow stands under the head's chevron, the x above the x, the pencil only
+        // in one's own row; each is the same size and centred on its row's first line
+        const [own, other] = grid.rows;
+        expect(own!.symbols.map((symbol) => symbol.icon)).toEqual(["pencil", "x", "arrow-up"]);
+        expect(other!.symbols.map((symbol) => symbol.icon)).toEqual(["x", "arrow-up"]);
+        expect(own!.symbols.slice(1).map((symbol) => symbol.center)).toEqual(other!.symbols.map((symbol) => symbol.center));
+        expect(Math.abs(own!.symbols[2]!.center - grid.chevron)).toBeLessThanOrEqual(1);
+        const symbols = grid.rows.flatMap((row) => row.symbols);
+        expect(symbols.every((symbol) => symbol.variant === "ghost" && symbol.words === "")).toBe(true);
+        expect(symbols.every((symbol) => symbol.side[0] === side && symbol.side[1] === side)).toBe(true);
+        expect(symbols.every((symbol) => Math.abs(symbol.middle) <= 1)).toBe(true);
+        // the last symbol keeps 4 px to the box's edges (below a one-line row), so its 8 px corner is concentric with the
+        // box's 12 px; under a second line it keeps that line's 18 px more
+        const last = other!.symbols.at(-1)!;
+        expect([last.end, last.bottom, last.radius]).toEqual([4, 4 + 18 * (other!.lines - 1), "8px"]);
+        // the plan above keeps the same grid: its words on the same edge, its chevron over the same column
+        expect(grid.plan[0]).toBe(grid.fieldEdge);
+        expect(Math.abs(grid.plan[1]! - grid.chevron)).toBeLessThanOrEqual(1);
+        // two type styles in the whole queue; every message clamps the same way and one's own shows whole
+        expect(grid.styles.length).toBeLessThanOrEqual(2);
+        expect(grid.rows.map((row) => row.clamp)).toEqual(["2", "2"]);
+        expect(own!.whole).toBe(true);
         expect(await queue.locator(".gq-item__text > small").allTextContents()).toEqual(["Wecker „Belege der Woche zählen“"]);
         expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
         // The order speaks for itself: no closing line under the list.

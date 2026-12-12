@@ -9,6 +9,8 @@
 .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks {
   flex-direction: column;
   padding: 0;
+  --gq-symbol: var(--k2-h-control-small);
+  container-type: inline-size;
   border: 1px solid var(--k2-line);
   border-radius: 12px;
   background: var(--k2-surface);
@@ -16,7 +18,9 @@
 .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header {
   gap: 8px;
   min-height: 34px;
-  padding: 0 12px;
+  /* the words start on the field's text edge (16 px), and the chevron stands in the middle of the queue's last symbol
+     place below it (4 px from the edge, a symbol wide), so both boxes keep one grid */
+  padding: 0 calc(4px + (var(--gq-symbol) - 14px) / 2) 0 16px;
   border-radius: 12px;
   color: var(--k2-n600);
   font-size: 12.5px;
@@ -66,7 +70,7 @@
   color: var(--k2-n400);
 }
 .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__list {
-  padding: 0 12px 8px;
+  padding: 0 16px 8px;
 }
 .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__glide {
   background: transparent;
@@ -99,150 +103,152 @@
 }
 
 /* ── the queued messages (`.queue`): a box between the plan and the field ── */
-/* under the plan, 8 px apart, as the mockup's stack above the field */
+/* One grid for the head and every row (Valentin on v3: "klare Rhythmus und klare Struktur"). A row is one step high, the
+   plan's head (34 px; 44 px on the phone), and its words start on the field's text edge (16 px) in 12.5/18. Its
+   symbols stand in a fixed column of three places of 28 px (44 px on the phone), 2 px apart and 4 px from the box's
+   edge, so their 8 px corners are concentric with its 12 px; the head's chevron stands in the last place. The first
+   line of words is centred in the step, so words and symbols share one middle; a second line (the origin, a failure,
+   the rest of a long message) adds 18 px under it. Two type styles: 12.5 in 500 for "Vorgemerkt", 12.5 in 400 for the
+   rest; colour tells the rest apart. No line inside the box: the steps part the rows. */
 * + .gq {
   margin-top: 8px;
 }
 .gq {
+  --gq-step: 34px;
+  --gq-symbol: var(--k2-h-control-small);
   container-type: inline-size;
   border: 1px solid var(--k2-line);
   border-radius: 12px;
   background: var(--k2-surface);
   font-size: 12.5px;
+  line-height: 18px;
 }
-/* The head holds no deed, so it is as low as its fold: 4 px around the 28 px fold, whose 8 px corners are concentric
-   with the box's 12 px (12 − 4); the text keeps its 12 px start. */
-.gq-head {
+.gq-head,
+.gq-item {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) repeat(3, var(--gq-symbol));
+  column-gap: 2px;
+  padding: 0 4px 0 16px;
+}
+/* the head is one button, as the plan's is: it opens and closes the list */
+.gq-head {
+  align-items: center;
+  width: 100%;
+  min-height: var(--gq-step);
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  font: inherit;
+  color: var(--k2-n600);
+  text-align: start;
+  cursor: default;
+}
+.gq-head:focus-visible {
+  outline: 1px solid var(--k2-ai);
+  outline-offset: -1px;
+}
+.gq-head__start {
+  /* the head has no symbols of its own: its words may use their places, only the chevron keeps the last one */
+  grid-column: 1 / 4;
+  display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 4px 4px 12px;
+  min-width: 0;
+  margin-inline-end: 6px;
 }
-.gq-head > .ti {
+.gq-head__start > .ti {
   flex: none;
   font-size: 15px;
   color: var(--k2-n500);
 }
 .gq-label {
   flex: none;
-  color: var(--k2-n500);
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.gq-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 .gq-text {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--k2-n800);
+  color: var(--k2-n500);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gq .gq-head > [data-k2-part="Disclosure"] {
-  display: contents;
-}
-.gq .gq-head > [data-k2-part="Disclosure"] > button {
+.gq-head > .ti {
   grid-column: 4;
-  grid-row: 1;
-  min-height: 28px;
-  padding: 0 8px;
-  border-radius: var(--k2-r-control);
-  font-size: 13px;
-}
-.gq .gq-head > [data-k2-part="Disclosure"] > div {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  padding: 0;
+  justify-self: center;
+  color: var(--k2-n400);
 }
 .gq-bad {
-  margin: 0;
-  padding: 0 12px 8px;
+  margin: calc((18px - var(--gq-step)) / 2) 0 0;
+  padding: 0 16px calc((var(--gq-step) - 18px) / 2);
   color: var(--k2-bad);
-  font-size: 11.5px;
 }
-/* the list sits in the head's grid: no own inset, so text and actions share the head's edges; 4 px under the last row,
-   so its last symbol's corner is concentric with the box's too */
+/* the last row's last symbol keeps 4 px to the box's bottom edge too, whatever the step */
 .gq-list {
-  padding: 4px 0;
-  border-top: 1px solid var(--k2-line-subtle);
+  padding-bottom: calc(4px - (var(--gq-step) - var(--gq-symbol)) / 2);
 }
 .gq-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-}
-/* a row's deeds are plain symbols side by side, 2 px apart */
-.gq .gq-item > .k2-btn[data-icon-only] {
-  flex: none;
-  width: var(--k2-h-control-small);
-  height: var(--k2-h-control-small);
-}
-.gq .gq-item > .k2-btn + .k2-btn {
-  margin-inline-start: -6px;
-}
-.gq-item + .gq-item {
-  border-top: 1px solid var(--k2-line-subtle);
+  align-items: start;
 }
 .gq-item__text {
-  flex: 1;
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
+  margin-inline-end: 6px;
+  padding-block: calc((var(--gq-step) - 18px) / 2);
 }
+/* every message clamps the same way: two lines at most */
 .gq-item__text > span {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--k2-n950);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .gq-item__text > small {
+  display: block;
+  overflow: hidden;
   color: var(--k2-n500);
-  font-size: 11.5px;
+  font-size: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gq-item__text > small[data-bad] {
   color: var(--k2-bad);
 }
+/* the symbols' places are fixed: the arrow last, the x before it, one's own pencil before that */
+.gq .gq-item > .k2-btn[data-icon-only] {
+  grid-row: 1;
+  width: var(--gq-symbol);
+  height: var(--gq-symbol);
+  margin-top: calc((var(--gq-step) - var(--gq-symbol)) / 2);
+}
+.gq .gq-item > .k2-btn:nth-last-child(1) {
+  grid-column: 4;
+}
+.gq .gq-item > .k2-btn:nth-last-child(2) {
+  grid-column: 3;
+}
+.gq .gq-item > .k2-btn:nth-last-child(3) {
+  grid-column: 2;
+}
 
-/* a narrow box (the phone): the next message takes its own line under the head, so it is never cut to a letter, and
-   every deed gives a finger 44 px */
+/* a narrow box (the phone): the same grid with a finger's step, every symbol and the head 44 px */
 @container (max-width: 480px) {
-  .gq-head {
-    grid-template-columns: auto 1fr auto;
-    gap: 4px;
+  .gq-head,
+  .gq-list,
+  .gq-bad {
+    --gq-step: 44px;
+    --gq-symbol: 44px;
   }
-  /* the fold looks as on the computer (36 px in a 44 px head) and takes 44 px: its area reaches into the head's 4 px */
-  .gq .gq-head > [data-k2-part="Disclosure"] > button {
-    grid-column: 3;
-    position: relative;
-    min-height: 36px;
-  }
-  .gq .gq-head > [data-k2-part="Disclosure"] > button::after {
-    content: "";
-    position: absolute;
-    inset: -4px;
-  }
-  .gq .gq-head > [data-k2-part="Disclosure"] > div {
-    grid-row: 3;
-  }
-  .gq-head > .gq-text {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    padding-inline-start: 23px;
-  }
-  .gq-head > .gq-text:empty {
-    display: none;
-  }
-  /* the symbols stay beside the words, 44 px each and without a gap, so no area covers its neighbour */
-  .gq .gq-item > .k2-btn[data-icon-only] {
-    width: 44px;
-    height: 44px;
-  }
-  .gq .gq-item > .k2-btn + .k2-btn {
-    margin-inline-start: -8px;
-  }
-  /* one's own words wrap to two lines instead of being cut */
-  .gq-item__text > span {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
+  /* the plan's chevron above keeps to the same column */
+  .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header {
+    --gq-symbol: 44px;
   }
 }
