@@ -136,6 +136,25 @@ try {
     }
   }
   cases.units = { ...invoice, lines: (["C62", "HUR", "DAY", "KGM"] as const).map((unitCode, i) => ({ ...line, id: String(i), unitCode })) };
+  // BT-113/114/115 follow BR-CO-16; zero due needs neither BG-16 nor BT-9 (BR-CO-25).
+  for (const kind of ["invoice", "creditNote", "selfBilling", "selfBillingCreditNote"] as const) {
+    for (const options of [
+      { prepaidAmount: "100.00" },
+      { prepaidAmount: "40.00" },
+      { prepaidAmount: "99.99", roundingAmount: "-0.01" },
+      { prepaidAmount: "100.01", roundingAmount: "0.01" },
+      { prepaidAmount: "40.00", roundingAmount: "-0.01" },
+    ]) {
+      const { lines, ...totals } = unwrap(einvoice.calculate([{ ...line, quantity: "1", unitPrice: "84.03", taxRate: "19" }], options));
+      cases[`${kind}-prepaid-${options.prepaidAmount}-${options.roundingAmount ?? "none"}`] = {
+        ...cases[kind]!,
+        lines,
+        totals,
+        payment: undefined,
+        dueDate: totals.dueAmount === "0.00" ? undefined : invoice.dueDate,
+      };
+    }
+  }
   cases.greek = {
     ...invoice,
     seller: { ...invoice.seller, vatId: "EL123456789", address: { ...invoice.seller.address, countryCode: "GR" } },
@@ -220,6 +239,7 @@ try {
       "<ram:IssuerAssignedID/>",
     ),
     "bad-rounding-due": xml.replace("<ram:GrandTotalAmount>", "<ram:RoundingAmount>0.01</ram:RoundingAmount><ram:GrandTotalAmount>"),
+    "bad-prepaid-due": xml.replace("<ram:DuePayableAmount>", "<ram:TotalPrepaidAmount>1.00</ram:TotalPrepaidAmount><ram:DuePayableAmount>"),
     "bad-rounding-scale": xml.replace("<ram:GrandTotalAmount>", "<ram:RoundingAmount>0.001</ram:RoundingAmount><ram:GrandTotalAmount>"),
     "bad-total": xml.replace("<ram:GrandTotalAmount>140.40", "<ram:GrandTotalAmount>999.00"),
     "bad-tax": xml.replace("<ram:CalculatedAmount>19.00", "<ram:CalculatedAmount>18.00"),

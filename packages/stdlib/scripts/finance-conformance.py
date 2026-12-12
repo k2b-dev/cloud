@@ -13,6 +13,7 @@ expected_failures = {
     "bad-payment-account": "BR-61", "bad-period-empty": "BR-CO-19",
     "bad-period-order": "BR-29", "bad-reference-id": "BR-55", "bad-K-date": "BR-IC-11",
     "bad-rounding-due": "BR-CO-16", "bad-rounding-scale": "BR-DEC-17",
+    "bad-prepaid-due": "BR-CO-16",
     "bad-total": "BR-CO-15", "bad-tax": "BR-S-09",
     "bad-country": "BR-CL-14", "bad-vat": "BR-CO-09",
 }
@@ -63,7 +64,9 @@ for path in (work / "invoices").glob("*.xml"):
     totals = settlement.find("{*}SpecifiedTradeSettlementHeaderMonetarySummation")
     net = sum(groups.values())
     rounding = Decimal(totals.findtext("{*}RoundingAmount", "0.00"))
-    for tag, expected in [("LineTotalAmount", net), ("TaxBasisTotalAmount", net), ("TaxTotalAmount", tax_total), ("GrandTotalAmount", net + tax_total), ("DuePayableAmount", net + tax_total + rounding)]:
+    prepaid = Decimal(totals.findtext("{*}TotalPrepaidAmount", "0.00"))
+    assert 0 <= prepaid <= net + tax_total + rounding
+    for tag, expected in [("LineTotalAmount", net), ("TaxBasisTotalAmount", net), ("TaxTotalAmount", tax_total), ("GrandTotalAmount", net + tax_total), ("DuePayableAmount", net + tax_total + rounding - prepaid)]:
         assert Decimal(totals.findtext("{*}" + tag)) == expected
 
 # DK SCT subset: count/sum consistency, payment profile and placement, independently parsed.

@@ -16,11 +16,10 @@ Read `docs/einvoice.md` in the repository for limits and the complete contract.
 - `validate(unknown)` checks supported values, calculated output limits, and all
   supplied amounts/tax groups, using the same rules as serialization. It neither
   fills totals nor changes original values. Use it after parsing to check arithmetic.
-- `calculate(lines, { roundingAmount? })` returns exact decimal totals, lines, and tax groups.
-  Explicit signed fixed-cent BT-114 changes only `dueAmount = grossAmount + roundingAmount`;
-  transfer it with the other totals to `Invoice.totals`. It never changes VAT or
-  chooses a net basis from gross prices. Omission preserves the previous bytes.
-  This extension requires 0.31.0; see the guide before migrating.
+- `calculate(lines, { roundingAmount?, prepaidAmount? })` returns exact decimal totals, lines, and tax groups.
+  Transfer the returned totals to `Invoice.totals`. Neither option changes VAT
+  or chooses a net basis from gross prices. Omission preserves previous bytes.
+  BT-114 rounding requires 0.31.0; paid amounts are described below.
 - `serialize(invoice, { format: "zugferd-2.5-en16931" })` generates UTF-8 XML and
   checks any supplied line amounts and totals against the calculated values.
 - `parseXml(xml, options?)` and async `parsePdf(bytes, options?)` preserve incoming
@@ -30,7 +29,7 @@ Read `docs/einvoice.md` in the repository for limits and the complete contract.
 
 The slice covers EUR CII EN16931 invoices, credit notes with an original invoice
 reference, and self-billing, with S/Z/E/AE/K/G/O VAT and C62/HUR/DAY/KGM units.
-The default reader rejects unsupported XML fields. Generation has no UBL, XRechnung, discounts, prepayments,
+The default reader rejects unsupported XML fields. Generation has no UBL, XRechnung, discounts,
 OCR, PDF rendering or PDF/A certification. Profile URNs cannot
 establish the exact release of an incoming document.
 
@@ -70,6 +69,19 @@ one E group is allowed; conflicting line reasons/codes fail. For multiple
 exemption explanations use one combined group text. See `examples/einvoice-margin.ts`.
 `calculate` allows missing reasons; the complete invoice must supply them on
 lines or declared tax groups before `validate`/`serialize`.
+
+## Amount already paid
+
+`calculate(lines, { prepaidAmount?, roundingAmount? })` accepts BT-113 as a
+nonnegative fixed-cent decimal string up to gross plus rounding. Transfer the
+returned totals to `Invoice.totals`. BR-CO-16 is
+`dueAmount = grossAmount + (roundingAmount ?? "0.00") - (prepaidAmount ?? "0.00")`;
+`validate` and `serialize` reject inconsistent totals and overpayments.
+A positive prepaid amount emits `TotalPrepaidAmount` before `DuePayableAmount`;
+zero and omission emit no BT-113. Both readers preserve declared amounts.
+At calculated zero due, omit `payment` and optionally `dueDate`; no payment
+terms are written without a date. Positive due still requires a date.
+Guard optional `dueDate` when consuming parsed strict invoices.
 
 ## Independent incoming invoices
 
