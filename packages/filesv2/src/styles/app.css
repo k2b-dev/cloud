@@ -336,8 +336,21 @@
 .filesv2-list__row:hover .filesv2-list__info,
 .filesv2-list__row:focus-within .filesv2-list__info,
 .filesv2-list__row[aria-selected="true"] .filesv2-list__info,
-.filesv2-list[data-touch="true"] .filesv2-list__info {
+.filesv2-list__info:focus-visible {
   opacity: 1;
+}
+@media (any-pointer: coarse), (hover: none) {
+  .filesv2-list__info { opacity: 1; }
+}
+.filesv2-list__row--more [role="alert"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-list__row--more .filesv2-list__cell--name {
+  display:flex;
+  align-items:center;
+  gap:0.5rem;
 }
 .filesv2-list__cell--name {
   flex: 1 1 auto;
@@ -634,12 +647,7 @@
   }
 }
 
-/* Selection mode: a checkbox column in lists, a floating checkbox on tiles. */
-.filesv2-list__cell--check {
-  flex: 0 0 2rem;
-  justify-content: center;
-  padding: 0;
-}
+/* Selection replaces the info action in its existing slot. */
 .filesv2-list__row--virtual {
   color: var(--k2b-text-secondary);
 }

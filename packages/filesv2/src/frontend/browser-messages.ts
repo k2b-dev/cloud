@@ -420,7 +420,7 @@ export const browserMessages = i18n.define({
       moreAboutFile: "More about this file",
       moreAboutFolder: "More about this folder",
       technicalDetails: "Technical details",
-      technicalSummary: "Type, size, modified",
+      technicalSummary: "Storage area",
       downloadNamed: (name: string) => `Download ${name}`,
     },
     de: {
@@ -842,7 +842,7 @@ export const browserMessages = i18n.define({
       moreAboutFile: "Mehr zu dieser Datei",
       moreAboutFolder: "Mehr zu diesem Ordner",
       technicalDetails: "Technische Details",
-      technicalSummary: "Art, Größe, geändert",
+      technicalSummary: "Speicherbereich",
       downloadNamed: (name: string) => `${name} herunterladen`,
     },
   },

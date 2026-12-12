@@ -539,8 +539,14 @@ describe("Files selection pill at the bottom of the column", () => {
           // A long list is read to its end first: there, a pill that appears or goes would cover or move rows.
           if (amount === "many") await scrollToEnd(tab);
           if (device === "phone") {
+            const firstRow = row(tab, names[0]!);
+            const name = firstRow.locator(".filesv2-list__name").first();
+            const x = (await name.boundingBox())!.x;
+            expect(await firstRow.locator(".filesv2-list__info").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
             await tab.getByRole("button", { name: "Select", exact: true }).click();
             await settled(tab);
+            expect((await name.boundingBox())!.x).toBe(x);
+            expect(await firstRow.locator(".filesv2-list__info").count()).toBe(0);
           }
           const before = await layout(tab);
           const [first, second] = amount === "many" ? names.slice(-2) : names.slice(0, 2);

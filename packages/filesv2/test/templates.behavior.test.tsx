@@ -13,11 +13,12 @@ const item = {
   updatedAt: "2026-09-20T00:00:00Z",
 };
 let patch: { json: unknown; resolve: (response: Response) => void } | undefined;
+let searchResponse: Promise<Response> | undefined;
 let granted: { param: { id: string }; json: { principal: Principal } } | undefined;
 mock.module("../src/api/client", () => ({
   apiClient: {
     templates: {
-      $get: async () => Response.json({ items: [], next: null }),
+      $get: async () => searchResponse ?? Response.json({ items: [], next: null }),
       admin: {
         $get: async () => Response.json({ items: [item], next: null }),
         ":id": {
@@ -69,10 +70,36 @@ const flush = async () => {
 let cleanup = () => {};
 afterEach(() => {
   cleanup();
+  searchResponse = undefined;
   patch = undefined;
   granted = undefined;
 });
 
+test("the template picker hides stale choices and distinguishes no matches", async () => {
+  const dom = createDomTestHarness();
+  const { TemplateList } = await import("../src/frontend/Templates");
+  delegateEvents(["input", "submit", "click"]);
+  searchResponse = Promise.resolve(Response.json({ items: [item], next: null }));
+  const dispose = render(() => createComponent(TemplateList, {}), dom.root);
+  cleanup = () => {
+    dispose();
+    dom.cleanup();
+  };
+  await flush();
+  expect(dom.root.textContent).toContain(item.name);
+  const next = Promise.withResolvers<Response>();
+  searchResponse = next.promise;
+  const input = dom.root.querySelector("input")!;
+  input.value = "missing";
+  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  dom.root.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+  await flush();
+  expect(dom.root.textContent).not.toContain(item.name);
+  next.resolve(Response.json({ items: [], next: null }));
+  await flush();
+  expect(dom.root.textContent).toContain("No matching templates");
+  expect(dom.root.textContent).toContain("Clear search");
+});
 for (const kind of ["standalone", "agent"] as const) {
   test(`template access saves the selected ${kind} through the grant transport`, async () => {
     const dom = createDomTestHarness();

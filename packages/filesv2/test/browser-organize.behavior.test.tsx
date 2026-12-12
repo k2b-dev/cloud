@@ -62,7 +62,12 @@ describe("Filesv2 ordering and drag-and-drop", () => {
   const mount = async (
     dom: ReturnType<typeof createDomTestHarness>,
     changed: string[],
-    options: { directory?: DirectoryResult; onOpenDirectory?: (path: string) => void; onOpenOverview?: () => void } = {},
+    options: {
+      directory?: DirectoryResult;
+      onOpenDirectory?: (path: string) => void;
+      onOpenOverview?: () => void;
+      onOpenTrash?: () => void;
+    } = {},
   ) => {
     const listing = options.directory ?? directory;
     const Browser = await browserWithUploads();
@@ -75,6 +80,7 @@ describe("Filesv2 ordering and drag-and-drop", () => {
           directory: listing,
           onOpenDirectory: options.onOpenDirectory,
           onOpenOverview: options.onOpenOverview,
+          onOpenTrash: options.onOpenTrash,
           get source() {
             return source();
           },
@@ -162,16 +168,52 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     });
   }
 
-  test("the root row, command and Backspace lead to all storage without a move target", async () => {
+  test("the empty grid opens navigation tiles with Enter without selecting them", async () => {
+    const dom = createDomTestHarness();
+    const opened: string[] = [];
+    await mount(dom, [], {
+      directory: { ...directory, path: "", items: [] },
+      onOpenOverview: () => opened.push("recent"),
+      onOpenTrash: () => opened.push("trash"),
+    });
+    [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes("Grid"))!.click();
+    await flush();
+    const [recent, trash] = dom.root.querySelectorAll<HTMLElement>(".k2b-file-grid__item");
+    const key = (tile: HTMLElement, key: string) =>
+      tile.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    expect(recent!.tabIndex).toBe(0);
+    key(recent!, "End");
+    await flush();
+    expect(trash!.tabIndex).toBe(0);
+    key(trash!, "Enter");
+    key(trash!, "Home");
+    await flush();
+    key(recent!, "Enter");
+    expect(opened).toEqual(["trash", "recent"]);
+    expect(dom.root.querySelector('.k2b-file-grid__item[aria-selected="true"]')).toBeNull();
+  });
+  test("an empty filtered page has only a reset action", async () => {
+    const dom = createDomTestHarness();
+    await mount(dom, [], { directory: { ...directory, items: [] } });
+    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Sort and filter"]')!.click();
+    await flush();
+    [...dom.document.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="option"], button')]
+      .find((node) => node.textContent?.trim() === "Files")!
+      .click();
+    await flush();
+    expect(dom.root.textContent).toContain("No entries of this type");
+    expect(dom.root.textContent).not.toContain("This folder is empty");
+  });
+  test("the root row, command and Backspace lead to Recent without a move target", async () => {
     const dom = createDomTestHarness();
     const opened: string[] = [];
     await mount(dom, [], { directory: { ...directory, path: "", items: [] }, onOpenOverview: () => opened.push("overview") });
     const up = dom.root.querySelector<HTMLElement>(".filesv2-list__row--up")!;
     expect(up).not.toBeNull();
-    expect(up.querySelector(".filesv2-list__name")!.textContent).toBe("All storage");
+    expect(up.querySelector(".filesv2-list__name")!.textContent).toBe("Recent");
     expect(up.querySelector(".filesv2-list__detail")).toBeNull();
-    expect(up.getAttribute("aria-label")).toBe("Up to all storage");
-    expect(up.querySelector(".ti-layout-grid")).not.toBeNull();
+    expect(up.getAttribute("aria-label")).toBe("Recent");
+    expect(up.querySelector(".ti-history")).not.toBeNull();
     expect(up.hasAttribute("data-drop-target")).toBe(false);
     up.dispatchEvent(new dom.window.Event("drop", { bubbles: true, cancelable: true }));
     expect(requests).toHaveLength(0);
@@ -181,9 +223,9 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     const commands: ContextAwareCommand[] = [];
     dom.window.dispatchEvent(new dom.window.CustomEvent("cloud.command.collect", { detail: { commands } }));
     const command = commands.find((entry) => entry.id === "filesv2.parent-folder")!;
-    expect(command.title).toBe("All storage");
-    expect(command.description).toBe("Up to all storage");
-    expect(command.icon).toBe("ti ti-layout-grid");
+    expect(command.title).toBe("Recent");
+    expect(command.description).toBe("Recent");
+    expect(command.icon).toBe("ti ti-history");
     const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
     await runContextAwareCommand(command);
     up.focus();
@@ -192,19 +234,19 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     expect(opened).toEqual(["overview", "overview", "overview"]);
   });
 
-  test("the root command leads to all storage in Tree view without a visible overview row", async () => {
+  test("the root command leads to Recent in Tree view without a visible overview row", async () => {
     const dom = createDomTestHarness();
     const opened: string[] = [];
     await mount(dom, [], { directory: { ...directory, path: "", items: [] }, onOpenOverview: () => opened.push("overview") });
     [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes("Tree"))!.click();
     await flush();
     expect(dom.root.querySelector(".filesv2-list__row--up")).toBeNull();
-    expect(dom.root.textContent).not.toContain("All storage");
+    expect(dom.root.textContent).not.toContain("Recent");
     const commands: ContextAwareCommand[] = [];
     dom.window.dispatchEvent(new dom.window.CustomEvent("cloud.command.collect", { detail: { commands } }));
     const command = commands.find((entry) => entry.id === "filesv2.parent-folder");
     expect(command).toBeDefined();
-    expect(command!.title).toBe("All storage");
+    expect(command!.title).toBe("Recent");
     const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
     await runContextAwareCommand(command!);
     await flush();

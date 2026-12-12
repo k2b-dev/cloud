@@ -84,6 +84,7 @@ function DestinationPicker(props: {
       );
       if (!response.ok) {
         const failure = ErrorSchema.safeParse(await response.clone().json());
+        if (pending.signal.aborted) return;
         if (after && failure.success && failure.data.code === "cursor_invalid") {
           setFolders([]);
           setNext(null);
@@ -126,12 +127,14 @@ function DestinationPicker(props: {
           (!copy() && location().folder === path.split("/").slice(0, -1).join("/")),
       ));
   const tile = (icon: string, label: string, onClick: () => void) => (
-    <button type="button" class="filesv2-picker__tile" onClick={onClick}>
-      <i class={icon} aria-hidden="true" />
-      <span class="filesv2-picker__label" title={label}>
-        {label}
-      </span>
-    </button>
+    <li>
+      <button type="button" class="filesv2-picker__tile w-full" onClick={onClick}>
+        <i class={icon} aria-hidden="true" />
+        <span class="filesv2-picker__label" title={label}>
+          {label}
+        </span>
+      </button>
+    </li>
   );
   const frame = (children: JSX.Element) =>
     props.sheet ? (
@@ -194,7 +197,7 @@ function DestinationPicker(props: {
             )}
           </For>
         </nav>
-        <div class="filesv2-picker" role="list" aria-label={b().chooseDestination}>
+        <ul class="filesv2-picker" aria-label={b().chooseDestination}>
           <Show
             when={location().baseId}
             fallback={
@@ -207,32 +210,30 @@ function DestinationPicker(props: {
               </For>
             }
           >
-            <Show
-              when={!loading()}
-              fallback={<Placeholder state="loading" align="left" class="col-span-full" description={t().loadingFiles} />}
-            >
-              <Show
-                when={!error()}
-                fallback={
-                  <Placeholder
-                    state="error"
-                    align="left"
-                    class="col-span-full"
-                    description={b().loadFailed}
-                    action={<Button onClick={() => void load()}>{b().retry}</Button>}
-                  />
-                }
-              >
-                <Show when={folders()?.length} fallback={<p class="col-span-full text-xs text-dimmed">{b().subfolders}: 0</p>}>
-                  <For each={folders()}>
-                    {(entry) => tile("ti ti-folder", entry.name, () => setLocation({ baseId: location().baseId, folder: entry.path }))}
-                  </For>
-                </Show>
-              </Show>
+            <For each={folders()}>
+              {(entry) => tile("ti ti-folder", entry.name, () => setLocation({ baseId: location().baseId, folder: entry.path }))}
+            </For>
+            <Show when={loading()}>
+              <li class="col-span-full" role="status">
+                <Placeholder state="loading" align="left" description={t().loadingFiles} />
+              </li>
+            </Show>
+            <Show when={error()}>
+              <li class="col-span-full">
+                <Placeholder
+                  state="error"
+                  align="left"
+                  description={b().loadFailed}
+                  action={<Button onClick={() => void load(next() ?? undefined)}>{b().retry}</Button>}
+                />
+              </li>
+            </Show>
+            <Show when={!loading() && !error() && !folders().length && !next()}>
+              <li class="col-span-full text-xs text-dimmed">{b().subfolders}: 0</li>
             </Show>
           </Show>
-        </div>
-        <Show when={next()}>
+        </ul>
+        <Show when={!error() && next()}>
           {(cursor) => (
             <Button variant="ghost" disabled={loading()} onClick={() => void load(cursor())}>
               {b().more}
