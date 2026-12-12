@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Loading, Notice, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
-import { createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { Button, FileDrop, FileDropTarget, Loading, Notice, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
+import { createComputed, createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
   transferUpload,
@@ -12,25 +12,13 @@ import {
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { PublicUploads } from "./PublicUploads";
-import {
-  PublicDrop,
-  PublicHead,
-  PublicHint,
-  PublicNameRow,
-  PublicNames,
-  PublicNote,
-  PublicRowPlaceholder,
-  PublicTask,
-} from "./public.port";
+import { PublicHead, PublicHint, PublicNameRow, PublicNames, PublicNote, PublicRowPlaceholder, PublicTask } from "./public.port";
 import { publicClient } from "./public-client";
 import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
 import { uploadFailureReason, useUploadMessages } from "./upload-messages";
 import { createPacedUploadRequest } from "./upload-pacing";
 import { createUploadQueue } from "./upload-queue";
-
-/** Whether a drag carries files (not text or a link from the page). */
-const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes("Files");
 
 // Names are known by their place: two uploads may share one, and pages only add to the end.
 function NameList(props: { title: string; names: readonly string[]; icon: string; restoreKey?: string; paging?: VirtualPaging }) {
@@ -192,46 +180,6 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
     );
   };
 
-  // The page exists to receive files: they can be dropped anywhere on it.
-  const [dropping, setDropping] = createSignal(false);
-  let depth = 0;
-  onMount(() => {
-    const enter = (event: DragEvent) => {
-      if (!carriesFiles(event)) return;
-      event.preventDefault();
-      depth++;
-      setDropping(true);
-    };
-    const over = (event: DragEvent) => {
-      if (!carriesFiles(event)) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-    };
-    const leave = (event: DragEvent) => {
-      if (!carriesFiles(event)) return;
-      depth = Math.max(0, depth - 1);
-      if (!depth) setDropping(false);
-    };
-    const drop = (event: DragEvent) => {
-      if (!carriesFiles(event)) return;
-      event.preventDefault();
-      depth = 0;
-      setDropping(false);
-      upload([...(event.dataTransfer?.files ?? [])]);
-    };
-    document.addEventListener("dragenter", enter);
-    document.addEventListener("dragover", over);
-    document.addEventListener("dragleave", leave);
-    document.addEventListener("drop", drop);
-    onCleanup(() => {
-      document.removeEventListener("dragenter", enter);
-      document.removeEventListener("dragover", over);
-      document.removeEventListener("dragleave", leave);
-      document.removeEventListener("drop", drop);
-    });
-  });
-  let input: HTMLInputElement | undefined;
-
   return (
     <PublicTask>
       <PublicHead sign={{ icon: "inbox", color: "#2563eb" }} title={props.share.title} meta={props.meta} />
@@ -239,28 +187,8 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         who={props.share.note ? (props.share.sharedBy ? p().noteFrom({ name: props.share.sharedBy }) : p().note) : ""}
         text={props.share.note ?? p().inboxSentence}
       />
-      <PublicDrop
-        dropping={dropping()}
-        choose={
-          <Button variant="primary" icon="upload" onClick={() => input?.click()}>
-            {p().chooseFiles}
-          </Button>
-        }
-        text={dropping() ? p().dropHere : p().orDrop}
-        input={
-          <input
-            ref={input}
-            type="file"
-            multiple
-            hidden
-            aria-label={p().chooseFiles}
-            onChange={(event) => {
-              upload([...(event.currentTarget.files ?? [])]);
-              event.currentTarget.value = "";
-            }}
-          />
-        }
-      />
+      <FileDropTarget label={p().dropHere} onFiles={upload} />
+      <FileDrop onFiles={upload} />
       <Show when={!props.share.showUploadNames}>
         <PublicHint text={b().privateInboxHint} />
       </Show>

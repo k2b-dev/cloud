@@ -13,16 +13,19 @@ const share: PublicShare = {
   expiresAt: null,
   path: "",
   // with `more`, the server says there is a next page, which the list loads at once: its end is in view
-  next: params.has("more") ? "next-page" : null,
+  next: state !== "picture" && params.has("more") ? "next-page" : null,
   maxFileSize: 10_000_000,
   maxTotalSize: 100_000_000,
   showUploadNames: true,
   uploadedNames: ["Receipt.pdf", "Invoice.pdf"],
-  items: [
-    { path: "Docs", name: "Docs", directory: true, size: 0 },
-    { path: "Report.txt", name: "Report.txt", directory: false, size: 1200 },
-    ...(state === "parallel" ? [{ path: "Invoice.txt", name: "Invoice.txt", directory: false, size: 500 }] : []),
-  ],
+  items:
+    state === "picture"
+      ? [{ path: "Plan.jpg", name: "Plan.jpg", directory: false, size: 1200 }]
+      : [
+          { path: "Docs", name: "Docs", directory: true, size: 0 },
+          { path: "Report.txt", name: "Report.txt", directory: false, size: 1200 },
+          ...(state === "parallel" ? [{ path: "Invoice.txt", name: "Invoice.txt", directory: false, size: 500 }] : []),
+        ],
 };
 
 render(

@@ -18,7 +18,6 @@ const messages = i18n.define({
       uploading: "Uploading",
       finishing: "Finishing…",
       finishingStatus: "Finishing",
-      transferred: ({ sent, size }: { sent: string; size: string }) => `${sent} of ${size}`,
       uploadedTo: (target: string) => `Uploaded to “${target}”`,
       uploaded: "Upload complete",
       nothingUploaded: "Nothing uploaded",
@@ -58,7 +57,7 @@ const messages = i18n.define({
       serverStalled: "No response from the server",
       busy: "The file server is busy",
       rateLimited: "Too many uploads in a short time",
-      waitingForNetwork: "Waiting for network",
+      leave: "Leaving stops the upload. Leave this page?",
       wait: (wait: UploadWait) =>
         ({
           network: "Waiting for network",
@@ -102,7 +101,6 @@ const messages = i18n.define({
       uploading: "Hochladen",
       finishing: "Wird abgeschlossen…",
       finishingStatus: "Wird abgeschlossen",
-      transferred: ({ sent, size }: { sent: string; size: string }) => `${sent} von ${size}`,
       uploadedTo: (target: string) => `In „${target}“ hochgeladen`,
       uploaded: "Upload abgeschlossen",
       nothingUploaded: "Nichts hochgeladen",
@@ -142,7 +140,7 @@ const messages = i18n.define({
       serverStalled: "Keine Antwort vom Server",
       busy: "Der Dateiserver ist ausgelastet",
       rateLimited: "Zu viele Uploads in kurzer Zeit",
-      waitingForNetwork: "Wartet auf Netzwerk",
+      leave: "Beim Verlassen wird der Upload abgebrochen. Seite verlassen?",
       wait: (wait: UploadWait) =>
         ({
           network: "Wartet auf Netzwerk",

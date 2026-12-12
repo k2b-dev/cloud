@@ -505,7 +505,7 @@ test("files picked while an upload runs join the same batch instead of being ref
   input.dispatchEvent(new Event("change", { bubbles: true }));
   await flush();
   expect(dom.document.querySelectorAll(".filesv2-upload")).toHaveLength(1);
-  expect(dom.document.querySelector(".filesv2-upload__count")?.textContent).toBe("0 of 2 files");
+  expect(dom.document.querySelector(".filesv2-upload__summary")?.textContent).toContain("0 of 2 files");
   expect(dom.document.querySelectorAll("[data-k2b-toast]:not([data-custom])")).toHaveLength(0);
   release();
   await flush();
@@ -513,7 +513,7 @@ test("files picked while an upload runs join the same batch instead of being ref
     "open Documents/first.txt 6 error",
     "open Documents/second.txt 6 error",
   ]);
-  expect(dom.document.querySelector(".filesv2-upload__count")?.textContent).toBe("2 of 2 files");
+  expect(dom.document.querySelector(".filesv2-upload__summary")?.textContent).toContain("2 of 2 files");
 });
 
 test("a new empty file is created at once instead of waiting behind a running upload", async () => {
@@ -573,7 +573,7 @@ test("a new empty file is created at once instead of waiting behind a running up
   await flush();
   expect(calls).toEqual(["open Documents/large.bin 6 error", "open Documents/notes.md 0 error", "commit"]);
   // The running batch is untouched: the new file is not a row behind it.
-  expect(dom.document.querySelector(".filesv2-upload__count")?.textContent).toBe("0 of 1 file");
+  expect(dom.document.querySelector(".filesv2-upload__summary")?.textContent).toContain("0 of 1 file");
   expect([...dom.document.querySelectorAll(".k2b-toast__description")].map((node) => node.textContent)).toContain("notes.md created.");
 });
 

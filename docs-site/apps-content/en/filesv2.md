@@ -182,6 +182,10 @@ uses Filegate's historical-copy operation and leaves
 the original file, modification time, identity, and history unchanged. Permanent
 version deletion is available only through the administrator file browser and CLI.
 
+While uploads run, Files shows the percentage and file count. You can cancel
+even with the list collapsed. Moving between folders keeps transfers running.
+Leaving the page asks for confirmation because it stops the queue.
+
 After enough bytes have transferred, the upload panel adds an approximate
 remaining time beside the file count. It uses recent byte throughput, so a large
 file still counts for its actual size. The estimate is hidden during connection
@@ -223,7 +227,7 @@ background paths do not guarantee headroom for interactive requests. Filegate's 
 and resumability are unchanged; CLI transfers retain their transport. This does
 not remove the per-file round trips that make many small files slow.
 
-The working row in the upload panel shows the transferred bytes on its second
+The working row in the upload panel shows the transfer status on its second
 line. After transfer, a commit still pending after one second shows
 **Finishing…** on that line; waits replace it there too, so the row never moves.
 Filegate commit calls have up to ten minutes; the Cloud request allows 240 s,
@@ -564,6 +568,9 @@ cannot be reconciled automatically without that evidence. Changing the configure
 address or deleting files does not release the reservation. If the remaining
 budget is insufficient, the owner can revoke the affected link and create a new
 inbox link with a fresh budget.
+
+In public download links, Back, Forward and reload restore the folder in that
+browser tab. If a picture cannot load, you can retry it or download the file.
 
 Inboxes hide uploaded names by default and show only the visitor's immediate
 confirmation. Creators can opt to show the names of successful uploads through

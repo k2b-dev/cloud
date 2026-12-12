@@ -220,18 +220,6 @@ export function PublicGone(props: { title: string; text: string }) {
   );
 }
 
-/** The one place of an inbox to choose files, which also shows when files are dragged over the page. */
-export function PublicDrop(props: { dropping: boolean; choose: JSX.Element; text: string; input: JSX.Element }) {
-  return (
-    <div class="fp-drop" data-dropping={props.dropping ? "" : undefined}>
-      <i class="ti ti-cloud-upload" aria-hidden="true" />
-      {props.choose}
-      <span>{props.text}</span>
-      {props.input}
-    </div>
-  );
-}
-
 /** A quiet line of the page, such as who sees the uploads of an inbox. */
 export function PublicHint(props: { text: string }) {
   return <p class="fp-hint">{props.text}</p>;

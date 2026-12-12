@@ -1256,18 +1256,8 @@
   margin-top: 0.5rem;
   font-size: 0.75rem;
 }
-.filesv2-upload:is([data-expanded="false"], [data-phase="done"], [data-phase="cancelled"]) .filesv2-upload__foot {
+.filesv2-upload:is([data-phase="done"], [data-phase="cancelled"]) .filesv2-upload__foot {
   display: none;
-}
-.filesv2-upload__count {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--k2b-text-muted);
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .filesv2-upload__errors {
   flex: none;
