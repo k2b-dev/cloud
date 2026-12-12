@@ -115,8 +115,7 @@ description: >
 
 - The mutation function MUST check the response and MUST throw a safe error for a refused request. Without that check, a `403` or `503` response counts as a success.
 - A mutation MUST NOT load a result set. The bound v2 `Button` reports the failure. One failure MUST have one report.
-- A row of a windowed list can leave the window while its mutation runs, and its button then reports nothing. For such a row action, the control MUST set `failed={false}`, and the component of the list MUST report the failure once in `onError` of the keyed mutation.
-- A save through `UnsavedBar` MUST throw in `onSave` unless `mutate()` resolved `"success"`: `k2b-ui/references/data.md` shows the shape.
+- A row action of a windowed list MUST report its failure from the component of the list, not from the row button. A save through `UnsavedBar` MUST throw in `onSave` unless `mutate()` resolved `"success"`. `k2b-ui/references/data.md`, section "Changes", owns both shapes.
 - The variables MUST hold the complete intent: resources, destination, payload, and idempotency key. A changed payload MUST get a new key.
 - The mutation function MUST NOT read the current selection. A form save is the exception: it takes no variables, and it MUST read and validate the fields each time it runs, also on a retry.
 - The request MUST receive the `abortSignal` of the mutation. A dialog close MUST use the same cancellation.

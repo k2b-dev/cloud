@@ -118,8 +118,8 @@ The working surface of an app: one per screen.
   A search in the head (`HeadSearch`, which takes the props of `Input`)
   stays as its symbol; a tap
   goes into the field, which opens over the head while it has the focus.
-  With words it stays open at its width after the focus leaves; empty, it
-  folds back to its symbol. A host that offers the
+  With words, or with an `end`, it stays open at its width after the focus
+  leaves; empty and without an `end`, it folds back to its symbol. A host that offers the
   page's search in a bar of its own (the Cloud shell's phone bar) marks the
   v2 scope with `data-k2-host-search`: the folded search then leaves the head
   to its tabs and the Tab key's order on the phone, and the host focuses the
@@ -820,21 +820,34 @@ const q = query.createInfinite({
   loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readRows({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
-// only pages of the current source, each row once: during and after a failed source change the query still holds
-// the pages of the old source, and those rows must not show under the new filter
+// After a source change the query keeps the pages and the cursor of the old source until the first page of the new
+// one arrived, and for good when that page fails. The paged table therefore mounts only for a result of the
+// requested filter: a retry of the old continuation would ask the new filter with the old cursor.
+const shown = () => q.pages()[0]?.filter;
+const current = () => shown() === props.filter;
 const rows = createMemo(() => {
   const seen = new Set<string>();
-  return q
-    .pages()
-    .filter((page) => page.filter === props.filter)
-    .flatMap((page) => page.items)
-    .filter((row) => !seen.has(row.id) && seen.add(row.id));
+  return current() ? q.pages().flatMap((page) => page.items).filter((row) => !seen.has(row.id) && seen.add(row.id)) : [];
 });
-<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${props.filter}` }} paging={q} />
+const held = () => q.pages().reduce((count, page) => count + page.items.length, 0);
+
+<Show
+  when={current()}
+  fallback={
+    <Show
+      when={q.error() && !q.refreshing()}
+      fallback={<Table label="Entries" rows={[]} columns={columns} loading={{ rows: held(), lines: 1 }} />}
+    >
+      <Failed text={t().failed} onRetry={() => void q.refresh()} />
+    </Show>
+  }
+>
+  <Table label="Entries" rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${shown()}` }} paging={q} />
+</Show>
 ```
 
-While the pages of a new source load, `rows()` is empty and the screen shows `Table loading`. If that load fails, it
-shows `Failed` in place of the rows ([failed loads](data.md#failed-loads)).
+The retry of that `Failed` is `refresh()`, which reads the first page of the requested filter. `restoreKey` comes
+from the result on screen, not from the request ([failed loads](data.md#failed-loads)).
 
 For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns
 updates to any loaded row. The query owns SSR pages, cancellation, source changes, request coalescing, cursor progress

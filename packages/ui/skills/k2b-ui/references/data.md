@@ -41,15 +41,18 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   second report.
 - Gap: an infinite query has one `error()` for a failed next page and a
   failed refresh. While another page exists, the list draws its `Failed`
-  row for a failed refresh too, and that retry calls `loadMore()`, which
-  does not repeat the refresh. For a failed refresh the screen shows the
-  `Notice` strip with `refresh()` as its retry; a working read clears
-  both reports.
+  row for a failed refresh too: the one case where `Failed` stands beside
+  kept rows. That retry calls `loadMore()`. A next page that then arrives
+  extends the old result and clears `error()`, but the refresh has not
+  run again and `stale()` stays true. For an infinite query the screen
+  therefore shows the `Notice` strip while `error()` or `stale()` holds
+  outside a load, with `refresh()` as its retry. Only a successful
+  refresh ends it.
 - Content of the same source that stays after a failed refresh or
   confirming read, and a failed "load more" that the application draws
   itself: the compact `Notice` strip with a retry, above the content, or
-  after the last row for "load more". Never `Failed` beside kept rows or
-  fields.
+  after the last row for "load more". The application never puts `Failed`
+  beside kept rows or fields.
 - The strip stays until a read works, also while its retry runs, and
   its height does not change. Nothing on the page moves. Its retry is
   not disabled while it runs (a disabled focused button loses focus,
@@ -96,17 +99,26 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   reports nothing. Such a row sets `failed={false}`, and the list's
   component reports the failure once, in `onError` of the keyed mutation
   (a toast, or a `Notice` above the list).
-- `UnsavedBar` takes the draft as saved when `onSave` resolves, and keeps
-  the bar with the reason when it throws. `mutate()` resolves `"error"`
-  for a failed request and does not throw. With a mutation, `onSave` must
-  throw unless the outcome is `"success"`:
+- `UnsavedBar` takes the draft as saved when `onSave` resolves with
+  anything but `false`. `false` keeps the draft without an error, and a
+  throw keeps the bar with the reason. `mutate()` resolves `"error"` for
+  a failed request and does not throw. With a mutation, `onSave` must
+  throw unless the outcome is `"success"`. As every form save, the
+  mutation takes no variables and reads and checks the fields each time
+  it runs, also on a retry:
 
   ```tsx
-  const save = mutation.create({ mutation: (value: Settings, { abortSignal }) => writeSettings(value, abortSignal) });
+  const save = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const value = draft.value();
+      if (!valid(value)) throw new Error(t().invalid);
+      await writeSettings(value, abortSignal);
+    },
+  });
   <UnsavedBar
     draft={draft}
-    onSave={async (value) => {
-      if ((await save.mutate(value)) !== "success") throw save.error() ?? new Error(t().notSaved);
+    onSave={async () => {
+      if ((await save.mutate()) !== "success") throw save.error() ?? new Error(t().notSaved);
     }}
   />
   ```

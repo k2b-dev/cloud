@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,8 +9,13 @@ import { join } from "node:path";
 const script = join(import.meta.dir, "../skills/k2b-ui/port/check.mjs");
 const names = "Workspace, Nav, Pane, Bar, Canvas, Mark, Menu, Dialog, Chip, Facts, attachWorkspaces";
 
+// one folder for the run, an application per call, removed with the run
+const fixtures = mkdtempSync(join(tmpdir(), "k2-port-check-"));
+afterAll(() => rmSync(fixtures, { recursive: true, force: true }));
+let calls = 0;
+
 const check = (version: string, declared = names) => {
-  const app = mkdtempSync(join(tmpdir(), "k2-port-check-"));
+  const app = join(fixtures, `app-${++calls}`);
   const ui = join(app, "node_modules", "@k2b", "ui");
   mkdirSync(join(ui, "dist", "v2"), { recursive: true });
   writeFileSync(

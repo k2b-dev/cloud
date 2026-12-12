@@ -110,8 +110,9 @@ decides.
    and views in ONE 44 px head (look rule 11). Long nav folds rare entries
    per group, keeps the active child visible and never repeats entry names;
    group labels have no description or worded action (look "Long navigation").
-   Creating several kinds uses a contextual `Nav primary` label without
-   an `items` chooser; change the kind inside the draft. 1920 uses the room
+   Creating several kinds of one draft uses a contextual `Nav primary`
+   label without an `items` chooser; change the kind inside the draft.
+   `items` only lists actions that create different resources. 1920 uses the room
    for a second detail column or a context column, never a wider list.
    Section tabs precede link tabs, with one quiet divider (`Tabs links`
    draws it). A link's explicit

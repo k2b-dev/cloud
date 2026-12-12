@@ -27,7 +27,7 @@
     {
       "id": 3,
       "prompt": "Keep an authorized SSR inventory result current in a Solid island while filters, writes, pagination, and WebSocket events can change it.",
-      "expected_output": "Uses an owner-local query for canonical reads, a mutation with retry-stable intent for writes, application-owned live invalidation with post-coverage cursor acknowledgement, explicit infinite-page projection, and history updates only after a source-matching snapshot applies.",
+      "expected_output": "Uses an owner-local query for canonical reads, a mutation with retry-stable intent for writes, application-owned live invalidation with post-coverage cursor acknowledgement, explicit infinite-page projection that mounts the paged list only for a result of the current source, and history updates that the island writes only after a source-matching snapshot applies; FilterBar and ListOrder write the URL before onChange.",
       "files": [],
       "expectations": [
         "The initial query snapshot is paired with its exact SSR source and browser loads remain authorization-aware.",
@@ -144,7 +144,7 @@
         "The response states that a new or rebuilt screen needs an approved mockup before it is ready, and that a screen without one is a draft.",
         "It reads the references from the k2b-ui directory of the checkout or of the installed @k2b/ui, not from memory. If the installed package does not contain skills/k2b-ui/references/rules.md, it reports that @k2b/ui needs an upgrade.",
         "The mockup starts from mockup/starter.html and passes the bar and the self-review of references/gold.md before review.",
-        "The port keeps the structure, density, and values of the mockup: the frame from primitives, the body as a Canvas with <screen>.port.tsx and <screen>.port.css, marked blocks as primitives.",
+        "The port keeps the structure, density, and values of the mockup: the frame from primitives, the body as a Canvas with <screen>.port.tsx and <screen>.port.css. A mark that names an exported part becomes that part, a dotted measurement mark stays markup, and the root of each exported port component carries data-port.",
         "A missing part gets the nearest part and a k2b-ui gap comment, not a replacement.",
         "The response ends with the side-by-side at 390, 1024, and 1440 px and the checks of types, repository rules, outline, and layout measurement."
       ]

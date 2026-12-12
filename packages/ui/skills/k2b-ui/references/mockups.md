@@ -118,7 +118,8 @@ A mockup ports mechanically when it already speaks the library's language.
   `data-v2="Chip amount=out direction-language"` (also `in`) on the chip,
   or `data-v2="Table direction-language"` on its enclosing table. The
   mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark;
-  a port sets the same tokens and uses `Chip amount variant="mark"`. The
+  a port uses `Chip amount variant="mark"` and sets no token: the host
+  sets them on its v2 scope (look rule 4). The
   opt-in records approval; it does not grant
   it or check the colours, size or weight. At phone widths it warns
   on stacked head `Bar`s or two full-width 44 px rows before the content

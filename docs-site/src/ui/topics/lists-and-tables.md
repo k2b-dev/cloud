@@ -118,18 +118,38 @@ const q = query.createInfinite({
   loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readInvoices({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
-const rows = createMemo(() => q.pages().flatMap((page) => page.items));
-const shown = () => q.pages()[0]?.filter ?? props.filter;
+// After a source change the query keeps the pages and the cursor of the old source until the first page of the new
+// one arrived, and for good when that page fails. The paged table therefore mounts only for a result of the
+// requested filter: a retry of the old continuation would ask the new filter with the old cursor.
+const shown = () => q.pages()[0]?.filter;
+const current = () => shown() === props.filter;
+const rows = createMemo(() => {
+  const seen = new Set<string>();
+  return current() ? q.pages().flatMap((page) => page.items).filter((row) => !seen.has(row.id) && seen.add(row.id)) : [];
+});
+const held = () => q.pages().reduce((count, page) => count + page.items.length, 0);
 
-<Table
-  label="Invoices"
-  rows={rows()}
-  rowKey={(invoice) => invoice.id}
-  columns={columns}
-  virtual={{ restoreKey: `invoices:${shown()}` }}
-  paging={q}
-/>
-// A list uses the same query:
+<Show
+  when={current()}
+  fallback={
+    <Show
+      when={q.error() && !q.refreshing()}
+      fallback={<Table label="Invoices" rows={[]} columns={columns} loading={{ rows: held(), lines: 1 }} />}
+    >
+      <Failed text={t().failed} onRetry={() => void q.refresh()} />
+    </Show>
+  }
+>
+  <Table
+    label="Invoices"
+    rows={rows()}
+    rowKey={(invoice) => invoice.id}
+    columns={columns}
+    virtual={{ restoreKey: `invoices:${shown()}` }}
+    paging={q}
+  />
+</Show>
+// A list uses the same query, inside the same `Show`:
 <VirtualList
   label="Invoices"
   items={rows()}
@@ -159,7 +179,7 @@ let list: RowsHandle | undefined;
 const next = (current: string) => list?.reveal(nextKey(current));
 ```
 
-Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row.
+Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. `VirtualList` requires fixed row slots: no content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row. `Table virtual` and `VirtualTableBody` measure their drawn rows, so a cell may wrap and a `Table` row may expand.
 
 The browser gate scrolls 10,000 rows through 2,000 controlled frames at five rows per frame. In an 800 px viewport with 40 px rows the hard bound is 31 mounted rows, including overscan, a partial row, focus and a sticky head. Each update creates at most five row renderers and keeps the viewport covered by contiguous indices. Traversal must reach index 9,990 and create at least 9,900 new row renderers. Returning to the start may add at most two DOM elements, 64 total DOM nodes (including Solid markers), and 2 MiB of retained JavaScript heap after collection in Chromium; WebKit pins the DOM count because it exposes no comparable heap API. Page arrival preserves visible boxes in both engines and adds zero CLS in Chromium.
 

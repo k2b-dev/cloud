@@ -463,7 +463,9 @@ chip in `marks`; then `Digest activity` under "Zuletzt geändert".
 
 Two full-width rows above list and detail: a head `Bar` with `Path`, a
 sharing `Chip` and the search as its symbol; creating is the `Nav primary`
-"+" with its ways ("Hochladen", "Neuer Ordner");
+"+" with its ways ("Hochladen", "Neuer Ordner"); the recipe passes only
+"Hochladen" as `Workspace primary`, where a screen passes both
+([rules](rules.md#the-main-actions));
 then the `FilterBar` with `results` and `end` (`ListOrder`, a `Menu` for
 list or grid). The list is a `Table` with `select`, `group` (folders,
 files), a `mark` column with thumbnails and types, an `avatar` column; the
@@ -484,7 +486,9 @@ The state first as `Cells` (a `trend`, chips with tone); a `Table` for the
 one setting with a value per kind (a switch per row); `Setting` rows for
 everything else, one `Section` per topic; a `Pane side` with the methods
 as rows with `mark` and state, and `Digest activity` of who changed what.
-The head says "1 Änderung" and saves the page as a whole.
+The head says "1 Änderung" and saves the page as a whole. Do not copy
+these save controls: a settings page saves with `UnsavedBar`
+([rules](rules.md#the-main-actions)).
 
 - States: `saved` (nothing to save: the deeds are disabled).
 
@@ -568,7 +572,8 @@ The head `Bar` holds `Tabs`, a `Popover tip` on the refresh button, a
 `Menu` "Filter" with ticked entries (a `Popover` in the head leaves on the phone),
 and a `Menu` with a choice section and toggles. Creating is the `Nav
 primary` "Neues Angebot" with its choices (`items`, a submenu for the
-templates). Each `Row` stands in a
+templates). Do not copy that chooser: a blank offer and one from a template
+are kinds of one draft ([rules](rules.md#the-main-actions)). Each `Row` stands in a
 `Menu.Context` and has a `Button pressed` star and a "…" `Menu` with the
 same entries in its `end`. The offer the address names opens in a
 `Pane detail` with its own deeds; `Button busy` while it sends, and a

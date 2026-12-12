@@ -1,6 +1,6 @@
 # Rules and the choice of parts
 
-The words MUST, MUST NOT, and SHOULD have the meaning of RFC 2119.
+The words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY have the meaning of RFC 2119.
 [Primitives](primitives.md) lists every prop and place of each part.
 
 ## What to use for what
@@ -24,7 +24,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | many like records with columns; a row that unfolds in place (an article's stock per warehouse); a short table whose columns explain themselves (an order's positions) | `Table`; rows without a bound: `virtual` and `paging`; unfolding: `expand` with a `rowKey`; no visible column heads: `head={false}` (nothing sorts, sizes or selects all rows then) | `table.tsx`, `table-expand.tsx`, `table-without-head.tsx` |
 | a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `SelectionBar` | – |
 | rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
-| a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` above a `StatusRow` with `ListOrder` in its `filters`; only where the list has no `StatusRow`, `ListOrder` stands in `FilterBar end` and the bar is the one status row (a `StatusRow selection` takes its place while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |
+| a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` and `ListOrder`, placed as [list queries](list-queries.md) says (a `StatusRow selection` takes the place of the status row while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |
 | filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a list beside the open entry | `Pane.Split` with a `Pane detail` | `list-detail.tsx` |
@@ -52,12 +52,12 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
-| a action under way (saving, sending) | `Button busy`, `busy` on an `Action`; a action that cannot be taken now: `disabled`, with `reason` saying why | `actions.tsx` |
+| an action under way (saving, sending) | `Button busy`, `busy` on an `Action`; an action that cannot be taken now: `disabled`, with `reason` saying why | `actions.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; loading, failed or no data: `Loading`, `Failed` or `Empty` inside it | – |
-| nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty`. A main page's whole place empty, failed or at first start: `Empty`/`Failed` with `illustration={<Illustration name="…" />}` and `title`, one motif of the set, never in a dense list, toolbar or dialog ([rule](primitives.md#states)). A detail column with nothing open: `Workspace detail` draws "Nichts ausgewählt" by itself, no `detailEmpty` text or icon. Nothing to do (open work cleared): `Done`, a check without words; after a action go straight to the next entry, never a screen between | `states.tsx` (state `done`), `table.tsx`, `illustrated-states.tsx`, `list-detail.tsx` |
+| nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty`. A main page's whole place empty, failed or at first start: `Empty`/`Failed` with `illustration={<Illustration name="…" />}` and `title`, one motif of the set, never in a dense list, toolbar or dialog ([rule](primitives.md#states)). A detail column with nothing open: `Workspace detail` draws "Nichts ausgewählt" by itself, no `detailEmpty` text or icon. Nothing to do (open work cleared): `Done`, a check without words; after an action go straight to the next entry, never a screen between | `states.tsx` (state `done`), `table.tsx`, `illustrated-states.tsx`, `list-detail.tsx` |
 | server data: a change, a later load | a mutation bound to `Button mutation` ([data](data.md)); a later load that replaces the result: `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; exact result geometry and reserved bands; quiet refetch, load-more and empty rules: [loading](look.md#loading-without-real-content) | `mockup/starter.html` |
 | data that never loaded; a failed refresh beside content that stays | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word. Beside kept content a `Notice tone="bad"` with a retry, mounted through the retry; a failed next page under `paging` reports itself ([failed loads](data.md#failed-loads)) | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter. The recipes `filtered-table`, `overview` and `home` draw a plain `Input type="search"` there: do not copy that part | – |
@@ -67,7 +67,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | the same actions on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
 | a small panel behind a button (a preview, details) | `Popover` with `title` and `content` | `actions.tsx` |
 | a short hint on a button | `Popover tip` around the `Button` | `actions.tsx` |
-| "done" after a action, with a way back | `useToast()`, then `toast(text, { undo })` | `dialogs.tsx` |
+| "done" after an action, with a way back | `useToast()`, then `toast(text, { undo })` | `dialogs.tsx` |
 | a short task above the page (invite, save as a template) | `Dialog` with `title`, `foot`, `open`; a sheet on the phone | `dialogs.tsx` |
 | a question before something that cannot be taken back | `await Dialog.confirm({ title, confirm })` | `dialogs.tsx` |
 
@@ -85,12 +85,14 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 ## The main actions
 
 - A page MUST have at most one filled `Button variant="primary"`.
-- The action that creates a record MUST be `Nav primary`. The screen MUST pass the same action as `Workspace primary`, which floats on the phone.
+- The action that creates a record MUST be `Nav primary`.
+- `Workspace primary` floats on the phone. On a list, it MUST be the same action as `Nav primary`, with the same `items`. While a record is open, it MUST be the main action of that record.
 - `Nav primary` SHOULD take a `label` that fits the view and SHOULD NOT take `items`. A draft changes its kind inside the draft. `items` MAY list actions that create different resources without a common draft, such as an upload and a new folder.
+- The recipe `files` passes only one of its two creating actions to `Workspace primary`. The recipe `actions` offers kinds of one draft as `items`. Do not copy those parts.
 - The main action of the open record MUST be the one filled button in its head.
 - A head that only names the place (a path, a search) MUST be left out, also when the mockup draws it.
 - An action of the assistant MUST be `Button variant="ai"`. Its label MUST be the verb alone and MUST NOT name the assistant. It MAY stand beside the primary button.
-- A page that changes stored settings MUST save with `UnsavedBar`.
+- A page that changes stored settings MUST save with `UnsavedBar`. The recipe `settings-page` saves through buttons in its head: do not copy its save controls.
 - A form that creates a record MUST have its save as the one primary button in the `foot` of its pane.
 - A dialog or sheet MUST have one primary action and MUST NOT hold tabs. [Overlays](primitives.md#overlays-dialog-menu-popover-toast) owns the details.
 
