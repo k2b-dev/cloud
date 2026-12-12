@@ -39,6 +39,12 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
 - A next page that failed under `paging`: `VirtualList` and `Table` draw
   `Failed` with its retry after the last row themselves. Do not add a
   second report.
+- Gap: an infinite query has one `error()` for a failed next page and a
+  failed refresh. While another page exists, the list draws its `Failed`
+  row for a failed refresh too, and that retry calls `loadMore()`, which
+  does not repeat the refresh. For a failed refresh the screen shows the
+  `Notice` strip with `refresh()` as its retry; a working read clears
+  both reports.
 - Content of the same source that stays after a failed refresh or
   confirming read, and a failed "load more" that the application draws
   itself: the compact `Notice` strip with a retry, above the content, or
@@ -85,6 +91,27 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
 - Rows that share one mutation: only the pressed button is busy and
   reports, and a press on another row while one runs is dropped without a
   word. Rows that act on their own take `mutation.keyed()`.
+- A row of a windowed list can leave the window while its call runs. Its
+  button is gone then, and a button that mounts after the call settled
+  reports nothing. Such a row sets `failed={false}`, and the list's
+  component reports the failure once, in `onError` of the keyed mutation
+  (a toast, or a `Notice` above the list).
+- `UnsavedBar` takes the draft as saved when `onSave` resolves, and keeps
+  the bar with the reason when it throws. `mutate()` resolves `"error"`
+  for a failed request and does not throw. With a mutation, `onSave` must
+  throw unless the outcome is `"success"`:
+
+  ```tsx
+  const save = mutation.create({ mutation: (value: Settings, { abortSignal }) => writeSettings(value, abortSignal) });
+  <UnsavedBar
+    draft={draft}
+    onSave={async (value) => {
+      if ((await save.mutate(value)) !== "success") throw save.error() ?? new Error(t().notSaved);
+    }}
+  />
+  ```
+
+  The bar is the one report: bind no `Button` to that mutation.
 - A mutation that ends by leaving the page (`location.assign`, a reload)
   stays loading until the page is gone. After starting the navigation,
   return a promise that never settles, so the form stays locked.

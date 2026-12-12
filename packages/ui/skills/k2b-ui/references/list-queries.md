@@ -13,8 +13,11 @@ The one way to let people filter, sort or group a list or table. Recipe:
    your own data with your own access checks, and render the first picture
    from that state. Resolve the names of lookup codes there too.
 3. **Show** it with `FilterBar` (in `Pane status`, above the `StatusRow`) and
-   `ListOrder` (in `StatusRow filters`). Both write the address and call
-   `onChange` with the new state; the app loads its rows for it.
+   `ListOrder` (in `StatusRow filters`). Only where the list has no
+   `StatusRow`, `ListOrder` stands in `FilterBar end`, and the bar is the
+   one status row (recipe `files.tsx`). Both write the address first and
+   then call `onChange` with the new state; the app loads its rows for it.
+   The address keeps the new state when that load fails.
 
 ```tsx
 <Pane
@@ -33,7 +36,7 @@ The one way to let people filter, sort or group a list or table. Recipe:
 | Kind | Statement | Editor |
 | --- | --- | --- |
 | `choice` | "Status ist Eingeliefert oder Fotografiert" | listbox with checks (one tick with `multiple: false`), counts with `counts: true` |
-| `lookup` | "Einlieferer ist Haus Bergmann" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
+| `lookup` | "Einlieferer ist Beispiel GmbH" | `Lookup`: search, 200 ms wait, abort, placeholders, empty, failed with retry |
 | `numberRange` | "Preis ab 500 €", "500 € bis 2.000 €" | presets and two fields, applied on Enter or leaving the field |
 | `dateRange`, `timeRange` | "Eingang letzte 30 Tage" | presets, then "Von …" and "Bis …" with their values; each opens a `DatePicker` beside the editor like a submenu (to the left where the right has no room; a sheet step on the phone). `timeRange` adds hour and minute, applied with "Übernehmen" |
 | `bool` | "2FA ist aus" | yes or no |

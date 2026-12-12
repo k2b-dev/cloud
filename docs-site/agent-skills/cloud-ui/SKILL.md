@@ -17,7 +17,9 @@ description: >
 - This skill owns screens, pages, islands, browser state, lists, URL state, live subscriptions, and locale.
 - The `cloud-dev` skill owns the server contract, the terms, and the documentation sources. Its RFC 2119 words and its sections 2 and 3 apply here.
 - `@k2b/ui` ships the UI references in its `skills/k2b-ui/` directory: in the Cloud repository at `packages/ui/skills/k2b-ui/`, in another project at `node_modules/@k2b/ui/skills/k2b-ui/`. A path below that starts with `k2b-ui/` is in that directory.
-- Those files own the choice, composition, and look of parts, and the presentation of loading and failure states. They describe the version that they ship with: the agent MUST read them from the installed package or the checkout. The port and the recipes need `@k2b/ui` 0.71.0 or later; `node k2b-ui/port/check.mjs`, run in the application folder, reports an older version.
+- Those files own the choice, composition, and look of parts, and the presentation of loading and failure states. They describe the version that they ship with: the agent MUST read them from the checkout or from the installed package.
+- In the Cloud repository, the repository path is always valid. In another project, the installed package MUST contain `skills/k2b-ui/references/rules.md`. If it does not, the agent MUST report that `@k2b/ui` needs an upgrade and MUST NOT work from memory.
+- The recipes compile from `@k2b/ui` 0.71.0. `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs`, run in the application folder, reports an older version. In the Cloud repository, the command is `node ../ui/skills/k2b-ui/port/check.mjs` from the package of the application.
 - The `ssr` skill owns `@k2b/ssr`. The `stdlib` skill owns `@k2b/stdlib`.
 
 ## 2. Patterns
@@ -58,12 +60,12 @@ description: >
 
 - A new or rebuilt screen MUST have an approved HTML mockup before it is ready. A screen without one is a draft.
 - A small change to an existing screen (a field, a column, a state) needs no mockup. The agent MUST build it in the way of that screen.
-- A draft MUST start from the closest recipe and MUST keep its structure.
+- A draft MUST start from the closest recipe and MUST keep its structure. A `fetch()` in a recipe stands for the transport: the application MUST replace it with the typed client and, for a write, a mutation (sections 2 and 9).
 - The agent MUST write the screen brief first, then MUST build the mockup from `k2b-ui/mockup/starter.html` by the rules of `k2b-ui/references/mockups.md`. `k2b-ui/mockup/shoot.mjs` takes the pictures at 390, 1024, 1440, and 1920 px.
 - A mockup MUST pass the bar and the self-review of `k2b-ui/references/gold.md` before review.
-- The approved mockup is the specification. A port MUST keep its structure, density, and values. A change MUST go into the mockup first.
-- In a port, the frame MUST come from primitives. The body MUST be a `Canvas` with the markup of the mockup in `<screen>.port.tsx` and its CSS in `<screen>.port.css`. Each marked block MUST become its primitive.
-- A port is done when the side-by-side with the mockup shows no difference at 390, 1024, and 1440 px in light mode, and axe reports no violation.
+- The approved mockup is the specification. A change MUST go into the mockup first.
+- A port MUST follow sections 3 and 4 of `k2b-ui/references/mockups.md`: the frame from primitives, the body in a `Canvas`, the port files, the marks, and the side-by-side that ends the port.
+- In the Cloud repository, the rule `v2-app-layout-css` checks the port files: the root of each exported component MUST carry `data-port`.
 
 ## 5. Page
 
@@ -113,6 +115,8 @@ description: >
 
 - The mutation function MUST check the response and MUST throw a safe error for a refused request. Without that check, a `403` or `503` response counts as a success.
 - A mutation MUST NOT load a result set. The bound v2 `Button` reports the failure. One failure MUST have one report.
+- A row of a windowed list can leave the window while its mutation runs, and its button then reports nothing. For such a row action, the control MUST set `failed={false}`, and the component of the list MUST report the failure once in `onError` of the keyed mutation.
+- A save through `UnsavedBar` MUST throw in `onSave` unless `mutate()` resolved `"success"`: `k2b-ui/references/data.md` shows the shape.
 - The variables MUST hold the complete intent: resources, destination, payload, and idempotency key. A changed payload MUST get a new key.
 - The mutation function MUST NOT read the current selection. A form save is the exception: it takes no variables, and it MUST read and validate the fields each time it runs, also on a retry.
 - The request MUST receive the `abortSignal` of the mutation. A dialog close MUST use the same cancellation.
@@ -133,6 +137,7 @@ description: >
 - Hover, focus, open menus, and unsaved input MUST NOT be in the URL.
 - Navigation MUST start with anchors. Tables, pagination, and filters MUST work without JavaScript.
 - An island MUST change history only after it applied the new state, and it MUST listen to `popstate`.
+- Exception: `FilterBar` and `ListOrder` write the URL themselves, before they call `onChange`, and `FilterBar` follows `popstate`. The island MUST set its one state signal in `onChange` and MUST derive the query source from it. If the load for that state fails, the island MUST show `Failed` with a retry in place of the rows and MUST NOT show rows of the earlier state. The URL keeps the new state. The controls offer no way to defer the write: this is a platform gap.
 - Reload, Back, and cancel MUST return the Cloud user to the same result.
 - Documentation: `/en/docs/frontend/url-state-and-navigation`.
 
@@ -156,7 +161,7 @@ description: >
 
 ## 13. Verification
 
-- The agent MUST check a v2 screen in this order and MUST fix each finding before the next check: types, the repository rules, the outline of `describeV2`, the measurement of `measureV2Layout`, a screenshot. `k2b-ui/references/seeing.md` describes each check.
+- The agent MUST check a v2 screen in this order and MUST fix each finding before the next check: types, the repository rules, the outline of `describeV2`, the measurement of `measureV2Layout`. A screenshot is needed only when the outline leaves a doubt. `k2b-ui/references/seeing.md` describes each check.
 - A Playwright test of a v2 screen SHOULD assert `describeV2Page` and `measureV2Layout` from `@k2b/ui/v2/testing` at 1440 and 390 px.
 - An SSR route test MUST run through Hono and MUST cover identities, permissions, query parsing, links, and content. A denied record MUST be absent from the HTML.
 - An island test MUST start from serialized props and MUST cover interaction, async states, focus, and cleanup. It MUST mock only the typed API boundary.

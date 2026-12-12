@@ -293,10 +293,12 @@ Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
-Run `node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
-port", or it names the earliest version that the port and the recipes
-need and the frame parts that the installed one lacks. The check reads
-the version and probes the frame parts; it does not compile the recipes.
+Run `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs` in the app's
+folder first (in the Cloud repository, from the application's package:
+`node ../ui/skills/k2b-ui/port/check.mjs`). It says "Ready to port", or it
+names the earliest version that the port and the recipes need and the
+names that it did not find. It compares the version and searches the
+declaration files for names; it proves no export and compiles no recipe.
 Until then the mockup is the work.
 
 The approved version is the specification. Take its structure, density and
@@ -307,8 +309,8 @@ change you think is better goes back into the mockup and through review.
   `Tabs`, `Pane status`. One rule wins over a mockup: a head that only says
   where you are (a path, a search) is left out; the active sidebar entry
   shows the place. Where the main actions stand is one rule
-  ([rules](rules.md#the-main-actions)): creating is the `Nav primary`, the open object's
-  deed the filled button in its head, and `Workspace primary` floats on the
+  ([rules](rules.md#the-main-actions)): creating is the `Nav primary`, the open record's
+  action the filled button in its head, and `Workspace primary` floats on the
   phone.
 - **The body is a `Canvas`** with the mockup's markup as JSX, in
   `<screen>.port.tsx` (or the screen's file), and its CSS in
@@ -317,10 +319,14 @@ change you think is better goes back into the mockup and through review.
   under the scope class; it reads `--k2-` tokens only, never names a `k2-`
   class and never sets a `--k2-` token (the repository's checks fail
   otherwise).
-- **Marked blocks become primitives:** `Button`, `Menu`, `Popover`,
-  `Dialog`, the fields, `Avatar`, `Mark`, `Icon`, `Chip`.
-  Keyboard, focus and screen-reader behaviour come from them, never from
-  the port.
+- **A mark that names an exported part becomes that part:** `Button`,
+  `Menu`, `Popover`, `Dialog`, the fields, `Avatar`, `Mark`, `Icon`,
+  `Chip`. Keyboard, focus and screen-reader behaviour come from them,
+  never from the port. A mark with a dotted role (`Row.Title`,
+  `Table.Column`, `Thread.Composer`) is a measurement mark for
+  `shoot.mjs`: it names no part and stays markup.
+- **The root of each component that a port file exports carries
+  `data-port`**, and the screen places it inside a `Canvas`.
 - **The server renders the first view** with its data: no loading indicator
   on first render, no layout shift, the same page after a reload or back.
   Run axe at 1440 and 390 px: no violations.

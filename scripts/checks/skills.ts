@@ -69,7 +69,7 @@ const publishedSkillSet = [
       "cloud-dev",
       "node_modules/@k2b/ui/skills/k2b-ui/",
       "packages/ui/skills/k2b-ui/",
-      "0.71.0",
+      "skills/k2b-ui/references/rules.md",
       "@k2b/stdlib",
       "@k2b/ssr",
       "@k2b/ui",

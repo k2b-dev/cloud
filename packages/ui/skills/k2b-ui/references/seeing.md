@@ -28,10 +28,10 @@ Workspace (sidebar, head) primary "Neue Quelle"
     Pane "Quellen" width 320px–400px
       status: StatusRow "3 Quellen" · 1 gestört
       List "Quellen": 3 entries
-        Row "Lackfabrik Nordhaus" / "Webhook" · 09:42 opens link
+        Row "Quelle Nord" / "Webhook" · 09:42 opens link
         …
-    Pane "Holzwerk Brandt" detail
-      head: Bar: "Holzwerk Brandt" lead | ["Bearbeiten"] ["Schließen" ghost link]
+    Pane "Quelle Süd" detail
+      head: Bar: "Quelle Süd" lead | ["Bearbeiten"] ["Schließen" ghost link]
       Notice bad "Antwortet nicht": "Seit gestern, 17:20 …" ["Erneut prüfen" text]
 
 Problems (1):

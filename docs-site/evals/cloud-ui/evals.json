@@ -34,7 +34,7 @@
         "Last-good data is rendered only when it matches the current source, and existing data does not hide refresh errors.",
         "Mutation retries reuse the complete immutable intent while write success remains distinct from reconciliation failure.",
         "Live cursors are acknowledged only after every affected query invalidation commits a covering snapshot.",
-        "Infinite pagination keeps pagination and event cursors separate, and enhanced navigation changes history only after the target snapshot applies."
+        "Infinite pagination keeps pagination and event cursors separate, and navigation that the island writes changes history only after the target snapshot applies. FilterBar and ListOrder are the one exception: they write the URL before onChange, and a failed load for that state shows Failed with a retry instead of rows of the earlier state."
       ]
     },
     {
@@ -97,7 +97,8 @@
         "The request goes through the typed client of the HTTP API, the mutation function throws for a refused response, and the server authorizes the action in the service.",
         "The row answers at once with a pending state derived from the mutation. This satisfies the prompt without an optimistic change.",
         "If the response makes the change optimistic, it states that the server can reverse the field patch, uses optimistic.create, and returns the row to its place with the reason after a refusal.",
-        "After a success the island invalidates the query that shows the list, and one failure has one report."
+        "After a success the island invalidates the query that shows the list, and one failure has one report.",
+        "If the list is windowed, the row control sets failed={false} and the component of the list reports the failure in onError of the keyed mutation, because the button of a row that left the window reports nothing."
       ]
     },
     {
@@ -141,7 +142,7 @@
       "files": [],
       "expectations": [
         "The response states that a new or rebuilt screen needs an approved mockup before it is ready, and that a screen without one is a draft.",
-        "It reads the references from the k2b-ui directory of the installed @k2b/ui or of the checkout, not from memory, and checks that the version is 0.71.0 or later before the port.",
+        "It reads the references from the k2b-ui directory of the checkout or of the installed @k2b/ui, not from memory. If the installed package does not contain skills/k2b-ui/references/rules.md, it reports that @k2b/ui needs an upgrade.",
         "The mockup starts from mockup/starter.html and passes the bar and the self-review of references/gold.md before review.",
         "The port keeps the structure, density, and values of the mockup: the frame from primitives, the body as a Canvas with <screen>.port.tsx and <screen>.port.css, marked blocks as primitives.",
         "A missing part gets the nearest part and a k2b-ui gap comment, not a replacement.",

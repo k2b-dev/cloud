@@ -1,12 +1,13 @@
 ---
 name: k2b-ui
 description: >
-  Build screens with @k2b/ui/v2 in a SolidJS project: from an approved HTML
-  mockup that is ported 1:1, or from recipes for a small change or a draft.
-  Use this skill whenever code imports from @k2b/ui/v2 or a task asks for a
-  new or rebuilt screen on @k2b/ui: mockups, ports, frames, lists, tables,
-  records, forms, states. It routes to the references, recipes, pictures,
-  and tools that ship in the package.
+  Build screens with @k2b/ui/v2 in a SolidJS project that is not a Cloud
+  application: from an approved HTML mockup that is ported 1:1, or from
+  recipes for a small change or a draft. Use this skill only when the
+  project does not use @k2b/cloud and code imports from @k2b/ui/v2 or a
+  task asks for a new or rebuilt screen: mockups, ports, frames, lists,
+  tables, records, forms, states. For a Cloud application, use the
+  cloud-ui skill instead; it is the entry to the same references.
 ---
 
 # Build screens with @k2b/ui v2
@@ -18,8 +19,8 @@ The words MUST, MUST NOT, SHOULD, and MAY have the meaning of RFC 2119.
 - This skill ships in the package, at `node_modules/@k2b/ui/skills/k2b-ui/`. All paths below start there.
 - The files describe the version that they ship with. The agent MUST read them from the installed package.
 - `@k2b/ui/v2` is provisional. The agent MUST check a name or prop against the installed types before use.
-- The port and the recipes need `@k2b/ui` 0.71.0 or later. `node port/check.mjs`, run in the project folder, reports an older version and missing frame parts. The mockup needs only the stylesheets.
-- For a Cloud application, the `cloud-ui` skill is the entry. It adds the rules of the Cloud host.
+- The port and the recipes need `@k2b/ui` 0.71.0 or later. `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs`, run in the project folder, reports an older version. The mockup needs only the stylesheets.
+- This skill does not apply to a Cloud application. There the `cloud-ui` skill is the entry.
 - For names, workflows, and data of the domain, the guide of the project wins. For look and layout, this skill wins. Where a reference and a primitive differ, the value of the primitive wins.
 
 ## 2. Set up
@@ -38,15 +39,13 @@ The words MUST, MUST NOT, SHOULD, and MAY have the meaning of RFC 2119.
 | draft without a mockup | copy the closest recipe, keep its structure | [recipes](references/recipes.md), `recipes/`, `images/` |
 | filter, sort, or group a list | `defineListQuery`, `FilterBar`, `ListOrder` | [list queries](references/list-queries.md) |
 | loading, failed, and busy states | the part that owns the state | [data](references/data.md) |
-| check a screen | types, outline, layout measurement, screenshot | [seeing](references/seeing.md), [mistakes](references/mistakes.md) |
+| check a screen | types, layout rule, outline, layout measurement; a screenshot only in doubt | [seeing](references/seeing.md), [mistakes](references/mistakes.md) |
 
 ## 4. Rules
 
 - A new or rebuilt screen MUST have an approved mockup before it is ready. A screen without one is a draft.
 - A mockup MUST start from `mockup/starter.html` and MUST pass the bar and the self-review of [gold](references/gold.md) before review. `mockup/shoot.mjs` takes the pictures.
-- A port MUST keep the structure, density, and values of the approved mockup. A change MUST go into the mockup first.
-- In a port, the frame MUST come from primitives. The body is a `Canvas` with the markup of the mockup. Each marked block MUST become its primitive.
-- A port is done when the side-by-side with the mockup shows no difference at 390, 1024, and 1440 px.
+- A port MUST follow sections 3 and 4 of [mockups](references/mockups.md). A change MUST go into the mockup first.
 - Each need has one part. The agent MUST take it from the table in [rules](references/rules.md).
 - If no part fits, the agent MUST use the nearest part, MUST write `// k2b-ui gap: <what is missing>` at that place, and MUST report the gap. It MUST NOT build a replacement.
-- The agent MUST run the checks of [seeing](references/seeing.md) in order, from the cheapest, and MUST fix each finding before the next check.
+- The agent MUST run the checks of [seeing](references/seeing.md) in order, from the cheapest, and MUST fix each finding before the next check. A screenshot is needed only when the outline leaves a doubt.

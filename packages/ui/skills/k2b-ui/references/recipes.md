@@ -6,9 +6,11 @@ the data. Recipes are the way without a mockup: a small change, a
 draft, and a good base for a mockup. A screen that
 has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code. They compile with the version of `@k2b/ui`
 that they ship in (`port/check.mjs` names the earliest one). The
-pictures in `images/` are drawn from these files (light, 1440 and 390 px) with
-`scripts/v2-preview.ts --png` of the package. A browser test checks the layout,
-outline and content of every recipe; it does not compare the pictures.
+pictures in `images/` are drawn from these files (light, 1440 and 390 px). In
+the Cloud repository, `packages/ui/scripts/v2-preview.ts <screen.tsx> --png <dir>`
+draws them; the published package does not ship that script. A browser test
+checks the layout, outline and content of every recipe; it does not compare
+the pictures.
 
 Read the recipe file next to its picture: each part in the code is one
 thing you can point at in the image.
@@ -408,7 +410,7 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
 
 - A colleague's internal note in the thread is a `Notice tone="note"` with
   `title` and `meta` (who, when).
-- The reply: `Composer` from `@k2b/editor/composer` (0.16.0, styles in
+- The reply: `Composer` from `@k2b/editor/composer` (styles in
   `@k2b/editor/composer.css`) is its frame: `head` to whom, the text as
   `children`, `tools` and `actions` in the foot. Mail writes it as a band
   across the reader (`variant="band"`, in a `Canvas sticky`): no frame, the
@@ -714,7 +716,7 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
 (`Failed`), each in place of the text below the head.
 
 - Writing the text happens behind "Bearbeiten": the Markdown editor of
-  `@k2b/editor` (0.16.0: `createEditor`, `Editor`, `Toolbar`; styles in
+  `@k2b/editor` (`createEditor`, `Editor`, `Toolbar`; styles in
   `@k2b/editor/styles.css`) in a `Canvas`, where its toolbar follows v2. Its
   bubble, slash and toolbar menus still open in the v1 look (gap).
 - Code to read and copy is a `Facts` item with `mono` and `copy`; a code

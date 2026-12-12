@@ -117,8 +117,9 @@ The working surface of an app: one per screen.
   chevron.
   A search in the head (`HeadSearch`, which takes the props of `Input`)
   stays as its symbol; a tap
-  goes into the field, which opens over the head while it has the focus
-  and folds back, its words kept, on blur or Escape. A host that offers the
+  goes into the field, which opens over the head while it has the focus.
+  With words it stays open at its width after the focus leaves; empty, it
+  folds back to its symbol. A host that offers the
   page's search in a bar of its own (the Cloud shell's phone bar) marks the
   v2 scope with `data-k2-host-search`: the folded search then leaves the head
   to its tabs and the Tab key's order on the phone, and the host focuses the
@@ -819,24 +820,36 @@ const q = query.createInfinite({
   loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readRows({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
-const rows = createMemo(() => q.pages().flatMap((page) => page.items));
-const shown = () => q.pages()[0]?.filter ?? props.filter;
-<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${shown()}` }} paging={q} />
+// only pages of the current source, each row once: during and after a failed source change the query still holds
+// the pages of the old source, and those rows must not show under the new filter
+const rows = createMemo(() => {
+  const seen = new Set<string>();
+  return q
+    .pages()
+    .filter((page) => page.filter === props.filter)
+    .flatMap((page) => page.items)
+    .filter((row) => !seen.has(row.id) && seen.add(row.id));
+});
+<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${props.filter}` }} paging={q} />
 ```
 
-For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
+While the pages of a new source load, `rows()` is empty and the screen shows `Table loading`. If that load fails, it
+shows `Failed` in place of the rows ([failed loads](data.md#failed-loads)).
+
+For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns
 updates to any loaded row. The query owns SSR pages, cancellation, source changes, request coalescing, cursor progress
 and atomic invalidation. The UI calls `loadMore()` 600 px ahead, rechecks after empty pages, reserves three loading
 rows (plain text lines by default; `loadingShape` gives them the lead, time, action, end and marks of the rows, `loadingRow`
 on a `VirtualList` draws them in the app's own markup), and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button. Empty pages yield one frame; ten consecutive empty pages stop automatic loading with retry. A new query or replaced row range resets that stop. Retry calls the query’s `loadMore()`; it may do nothing during a canonical refresh, and `error()` can also describe a failed refresh. The app owns refresh recovery. Page announcements count appended rows in the inherited locale and stay silent during restoration.
 
 SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and
-one sticky head bound the mounted range. `VirtualList` and `Table virtual` take fixed row shapes only: no wrapping
+one sticky head bound the mounted range. `VirtualList` takes fixed row slots only: no wrapping
 or expanding content, and virtual `Row` titles stay on one line with “…” (their full text still names the row).
-`VirtualTableBody` measures its drawn rows, so their heights may differ; `headRows` counts the table's head rows. Row indices and
+`Table virtual` and `VirtualTableBody` measure their drawn rows: a cell may wrap, and a `Table` row may `expand`.
+`headRows` of `VirtualTableBody` counts the table's head rows. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
-Reload/back save only offset, loaded count and (`VirtualList` and `VirtualTableBody`, whose `rowKey` returns a
-stable string: stringify a numeric ID; not `Table virtual`) the top row's `rowKey` (keep it free of secrets) under `restoreKey` alone
+Reload/back save only offset, loaded count and the top row's `rowKey` (on `VirtualList` and `VirtualTableBody` it
+returns a stable string: stringify a numeric ID) (keep it free of secrets) under `restoreKey` alone
 (no address), so derive it from what changes the rows (route, folder, filter), taken from the pages shown (each page
 carries its source), not from the request; a new key keeps the old look and restores its own. Pages are re-requested up
 to that count, then the list stands at that row again (else at the offset).
@@ -1229,7 +1242,8 @@ screens. Compact buttons keep 28 px.
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
   `Row` does this for its `action`), `flush` (a `ghost` button with words
-  that starts a value: its words stand on the text edge; also on `Menu`),
+  that starts a value: its words stand on the text edge; also on `Menu`
+  and on the button of a `Popover`),
   `disabled` (dimmed), `reason` (with
   `disabled`: why the deed cannot be taken now, such as "Erst die Zahlung
   zuordnen"; the button keeps the focus (`aria-disabled`), a press does
@@ -1253,12 +1267,9 @@ screens. Compact buttons keep 28 px.
   words alone do not say enough, and it begins with the words.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
-  `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  A row deed that runs on its own (delete, revoke) gets one mutation per row id (`mutation.keyed` in the list's component); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
-  Retry in the toast repeats the failed call with its variables and never runs `action` again; with every bound button
-  gone, hidden, disabled or busy it does nothing and says so. Pass the target as variables; a form's save takes none and reads
-  its fields when it runs. What follows a success stands in `onSuccess`. An adapter without `failure()` offers no Retry. A submit button binds the same mutation as the form onSubmit.
-  Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
+  Retry in the toast never runs `action` again; with every bound button
+  gone, hidden, disabled or busy it does nothing and says so. An adapter without `failure()` offers no Retry. A submit button binds the same mutation as the form onSubmit.
+  A dialog's Cancel calls mutation.abort(). [Changes](data.md#changes) owns the `failed` prop and the report.
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
   change says "geändert · vorher 12 Std." under its control), `action`
   (one quiet deed at the end of the name's line, such as "Auf Standard
@@ -1571,7 +1582,7 @@ screens. Compact buttons keep 28 px.
   groups. Assistive technology reads it sign by sign after `label`. Not for
   secrets; a code that arrives later stands in a `role="status"` region.
 - `Nav`: `title`, `icon`, `search?`, `switcher?`, `primary?`, `groups: { label?, action?, items }[]`, `list?`, `phone?`, `foot`.
-  Compact on every app (an approved mockup, 01.12.): entries 32 px high and
+  Compact on every app: entries 32 px high and
   2 px apart, 8 px from the column's edges, a 16 px symbol in the muted ink
   10 px in and 10 px before the words, each level 16 px further in, counts
   in the entry's size; a group's label has 14 px above its words and 6 px
@@ -1583,8 +1594,10 @@ screens. Compact buttons keep 28 px.
   `search` (`{ label, value, onInput, onKeyDown? }`) stands under the name,
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
-  for several create kinds, use a contextual `label`, omit `items`, and
-  change the kind inside the draft rather than before it.
+  for several kinds of one draft, use a contextual `label`, omit `items`, and
+  change the kind inside the draft rather than before it; `items` lists
+  only actions that create different resources without a common draft
+  (an upload and a new folder).
   Pass the same action as `Workspace` `primary`, which floats on the
   phone. The sidebar narrows to symbols only with `Workspace
   collapsible={navRail}`
@@ -2055,8 +2068,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
-  `variant`, `disabled`; children are the words). `hosted` hands its
-  entries to the "…" of the bar that folds it. `switches` marks a menu
+  `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
+  a host that repeats it in a bar of its own on the phone
+  (`data-k2-host-menu` on the v2 scope) opens this menu from there.
+  `switches` marks a menu
   that switches between peers, such as the base in a sidebar: it ends in ⇕
   instead of the chevron. Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
@@ -2121,7 +2136,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   open one with `page`. Lines around sections and before the
   first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
   side, for a menu of three or more sections of a few entries each, such as
-  an order's or an article's "…" (approved look A, cloud/menu-fancy): give
+  an order's or an article's "…": give
   each section an `icon`, put a key in `meta`; a line runs over the whole
   menu between rows of sections, Left and Right move to the entry at the
   same place in the section beside, and the phone's sheet stands the
@@ -2270,7 +2285,9 @@ status row above it never move.
 
 - `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
   one secondary), `foot` (a quiet invitation: `ErrorScreen.Invite` with `icon`,
-  `label`, `keys` and `keyCap` for the key it names). A page
+  `label`, `keys` (the words with a pointer and keys), `touch` (the words on
+  a touch device), `onClick`, and optionally `keyCap` for the key that
+  `keys` names). A page
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (the
   Empfang frame): at its start, smaller, the ways out at full width.

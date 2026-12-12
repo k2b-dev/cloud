@@ -583,7 +583,7 @@ shows each client with its letter mark, its kind as a quiet badge, who may
 use it, a stack of the people connected, the count and the last use. The
 open client, Belegablage, has its row in the tint and a tinted head: its
 sign, "Belegablage", "Belege der Buchhaltung · vertraulich" and three
-facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt 02.10.2026". On
+facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt vor 2 Monaten". On
 a large screen the detail shows people per day, access and technical facts
 on the left, the connected people and the history on the right.
 

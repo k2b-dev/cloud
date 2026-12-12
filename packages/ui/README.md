@@ -134,8 +134,9 @@ The package ships the `k2b-ui` agent skill in `skills/k2b-ui`, in the same
 version as the primitives: a short entry, and references for which
 primitive to use for what, the rules, the mockup and port workflow,
 recipes with code and pictures, and the check messages with their fixes.
-The port and the recipes need 0.71.0 or later. Link it into the skill
-folder of your agent, for example:
+The recipes compile from 0.71.0. For a Cloud application the `cloud-ui`
+skill is the entry. Link it into the skill folder of your agent, for
+example:
 
 ```bash
 ln -s ../../node_modules/@k2b/ui/skills/k2b-ui .claude/skills/k2b-ui
