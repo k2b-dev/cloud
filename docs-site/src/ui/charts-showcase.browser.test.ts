@@ -126,7 +126,8 @@ const frames = (page: Page, scope: string) =>
 const pick = async (page: Page, group: string, label: string) => {
   // More than three examples read as one menu instead of segments.
   if (!(await page.getByRole("radiogroup", { name: group }).count())) {
-    const trigger = page.getByRole("button", { name: group, exact: true });
+    // the menu's name is the switch's name and then the value it shows
+    const trigger = page.getByRole("button", { name: new RegExp(`^${group} `) });
     for (let attempt = 0; attempt < 40 && !(await trigger.textContent())?.includes(label); attempt++) {
       await trigger.click();
       const option = page.locator('[role="menuitemradio"], [role="option"]').filter({ hasText: label }).first();
