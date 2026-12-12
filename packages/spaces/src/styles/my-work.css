@@ -225,6 +225,7 @@
 /* the row's deeds: hidden until the row is pointed at or holds the focus; then "I'm on it" and "…" take the place of
    the people and the urgency (the mockup's hover row) */
 .xp-acts {
+  pointer-events: none;
   grid-column: 5 / -1;
   grid-row: 1;
   justify-self: end;
@@ -236,10 +237,27 @@
   z-index: 1;
 }
 .xp-it:is(:hover, :focus-within) > .xp-acts {
+  pointer-events: auto;
   opacity: 1;
 }
 .xp-it:is(:hover, :focus-within):has(> .xp-acts > :nth-child(2)) > :is(.xp-people, .xp-urg) {
   visibility: hidden;
+}
+
+@media (hover: none) {
+  .xp-it > .xp-acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .xp-it:not(:focus-within) > .xp-acts > :not(:last-child) {
+    display: none;
+  }
+}
+
+.xp-tick::before {
+  content: "";
+  position: absolute;
+  inset: -14px -10px;
 }
 
 /* the tick: tasks tick off in the row */
@@ -491,6 +509,10 @@
     align-items: start;
     row-gap: 1px;
     grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+  .xp-tick::before {
+    inset-block: -10px auto;
+    height: 55px;
   }
   .xp-it > :is(.xp-tick, .xp-evm, .xp-lead) {
     margin-top: 1px;

@@ -2,9 +2,9 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import { formatDeadline } from "@/presentation/deadline";
 import { isTaskOverdue } from "@/task-overdue";
 
-type Scheduled = { startsAt: string | null; endsAt: string | null; deadline: string | null; deadlineAllDay: boolean };
+type Scheduled = { allDay?: boolean; startsAt: string | null; endsAt: string | null; deadline: string | null; deadlineAllDay: boolean };
 
-/** The overview carries no all-day flag; an all-day event runs from one local midnight to a later one. */
+/** Some list projections omit the flag. Only infer it when the source has no explicit value. */
 const isAllDay = (start: Date, end: Date | null, dateConfig: DateContext) =>
   end !== null &&
   end > start &&
@@ -21,11 +21,12 @@ export const workSchedule = (
     const start = new Date(item.startsAt);
     const end = item.endsAt ? new Date(item.endsAt) : null;
     const time = dates.formatTime(start, dateConfig);
-    const range = isAllDay(start, end, dateConfig)
-      ? allDay
-      : end && dates.isSameDay(start, end, dateConfig)
-        ? `${time}–${dates.formatTime(end, dateConfig)}`
-        : time;
+    const range =
+      (item.allDay ?? isAllDay(start, end, dateConfig))
+        ? allDay
+        : end && dates.isSameDay(start, end, dateConfig)
+          ? `${time}–${dates.formatTime(end, dateConfig)}`
+          : time;
     const text = dates.isToday(start, dateConfig) ? range : `${dates.formatDate(start, dateConfig)}, ${range}`;
     return { text, datetime: item.startsAt, icon: "ti ti-clock", overdue: false };
   }

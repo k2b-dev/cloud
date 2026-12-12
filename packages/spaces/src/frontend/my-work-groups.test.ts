@@ -39,6 +39,22 @@ describe("My work groups", () => {
     expect(nowIndex(today?.entries ?? [], NOW)).toBe(2);
   });
 
+  test("today starts with whole days and keeps the tail of an overnight event", () => {
+    const groups = groupWork(
+      [
+        item("night", { starts: "2026-11-29T22:00:00+01:00", ends: "2026-11-30T02:00:00+01:00" }),
+        item("all", { starts: "2026-11-30T00:00:00+01:00", ends: "2026-12-01T00:00:00+01:00", allDay: true }),
+      ],
+      NOW,
+      berlin,
+    );
+    expect(groups.map((g) => g.key)).toEqual(["today"]);
+    expect(groups[0]?.entries.map((e) => [e.item.id, e.at, e.past])).toEqual([
+      ["all", null, false],
+      ["night", Date.parse("2026-11-29T21:00:00Z"), true],
+    ]);
+  });
+
   test("a day after midnight in the reader's zone is that day, not the server's", () => {
     // 23:30 UTC on 30 November is already 1 December in Berlin.
     const [group] = groupWork([item("night", { starts: "2026-11-30T23:30:00Z" })], NOW, berlin);

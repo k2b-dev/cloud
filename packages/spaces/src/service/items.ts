@@ -914,13 +914,13 @@ const overdueMatch = (dateConfig?: DateContext) =>
   sql`((i.starts_at IS NULL OR i.ends_at IS NULL) AND COALESCE(${deadlineDaySql(deadlineTimeZone(dateConfig))} < ${deadlineWindow(dateConfig).todayKey}::date, false))`;
 
 /**
- * Upcoming in SQL: what does not start today and is not past, neither a task whose due day has passed nor an event
+ * Upcoming in SQL: what does not overlap today and is not past, neither a task whose due day has passed nor an event
  * that ended before today. Completion is owned by the status filter. The count and the list read the same condition.
  */
 const upcomingMatch = (dateConfig?: DateContext) => {
   const { todayStart, tomorrowStart } = deadlineWindow(dateConfig);
-  return sql`((i.starts_at IS NULL OR i.starts_at < ${todayStart}::timestamptz OR i.starts_at >= ${tomorrowStart}::timestamptz)
-    AND NOT ${overdueMatch(dateConfig)} AND NOT COALESCE(i.ends_at < ${todayStart}::timestamptz, false))`;
+  return sql`((i.starts_at IS NULL OR i.starts_at >= ${tomorrowStart}::timestamptz)
+    AND NOT ${overdueMatch(dateConfig)} AND NOT COALESCE(i.ends_at <= ${todayStart}::timestamptz, false))`;
 };
 
 /** For me in SQL: an open task (no time span, in no done column) assigned to the reader. The count and the list read it. */
@@ -933,7 +933,7 @@ export type WorkKinds = "tasks" | "work";
 
 const assignedOpenTaskMatch = (userId: string, kinds: WorkKinds = "tasks", dateConfig?: DateContext) =>
   sql`(i.completed_at IS NULL AND c.is_done = false
-    AND ${kinds === "work" ? sql`((i.starts_at IS NULL OR i.ends_at IS NULL) OR i.ends_at >= ${deadlineWindow(dateConfig).todayStart}::timestamptz)` : sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`}
+    AND ${kinds === "work" ? sql`((i.starts_at IS NULL OR i.ends_at IS NULL) OR i.ends_at > ${deadlineWindow(dateConfig).todayStart}::timestamptz)` : sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`}
     AND EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id AND ia.user_id = ${userId}::uuid))`;
 
 /**
@@ -941,7 +941,7 @@ const assignedOpenTaskMatch = (userId: string, kinds: WorkKinds = "tasks", dateC
  * every space the user can reach (direct user grant, group grant,
  * authenticated_only, or fully public). One SQL roundtrip.
  *
- * - "Events today" = items with `starts_at` or `deadline` falling inside
+ * - "Events today" = events overlapping or tasks due during
  *   the current day in the caller's date context, ignoring already-completed.
  * - "Next deadlines" = open items (not in is_done columns and not
  *   completed) ordered by deadline ASC NULLS LAST, then created_at.
@@ -1003,6 +1003,7 @@ export type DashboardItem = {
   priority: "low" | "medium" | "high" | "urgent" | null;
   startsAt: string | null;
   endsAt: string | null;
+  allDay: boolean;
   deadline: string | null;
   deadlineAllDay: boolean;
   status: string;
@@ -1077,7 +1078,7 @@ export const dashboardSnapshot = async (params: {
       COUNT(*) FILTER (WHERE i.completed_at IS NULL AND c.is_done = false AND i.priority = 'urgent')::int AS urgent_count,
       COUNT(*) FILTER (
         WHERE i.completed_at IS NULL AND (
-          (i.starts_at IS NOT NULL AND i.starts_at >= ${todayStart}::timestamptz AND i.starts_at < ${tomorrowStart}::timestamptz)
+          (i.ends_at > ${todayStart}::timestamptz AND i.starts_at < ${tomorrowStart}::timestamptz)
           OR (${deadlineDaySql(deadlineTimeZone(params.dateConfig))} = ${deadlineWindow(params.dateConfig).todayKey}::date)
         )
       )::int AS today_count,
@@ -1101,6 +1102,7 @@ export const dashboardSnapshot = async (params: {
     priority: "low" | "medium" | "high" | "urgent" | null;
     starts_at: string | null;
     ends_at: string | null;
+    all_day: boolean;
     deadline: string | null;
     deadline_date: string | null;
     status_name: string;
@@ -1111,14 +1113,14 @@ export const dashboardSnapshot = async (params: {
     claim: RowClaim | null;
   };
 
-  // Today's events: starts_at within today's window OR deadline within today.
+  // Today's events: overlaps today's window OR deadline within today.
   const eventRows =
     params.view && params.view !== "today"
       ? []
       : await sql<DbWidget[]>`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
-           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
+           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.all_day, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
            ${rowFacts(params.userId)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
@@ -1126,11 +1128,11 @@ export const dashboardSnapshot = async (params: {
     WHERE i.completed_at IS NULL
       ${spaceFilter}
       AND (
-        (i.starts_at IS NOT NULL AND i.starts_at >= ${todayStart}::timestamptz AND i.starts_at < ${tomorrowStart}::timestamptz)
+        (i.ends_at > ${todayStart}::timestamptz AND i.starts_at < ${tomorrowStart}::timestamptz)
         OR (${deadlineDaySql(deadlineTimeZone(params.dateConfig))} = ${deadlineWindow(params.dateConfig).todayKey}::date)
       )
       AND ${reach}
-    ORDER BY COALESCE(i.starts_at, ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}) ASC, i.id ASC
+    ORDER BY (i.all_day OR i.deadline_date IS NOT NULL) DESC, COALESCE(i.starts_at, ${deadlineSortSql(deadlineTimeZone(params.dateConfig))}) ASC, i.id ASC
     LIMIT ${params.eventLimit ?? 5} OFFSET ${params.offset ?? 0}
   `;
 
@@ -1141,7 +1143,7 @@ export const dashboardSnapshot = async (params: {
       : await sql<DbWidget[]>`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name AS space_name, s.color AS space_color, s.ical_token AS space_ical,
            i.title, i.priority,
-           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
+           i.starts_at::text AS starts_at, i.ends_at::text AS ends_at, i.all_day, i.deadline::text AS deadline, i.deadline_date::text AS deadline_date,
            ${rowFacts(params.userId)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
@@ -1167,6 +1169,7 @@ export const dashboardSnapshot = async (params: {
     priority: r.priority,
     startsAt: r.starts_at,
     endsAt: r.ends_at,
+    allDay: r.all_day,
     deadline: r.deadline_date ?? (r.deadline ? new Date(r.deadline).toISOString() : null),
     deadlineAllDay: r.deadline_date != null,
     status: r.status_name,
@@ -3632,6 +3635,7 @@ export type TaskItem = {
   /** When the item runs: an event has both ends, a task neither. */
   startsAt: string | null;
   endsAt: string | null;
+  allDay: boolean;
   status: string;
   people: RowPerson[];
   peopleCount: number;
@@ -3685,6 +3689,7 @@ export const listMyTasks = async (params: {
       priority: string | null;
       starts_at: Date | null;
       ends_at: Date | null;
+      all_day: boolean;
       status_name: string;
       people: RowPerson[];
       people_count: number;
@@ -3694,7 +3699,7 @@ export const listMyTasks = async (params: {
     }[]
   >`
     SELECT i.id, i.short_id, i.space_id, s.short_id AS space_short_id, s.name as space_name, s.color as space_color,
-           i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority, i.starts_at, i.ends_at,
+           i.title, i.deadline, i.deadline_date::text AS deadline_date, i.priority, i.starts_at, i.ends_at, i.all_day,
            ${rowFacts(userId)}
     FROM spaces.items i
     JOIN spaces.columns c ON c.id = i.column_id
@@ -3729,6 +3734,7 @@ export const listMyTasks = async (params: {
     priority: (r.priority as Priority) ?? null,
     startsAt: r.starts_at?.toISOString() ?? null,
     endsAt: r.ends_at?.toISOString() ?? null,
+    allDay: r.all_day,
     status: r.status_name,
     people: r.people,
     peopleCount: r.people_count,
