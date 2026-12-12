@@ -3270,7 +3270,7 @@ describe("Assistant on v2", () => {
             await pane.waitFor({ timeout: 10_000 }).catch(() => undefined);
             await settled(page);
             if (screen.name === "apps" && state === "worst" && view === wide) {
-              const links = pane.locator(".cp-pages a").first();
+              const links = pane.locator("td.cp-pages a").first();
               await links.focus();
               await settled(page);
               expect(
@@ -3283,7 +3283,7 @@ describe("Assistant on v2", () => {
               expect(await pane.getByRole("link", { name: "+45 weitere Seiten", exact: true }).getAttribute("href")).toBe(
                 "/app/grids/b_werk01/code",
               );
-              expect(await pane.locator(".cp-pages").first().getByRole("link").count()).toBe(6);
+              expect(await pane.locator("td.cp-pages").first().getByRole("link").count()).toBe(6);
             }
             await shoot(page, `${view.name}-break-${screen.name}-${state}`);
             const found = [
