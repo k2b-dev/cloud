@@ -1,4 +1,4 @@
-import { For, type JSX, Show } from "solid-js";
+import { createEffect, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 
 /*
  * PORT (MOCKUP-PORT STANDARD, 29.11.): the reader's markup from the approved mockup cloud-dev/m-mail-v2 v2
@@ -165,17 +165,40 @@ export function ReaderMessage(props: {
   body: JSX.Element;
   attachments: ReaderAttachment[];
   attachmentsLabel: string;
-  more?: { label: string; onClick: () => void } | undefined;
+  more?: JSX.Element;
+  downloadError?: JSX.Element;
+  selected?: boolean;
+  addresses?: string[];
 }) {
+  let article: HTMLElement | undefined;
+  const [expanded, setExpanded] = createSignal(false);
+  createEffect(() => {
+    if (!props.selected) return;
+    const frame = requestAnimationFrame(() => article?.scrollIntoView({ block: "start" }));
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
   return (
-    <article class="msg" aria-label={props.label} data-whole={props.recipients ? "" : undefined}>
+    <article
+      ref={article}
+      data-target={props.selected ? "" : undefined}
+      class="msg"
+      aria-label={props.label}
+      data-whole={props.recipients ? "" : undefined}
+    >
       <div class="mh">
         {props.face}
         <span class="nm">{props.name}</span>
-        <span class="addr">{props.address}</span>
+        <Show when={props.addresses} fallback={<span class="addr">{props.address}</span>}>
+          <button type="button" class="addr" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
+            {props.address} <i class="ti ti-chevron-down" aria-hidden="true" />
+          </button>
+        </Show>
         <span class="t">{props.time}</span>
         <span class="end">{props.end}</span>
       </div>
+      <Show when={expanded()}>
+        <For each={props.addresses}>{(line) => <p class="rcpt">{line}</p>}</For>
+      </Show>
       <For each={props.recipients ?? []}>{(line) => <p class="rcpt">{line}</p>}</For>
       <Show when={props.notices}>
         <div class="mnotes">{props.notices}</div>
@@ -207,15 +230,10 @@ export function ReaderMessage(props: {
               );
             }}
           </For>
-          <Show when={props.more}>
-            {(more) => (
-              <button type="button" class="all" onClick={() => more().onClick()}>
-                {more().label}
-              </button>
-            )}
-          </Show>
+          {props.more}
         </div>
       </Show>
+      {props.downloadError}
     </article>
   );
 }

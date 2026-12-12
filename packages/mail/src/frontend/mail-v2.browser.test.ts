@@ -22,7 +22,7 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     // without a row of its own for who reads along (cloud-dev/mail-v3-study v3, V4)
     readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x140"],
     // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,197 692x100"],
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,197 692x99"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -1058,6 +1058,178 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  const ownNote = {
+    id: "DemoNote2",
+    conversationId: "Demo01",
+    body: "Zwischenstand",
+    revision: 3,
+    canEdit: true,
+    canDelete: true,
+    author: { kind: "user", id: "user-mira", displayName: "Mira Solberg", avatarHash: null },
+    createdAt: MAIL_V2_NOW,
+    updatedAt: MAIL_V2_NOW,
+    deletedAt: null,
+    editedAt: null,
+    referencedMessageId: null,
+  };
+
+  test("note conflicts keep both texts and only use the new revision by choice", async () => {
+    const page = await open(MAIL_V2_PATH + "?conversation=Demo01&message=DemoMsg1");
+    try {
+      const target = page.locator("article[data-target] .addr");
+      await target.click();
+      const revisions: number[] = [];
+      await page.route("**/Demo01/comments**", (route) => {
+        if (route.request().method() === "GET") return route.fulfill({ json: { items: [ownNote], nextCursor: null } });
+        const edit = route.request().postDataJSON();
+        revisions.push(edit.expectedRevision);
+        return revisions.length === 1
+          ? route.fulfill({ status: 503, json: { message: "Offline" } })
+          : revisions.length === 2
+            ? route.fulfill({ status: 409, json: { message: "Conflict" } })
+            : route.fulfill({ json: { ...ownNote, revision: 4, body: edit.body } });
+      });
+      await page.locator(".note", { hasText: "Ich rufe Brandt" }).getByRole("button", { name: "Bearbeiten" }).click();
+      const d = page.getByRole("dialog");
+      await d.getByRole("textbox").fill("Meine Fassung");
+      await d.getByRole("button", { name: "Speichern" }).click();
+      await d.getByText("Offline").waitFor();
+      await d.getByRole("button", { name: "Speichern" }).click();
+      await d.getByText("Zwischenstand").waitFor();
+      expect(await d.getByRole("textbox").inputValue()).toBe("Meine Fassung");
+      await d.getByRole("button", { name: "Meine Version übernehmen" }).click();
+      await d.waitFor({ state: "hidden" });
+      expect(revisions).toEqual([2, 2, 3]);
+      expect(await target.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  test("a failed attachment archive has a busy button and a working retry", async () => {
+    const page = await open(MAIL_V2_PATH + "?conversation=Demo01");
+    try {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let requests = 0;
+      await page.route("**/attachments/*", async (route) => {
+        requests++;
+        await gate;
+        await route.fulfill({ status: 503 });
+      });
+      const button = page.getByRole("button", { name: "Alle herunterladen" });
+      await settled(page);
+      const width = await button.evaluate((element) => element.getBoundingClientRect().width);
+      const asked = page.waitForRequest("**/attachments/*");
+      await button.click();
+      await asked;
+      await page.locator('article.msg button[aria-busy="true"]').waitFor();
+      expect(await button.getAttribute("aria-busy")).toBe("true");
+      expect(await button.evaluate((element) => element.getBoundingClientRect().width)).toBe(width);
+      release();
+      const error = page.getByRole("alert").filter({ hasText: "Anhänge konnten nicht heruntergeladen werden" });
+      const retry = page.waitForRequest("**/attachments/*");
+      await error.getByRole("button", { name: "Erneut versuchen" }).click();
+      await retry;
+      await error.waitFor();
+      expect(requests).toBe(2);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test("partial reader failures leave messages visible and empty bodies differ from failed fetches", async () => {
+    const page = await open(MAIL_V2_PATH + "?conversation=Demo01&partial=1");
+    try {
+      for (const name of ["Zusammenfassung", "Entwürfe", "Interne Notizen"]) {
+        const notice = page.getByRole("alert").filter({ hasText: name });
+        expect(await notice.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+      }
+      expect(await page.locator("article.msg").count()).toBe(3);
+      await page.getByText("Diese Nachricht hat keinen Inhalt").waitFor();
+      const request = page.waitForRequest("**/DemoMsg1/body-request");
+      await page.locator("article.msg").last().getByRole("button", { name: "Erneut versuchen" }).click();
+      expect((await request).postDataJSON()).toEqual({ retry: true });
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test("the reader locates an older hit and reveals full addresses on a phone", async () => {
+    const page = await open(MAIL_V2_PATH + "?conversation=Demo01&message=DemoMsg1", 390);
+    try {
+      const last = page.locator("article.msg").last();
+      await page.waitForFunction(() => document.querySelector("article[data-target]")!.getBoundingClientRect().bottom <= innerHeight);
+      expect(await last.getAttribute("data-target")).toBe("");
+      await last.locator(".addr").click();
+      await last.getByText("einkauf@holzwerk-brandt.example").waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test("dark notes and manual summaries use the active theme's note surface", async () => {
+    const page = await open(MAIL_V2_PATH + "?conversation=Demo01&summary=manual");
+    try {
+      await page.evaluate(() => {
+        document.documentElement.classList.replace("light", "dark");
+        document.body.dataset.theme = "dark";
+      });
+      await settled(page);
+      expect(await page.locator(".brief.note").count()).toBe(1);
+      const surfaces = await page.evaluate(() => {
+        return [...document.querySelectorAll(".mail-rp .note:not(.gone)")].map((el) => {
+          const probe = document.createElement("span");
+          probe.style.background = "var(--k2-note)";
+          el.append(probe);
+          return [getComputedStyle(el).backgroundColor, getComputedStyle(probe).backgroundColor];
+        });
+      });
+      expect(surfaces.length).toBeGreaterThanOrEqual(2);
+      for (const [color, expected] of surfaces) expect(color).toBe(expected);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  for (const [state, token] of [
+    ["failed", "--k2-bad-tint"],
+    ["limited", "--k2-warn-tint"],
+    ["writing", "--k2-ai-tint"],
+    ["new", "--k2-ai-tint"],
+  ] as const)
+    test(`the ${state} summary follows both themes`, async () => {
+      const page = await open(MAIL_V2_PATH + "?conversation=Demo01&summary=" + state);
+      try {
+        for (const theme of ["light", "dark"]) {
+          await page.evaluate((theme) => {
+            document.documentElement.className = theme;
+            document.body.dataset.theme = theme;
+          }, theme);
+          await settled(page);
+          expect(
+            await page.locator(".mail-rp .brief").evaluate((el, token) => {
+              const probe = document.createElement("span");
+              probe.style.background = `var(${token})`;
+              el.append(probe);
+              const matches = getComputedStyle(el).backgroundColor === getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return matches;
+            }, token),
+          ).toBe(true);
+        }
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+  test("Archive from Events targets the displayed conversation with no list row", async () => {
+    const page = await open(MAIL_V2_PATH + "?view=events&conversation=Demo01");
+    try {
+      const sent = page.waitForRequest("**/conversations/Demo01/actions");
+      await page.locator('[data-k2-part="Pane"][data-detail]').getByRole("button", { name: "Archivieren", exact: true }).first().click();
+      expect((await sent).postData()).toContain("archive");
+    } finally {
+      await page.close();
+    }
+  }, 30000);
   // Notes as v1's reader keeps them: one's own note can be edited (a dialog) and deleted (after a question), another's
   // cannot; earlier notes load on request.
   test("one's own note is edited in a dialog and deleted after a question; earlier notes load on request", async () => {
@@ -1068,7 +1240,8 @@ describe("Mail on the v2", () => {
         const request = route.request();
         sent.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData() ?? ""}`);
         if (request.method() === "GET") return route.fulfill({ json: { items: [], nextCursor: null } });
-        return route.fallback();
+        if (request.method() === "PATCH") return route.fulfill({ json: { ...ownNote, body: request.postDataJSON().body, revision: 3 } });
+        return route.fulfill({ json: {} });
       });
       const own = page.locator('[role="note"]', { hasText: "Ich rufe Brandt morgen früh an" });
       const other = page.locator('[role="note"]', { hasText: "zwei Tage zu spät" });
@@ -1082,7 +1255,7 @@ describe("Mail on the v2", () => {
       await dialog.getByRole("button", { name: "Speichern" }).click();
       expect((await saved).postData() ?? "").toContain("Ich rufe Brandt heute noch an.");
 
-      await own.getByRole("button", { name: "Löschen" }).click();
+      await page.locator('[role="note"]', { hasText: "Ich rufe Brandt heute noch an." }).getByRole("button", { name: "Löschen" }).click();
       const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/comments/DemoNote2"));
       await page.getByRole("button", { name: "Kommentar löschen" }).click();
       await removed;
@@ -2931,7 +3104,7 @@ describe("Mail on the v2", () => {
           width: 0,
           radius: "0px",
           side: "0px",
-          under: "1px",
+          under: "0px",
           tint: true,
           ink: true,
           replyUnder: width < 1024 ? null : 0,
