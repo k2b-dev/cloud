@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { testPermissions } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
 import { notebooksService } from "../service";
@@ -11,7 +12,11 @@ import notebooksApi from ".";
 const suite = databaseSuite();
 setDefaultTimeout(30_000);
 
-const grant = async (notebookId: string, principal: { userId: string } | { serviceAccountId: string }, permission: "write" | "admin") => {
+const grant = async (
+  notebookId: string,
+  principal: { userId: string } | { serviceAccountId: string },
+  permission: "read" | "write" | "admin",
+) => {
   const [access] =
     "userId" in principal
       ? await sql<
@@ -49,10 +54,11 @@ suite("Notebooks note deletion and locking rule", () => {
     try {
       const users = await sql<{ id: string }[]>`
         INSERT INTO auth.users (uid, provider, profile)
-        VALUES (${`delete-admin-${suffix}`}, 'local', 'user'), (${`delete-writer-${suffix}`}, 'local', 'user')
+        VALUES (${`delete-admin-${suffix}`}, 'local', 'user'), (${`delete-writer-${suffix}`}, 'local', 'user'), (${`delete-reader-${suffix}`}, 'local', 'user')
         RETURNING id`;
-      const [admin, writer] = users.map((row) => row.id) as [string, string];
-      userIds.push(admin, writer);
+      const [admin, writer, reader] = users.map((row) => row.id) as [string, string, string];
+      userIds.push(admin, writer, reader);
+      await grant(notebook.id, { userId: reader }, "read");
       // A user-delegated key acts as its person, so these calls carry exactly the person's notebook permission.
       const delegated = await sql<{ id: string }[]>`
         INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
@@ -140,20 +146,46 @@ suite("Notebooks note deletion and locking rule", () => {
 
       // The service enforces the rule for every caller, not only this route.
       const direct = await notebooksService.note.getByShortId({ shortId: (await createNote("Direct")).split("/").at(-1)! });
-      const denied = await notebooksService.note.remove({ id: direct!.id, permission: "write" });
+      const other = crypto.randomUUID();
+      await sql`INSERT INTO notebooks.notebooks(id,short_id,name) VALUES(${other}::uuid,${testShortId()},'Other')`;
+      try {
+        await grant(other, { userId: writer }, "admin");
+        const crossed = { id: direct!.id, notebookId: other, permissions: testPermissions(writer) };
+        expect(await notebooksService.note.remove(crossed)).toMatchObject({ ok: false, error: { status: 404 } });
+        expect(await notebooksService.note.lock(crossed)).toMatchObject({ ok: false, status: 404 });
+      } finally {
+        await sql`DELETE FROM notebooks.notebooks WHERE id=${other}::uuid`;
+      }
+      const denied = await notebooksService.note.remove({ id: direct!.id, notebookId: notebook.id, permissions: testPermissions(writer) });
       expect(denied.ok ? null : denied.error.code).toBe(NOTE_DELETE_ADMIN_ONLY);
       // Below write permission the answer is plain access denied, not the admin-only rule.
-      const readOnly = await notebooksService.note.remove({ id: direct!.id, permission: "read" });
+      const readOnly = await notebooksService.note.remove({
+        id: direct!.id,
+        notebookId: notebook.id,
+        permissions: testPermissions(reader),
+      });
       expect(readOnly.ok ? null : readOnly.error.code).toBe("FORBIDDEN");
       expect(await notebooksService.note.get({ id: direct!.id })).not.toBeNull();
-      const lockDenied = await notebooksService.note.lock({ id: direct!.id, permission: "write" });
+      const lockDenied = await notebooksService.note.lock({
+        id: direct!.id,
+        notebookId: notebook.id,
+        permissions: testPermissions(writer),
+      });
       expect(lockDenied).toMatchObject({ ok: false, status: 403, code: NOTE_LOCK_ADMIN_ONLY });
-      const lockReadOnly = await notebooksService.note.lock({ id: direct!.id, permission: "read" });
+      const lockReadOnly = await notebooksService.note.lock({
+        id: direct!.id,
+        notebookId: notebook.id,
+        permissions: testPermissions(reader),
+      });
       expect(lockReadOnly).toMatchObject({ ok: false, status: 403 });
       expect("code" in lockReadOnly).toBe(false);
       expect(await notebooksService.note.isLocked({ id: direct!.id })).toBe(false);
-      expect((await notebooksService.note.lock({ id: direct!.id, permission: "admin" })).ok).toBe(true);
-      expect((await notebooksService.note.remove({ id: direct!.id, permission: "admin" })).ok).toBe(true);
+      expect((await notebooksService.note.lock({ id: direct!.id, notebookId: notebook.id, permissions: testPermissions(admin) })).ok).toBe(
+        true,
+      );
+      expect(
+        (await notebooksService.note.remove({ id: direct!.id, notebookId: notebook.id, permissions: testPermissions(admin) })).ok,
+      ).toBe(true);
 
       // Switching back restores deleting and locking for writers.
       expect((await asAdmin(`/${notebook.shortId}`, { method: "PATCH", body: { noteDeletePermission: "write" } })).status).toBe(200);

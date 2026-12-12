@@ -1,13 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
-import {
-  type AuthorizedConversation,
-  type ConversationContext,
-  messages as catalog,
-  conversationAccess,
-  readConversation,
-  subjectPrincipal,
-} from "./access";
+import { type AuthorizedConversation, type ConversationContext, messages as catalog, conversationAccess, subjectPrincipal } from "./access";
 import { EmojiSchema, MessageIdSchema, REACTIONS_PER_MESSAGE, REACTIONS_PER_PERSON } from "./contracts";
 import { chatLive } from "./live";
 import { reactionGroups } from "./reaction-store";
@@ -28,10 +21,10 @@ const target = async (db: typeof sql, input: Input, conversation: AuthorizedConv
     : notFound(input);
 };
 const list = async (input: Input) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const found = await target(db, input, allowed.data);
     if (!found.ok) return found;
@@ -39,22 +32,25 @@ const list = async (input: Input) => {
   });
 };
 const set = async (input: Input & { emoji: string; on: boolean }): Promise<Result<null> | RateLimited> => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   if (!EmojiSchema.safeParse(input.emoji).success) return fail(err.badInput(catalog(input).invalidInput));
-  const allowed = await readConversation({ ...input, required: "read" });
-  if (!allowed.ok) return allowed;
-  const found = await target(sql, input, allowed.data);
-  if (!found.ok) return found;
+  if (!MessageIdSchema.safeParse(input.messageId).success) return fail(err.badInput(catalog(input).invalidInput));
+  const [found] = await sql<
+    { thread_id: string | null }[]
+  >`SELECT m.thread_id FROM chat.messages m JOIN chat.conversations c ON c.id=m.conversation_id WHERE c.short_id=${admission.data.id} AND m.short_id=${input.messageId} AND m.kind='text' AND m.deleted_at IS NULL`;
+  if (!found || !(await canReadThread(sql, input, found.thread_id))) return notFound(input);
   // A reader writes their own state. A write/admin credential is required even with a read-only resource grant.
   const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
   if (scopes && !scopes.some((scope) => scope === "write" || scope === "admin")) return fail(err.forbidden(catalog(input).forbidden));
-  const limited = await checkWriteRate(input);
+  const limited = await checkWriteRate({ ...input, conversationId: admission.data.id });
   if (limited) return limited;
   const self = subjectPrincipal(input.accessSubject);
   const result = await sql.begin(async (db): Promise<Result<boolean>> => {
     // The same lock serializes sends, access changes and competing reaction budgets.
-    await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
+    await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+    const allowed = await admission.data.current(db);
+    if (!allowed.ok) return allowed;
     const current = await target(db, input, allowed.data);
     if (!current.ok) return current;
     const messageId = current.data.message.id;
@@ -87,9 +83,9 @@ const set = async (input: Input & { emoji: string; on: boolean }): Promise<Resul
     await chatLive.publish(db, {
       key:
         current.data.conversation.kind === "system" && current.data.message.thread_id
-          ? `t:${input.conversationId}:${(await db<{ short_id: string }[]>`SELECT short_id FROM chat.threads WHERE id = ${current.data.message.thread_id}::uuid`)[0]!.short_id}`
-          : `c:${input.conversationId}`,
-      data: { type: "reactions", conversationId: input.conversationId, messageId: input.messageId, rev: Number(head!.rev) },
+          ? `t:${admission.data.id}:${(await db<{ short_id: string }[]>`SELECT short_id FROM chat.threads WHERE id = ${current.data.message.thread_id}::uuid`)[0]!.short_id}`
+          : `c:${admission.data.id}`,
+      data: { type: "reactions", conversationId: admission.data.id, messageId: input.messageId, rev: Number(head!.rev) },
     });
     return ok(true);
   });

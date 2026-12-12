@@ -1,4 +1,4 @@
-import { type AuthContext, auth, middleware, requiresAdmin, requiresAuth, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, createPermissionContext, middleware, requiresAdmin, requiresAuth, respond, v } from "@k2b/cloud/server";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -75,12 +75,30 @@ export const templateApi = new Hono<AuthContext>()
     async (c) => respond(c, ok(await service.revoke(requestCall(c), c.req.valid("param").id, c.req.valid("param").accessId))),
   )
   .get("/:id", middleware.openapi({ summary: "Read usable template metadata", ...requiresAuth }), id, async (c) =>
-    respond(c, ok(await service.get(requestCall(c), c.req.valid("param").id))),
+    respond(
+      c,
+      ok(
+        await service.get(
+          { ...requestCall(c), permissions: createPermissionContext(auth.getAuthority(c), { app: "filesv2", signal: c.req.raw.signal }) },
+          c.req.valid("param").id,
+        ),
+      ),
+    ),
   )
   .post(
     "/:id/use",
     middleware.openapi({ summary: "Create a file from an authorized template", ...requiresAuth }),
     id,
     v("json", TemplateUseSchema),
-    async (c) => respond(c, ok(await service.use(requestCall(c), c.req.valid("param").id, c.req.valid("json")))),
+    async (c) =>
+      respond(
+        c,
+        ok(
+          await service.use(
+            { ...requestCall(c), permissions: createPermissionContext(auth.getAuthority(c), { app: "filesv2", signal: c.req.raw.signal }) },
+            c.req.valid("param").id,
+            c.req.valid("json"),
+          ),
+        ),
+      ),
   );

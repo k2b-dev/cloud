@@ -31,7 +31,7 @@ export async function loadCodeSourceTab(
   context: CodeResourceContext,
 ): Promise<CodeSourceTab> {
   const input = codeSourceTabContract.input.parse(raw);
-  requireCodeSourcePermission(context);
+  await requireCodeSourcePermission(input.codeId, context);
   const { code } = await readCode(input.codeId, context);
   const history = await listCodeVersions({ codeId: code.id, before: input.before, limit: 50 }, context);
   // A pending or newer submission never stands in for the version that is enabled (also while paused).

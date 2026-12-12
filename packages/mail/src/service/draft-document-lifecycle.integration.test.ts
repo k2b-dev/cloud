@@ -1006,7 +1006,7 @@ suite("Mail document lifecycle boundaries", () => {
         });
         // Includes permission checks and document projection; both recovery
         // counts are projected by the draft SELECT, without another request.
-        expect(statements.length, JSON.stringify(statements)).toBe(24);
+        expect(statements.length, JSON.stringify(statements)).toBe(16);
       } finally {
         await meter.close();
       }

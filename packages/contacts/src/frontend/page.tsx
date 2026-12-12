@@ -5,7 +5,7 @@ import { ok } from "@k2b/stdlib";
 import { AppWorkspace } from "@k2b/ui";
 import { ssr } from "../config";
 import { loadGeoAvailability } from "../geo-caller";
-import { resolveBookPermissions } from "../permissions";
+import { contactPermissions } from "../permissions";
 import { contactsService } from "../service";
 import { captureContactLiveCursor } from "../service/live";
 import {
@@ -48,7 +48,7 @@ export default ssr<AuthContext>(async (c) => {
   const selectedResource = selectedBookId
     ? {
         bookId: selectedBookId,
-        permissions: await resolveBookPermissions({ bookId: selectedBookId, actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+        permissions: contactPermissions(c),
       }
     : null;
   const activeTagInternalId = activeTagId ? await resolvePublicId("tags", activeTagId) : null;

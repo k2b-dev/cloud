@@ -1,3 +1,4 @@
+import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
@@ -6,7 +7,8 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun
 import { appAccess, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CloudRuntime } from "@k2b/cloud/contracts";
 import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
-import { type AuthContext, auth, type PermissionSet, userFromActor } from "@k2b/cloud/server";
+import * as cloudPermissions from "@k2b/cloud/server";
+import { type AuthContext, auth, userFromActor } from "@k2b/cloud/server";
 import { get as getSetting, serviceAccountCredentials } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -15,7 +17,6 @@ import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { contactsCapabilities } from "../capabilities";
-import * as bookPermissions from "../permissions";
 import * as contactLive from "../service/live";
 import { contactsLiveChannels } from "../service/live-channels";
 import "../frontend/_components/ssr-test-plugin";
@@ -111,6 +112,7 @@ const capabilityContext = async (subject: Subject): Promise<CapabilityExecutionC
   const probe = new Hono<AuthContext>().get("/whoami", auth.requireRole("authenticated"), (c) => {
     const actor = c.get("actor");
     captured = {
+      authority: auth.getAuthority(c),
       actor,
       accessSubject: c.get("accessSubject"),
       user: userFromActor(actor),
@@ -333,22 +335,13 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
       cursors.push(cursor);
       return cursor;
     });
-    const resolve = bookPermissions.resolveBookPermissions;
-    type Entry = Parameters<typeof resolve>[0];
-    function interleave(input: Entry & { targetBookId: string | null }): Promise<PermissionSet<"book" | "target">>;
-    function interleave(input: Entry & { members: true }): Promise<PermissionSet<"book" | "members">>;
-    function interleave(input: Entry): Promise<PermissionSet<"book">>;
-    async function interleave(input: Entry & { targetBookId?: string | null; members?: true }) {
-      const permissions = await ("targetBookId" in input
-        ? resolve({ ...input, targetBookId: input.targetBookId ?? null })
-        : input.members
-          ? resolve({ ...input, members: true })
-          : resolve(input));
+    const resolve = cloudPermissions.getEffectivePermissions;
+    const permissionSpy = spyOn(cloudPermissions, "getEffectivePermissions").mockImplementation(async (input, db) => {
+      const permissions = await resolve(input, db);
       await sql`DELETE FROM auth.access WHERE id = ${grantId}::uuid`;
       topic.publish({ v: 1, k: place.id, a: true });
       return permissions;
-    }
-    const permissionSpy = spyOn(bookPermissions, "resolveBookPermissions").mockImplementation(interleave);
+    });
     const viewer = { id: `user:${context.user.id}`, actor: context.actor, accessSubject: context.accessSubject, scopes: [] };
     const engine = createLiveEngine({ appId: "contacts", topic: () => topic, channels: contactsLiveChannels });
     const frame = Promise.withResolvers<string>();
@@ -436,6 +429,28 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
       owner: { settings: 200, access: 200, apiKeys: 200 },
     });
   });
+
+  test("a read-scoped user OAuth credential can export selected contacts and preview imports", () =>
+    withAdminOAuth(
+      async ({ userId, readHeaders }) => {
+        await grant(b.id, { userId }, "admin");
+        const post = (path: string, input: object) => {
+          const body = JSON.stringify(input);
+          return api.request(`/books/${b.shortId}/${path}`, {
+            method: "POST",
+            headers: { ...readHeaders, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) },
+            body,
+          });
+        };
+        const exported = await post("contacts/bulk/export.vcf", { contactIds: [b.contactId] });
+        expect(exported.status).toBe(200);
+        expect(await exported.text()).toContain("BEGIN:VCARD");
+        const preview = await post("import/preview", { format: "vcard", content: "BEGIN:VCARD\nVERSION:3.0\nFN:Example\nEND:VCARD" });
+        expect(preview.status).toBe(200);
+        expect(await preview.json()).toMatchObject({ candidates: [expect.anything()] });
+      },
+      { admin: false },
+    ));
 
   test("a Cloud admin without a grant is denied for tags, notes, favorites, and import but can administer book access", async () => {
     const base = `/api/contacts/books/${b.shortId}`;

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { GridsBase } from "../engine/base";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
-import { type BaseCaller, basePermission } from "./access";
+import { type BaseCaller, requireBase } from "./access";
 import { baseStore, type V2Base } from "./bases";
 import { checkHoldAdmission } from "./hold-admission";
 import { gridsLive, gridsLiveKey } from "./live";
@@ -89,21 +89,22 @@ function afterCursor(after: string | undefined, base: string): Result<z.infer<ty
   return fail(err.badInput("Invalid retention cursor."));
 }
 
-async function mayRead(baseId: string, caller: BaseCaller): Promise<Result<void>> {
-  if (!Uuid.safeParse(baseId).success || (await basePermission(baseId, caller)) === "none") return fail(err.notFound("Base"));
-  return ok(undefined);
+async function mayRead(baseId: string, caller: BaseCaller): Promise<Result<string>> {
+  const grant = Uuid.safeParse(baseId).success ? await requireBase(baseId, caller, "read") : null;
+  return grant?.id ? ok(grant.id) : fail(err.notFound("Base"));
 }
 
 /** All future destructive guards must take this same authority → base → child lock order. */
-async function mutate<T>(baseId: string, caller: BaseCaller, run: (tx: SQL) => Promise<Result<T>>): Promise<Result<T>> {
+async function mutate<T>(baseId: string, caller: BaseCaller, run: (tx: SQL, baseId: string) => Promise<Result<T>>): Promise<Result<T>> {
   if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
   const result = await sql.begin(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx`SELECT id FROM grids.bases WHERE id=${baseId}::uuid FOR UPDATE`;
-    const permission = base ? await basePermission(baseId, caller, tx) : "none";
-    if (permission === "none") return fail(err.notFound("Base"));
-    if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
-    return run(tx);
+    const admitted = base ? await requireBase(baseId, caller, "admin", tx) : null;
+    if (!base || !admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+    baseId = admitted.id;
+    return run(tx, baseId);
   });
   if (result.ok) gridsLive.wake();
   return result;
@@ -146,9 +147,10 @@ async function tableMatches(tx: SQL, baseId: string, table: string, tableId: str
 
 /** Read the explicit policy only: absence or minimumDays=null never authorizes destruction. */
 export async function getRetentionPolicy(baseId: string, tableId: string, caller: BaseCaller): Promise<Result<RetentionPolicy | null>> {
-  if (!Uuid.safeParse(tableId).success) return fail(err.badInput("Invalid table identity."));
   const allowed = await mayRead(baseId, caller);
   if (!allowed.ok) return allowed;
+  baseId = allowed.data;
+  if (!Uuid.safeParse(tableId).success) return fail(err.badInput("Invalid table identity."));
   const [row] = await sql<PolicyRow[]>`SELECT * FROM grids.retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
   return ok(row ? policyView(row) : null);
 }
@@ -156,9 +158,11 @@ export async function getRetentionPolicy(baseId: string, tableId: string, caller
 /** Display read without a row lock; policy writes recheck the incarnation and revision under the base lock. */
 export async function readTableRetention(baseId: string, table: string, caller: BaseCaller): Promise<Result<TableRetention>> {
   if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
+  const admitted = await requireBase(baseId, caller, "read");
+  if (!admitted?.id) return fail(err.notFound("Base"));
+  const permission = admitted.permission;
+  baseId = admitted.id;
   if (!RetentionTableSchema.safeParse(table).success) return fail(err.badInput("Invalid table name."));
-  const permission = await basePermission(baseId, caller);
-  if (permission === "none") return fail(err.notFound("Base"));
   try {
     const store = await baseStore(baseId);
     if (!store) return fail(err.notFound("Base"));
@@ -190,10 +194,11 @@ export async function listRetentionPolicies(
   /** Only the policies of these table identities, such as the base's current tables (`retentionSummary`). */
   tableIds?: readonly string[],
 ): Promise<Result<RetentionPage<RetentionPolicy>>> {
-  const parsed = RetentionPageInputSchema.safeParse(input);
-  if (!parsed.success) return fail(err.badInput("Invalid retention page."));
   const allowed = await mayRead(baseId, caller);
   if (!allowed.ok) return allowed;
+  baseId = allowed.data;
+  const parsed = RetentionPageInputSchema.safeParse(input);
+  if (!parsed.success) return fail(err.badInput("Invalid retention page."));
   const after = afterCursor(parsed.data.after, baseId);
   if (!after.ok) return after;
   if (after.data && after.data.kind !== "policy") return fail(err.badInput("Invalid retention cursor."));
@@ -215,9 +220,9 @@ export async function setRetentionPolicy(
   input: RetentionPolicyInput,
   caller: BaseCaller,
 ): Promise<Result<RetentionPolicy | null>> {
-  const parsed = RetentionPolicyInputSchema.safeParse(input);
-  if (!parsed.success || !RetentionTableSchema.safeParse(table).success) return fail(err.badInput("Invalid retention policy."));
-  return mutate(baseId, caller, async (tx) => {
+  return mutate(baseId, caller, async (tx, baseId) => {
+    const parsed = RetentionPolicyInputSchema.safeParse(input);
+    if (!parsed.success || !RetentionTableSchema.safeParse(table).success) return fail(err.badInput("Invalid retention policy."));
     const matches = await tableMatches(tx, baseId, table, parsed.data.tableId);
     if (!matches.ok) return matches;
     const [before] = await tx<
@@ -242,10 +247,11 @@ export async function setRetentionPolicy(
 }
 
 export async function listHolds(baseId: string, input: HoldPageInput, caller: BaseCaller): Promise<Result<RetentionPage<Hold>>> {
-  const parsed = HoldPageInputSchema.safeParse(input);
-  if (!parsed.success) return fail(err.badInput("Invalid hold page."));
   const allowed = await mayRead(baseId, caller);
   if (!allowed.ok) return allowed;
+  baseId = allowed.data;
+  const parsed = HoldPageInputSchema.safeParse(input);
+  if (!parsed.success) return fail(err.badInput("Invalid hold page."));
   const after = afterCursor(parsed.data.after, baseId);
   if (!after.ok) return after;
   if (after.data && after.data.kind !== "hold") return fail(err.badInput("Invalid retention cursor."));
@@ -267,12 +273,12 @@ export async function listHolds(baseId: string, input: HoldPageInput, caller: Ba
 
 /** The same permission-aware mutation serves HTTP, SSR and CLI callers. */
 export async function createHold(baseId: string, input: HoldInput, caller: BaseCaller): Promise<Result<Hold>> {
-  const parsed = HoldInputSchema.safeParse(input);
-  if (!parsed.success) return fail(err.badInput("Invalid preservation hold."));
-  const value = parsed.data;
-  const table = value.scope.type === "table" ? value.scope.table : null;
-  const tableId = value.scope.type === "table" ? value.scope.tableId.toLowerCase() : null;
-  return mutate(baseId, caller, async (tx) => {
+  return mutate(baseId, caller, async (tx, baseId) => {
+    const parsed = HoldInputSchema.safeParse(input);
+    if (!parsed.success) return fail(err.badInput("Invalid preservation hold."));
+    const value = parsed.data;
+    const table = value.scope.type === "table" ? value.scope.table : null;
+    const tableId = value.scope.type === "table" ? value.scope.tableId.toLowerCase() : null;
     const [existing] = await tx<HoldRow[]>`SELECT * FROM grids.preservation_holds WHERE id=${value.id}::uuid`;
     if (existing)
       return existing.base_id === baseId.toLowerCase() &&
@@ -298,9 +304,9 @@ export async function createHold(baseId: string, input: HoldInput, caller: BaseC
 
 /** Release records a new actor, time and reason; it never replaces the creation history or reopens a hold. */
 export async function releaseHold(baseId: string, id: string, input: ReleaseHoldInput, caller: BaseCaller): Promise<Result<Hold>> {
-  const parsed = ReleaseHoldInputSchema.safeParse(input);
-  if (!parsed.success || !Uuid.safeParse(id).success) return fail(err.badInput("Invalid hold release."));
-  return mutate(baseId, caller, async (tx) => {
+  return mutate(baseId, caller, async (tx, baseId) => {
+    const parsed = ReleaseHoldInputSchema.safeParse(input);
+    if (!parsed.success || !Uuid.safeParse(id).success) return fail(err.badInput("Invalid hold release."));
     const [before] = await tx<HoldRow[]>`SELECT * FROM grids.preservation_holds WHERE base_id=${baseId}::uuid AND id=${id}::uuid`;
     if (!before) return fail(err.notFound("Hold"));
     if (before.released_at)

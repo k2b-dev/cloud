@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok } from "@k2b/cloud/server";
-import { type ConversationContext, conversationAccess, messages, readConversation, requireWriteScope, subjectPrincipal } from "./access";
+import { type ConversationContext, conversationAccess, messages, requireWriteScope, subjectPrincipal } from "./access";
 import { ThreadIdSchema } from "./contracts";
 import { record } from "./conversations";
 import { chatLive } from "./live";
@@ -8,15 +8,15 @@ import { publishNotificationPreferences } from "./live-updates";
 import { findThread, threadNotFound } from "./threads";
 
 const set = async (input: ConversationContext & { threadId: string; following: boolean }) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   const scope = requireWriteScope(input);
   if (!scope.ok) return scope;
 
   if (!ThreadIdSchema.safeParse(input.threadId).success) return fail(err.badInput(messages(input).invalidInput));
   const result = await sql.begin(async (db) => {
-    await db`SELECT id FROM chat.conversations WHERE short_id = ${input.conversationId} FOR UPDATE`;
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    await db`SELECT id FROM chat.conversations WHERE short_id = ${admission.data.id} FOR UPDATE`;
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     const thread = await findThread(db, allowed.data.id, input.threadId, input);
     if (!thread || allowed.data.kind !== "system" || thread.resource_type === null) return threadNotFound(input);
@@ -30,7 +30,7 @@ const set = async (input: ConversationContext & { threadId: string; following: b
     else
       await db`DELETE FROM chat.thread_follows WHERE principal_type = ${self.type} AND principal_id = ${self.id}::uuid
         AND conversation_id = ${allowed.data.id}::uuid AND thread_id = ${thread.id}::uuid`;
-    await record(db, input, input.conversationId, "chat.thread.follow", { thread: input.threadId, following: input.following });
+    await record(db, input, admission.data.id, "chat.thread.follow", { thread: input.threadId, following: input.following });
     await publishNotificationPreferences(db, input);
     return ok({ following: input.following });
   });

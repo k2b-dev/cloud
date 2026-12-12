@@ -3,6 +3,31 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.92.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.91.0...cloud-v0.92.0) (2026-12-12)
+
+
+### Features
+
+* **cloud:** check resource permissions once per request with typed proofs ([#6307](https://github.com/k2b-dev/cloud/issues/6307)) ([01e11bf](https://github.com/k2b-dev/cloud/commit/01e11bf8b1142256fcff87587ffb6647b10a67aa))
+* **cloud:** let a permission context honour the application's own credential scopes ([#6310](https://github.com/k2b-dev/cloud/issues/6310)) ([f91b407](https://github.com/k2b-dev/cloud/commit/f91b407eda09434db14b5e3bbcd1c00b2c18dbe9))
+* **cloud:** resolve entry-established permission minimums ([#6268](https://github.com/k2b-dev/cloud/issues/6268)) ([b0e4d11](https://github.com/k2b-dev/cloud/commit/b0e4d11d0ee366c3d5ee96f18bb909c084eb84af))
+* **stdlib:** let service errors carry a catalog key and parameters ([#6308](https://github.com/k2b-dev/cloud/issues/6308)) ([14e0533](https://github.com/k2b-dev/cloud/commit/14e05337e056bb7d088bbd82b953c1c0ab72a47e))
+* **ui:** let a Nav fold start open ([#6277](https://github.com/k2b-dev/cloud/issues/6277)) ([55fbcd1](https://github.com/k2b-dev/cloud/commit/55fbcd1f19fc5676f7a178076a60795068906784))
+
+
+### Bug Fixes
+
+* **contacts:** check book access after taking the book lock ([#6314](https://github.com/k2b-dev/cloud/issues/6314)) ([79acb6d](https://github.com/k2b-dev/cloud/commit/79acb6d87ae58d2671785192e5b8015b2bc1b6d3))
+* **ui:** browser tests name the setup step that stalled ([#6317](https://github.com/k2b-dev/cloud/issues/6317)) ([df508c1](https://github.com/k2b-dev/cloud/commit/df508c10fecba6bcdd62ecded470f5274a7e83f7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/stdlib bumped to 0.41.0
+    * @k2b/ui bumped to 0.72.0
+
 ## [0.91.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.90.0...cloud-v0.91.0) (2026-12-11)
 
 

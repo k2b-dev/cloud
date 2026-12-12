@@ -1,5 +1,6 @@
 import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
+import { spaceRequest } from "@/permissions";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
 import { loadSpacesSidebar } from "../../service/overview";
@@ -28,6 +29,7 @@ export default ssr<AuthContext>(async (c) => {
   const dateConfig = getDateConfig(c);
   const [context, sidebar] = await Promise.all([
     loadSpaceSettingsContext({
+      request: spaceRequest(c),
       locale,
       user,
       spaceId,

@@ -1,18 +1,19 @@
 import { expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { resolvePermissionSet } from "@k2b/cloud/server";
+import { createAccess } from "@k2b/cloud/server";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
 import { resolveConversation } from "../conversation-entry";
 import { chatService } from "../service";
-import { type ConversationContext, readConversation } from "../service/access";
+import { type ConversationContext, conversationPermissions, readConversation } from "../service/access";
 import { openParticipant } from "../service/read-state";
 import * as resources from "../service/resource-access";
 import { messageFixtures } from "./messages.test-fixture";
 
 const suite = suiteFor("database", "nats", "valkey");
-suite("conversation permission snapshots", () => {
+suite("conversation permission contexts", () => {
   const f = messageFixtures();
   const calls = {
     read: (context: ConversationContext) => readConversation({ ...context, required: "read" }),
@@ -64,40 +65,44 @@ suite("conversation permission snapshots", () => {
     mentions: (context: ConversationContext) => chatService.mentions.candidates(context),
     shared: (context: ConversationContext) => chatService.shared.list(context),
     events: (context: ConversationContext) => chatService.itemEvents.list({ ...context, query: {} }),
+    malformedEvents: (context: ConversationContext) => chatService.itemEvents.list({ ...context, query: { limit: -1 } }),
     upload: (context: ConversationContext) =>
       chatService.attachments.upload({ ...context, filename: "file.txt", mimeType: "text/plain", content: new Uint8Array() }),
     download: (context: ConversationContext) => chatService.attachments.download({ ...context, attachmentId: "File01" }),
     discard: (context: ConversationContext) => chatService.attachments.discard({ ...context, attachmentId: "File01" }),
   };
 
-  test("every service rejects empty, denied and unrelated snapshots without SQL", async () => {
+  test("every service rejects another target and reuses the denial without SQL", async () => {
     const owner = await f.person();
+    const outside = await f.person();
     const chat = await f.fixture(owner);
-    const snapshots = [
-      await resolvePermissionSet(owner.context, {}),
-      await resolvePermissionSet(owner.context, { member: [], discovery: [], provider: [] }),
-      await resolvePermissionSet(owner.context, { unrelated: [] }),
-    ];
+    const foreign = await f.fixture(outside);
     const meter = await meterSql();
     try {
+      const entry = await resolveConversation({ ...owner.context, conversationId: chat.shortId });
+      if (!entry.ok) throw new Error(entry.error.message);
+      const context = { ...entry.data, conversationId: foreign.shortId };
+      expect(
+        await meter.during(async () => {
+          expect((await calls.read(context)).ok).toBeFalse();
+        }),
+      ).toHaveLength(2);
       for (const [name, run] of Object.entries(calls)) {
-        for (const permissions of snapshots) {
-          const statements = await meter.during(async () => {
-            // @ts-expect-error Empty or unrelated keys are also rejected at compile time.
-            const result = await run({ ...owner.context, kind: "chat", conversationId: chat.shortId, permissions });
-            expect(result.ok, name).toBe(false);
-          });
-          expect(statements, name).toEqual([]);
-        }
+        expect(
+          await meter.during(async () => {
+            expect((await run(context)).ok, name).toBeFalse();
+          }),
+          name,
+        ).toEqual([]);
       }
     } finally {
       await meter.close();
     }
   });
 
-  test("read and write snapshots cannot enter services requiring a higher tier", async () => {
+  test("read and write grants cannot enter services requiring a higher tier", async () => {
     const owner = await f.person();
-    const chat = await f.fixture(owner);
+    const viewer = await f.person();
     const adminOnly = new Set([
       "memberPreview",
       "memberAdd",
@@ -114,11 +119,13 @@ suite("conversation permission snapshots", () => {
     const meter = await meterSql();
     try {
       for (const level of ["read", "write"] as const) {
-        const permissions = await resolvePermissionSet(owner.context, { member: { atLeast: level }, discovery: [], provider: [] });
+        const chat = await f.fixture(owner, [{ person: viewer, permission: level }]);
+        const admission = await resolveConversation({ ...viewer.context, conversationId: chat.shortId });
+        if (!admission.ok) throw new Error(admission.error.message);
         for (const [name, run] of Object.entries(calls)) {
           if (!adminOnly.has(name) && !(level === "read" && writeOnly.has(name))) continue;
           const statements = await meter.during(async () => {
-            const result = await run({ ...owner.context, kind: "chat", conversationId: chat.shortId, permissions });
+            const result = await run(admission.data);
             expect(result.ok, name).toBe(false);
             if (name === "leaveSuccessor")
               expect(result).toMatchObject({
@@ -137,44 +144,128 @@ suite("conversation permission snapshots", () => {
   test("local system grants cannot substitute for provider admission", async () => {
     const owner = await f.person();
     const chat = await f.fixture(owner);
-    const permissions = await resolvePermissionSet(owner.context, {
-      member: { atLeast: "admin" },
-      discovery: { atLeast: "admin" },
-      provider: [],
-    });
+    await sql`UPDATE chat.conversations SET kind='system',resource_type='spaces.space',resource_id=${chat.shortId} WHERE id=${chat.id}::uuid`;
+    const provider = spyOn(resources, "readResource").mockResolvedValue(null);
     const meter = await meterSql();
     try {
+      const context = { ...owner.context, conversationId: chat.shortId, permissions: conversationPermissions(owner.context) };
+      expect((await calls.read(context)).ok).toBeFalse();
       for (const [name, run] of Object.entries(calls)) {
         const statements = await meter.during(async () => {
-          expect((await run({ ...owner.context, kind: "system", conversationId: chat.shortId, permissions })).ok, name).toBe(false);
+          expect((await run(context)).ok, name).toBe(false);
         });
         expect(statements, name).toEqual([]);
       }
+      provider.mockResolvedValue({ permission: "read", title: "Place", typeTitle: "Space", icon: "folder" });
+      const admitted = await resolveConversation({ ...owner.context, conversationId: chat.shortId });
+      if (!admitted.ok) throw new Error(admitted.error.message);
+      expect(await calls.send(admitted.data)).toMatchObject({ ok: false, error: { status: 403 } });
     } finally {
+      provider.mockRestore();
       await meter.close();
     }
   });
 
-  test("discovery alone cannot change member-only personal state", async () => {
+  test("system discovery is read after the owner responds", async () => {
     const owner = await f.person();
-    const permissions = await resolvePermissionSet(owner.context, { member: [], discovery: { atLeast: "read" }, provider: [] });
+    const reader = await f.person();
+    const chat = await f.fixture(owner);
+    await sql`UPDATE chat.conversations SET kind='system',resource_type='spaces.space',resource_id=${chat.shortId} WHERE id=${chat.id}::uuid`;
+    const grant = await createAccess({ principal: { type: "user", userId: reader.id }, permission: "write" });
+    if (!grant.ok) throw new Error(grant.error.message);
+    await sql`INSERT INTO chat.conversation_access (conversation_id,access_id,role,added_by_type,added_by_id) VALUES
+      (${chat.id}::uuid,${grant.data.id}::uuid,'discoverable','user',${owner.id}::uuid)`;
+    const provider = spyOn(resources, "readResource").mockImplementation(async () => {
+      await sql`DELETE FROM chat.conversation_access WHERE access_id=${grant.data.id}::uuid`;
+      return { permission: "write", title: "Place", typeTitle: "Space", icon: "folder" };
+    });
+    try {
+      const entry = await resolveConversation({ ...reader.context, conversationId: chat.shortId });
+      if (!entry.ok) throw new Error(entry.error.message);
+      await sql`INSERT INTO chat.conversation_access (conversation_id,access_id,role,added_by_type,added_by_id) VALUES
+      (${chat.id}::uuid,${grant.data.id}::uuid,'discoverable','user',${owner.id}::uuid)`;
+      expect(await calls.join(entry.data)).toMatchObject({ ok: false, error: { status: 403 } });
+    } finally {
+      provider.mockRestore();
+    }
+  });
+  test("replay and locks use the admitted target even when the caller changes its ID", async () => {
+    const owner = await f.person();
+    const first = await f.fixture(owner);
+    const second = await f.fixture(owner);
+    const entry = await resolveConversation({ ...owner.context, conversationId: first.shortId });
+    if (!entry.ok) throw new Error(entry.error.message);
+    const other = await resolveConversation({ ...owner.context, conversationId: second.shortId });
+    if (!other.ok) throw new Error(other.error.message);
+    expect((await calls.send(other.data)).ok).toBeTrue();
+    const input = { ...entry.data, input: { clientId: "denied-send", body: "Hello" } };
+    const sent = chatService.messages.send(input);
+    input.conversationId = second.shortId;
+    expect(await sent).toMatchObject({ ok: true, data: { created: true, message: { conversationId: first.shortId } } });
+    await sql`DELETE FROM chat.conversation_access WHERE conversation_id=${first.id}::uuid`;
+    expect(await calls.update(entry.data)).toMatchObject({ ok: false, error: { status: 404 } });
+  });
+
+  test("clearing the input ID cannot turn an admitted discovery preview into a personal operation", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const headers = await f.credential();
+    const key = await serviceAccountCredentials.authenticateApiToken(headers.authorization.slice("Bearer ".length));
+    if (!key) throw new Error("Missing test credential");
+    const account = key.serviceAccount;
+    const grant = await createAccess({ principal: { type: "service_account", serviceAccountId: account.id }, permission: "admin" });
+    if (!grant.ok) throw new Error(grant.error.message);
+    await sql`INSERT INTO chat.conversation_access (conversation_id,access_id,role,added_by_type,added_by_id) VALUES
+      (${chat.id}::uuid,${grant.data.id}::uuid,'member','user',${owner.id}::uuid)`;
+    const authority = {
+      actor: { kind: "service_account" as const, serviceAccount: account, delegatedUser: null, scopes: ["admin"] },
+      accessSubject: { type: "service_account" as const, serviceAccountId: account.id },
+      credentialKind: "api_key" as const,
+      scopes: ["admin"],
+    };
+    const entry = await resolveConversation({ ...authority, authority, conversationId: chat.shortId });
+    if (!entry.ok) throw new Error(entry.error.message);
+    const input = { ...entry.data, input: [] };
+    const preview = chatService.channels.preview(input);
+    input.conversationId = "";
+    expect(await preview).toMatchObject({ ok: true, data: { audienceCount: 0 } });
+  });
+
+  test("a read credential cannot join a write audience or change member-only state", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const headers = await f.credential();
+    const key = await serviceAccountCredentials.authenticateApiToken(headers.authorization.slice("Bearer ".length));
+    if (!key) throw new Error("Missing test credential");
+    const account = key.serviceAccount;
+    const grant = await createAccess({ principal: { type: "service_account", serviceAccountId: account.id }, permission: "write" });
+    if (!grant.ok) throw new Error(grant.error.message);
+    await sql`INSERT INTO chat.conversation_access (conversation_id,access_id,role,added_by_type,added_by_id) VALUES
+      (${chat.id}::uuid,${grant.data.id}::uuid,'discoverable','user',${owner.id}::uuid)`;
+    const authority = {
+      actor: { kind: "service_account" as const, serviceAccount: account, delegatedUser: null, scopes: ["read"] },
+      accessSubject: { type: "service_account" as const, serviceAccountId: account.id },
+      credentialKind: "api_key" as const,
+      scopes: ["read"],
+    };
+    const admitted = await resolveConversation({ ...authority, authority, conversationId: chat.shortId });
+    if (!admitted.ok) throw new Error(admitted.error.message);
     const meter = await meterSql();
     try {
-      const statements = await meter.during(async () => {
+      for (const run of [calls.personal, calls.join]) {
         expect(
-          await chatService.personal.update({
-            ...owner.context,
-            kind: "chat",
-            conversationId: "Chat01",
-            permissions,
-            input: { archived: true },
+          await meter.during(async () => {
+            expect(await run(admitted.data)).toMatchObject({ ok: false, error: { status: 403 } });
           }),
-        ).toMatchObject({ ok: false, error: { status: 403 } });
-      });
-      expect(statements).toEqual([]);
+        ).toEqual([]);
+      }
     } finally {
       await meter.close();
     }
+    expect(
+      await sql<{ exists: number }[]>`SELECT 1 AS exists FROM chat.conversation_access ca JOIN auth.access a ON a.id=ca.access_id
+      WHERE ca.conversation_id=${chat.id}::uuid AND ca.role='member' AND a.service_account_id=${account.id}::uuid`,
+    ).toEqual([]);
   });
 
   test("ordinary and system admission have fixed budgets and no full row on denial", async () => {

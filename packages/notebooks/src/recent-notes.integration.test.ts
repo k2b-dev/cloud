@@ -7,6 +7,7 @@ import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { timingUser } from "../../../scripts/fixtures/widget-timing";
 import { notebooksCapabilities } from "./capabilities";
 import { migrate } from "./migrate";
+import { withAuthority } from "./permissions.test-fixture";
 
 // What the recent notes tile costs and shows: one bounded read, whatever the number of notebooks and notes.
 const databaseTest = testFor("database");
@@ -47,16 +48,17 @@ afterAll(async () => {
   await sql`DELETE FROM auth.users WHERE id IN (${user.id}::uuid, ${stranger.id}::uuid)`;
 });
 
-const context = (size?: DashboardWidgetSize, reader = user): CapabilityExecutionContext => ({
-  actor: { kind: "user", user: reader },
-  accessSubject: { type: "user", userId: reader.id },
-  user: reader,
-  locale: "de",
-  requestId: "recent-notes",
-  origin: "http",
-  signal: new AbortController().signal,
-  ...(size ? { widget: { size } } : {}),
-});
+const context = (size?: DashboardWidgetSize, reader = user): CapabilityExecutionContext =>
+  withAuthority({
+    actor: { kind: "user", user: reader },
+    accessSubject: { type: "user", userId: reader.id },
+    user: reader,
+    locale: "de",
+    requestId: "recent-notes",
+    origin: "http",
+    signal: new AbortController().signal,
+    ...(size ? { widget: { size } } : {}),
+  });
 const read = async (size?: DashboardWidgetSize, reader = user) => {
   const result = await notebooksCapabilities.queries.recent.run({}, context(size, reader));
   if (!result.ok) throw new Error(result.error.message);

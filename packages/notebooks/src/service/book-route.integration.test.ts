@@ -1,5 +1,6 @@
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { testPermissions } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
@@ -12,12 +13,11 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
 
 /**
  * What moving to another page in Book costs (Book port review 29.11.): the statements of one switch snapshot for a
- * reader, measured on 29.11. and pinned. Access (2), the notebook, its page count and tags, then the note (access 2
- * again and the note), its open comments and its people; the depth of the page and the size of the notebook add
+ * reader, measured on 29.11. and pinned. Access (1), the notebook, its page count and tags, then the note with its cached grant, its open comments and its people; the depth of the page and the size of the notebook add
  * none. The chapter line and Back / Next come from the levels Book's navigation already holds in the browser:
  * reading the navigation here cost 7 more for a page two levels down, one more for every level deeper.
  */
-const BOOK_SWITCH_STATEMENTS = 10;
+const BOOK_SWITCH_STATEMENTS = 7;
 
 suite("Book's switch route", () => {
   test("a page opened in place costs a fixed number of statements, whatever its depth", async () => {
@@ -53,11 +53,11 @@ suite("Book's switch route", () => {
         href: `http://cloud.test/app/notebooks/${notebook.shortId}/notes/${page.shortId}`,
       };
       // one warm load first, as a reader's first page does
-      expect((await loadBookRoute(params)).kind).toBe("ok");
+      expect((await loadBookRoute({ ...params, permissions: testPermissions(userId) })).kind).toBe("ok");
       const meter = await meterSql();
       try {
         const statements = await meter.during(async () => {
-          const result = await loadBookRoute(params);
+          const result = await loadBookRoute({ ...params, permissions: testPermissions(userId) });
           expect(result.kind === "ok" && result.snapshot.title).toBe("Werkzeuge");
         });
         // on a change the list itself shows what the route now sends

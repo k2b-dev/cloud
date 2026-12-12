@@ -8,6 +8,7 @@ import { serviceAccountCredentials, toPgTextArray, toPgUuidArray } from "@k2b/cl
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
@@ -1206,7 +1207,7 @@ suite("chat conversations, people, and directory groups", () => {
     });
   }
 
-  test("an admitted grant may finish during revocation, and the next request denies", async () => {
+  test("a grant revoked while waiting on the authority lock prevents the pending mutation", async () => {
     const owner = await user();
     const manager = await user();
     const recipient = await user();
@@ -1214,7 +1215,16 @@ suite("chat conversations, people, and directory groups", () => {
     const groupId = await group([manager]);
     await groupGrant(chat, groupId, owner, "admin");
     const headers = await cookie(manager);
-    expect((await authorizedConversation({ ...userContext(manager), conversationId: chat.shortId, required: "admin" })).ok).toBe(true);
+    expect(
+      (
+        await authorizedConversation({
+          ...userContext(manager),
+          authority: { ...userContext(manager), credentialKind: "session", scopes: [] },
+          conversationId: chat.shortId,
+          required: "admin",
+        })
+      ).ok,
+    ).toBe(true);
     const state = () => sql<{ grants: number; participants: number; messages: number; audits: number }[]>`SELECT
       (SELECT count(*)::int FROM chat.conversation_access WHERE conversation_id = ${chat.id}::uuid) AS grants,
       (SELECT count(*)::int FROM chat.participants WHERE conversation_id = ${chat.id}::uuid) AS participants,
@@ -1232,12 +1242,10 @@ suite("chat conversations, people, and directory groups", () => {
       pending = Promise.resolve(request(headers, `/${chat.shortId}/members`, "POST", { members: [{ type: "user", userId: recipient }] }));
       await waitForBlockedGrant(backend!.pid, pending);
       await writer`COMMIT`;
-      expect((await pending).status).toBe(200);
+      expect((await pending).status).toBe(403);
       expect(await state()).toEqual([
         {
-          grants: baseline.grants + 1,
-          participants: baseline.participants + 1,
-          messages: baseline.messages + 1,
+          ...baseline,
           audits: baseline.audits + 1,
         },
       ]);
@@ -1757,6 +1765,27 @@ suite("chat conversations, people, and directory groups", () => {
       expect(await preview.json()).toEqual(await add.json());
     }
   });
+  test("a personal update returns the new name and permission after waiting for the account lock", async () => {
+    const manager = await user();
+    const chat = await fixture(await user(), [{ id: manager, permission: "admin" }]);
+    const headers = await cookie(manager);
+    const [response] = await inLockOrder(
+      async (db) => {
+        await db`SELECT pg_advisory_xact_lock(hashtextextended(${`chat.personal:user:${manager}`}, 0))`;
+        await db`UPDATE auth.access SET permission = 'read' WHERE id = ${chat.entries.get(manager)!}::uuid`;
+        await db`UPDATE chat.conversations SET name = 'Renamed' WHERE id = ${chat.id}::uuid`;
+      },
+      [async () => request(headers, `/${chat.shortId}/personal`, "PUT", { pinned: true, archived: true })],
+    );
+    expect(response!.status).toBe(200);
+    expect(ConversationSchema.parse(await response!.json())).toMatchObject({
+      name: "Renamed",
+      permission: "read",
+      archived: true,
+      pinnedRank: 0,
+    });
+  });
+
   test("personal archive survives incoming messages and restores its saved pin position without changing membership", async () => {
     const owner = await user(),
       other = await user();
@@ -2345,9 +2374,19 @@ suite("chat conversations, people, and directory groups", () => {
     // Bulk-loading outruns auto-analyze on a fresh CI database. Measure with current statistics,
     // including the member-count query in the join transaction.
     await sql`ANALYZE auth.users, auth.groups, auth.user_groups_v2, auth.group_groups_v2, auth.service_accounts, auth.access, chat.conversations, chat.conversation_access`;
-    const allowed = await authorizedConversation({ ...userContext(member), conversationId: chat.shortId, required: "write" });
+    const allowed = await authorizedConversation({
+      ...userContext(member),
+      authority: { ...userContext(member), credentialKind: "session", scopes: [] },
+      conversationId: chat.shortId,
+      required: "write",
+    });
     expect(allowed.ok && allowed.data.member_count).toBe(5000);
-    const denied = await authorizedConversation({ ...userContext(outside), conversationId: chat.shortId, required: "write" });
+    const denied = await authorizedConversation({
+      ...userContext(outside),
+      authority: { ...userContext(outside), credentialKind: "session", scopes: [] },
+      conversationId: chat.shortId,
+      required: "write",
+    });
     expect(!denied.ok && denied.error.status).toBe(403);
     // Decorate the canonical resolver executor to explain the exact admission statement,
     // retaining its original parameters and all three facets.
@@ -2387,7 +2426,15 @@ suite("chat conversations, people, and directory groups", () => {
       ),
     );
     try {
-      expect((await resolveConversation({ ...userContext(member), conversationId: chat.shortId })).ok).toBe(true);
+      expect(
+        (
+          await resolveConversation({
+            ...userContext(member),
+            authority: { ...userContext(member), credentialKind: "session", scopes: [] },
+            conversationId: chat.shortId,
+          })
+        ).ok,
+      ).toBe(true);
     } finally {
       explain.mockRestore();
     }
@@ -2395,7 +2442,7 @@ suite("chat conversations, people, and directory groups", () => {
     const root = plans[0]!;
     const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
     const executed = nodes(root);
-    expect(root["Actual Rows"]).toBe(3);
+    expect(root["Actual Rows"]).toBe(2);
     expect(root["Actual Loops"]).toBe(1);
     // Each facet returns one permission rather than materializing its members in JavaScript.
     expect(executed.some((node) => node["Node Type"] === "Limit" && node["Actual Rows"] <= 1)).toBe(true);

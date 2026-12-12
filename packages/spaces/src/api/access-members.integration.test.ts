@@ -3,8 +3,10 @@ import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { newShortId } from "../lib/short-id";
-import { getSpaceMemberPermission } from "../service/access";
+import { spaceMember, spaceRule } from "../permissions";
+import { testRequest } from "../permissions.test-fixture";
 import spacesApi from ".";
 
 const suite = databaseSuite();
@@ -120,8 +122,20 @@ suite("Spaces access members", () => {
       expect((await asReader(`/${newShortId()}/access/members`)).status).toBe(404);
 
       // The page decides with the same rule, so the section is absent rather than empty for public-only readers.
-      expect(await getSpaceMemberPermission({ spaceId: shared.id, subject: { type: "user", userId: reader } })).toBe("read");
-      expect(await getSpaceMemberPermission({ spaceId: shared.id, subject: { type: "user", userId: linkReader } })).toBe("none");
+      const meter = await meterSql();
+      try {
+        const { permissions } = testRequest(reader);
+        const statements = await meter.during(async () => {
+          expect((await permissions.require(spaceRule, shared.id, "read")).ok).toBe(true);
+          expect((await permissions.require(spaceMember, shared.id, "read")).ok).toBe(true);
+        });
+        expect(statements).toHaveLength(1);
+        const link = testRequest(linkReader).permissions;
+        expect((await link.require(spaceRule, shared.id, "read")).ok).toBe(true);
+        expect((await link.require(spaceMember, shared.id, "read")).ok).toBe(false);
+      } finally {
+        await meter.close();
+      }
     } finally {
       for (const space of spaces) await sql`DELETE FROM spaces.spaces WHERE id = ${space.id}::uuid`;
       for (const id of accessIds) await sql`DELETE FROM auth.access WHERE id = ${id}::uuid`;

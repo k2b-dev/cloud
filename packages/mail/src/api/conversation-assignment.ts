@@ -1,14 +1,8 @@
 import { getLocale, v } from "@k2b/cloud/server";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { assignConversationsSchema } from "../contracts";
-import { conversationAssignments, type MailRequestContext } from "../service";
-import { internalMailboxId, type MailApiContext, mailboxParamSchema, respondPublic } from "./public-resource-boundary";
-
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-});
+import { conversationAssignments } from "../service";
+import { internalMailboxId, type MailApiContext, mailboxParamSchema, requestContext, respondPublic } from "./public-resource-boundary";
 
 // Mounted with the resource routes, before `conversations/:conversationId` would claim `assign` as an id.
 export default new Hono<MailApiContext>().post(

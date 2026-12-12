@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { ItemFilterSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { testAuthority } from "../permissions.test-fixture";
 import * as comments from "./comments";
 import * as dependencies from "./item-dependencies";
 import { get, listFiltered, move, setCompleted } from "./items";
@@ -30,7 +31,7 @@ suite("Spaces agent work", () => {
       const [task] = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title)
         VALUES (${newShortId()}, ${spaceId}::uuid, ${columns[0]!.id}::uuid, 'Implement work') RETURNING id`;
       const itemId = task!.id;
-      const context = { itemId, spaceId, actor, subject };
+      const context = { itemId, spaceId, actor, authority: testAuthority(subject, spaceId) };
       const ids = [crypto.randomUUID(), crypto.randomUUID()];
       const claims = await Promise.all(ids.map((claimId) => change({ ...context, operation: "claim", claimId })));
       expect(claims.filter((r) => r.ok)).toHaveLength(1);
@@ -109,6 +110,7 @@ suite("Spaces agent work", () => {
       expect(await setCompleted({ id: itemId, completed: true, result: "x".repeat(5001), actor })).toMatchObject({ status: 400 });
       await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${grant!.id}::uuid`;
       expect(await change({ ...context, operation: "progress", content: "Not allowed" })).toMatchObject({ status: 403 });
+      expect(await change({ ...context, operation: "progress", content: "" })).toMatchObject({ status: 403 });
       await sql`UPDATE auth.access SET permission = 'write' WHERE id = ${grant!.id}::uuid`;
       expect(await change({ ...context, spaceId: crypto.randomUUID(), operation: "claim", claimId: crypto.randomUUID() })).toMatchObject({
         status: 403,
@@ -146,7 +148,10 @@ suite("Spaces agent work", () => {
       VALUES (${holder!.id}::uuid, 'write'), (${colleague!.id}::uuid, 'write'), (${reader!.id}::uuid, 'read') RETURNING id`;
     for (const grant of grants)
       await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceId}::uuid, ${grant.id}::uuid)`;
-    const as = (actor: typeof holder) => ({ actor: actor!, subject: { type: "service_account" as const, serviceAccountId: actor!.id } });
+    const as = (actor: typeof holder) => ({
+      actor: actor!,
+      authority: testAuthority({ type: "service_account", serviceAccountId: actor!.id }, spaceId),
+    });
     try {
       const [todo, doing, review, done, archived] = await sql<{ id: string }[]>`
         INSERT INTO spaces.columns (short_id, space_id, name, rank, is_done)

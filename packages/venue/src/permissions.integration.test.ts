@@ -1,17 +1,19 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { type PermissionSet, type Result, resolvePermissionSet } from "@k2b/cloud/server";
+import type { Result } from "@k2b/cloud/server";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../scripts/fixtures/test-infra";
+import type { VenuePermissions } from "./access-control";
 import "../../../scripts/fixtures/authorization-preload";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { OpeningRuleInputSchema, PublicSectionInputSchema, ShiftTemplateInputSchema, VenueInputSchema } from "./contracts";
-import { resolveVenuePermissions } from "./permissions";
+import { resolveVenuePermissions, venueRule } from "./permissions";
+import { venueTestPermissions } from "./permissions.test-fixture";
 import { venueService } from "./service";
 import { listVenueApiKeys, loadVenueSettingsContext } from "./service/settings-context";
 
 databaseSuite()("Venue permission entry", () => {
-  test("a read service consumes the exact snapshot without querying grants again", async () => {
+  test("a read service checks the exact target without querying grants again", async () => {
     const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile)
       VALUES ('venue-permission-set-reader', 'local', 'user') RETURNING id`;
     const shortId = testShortId();
@@ -21,28 +23,33 @@ databaseSuite()("Venue permission entry", () => {
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id, permission)
       VALUES (${person.id}::uuid, 'write') RETURNING id`;
     if (!grant) throw new Error("Missing grant");
-    const scope = {
+    const scope = () => ({
+      permissions: venueTestPermissions(person.id),
       user: null,
       subject: { type: "user" as const, userId: person.id },
       serviceAccountResourceId: null,
       serviceAccountScopes: [],
-    };
+    });
     const meter = await meterSql();
     try {
       await sql`INSERT INTO venue.venue_access(venue_id, access_id) VALUES (${venue.id}::uuid, ${grant.id}::uuid)`;
       const entryStatements = await meter.during(async () => {
-        const entry = await resolveVenuePermissions(shortId, scope);
+        const entry = await resolveVenuePermissions(shortId, scope());
         if (!entry.ok) throw new Error(entry.error.message);
         expect((await venueService.venues.read(entry.data)).ok).toBe(true);
       });
       expect(entryStatements).toHaveLength(3);
-      const resolved = await resolveVenuePermissions(shortId, scope);
+      const resolved = await resolveVenuePermissions(shortId, scope());
       if (!resolved.ok) throw new Error(resolved.error.message);
       const resource = await venueService.venues.read(resolved.data);
       if (!resource.ok) throw new Error(resource.error.message);
-      const empty = await resolvePermissionSet({ accessSubject: null }, {});
-      const unrelated = await resolvePermissionSet({ accessSubject: null }, { other: [] });
-      const denied = await resolvePermissionSet({ accessSubject: null }, { venue: [] });
+      const denied = venueTestPermissions("11111111-1111-4111-8111-111111111111");
+      expect((await denied.require(venueRule, venue.id, "read")).ok).toBeFalse();
+      expect(
+        await meter.during(async () => {
+          expect(await venueService.venues.read({ ...resolved.data, id: person.id })).toMatchObject({ ok: false, error: { status: 403 } });
+        }),
+      ).toHaveLength(1);
       const id = venue.id;
       const user = { id: person.id };
       const rule = OpeningRuleInputSchema.parse({ weekday: 1, startTime: "09:00", endTime: "10:00" });
@@ -52,7 +59,7 @@ databaseSuite()("Venue permission entry", () => {
       const operations: {
         name: string;
         minimum: "read" | "write" | "admin";
-        run: (permissions: PermissionSet<"venue">) => Promise<Result<unknown>>;
+        run: (permissions: VenuePermissions) => Promise<Result<unknown>>;
       }[] = [
         { name: "venue read", minimum: "read", run: (p) => venueService.venues.read({ id, permissions: p }) },
         { name: "dashboard", minimum: "read", run: (p) => venueService.dashboard(resource.data, p, null) },
@@ -120,16 +127,15 @@ databaseSuite()("Venue permission entry", () => {
         { name: "settings context", minimum: "read", run: (p) => loadVenueSettingsContext(resource.data, p) },
         { name: "API key list", minimum: "admin", run: (p) => listVenueApiKeys(id, p) },
       ];
-      const reader = await resolvePermissionSet({ accessSubject: scope.subject, ceiling: "read" }, { venue: [grant.id] });
+      await sql`UPDATE auth.access SET permission='read' WHERE id=${grant.id}::uuid`;
+      const reader = scope().permissions;
+      expect((await reader.require(venueRule, venue.id, "read")).ok).toBeTrue();
+
       const deniedStatements = await meter.during(async () => {
         for (const operation of operations) {
           expect({ name: operation.name, result: await operation.run(denied) }).toMatchObject({
             result: { ok: false, error: { status: 403 } },
           });
-          // @ts-expect-error An empty key set cannot authorize a Venue service.
-          expect(await operation.run(empty)).toMatchObject({ ok: false, error: { status: 403 } });
-          // @ts-expect-error An unrelated key cannot authorize a Venue service.
-          expect(await operation.run(unrelated)).toMatchObject({ ok: false, error: { status: 403 } });
           if (operation.minimum !== "read") expect(await operation.run(reader)).toMatchObject({ ok: false, error: { status: 403 } });
           if (operation.minimum === "admin")
             expect(await operation.run(resolved.data.permissions)).toMatchObject({ ok: false, error: { status: 403 } });
@@ -138,9 +144,29 @@ databaseSuite()("Venue permission entry", () => {
       expect(deniedStatements).toHaveLength(0);
       const dashboard = await venueService.dashboard({ ...resource.data, permission: "admin" }, reader, null);
       expect(dashboard).toMatchObject({ ok: true, data: { venue: { permission: "read" }, feedback: null, sections: [] } });
+      const [other] = await sql<
+        { id: string }[]
+      >`INSERT INTO venue.venues(short_id,slug,name) VALUES (${testShortId()},'other-venue-grant','Other') RETURNING id`;
+      if (!other) throw new Error("Missing second venue");
+      const [otherGrant] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access(user_id,permission) VALUES(${person.id}::uuid,'write') RETURNING id`;
+      if (!otherGrant) throw new Error("Missing second grant");
+      try {
+        await sql`INSERT INTO venue.venue_access(venue_id,access_id) VALUES (${other.id}::uuid,${otherGrant.id}::uuid)`;
+        const mutable = { ...resource.data };
+        const nav = venueService.navFacts(mutable, reader, null);
+        const page = venueService.dashboard(mutable, reader, null);
+        mutable.id = other.id;
+        expect(await nav).toMatchObject({ ok: true, data: { feedback: null } });
+        expect(await page).toMatchObject({ ok: true, data: { venue: { id: venue.id, permission: "read" }, feedback: null, sections: [] } });
+      } finally {
+        await sql`DELETE FROM auth.access WHERE id=${otherGrant.id}::uuid`;
+        await sql`DELETE FROM venue.venues WHERE id=${other.id}::uuid`;
+      }
       await sql`UPDATE auth.access SET permission='admin' WHERE id=${grant.id}::uuid`;
       const mutationStatements = await meter.during(async () => {
-        const entry = await resolveVenuePermissions(shortId, scope, "admin");
+        const entry = await resolveVenuePermissions(shortId, scope(), "admin");
         if (!entry.ok) throw new Error(entry.error.message);
         const read = await venueService.venues.read(entry.data);
         if (!read.ok) throw new Error(read.error.message);
@@ -148,15 +174,18 @@ databaseSuite()("Venue permission entry", () => {
       });
       expect(mutationStatements).toHaveLength(4);
       await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;
+      expect(
+        await venueService.assignments.signupTemplateWeeks(resource.data, resolved.data.permissions, id, "2026-11-25", 2, user),
+      ).toMatchObject({ ok: false, error: { status: 403 } });
       const statements = await meter.during(async () => {
         const read = await venueService.venues.read(resolved.data);
         expect(read).toMatchObject({ ok: true, data: { id: venue.id, permission: "write" } });
       });
       expect(statements).toHaveLength(1);
       expect(statements[0]).toStartWith("SELECT v.id, v.slug");
-      expect(await resolveVenuePermissions(shortId, scope)).toMatchObject({ ok: false, error: { status: 403 } });
-      expect(await resolveVenuePermissions(testShortId(), scope)).toMatchObject({ ok: false, error: { status: 404 } });
-      expect(await resolveVenuePermissions(shortId, { ...scope, serviceAccountResourceId: person.id })).toMatchObject({
+      expect(await resolveVenuePermissions(shortId, scope())).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await resolveVenuePermissions(testShortId(), scope())).toMatchObject({ ok: false, error: { status: 404 } });
+      expect(await resolveVenuePermissions(shortId, { ...scope(), serviceAccountResourceId: person.id })).toMatchObject({
         ok: false,
         error: { status: 403 },
       });

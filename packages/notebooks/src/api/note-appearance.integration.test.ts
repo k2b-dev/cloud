@@ -146,7 +146,7 @@ suite("a note's symbol and cover", () => {
 
       // null clears; a locked note keeps its look.
       expect(await (await look({ icon: null, cover: null })).json()).toMatchObject({ icon: null, cover: null });
-      expect((await notebooksService.note.lock({ id: note.id, permission: "write" })).ok).toBe(true);
+      expect((await writer(`${path}/lock`, { method: "POST" })).status).toBe(200);
       expect((await look({ icon: "emoji:📦" })).status).toBe(403);
       expect(await (await writer(path)).json()).toMatchObject({ icon: null, cover: null });
     } finally {
