@@ -4821,6 +4821,18 @@
   overflow-wrap: normal;
   contain: inline-size;
 }
+/* A sized cell clips at the text edge, but the row link's ring reaches 4 px beyond it. Move the clip out by
+   that much without moving the text. A long link clips its own words so its ring ends inside the column too. */
+.k2-ui .k2-table[data-sized] .k2-cell-line:has(> .k2-row-open:focus-visible) {
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+.k2-ui .k2-table[data-sized] .k2-cell-line:not([data-wrap]) > .k2-row-open:focus-visible {
+  display: inline-block;
+  vertical-align: top;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
 .k2-ui .k2-table :is(td > .k2-cell-line, td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line)[data-second] {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
