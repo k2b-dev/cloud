@@ -1223,7 +1223,7 @@ export function createFilesService(
       invocationId: null,
       callingApp: null,
     };
-    return { ...current, actor, call };
+    return { ...current, canWrite: payload.canWrite && current.canWrite, actor, call };
   }
   /** Stale favorites a preview of the start page may pass over before it stops checking (see `startMarks`). */
   const STALE_FAVORITES = 4;
@@ -2720,7 +2720,7 @@ export function createFilesService(
       });
       return { url: lease.url, method: "GET", expires: lease.expires };
     },
-    async editor(call: UserFilesCall, input: { baseId: string; path: string }): Promise<EditorLaunch> {
+    async editor(call: UserFilesCall, input: { baseId: string; path: string; canWrite: boolean }): Promise<EditorLaunch> {
       const actor = call.actor;
       if (isMarkdown(input.path)) {
         const current = await authorized(actor, input.baseId, input.path, false);
@@ -2736,19 +2736,20 @@ export function createFilesService(
             ...fileEntry(current.inspection.summary, current.relative, current.node),
             resourceId: await entryRef(input.baseId, fileEntry(current.inspection.summary, current.relative, current.node)),
           },
-          canWrite: actions.write,
+          canWrite: input.canWrite && actions.write,
           url: lease.url,
         };
       }
 
       const current = await editableFile(actor, input.baseId, input.path);
+      const canWrite = input.canWrite && current.canWrite;
       const collabora = editorConfig(current.state.config);
       const action = await discoverEditor(
         {
           url: collabora.url,
           internalUrl: collabora.internalUrl,
           extension: current.extension,
-          action: current.canWrite ? "edit" : "view",
+          action: canWrite ? "edit" : "view",
         },
         deps.transfer,
       );
@@ -2769,6 +2770,7 @@ export function createFilesService(
           baseId: input.baseId,
           path: current.relative,
           expiresAt,
+          canWrite,
           ...(actor.kind === "service_account"
             ? {
                 machine: {
@@ -2782,7 +2784,7 @@ export function createFilesService(
             : {}),
         }),
         tokenTtl: expiresAt,
-        canWrite: current.canWrite,
+        canWrite,
         managed: current.info.managed,
       };
     },

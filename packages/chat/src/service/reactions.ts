@@ -1,6 +1,13 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
-import { type AuthorizedConversation, type ConversationContext, messages as catalog, conversationAccess, subjectPrincipal } from "./access";
+import {
+  type AuthorizedConversation,
+  type ConversationContext,
+  messages as catalog,
+  conversationAccess,
+  requireWriteScope,
+  subjectPrincipal,
+} from "./access";
 import { EmojiSchema, MessageIdSchema, REACTIONS_PER_MESSAGE, REACTIONS_PER_PERSON } from "./contracts";
 import { chatLive } from "./live";
 import { reactionGroups } from "./reaction-store";
@@ -40,9 +47,8 @@ const set = async (input: Input & { emoji: string; on: boolean }): Promise<Resul
     { thread_id: string | null }[]
   >`SELECT m.thread_id FROM chat.messages m JOIN chat.conversations c ON c.id=m.conversation_id WHERE c.short_id=${admission.data.id} AND m.short_id=${input.messageId} AND m.kind='text' AND m.deleted_at IS NULL`;
   if (!found || !(await canReadThread(sql, input, found.thread_id))) return notFound(input);
-  // A reader writes their own state. A write/admin credential is required even with a read-only resource grant.
-  const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
-  if (scopes && !scopes.some((scope) => scope === "write" || scope === "admin")) return fail(err.forbidden(catalog(input).forbidden));
+  const scope = requireWriteScope(input);
+  if (!scope.ok) return scope;
   const limited = await checkWriteRate({ ...input, conversationId: admission.data.id });
   if (limited) return limited;
   const self = subjectPrincipal(input.accessSubject);

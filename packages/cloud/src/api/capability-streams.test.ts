@@ -256,6 +256,39 @@ test("forged, expired, wrong-direction and differently scoped grants never reach
   expect((await dispatchCapabilityStream(request(expired), authority, "read", deps)).status).toBe(410);
   expect(calls).toBe(before);
 });
+test("matching Read action stream binding denies before contacting its provider", async () => {
+  if (authority.actor.kind !== "service_account") throw new Error("Missing service fixture");
+  const readAuthority: RequestAuthority = {
+    ...authority,
+    actor: { ...authority.actor, scopes: ["read"] },
+    scopes: ["read"],
+  };
+  const ref = await sealCapabilityStream(
+    { id: "upload-1", direction: "write", mediaType: "application/octet-stream", size: payload.length, expiresAt: expiresAt() },
+    {
+      appId: entry.appId,
+      kind: "actions",
+      capabilityId: "archive.import",
+      schemaHash: compiled.manifest.actions[0]!.schemaHash,
+      authority: readAuthority,
+      requestId: "read-action-stream",
+    },
+  );
+  const before = calls;
+  expect((await dispatchCapabilityStream(request(ref, payload), readAuthority, "write", deps)).status).toBe(403);
+  expect(calls).toBe(before);
+  const provider = await invokeCapabilityStream({
+    compiled,
+    kind: "actions",
+    localId: "archive.import",
+    verb: "write",
+    request: request(ref, payload),
+    context: { ...context, actor: readAuthority.actor, authority: readAuthority },
+  });
+  expect(provider.status).toBe(403);
+  expect(await provider.json()).toEqual({ code: "FORBIDDEN", message: "Insufficient credential scope" });
+});
+
 test("provider rechecks revoked permissions and abort is observable", async () => {
   saved.clear();
   const ref = await open("action", "archive.import");

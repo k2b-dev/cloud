@@ -67,7 +67,7 @@ export const messageFixtures = () => {
       },
     };
   };
-  const credential = async (delegated?: Person) => {
+  const credential = async (delegated?: Person, scopes = ["openid", "read"]) => {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
       VALUES (${`Chat messages ${crypto.randomUUID()}`}, ${delegated ? "user_delegated" : "standalone"}, ${delegated?.id ?? null}::uuid) RETURNING id`;
     if (!row) throw new Error("Missing fixture account");
@@ -75,7 +75,7 @@ export const messageFixtures = () => {
     const token = await serviceAccountCredentials.createApiToken({
       serviceAccountId: row.id,
       name: "messages test",
-      scopes: ["openid", "read"],
+      scopes,
     });
     if (!token.ok) throw new Error(token.error.message);
     return { authorization: `Bearer ${token.data.token}` };

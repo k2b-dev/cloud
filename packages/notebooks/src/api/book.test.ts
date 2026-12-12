@@ -167,6 +167,9 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       permission.mockResolvedValue(["none", "none"]);
       expect((await refresh()).status).toBe(200);
       expect(loadRoute.mock.calls[0]?.[0].bypassAccess).toBe(true);
+      expect((await preview({ markdown: "# Draft" })).status).toBe(403);
+      expect(loadPreview).not.toHaveBeenCalled();
+      token.mockResolvedValue({ kind: "user", payload: {}, user: { ...user, roles: ["admin"] }, scopes: ["read", "write"] });
       expect((await preview({ markdown: "# Draft" })).status).toBe(200);
       expect(loadPreview.mock.calls[0]?.[0].bypassAccess).toBe(true);
     });
@@ -221,7 +224,39 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       expect(loadPreview).not.toHaveBeenCalled();
     });
 
+    test("a writer with a read-only credential can preview saved content but cannot submit a draft", async () => {
+      permission.mockResolvedValue(["write", "write"]);
+      expect((await preview()).status).toBe(200);
+      loadPreview.mockClear();
+      expect((await preview({ markdown: "# Draft" })).status).toBe(403);
+      expect((await preview({ markdown: "" })).status).toBe(403);
+      expect(loadPreview).not.toHaveBeenCalled();
+    });
+
+    test("notebook scopes apply to both request and transaction reads", async () => {
+      const { sql } = await import("@k2b/cloud");
+      const { notebookPermissions } = await import("../permissions");
+      permission.mockResolvedValue(["admin", "admin"]);
+      for (const [scope, expected] of [
+        ["notebooks:read", "read"],
+        ["mail:read", "none"],
+      ] as const) {
+        const permissions = notebookPermissions({
+          actor: { kind: "service_account", serviceAccount: printBot, delegatedUser: null, scopes: [scope], credentialId: "print-key" },
+          accessSubject: { type: "service_account", serviceAccountId: printBot.id },
+          credentialKind: "api_key",
+          scopes: [scope],
+        });
+        for (const context of [permissions.context, permissions.forExecutor(sql)]) {
+          expect(await context.level(permissions.rule, notebook.id)).toBe(expected);
+          expect((await context.require(permissions.rule, notebook.id, "read")).ok).toBe(expected === "read");
+          expect((await context.require(permissions.rule, notebook.id, "write")).ok).toBe(false);
+        }
+      }
+    });
+
     test("write grants submit drafts; locked or vanished notes map to 403 and 404", async () => {
+      token.mockResolvedValue({ kind: "user", payload: {}, user, scopes: ["read", "write"] });
       permission.mockResolvedValue(["write", "write"]);
       expect((await preview({ markdown: "# Draft" })).status).toBe(200);
       expect(loadPreview).toHaveBeenCalledWith(expect.objectContaining({ markdown: "# Draft", locale: "de" }));

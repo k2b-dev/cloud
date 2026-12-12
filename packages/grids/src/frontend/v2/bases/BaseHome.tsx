@@ -17,7 +17,7 @@ export type BaseHomeProps = {
   base: BaseView;
   bases: readonly BaseLink[];
   /** People, groups and accounts with a grant of their own: the meta line's members. */
-  members: number;
+  members: number | null;
   /** The moment the server rendered, so relative times read the same in the first HTML and in the browser. */
   now: string;
   /** The viewer's time zone, for "vor 12 Min." and "gestern". */

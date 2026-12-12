@@ -69,9 +69,9 @@ export const notebookPermissions = (
   signal?: AbortSignal,
   rule: NotebookPermissions["rule"] = notebookGrant,
 ): NotebookPermissions => ({
-  context: createPermissionContext(authority, { signal }),
+  context: createPermissionContext(authority, { app: "notebooks", signal }),
   rule,
-  forExecutor: (db) => createPermissionContext(authority, { db, signal }),
+  forExecutor: (db) => createPermissionContext(authority, { app: "notebooks", db, signal }),
 });
 export const workspaceAuthority = (authority: RequestAuthority, signal?: AbortSignal) => {
   const user = authority.actor.kind === "user" ? authority.actor.user : authority.actor.delegatedUser;

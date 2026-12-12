@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../scripts/fixtures/test-infra";
-import type { VenuePermissions } from "./access-control";
+import type { VenueAccessScope, VenuePermissions } from "./access-control";
 import "../../../scripts/fixtures/authorization-preload";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { OpeningRuleInputSchema, PublicSectionInputSchema, ShiftTemplateInputSchema, VenueInputSchema } from "./contracts";
@@ -23,12 +23,12 @@ databaseSuite()("Venue permission entry", () => {
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id, permission)
       VALUES (${person.id}::uuid, 'write') RETURNING id`;
     if (!grant) throw new Error("Missing grant");
-    const scope = () => ({
+    const scope = (): VenueAccessScope => ({
       permissions: venueTestPermissions(person.id),
       user: null,
       subject: { type: "user" as const, userId: person.id },
       serviceAccountResourceId: null,
-      serviceAccountScopes: [],
+      credentialCeiling: "admin",
     });
     const meter = await meterSql();
     try {

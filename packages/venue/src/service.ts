@@ -33,8 +33,7 @@ import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import type { SQLQuery } from "bun";
 import type { z } from "zod";
-import type { VenuePermissions } from "./access-control";
-import { permissionFromVenueScopes, type VenueAccessScope } from "./access-control";
+import type { VenueAccessScope, VenuePermissions } from "./access-control";
 import { buildPublicAvailability, OPEN_STATE_DAYS, openStateAt, templateOccursOn } from "./availability";
 import type {
   DateOverride,
@@ -235,7 +234,7 @@ type UserLike = {
 type VenueAccessSubject = {
   subject: VenueAccessScope["subject"];
   serviceAccountResourceId?: string | null;
-  serviceAccountScopes?: string[];
+  credentialCeiling?: PermissionLevel;
 };
 
 type ResultError = Extract<Result<unknown>, { ok: false }>["error"];
@@ -264,7 +263,7 @@ const toAccessSubject = (subject: UserLike | VenueAccessSubject): VenueAccessSub
     : {
         subject: { type: "user", userId: subject.id },
         serviceAccountResourceId: null,
-        serviceAccountScopes: [],
+        credentialCeiling: "admin",
       };
 
 const toDateKey = (value: string | Date): string => {
@@ -518,7 +517,7 @@ const readAccessibleVenues = async (
   },
 ): Promise<Venue[]> => {
   const subject = toAccessSubject(subjectInput);
-  const cap = subject.subject.type === "service_account" ? permissionFromVenueScopes(subject.serviceAccountScopes) : "admin";
+  const cap = subject.credentialCeiling ?? (subject.subject.type === "service_account" ? "none" : "admin");
   if (cap === "none" || !(await mayReadAcrossVenues(subject))) return [];
 
   const principalMatch = buildAccessPrincipalCondition({

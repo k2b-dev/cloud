@@ -73,7 +73,7 @@ const authorizeAccessMutation = async (notebookId: string, caller: NotebookAcces
     (await accounts.users.hasInstallationAdminInTransaction(caller.actor.kind === "user" ? caller.actor : { kind: "user", user }, db))
   )
     return true;
-  const admitted = await createPermissionContext(caller, { db }).require(notebookGrant, notebookId, "admin");
+  const admitted = await createPermissionContext(caller, { app: NOTEBOOKS_APP_ID, db }).require(notebookGrant, notebookId, "admin");
   return admitted.ok && authorizedId(admitted.data, notebookGrant, "admin") === notebookId;
 };
 

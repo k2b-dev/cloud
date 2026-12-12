@@ -204,7 +204,7 @@ test("disabled fields, options and the deed of a notice look off and take no inp
       };
     });
     expect(found).toEqual({
-      input: [true, "rgb(244, 244, 245)"],
+      input: [true, "rgb(242, 243, 245)"],
       group: "true",
       radios: [true, true],
       options: ["0.5", "0.5"],

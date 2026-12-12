@@ -73,7 +73,7 @@ suite("Mail API checks mailbox access before resolving IDs", () => {
     }
     verifyAccessToken = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
       const user = tokens.get(token as Token);
-      return user ? { kind: "user", payload: {}, user, scopes: ["read", "write"] } : null;
+      return user ? { kind: "user", payload: {}, user, scopes: ["admin"] } : null;
     });
     const owner = contextFor(tokens.get("owner")!);
     for (const deleted of [false, true]) {

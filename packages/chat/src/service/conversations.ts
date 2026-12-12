@@ -374,7 +374,7 @@ const project = async (
   flags: { withGuests: boolean; peerDeactivated: boolean },
   state: Pick<z.infer<typeof ConversationSchema>, "archived" | "pinnedRank" | "read" | "unread" | "threads" | "channel" | "member">,
 ): Promise<z.infer<typeof ConversationSchema>> => ({
-  notifications: await notificationProjection(db, context, { ...row, permission }),
+  notifications: await notificationProjection(db, context, row),
   mentionsUnread: await mentionsUnread(context, row.id, db),
   id: row.short_id,
   ...(row.kind === "system" && row.resource_type && row.resource_id

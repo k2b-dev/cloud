@@ -243,7 +243,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
           expect(await aiSkills.update(skill.id, await machine.context(["admin"]), content)).toBeNull();
           return;
         }
-        expect((await mutate(resource, fixture, read, "Read must not write")).status).toBe(404);
+        expect((await mutate(resource, fixture, read, "Read must not write")).status).toBe(403);
         expect((await mutate(resource, fixture, write, "Write succeeds")).status).toBe(200);
         expect((await mutate(resource, fixture, admin, "Admin succeeds")).status).toBe(200);
         if (resource === "projects") {
@@ -261,10 +261,12 @@ suite("Project and Skill credential limits and manager eligibility", () => {
                 permission: "admin",
               })
             ).status,
-          ).toBe(404);
-          expect((await request(headers, `${fixture.path}/access/${access.id}`, "PATCH", { permission: "read" })).status).toBe(404);
-          expect((await request(headers, `${fixture.path}/access/${access.id}`, "DELETE")).status).toBe(404);
-          expect((await request(headers, fixture.path, "DELETE")).status).toBe(404);
+          ).toBe(headers === read ? 403 : 404);
+          expect((await request(headers, `${fixture.path}/access/${access.id}`, "PATCH", { permission: "read" })).status).toBe(
+            headers === read ? 403 : 404,
+          );
+          expect((await request(headers, `${fixture.path}/access/${access.id}`, "DELETE")).status).toBe(headers === read ? 403 : 404);
+          expect((await request(headers, fixture.path, "DELETE")).status).toBe(headers === read ? 403 : 404);
         }
         expect((await request(read, `/${resource}`, "POST", fields(resource))).status).toBe(403);
         const created = await create(resource, admin);
@@ -272,10 +274,10 @@ suite("Project and Skill credential limits and manager eligibility", () => {
         expect((await create(resource, write)).permission).toBe("write");
         if (resource === "projects") {
           const knowledge = { title: "Machine knowledge", content: "Saved through its own credential" };
-          expect((await request(read, `${fixture.path}/knowledge`, "POST", knowledge)).status).toBe(404);
+          expect((await request(read, `${fixture.path}/knowledge`, "POST", knowledge)).status).toBe(403);
           expect((await request(write, `${fixture.path}/knowledge`, "POST", knowledge)).status).toBe(201);
           const file = { path: "machine.txt", content: "Machine content", encoding: "utf8" };
-          expect((await request(read, `${fixture.path}/files`, "POST", file)).status).toBe(404);
+          expect((await request(read, `${fixture.path}/files`, "POST", file)).status).toBe(403);
           const uploaded = await request(write, `${fixture.path}/files`, "POST", file);
           expect(uploaded.status).toBe(201);
           const { file: stored } = z.object({ file: z.object({ id: z.string() }) }).parse(await uploaded.json());
@@ -320,8 +322,12 @@ suite("Project and Skill credential limits and manager eligibility", () => {
       const fixture = await create(resource, person.headers);
       const machine = await account("user_delegated", person.id, resource, fixture.id);
       const headers = await machine.token(["openid", "read"]);
-      expect((await request(headers, fixture.path)).status).toBe(200);
-      expect((await mutate(resource, fixture, headers, "Delegated user writes")).status).toBe(200);
+      const before = await request(headers, fixture.path);
+      expect(before.status).toBe(200);
+      const unchanged = await before.json();
+      expect((await mutate(resource, fixture, headers, "Read must not change this")).status).toBe(403);
+      expect(await (await request(headers, fixture.path)).json()).toEqual(unchanged);
+      expect((await mutate(resource, fixture, await machine.token(["write"]), "Delegated user writes")).status).toBe(200);
     });
 
     for (const kind of ["standalone", "agent", "user_delegated", "resource_bound"] as const) {

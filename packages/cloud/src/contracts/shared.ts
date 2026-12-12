@@ -672,6 +672,8 @@ export type InvocationProvenance = {
 export type UserRequestActor = {
   kind: "user";
   user: User;
+  /** Present only for OAuth, including forwarded calls and actor-only permission checks. */
+  oauthScopes?: readonly string[];
   delegation?: InvocationProvenance;
   /** `"app"` when the person acts through the mobile app's session; see the server's `UserRequestActor`. */
   sessionKind?: "app";

@@ -4,6 +4,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   type Authorized,
+  actorCredentialScopeCeiling,
   authorizedId,
   buildAccessPrincipalCondition,
   createPermissionContext,
@@ -35,7 +36,6 @@ export type ChatContext = {
   caller?: CapabilityCaller;
   capabilityQuery?: CapabilityExecutionContext["query"];
   credentialPrincipal?: string;
-  credentialScopes?: readonly string[];
   /** Exact decisions from this invocation’s fresh owner queries; never cached. */
   authorizedResources?: readonly { ref: ResourceRef; decision: ResourceDecision }[];
   via?: "assistant" | "mcp" | null;
@@ -63,10 +63,8 @@ export type ConversationContext = ChatContext & {
 };
 export const messages = (context: Pick<ChatContext, "locale">) => chatMessages.resolve(context.locale ? [context.locale] : []).t;
 export const requireWriteScope = (input: ChatContext) => {
-  const scopes = input.credentialScopes ?? (input.actor.kind === "service_account" ? input.actor.scopes : undefined);
-  return !scopes || scopes.some((scope) => scope === "write" || scope === "admin")
-    ? ok(true)
-    : fail(err.forbidden(messages(input).forbidden));
+  const allowed = hasPermission(actorCredentialScopeCeiling(input.authority ?? input.caller?.authority ?? input.actor, null), "write");
+  return allowed ? ok(true) : fail(err.forbidden(messages(input).forbidden));
 };
 export const actingPrincipal = (actor: RequestActor) =>
   actor.kind === "user" ? { type: "user" as const, id: actor.user.id } : { type: "service_account" as const, id: actor.serviceAccount.id };
@@ -82,9 +80,7 @@ export const auditActor = (actor: RequestActor) =>
 export const permissionFromRank = (rank: number): PermissionLevel =>
   rank >= 3 ? "admin" : rank >= 2 ? "write" : rank >= 1 ? "read" : "none";
 export const capPermission = (granted: PermissionLevel, actor: RequestActor): PermissionLevel => {
-  if (actor.kind !== "service_account" || actor.delegatedUser !== null) return granted;
-  const scopes = actor.scopes;
-  const cap = scopes.includes("admin") ? "admin" : scopes.includes("write") ? "write" : scopes.includes("read") ? "read" : "none";
+  const cap = actorCredentialScopeCeiling(actor, null);
   return hasPermission(granted, cap) ? cap : granted;
 };
 export const boundConversation = (actor: RequestActor, locale?: string): Result<string | null> => {

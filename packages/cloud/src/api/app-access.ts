@@ -7,7 +7,8 @@ import { getApp } from "../_internal/registry";
 import type { AppMeta } from "../contracts/app";
 import type { AppAccessDeclaration } from "../contracts/app-access";
 import { PrincipalSchema } from "../contracts/shared";
-import { type AuthContext, auth } from "../server/middleware/auth";
+import { hasCredentialScope } from "../server/credential-scope";
+import { type AuthContext, auth, oauthScopeByOperation } from "../server/middleware/auth";
 import { v } from "../server/middleware/validator";
 import { AppAccessManagementError, changeAppAccess, readAppAccess } from "../services/app-access-management";
 
@@ -64,22 +65,36 @@ export const createAppAccessRoutes = () =>
       if (c.req.query("repair") !== "1") return c.redirect(appAccessManagementPath(app), 307);
       return c.json(await readAppAccess({ app, authority: auth.getAuthority(c), repair: true }));
     })
-    .post("/:appId", repairQuery, bodyLimit({ maxSize: APP_ACCESS_CHANGE_MAX_BYTES }), v("json", AppAccessChangeSchema), async (c) => {
-      const appId = c.req.param("appId");
-      if (!appId) return c.json({ message: "App not found" }, 404);
-      const app = await getApp(appId);
-      if (!app) return c.json({ message: "App not found" }, 404);
-      if (app.access?.kind !== "grants")
-        throw new AppAccessManagementError("APP_ACCESS_FIXED", "This application uses a fixed access rule.", 409);
-      if (c.req.query("repair") !== "1") return c.redirect(appAccessManagementPath(app), 307);
-      return c.json(
-        await changeAppAccess({
-          app,
-          authority: auth.getAuthority(c),
-          repair: true,
-          change: c.req.valid("json"),
-          requestId: c.req.header("x-request-id"),
-        }),
-      );
-    });
+    .post(
+      "/:appId",
+      oauthScopeByOperation,
+      async (c, next) => {
+        // The stable URL forwards writes to the owning app. Repair stays in Core.
+        const target = c.req.query("repair") === "1" ? "core" : c.req.param("appId");
+        if (!target || !hasCredentialScope(auth.getAuthority(c), target, "write", "admin"))
+          return c.json({ code: "FORBIDDEN", message: "Credential scope write or admin is required" }, 403);
+        await next();
+      },
+      repairQuery,
+      bodyLimit({ maxSize: APP_ACCESS_CHANGE_MAX_BYTES }),
+      v("json", AppAccessChangeSchema),
+      async (c) => {
+        const appId = c.req.param("appId");
+        if (!appId) return c.json({ message: "App not found" }, 404);
+        const app = await getApp(appId);
+        if (!app) return c.json({ message: "App not found" }, 404);
+        if (app.access?.kind !== "grants")
+          throw new AppAccessManagementError("APP_ACCESS_FIXED", "This application uses a fixed access rule.", 409);
+        if (c.req.query("repair") !== "1") return c.redirect(appAccessManagementPath(app), 307);
+        return c.json(
+          await changeAppAccess({
+            app,
+            authority: auth.getAuthority(c),
+            repair: true,
+            change: c.req.valid("json"),
+            requestId: c.req.header("x-request-id"),
+          }),
+        );
+      },
+    );
 export type AppAccessApi = ReturnType<typeof createAppAccessRoutes>;

@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
-import { oauthTokens, serviceAccountCredentials } from "@k2b/cloud/services";
-import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { createTestBrowserSignIn, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import "../../../../scripts/fixtures/authorization-preload";
 import { mailCapabilities } from "../capabilities";
 import { MailboxListInputSchema } from "../capability-contracts";
 import { newShortId } from "../lib/short-id";
@@ -45,11 +46,10 @@ suite("Mail REST access for service-account credentials", () => {
   const suffix = crypto.randomUUID().slice(0, 8);
   const userIds: string[] = [];
   const accountIds: string[] = [];
-  const users = new Map<string, User>();
+  let ownerCookie: string;
   let mailboxId = "";
   let mailboxShortId = "";
   let owner: User;
-  let verifyAccessToken: { mockRestore: () => void } | undefined;
 
   const insertAccount = async (name: string, boundMailboxId?: string, kind: "agent" | "standalone" | "code" = "agent") => {
     const [row] = boundMailboxId
@@ -77,7 +77,7 @@ suite("Mail REST access for service-account credentials", () => {
     app.request(path, {
       method: init?.method ?? "GET",
       headers: {
-        authorization: `Bearer ${token}`,
+        ...(token === "owner-session" ? { cookie: ownerCookie } : { authorization: `Bearer ${token}` }),
         "x-forwarded-for": uniqueCallerAddress(),
         ...(init?.body === undefined ? {} : { "content-type": "application/json" }),
       },
@@ -135,11 +135,7 @@ suite("Mail REST access for service-account credentials", () => {
     if (!ownerRow) throw new Error("Failed to create the mailbox owner");
     owner = userFor(ownerRow);
     userIds.push(owner.id);
-    users.set("owner-session", owner);
-    verifyAccessToken = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
-      const user = users.get(token);
-      return user ? { kind: "user", payload: {}, user, scopes: ["read", "write"] } : null;
-    });
+    ownerCookie = `session_token=${await createTestSession(owner.id)}`;
 
     const ownerContext: MailRequestContext = {
       actor: { kind: "user", user: owner },
@@ -154,7 +150,6 @@ suite("Mail REST access for service-account credentials", () => {
   });
 
   afterAll(async () => {
-    verifyAccessToken?.mockRestore();
     if (mailboxId) await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
     const delegated = await sql<{ id: string }[]>`
       SELECT id FROM auth.service_accounts WHERE delegated_user_id IN ${sql(userIds.length ? userIds : [crypto.randomUUID()])}`;
@@ -247,7 +242,12 @@ suite("Mail REST access for service-account credentials", () => {
   test("an agent pins and hides mailboxes for itself, like a person, and loses them with its account", async () => {
     const agent = await insertAccount(`Mail tidy agent ${suffix}`);
     await grant(agent, "read");
-    const token = await tokenFor(agent, ["mail:read"]);
+    const readToken = await tokenFor(agent, ["mail:read"]);
+    expect((await call(readToken, `/mailboxes/${mailboxShortId}/preference`, { method: "PATCH", body: { hidden: true } })).status).toBe(
+      403,
+    );
+    expect(await sql`SELECT 1 FROM mail.personal_mailbox_preferences WHERE service_account_id = ${agent}::uuid`).toHaveLength(0);
+    const token = await tokenFor(agent, ["mail:write"]);
     const preferences = async (bearer: string) => {
       const response = await call(bearer, "/mailboxes/preferences");
       expect(response.status).toBe(200);
@@ -271,10 +271,10 @@ suite("Mail REST access for service-account credentials", () => {
     ).toBe(200);
     expect(await preferences("owner-session")).toEqual({ pinnedMailboxIds: [mailboxShortId], hiddenMailboxIds: [] });
 
-    // Without a Mail scope the agent reads no mailbox, so it can neither change nor see a preference.
+    // A credential without a Mail scope cannot change preferences or read the mailbox.
     const openidOnly = await tokenFor(agent, ["openid"]);
     expect((await call(openidOnly, `/mailboxes/${mailboxShortId}/preference`, { method: "PATCH", body: { pinned: true } })).status).toBe(
-      404,
+      403,
     );
     expect(await preferences(openidOnly)).toEqual({ pinnedMailboxIds: [], hiddenMailboxIds: [] });
 

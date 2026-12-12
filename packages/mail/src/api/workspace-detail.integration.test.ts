@@ -183,7 +183,7 @@ suite("Mail workspace conversation detail", () => {
     tokenSpy = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
       const user =
         token === "owner" || token === "owner-write" ? owner : token === "reader" ? reader : token === "revoked" ? revokedReader : null;
-      return user ? { kind: "user", payload: {}, user, scopes: token === "owner-write" ? ["read", "write"] : [] } : null;
+      return user ? { kind: "user", payload: {}, user, scopes: token === "owner-write" ? ["read", "write"] : ["read"] } : null;
     });
     mailboxId = unwrap(await mailboxes.createMailbox(contextFor(owner), { name: "Workspace detail fixture" })).id;
     mailboxIds.push(mailboxId);

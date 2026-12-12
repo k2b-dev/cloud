@@ -11,7 +11,7 @@ import { basesMessages } from "./messages";
 export type BaseHomeDrawingProps = {
   base: BaseView;
   /** People, groups and accounts with a grant of their own: the meta line's members. */
-  members: number;
+  members: number | null;
   /** The moment the server rendered, so relative times read the same in the first HTML and in the browser. */
   now: string;
   /** The viewer's time zone, for "vor 12 Min." and "gestern". */
@@ -98,7 +98,11 @@ export default function BaseHomeDrawing(props: BaseHomeDrawingProps) {
           <div class="bh-oname">
             <h1>{props.base.name}</h1>
             <p class="bh-ometa" role="status">
-              {props.removing ? t().deleting : t().homeMeta({ tables: props.base.tables.length, members: props.members })}
+              {props.removing
+                ? t().deleting
+                : props.members === null
+                  ? t().baseMeta({ tables: props.base.tables.length })
+                  : t().homeMeta({ tables: props.base.tables.length, members: props.members })}
             </p>
           </div>
           <span class="bh-end">

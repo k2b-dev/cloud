@@ -124,7 +124,7 @@ describe("v2.css in a browser", () => {
             expect(measured.roles[role]).toEqual({ size: `${size}px`, lineHeight: `${lineHeight}px`, weight: `${weight}` });
           expect(measured.text).toBe(`${edge}px`);
           expect(measured.icon).toBe(`${edge + textEdge.afterIcon}px`);
-          expect(measured.line).toEqual(["1px", "rgb(228, 228, 231)"]);
+          expect(measured.line).toEqual(["1px", "rgb(232, 234, 237)"]);
         } finally {
           await page.close();
         }

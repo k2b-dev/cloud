@@ -87,14 +87,14 @@ suite("Gustav's page on the server", () => {
     for (const spy of spies.splice(0)) spy.mockRestore();
   });
 
-  const request = (href: string) => {
+  const request = (href: string, credential: "session" | "read" = "session") => {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     app.use("*", aiConfigRequestScope);
     app.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user, sessionKind: "app" });
       c.set("accessSubject", { type: "user", userId: user.id });
-      c.set("credentialKind", "session");
-      c.set("credentialScopes", []);
+      c.set("credentialKind", credential === "read" ? "oauth" : "session");
+      c.set("credentialScopes", credential === "read" ? ["read"] : []);
       c.set("user", user);
       c.set("runtime", { apps: [] });
       await next();
@@ -102,6 +102,23 @@ suite("Gustav's page on the server", () => {
     app.get("/app/assistant", ...handler);
     return app.request(href);
   };
+
+  test("a Read page marks only its owner receipt without changing authority, content or decisions", async () => {
+    await sql`UPDATE ai.conversations SET last_viewed_at='2026-01-01T00:00:00Z' WHERE short_id=${open}`;
+    const state = () => sql`SELECT to_jsonb(c)-'last_viewed_at' AS conversation,
+      (SELECT jsonb_agg(a ORDER BY a.id) FROM auth.access a WHERE a.user_id=${user.id}::uuid) AS grants,
+      (SELECT jsonb_agg(k ORDER BY k.id) FROM auth.service_account_credentials k JOIN auth.service_accounts a ON a.id=k.service_account_id WHERE a.delegated_user_id=${user.id}::uuid) AS credentials,
+      (SELECT jsonb_agg(m ORDER BY m.id) FROM ai.messages m WHERE m.conversation_id=c.id) AS content,
+      (SELECT jsonb_agg(w ORDER BY w.address) FROM ai.web_addresses w WHERE w.conversation_id=c.id) AS decisions
+      FROM ai.conversations c WHERE c.short_id=${open}`;
+    const before = await state();
+    const response = await request(`https://cloud.example.test/app/assistant?conversation=${open}`, "read");
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(JSON.stringify(await state()) === JSON.stringify(before)).toBe(true);
+    const [receipt] = await sql<{ last_viewed_at: Date | null }[]>`SELECT last_viewed_at FROM ai.conversations WHERE short_id=${open}`;
+    expect(receipt?.last_viewed_at?.toISOString()).not.toBe("2026-01-01T00:00:00.000Z");
+  });
 
   test("an open chat's first view costs a fixed number of statements, whatever the number of chats", async () => {
     // Warm the module and cache reads once, so the count is the page's own per request.

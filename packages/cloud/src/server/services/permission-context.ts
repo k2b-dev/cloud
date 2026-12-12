@@ -3,6 +3,7 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQLQuery } from "bun";
 import { CapabilityAppIdSchema } from "../../contracts/capability-calls";
 import { sql } from "../../runtime/clients";
+import { actorCredentialScopeCeiling } from "../credential-scope";
 import type { RequestAuthority } from "../middleware/auth";
 import { type AccessDb, getEffectivePermissions, hasPermission, type PermissionLevel } from "./access";
 
@@ -191,13 +192,7 @@ export type PermissionContext<E = void> = Readonly<{
 /** The context applies the credential's permission ceiling. */
 function contextCeiling(authority: RequestAuthority, app?: string): PermissionLevel {
   if (app !== undefined) CapabilityAppIdSchema.parse(app);
-  const actor = authority.actor;
-  if (actor.kind !== "service_account" || actor.serviceAccount.kind === "user_delegated") return "admin";
-  const scopes = actor.scopes;
-  if (app && scopes.includes(`${app}:*`)) return "admin";
-  return (
-    (["admin", "write", "read"] as const).find((level) => scopes.includes(level) || (app && scopes.includes(`${app}:${level}`))) ?? "none"
-  );
+  return actorCredentialScopeCeiling(authority, app ?? null);
 }
 
 function freezeSnapshot<T>(value: T): T {

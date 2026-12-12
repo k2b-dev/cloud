@@ -18,7 +18,7 @@ import { codeOwnerLookup } from "../contracts/code-owner-lookup";
 import { codeOwnerRead } from "../contracts/code-owner-read";
 import { RESOURCE_PAGES_PER_TYPE, resourcePageIssue } from "../contracts/resource-pages";
 import { sql } from "../runtime/clients";
-import { hasOAuthScope } from "../server/oauth-scope";
+import { hasCredentialScope } from "../server/credential-scope";
 import { capabilityMessages } from "../shared/capability-messages";
 import { assertAppEventDeclarationSize, assertBoundedAppEventSchema, compileAppEventSchema } from "./app-event-schemas";
 import { capabilityVia } from "./capability-origin";
@@ -2328,8 +2328,8 @@ export const invokeCompiledCapability = async (params: {
   context: CapabilityExecutionContext | CapabilityAppExecutionContext;
   onUnexpectedError?: (error: unknown) => void;
 }): Promise<CapabilityInvocationResult<unknown>> => {
-  if (!hasOAuthScope(params.context.authority, params.kind === "query" ? "read" : "write", "admin"))
-    return { ok: false, error: { code: "FORBIDDEN", message: "Insufficient OAuth scope", status: 403 } };
+  if (!hasCredentialScope(params.context.authority, params.compiled.appId, params.kind === "query" ? "read" : "write", "admin"))
+    return { ok: false, error: { code: "FORBIDDEN", message: "Insufficient credential scope", status: 403 } };
   const operation = params.kind === "query" ? params.compiled.queries.get(params.localId) : params.compiled.actions.get(params.localId);
   if (!operation) {
     return {
