@@ -637,6 +637,10 @@ for the supported formats and limits.
 
 ## Operate S3 snapshots
 
+In **Export & snapshots**, save changes to the destination before choosing
+**Upload now**. While the settings save and refresh, the fields and upload
+button are disabled. If saving fails, review the error and try again.
+
 Notebook S3 snapshots upload only to public storage by default. For internal
 S3-compatible storage, set `NOTEBOOKS_SNAPSHOT_ALLOWED_TARGETS` in the Notebooks
 container environment. Use the narrowest entry: an exact host name, a single

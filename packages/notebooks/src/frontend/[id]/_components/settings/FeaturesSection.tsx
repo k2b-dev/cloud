@@ -1,5 +1,6 @@
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Select, SettingsField, SettingsGroup, Switch, useLocale, watchAppHostWidth } from "@k2b/ui";
+import { useLocale, watchAppHostWidth } from "@k2b/ui";
+import { Check, Pane, Section, Select, Setting } from "@k2b/ui/v2";
 import { createSignal, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
@@ -33,17 +34,16 @@ function PersonalViewSection(props: { host: () => Element }) {
   };
 
   return (
-    <SettingsGroup title={t().onlyForYou} description={t().yourViewDescription}>
-      <Switch
-        class="notebooks-full-width-option"
+    <Section level={3} title={t().onlyForYou}>
+      <Check
+        switch
         label={t().fullWidth}
         description={wide() ? t().fullWidthDescription : t().fullWidthNarrowDescription}
-        value={fullWidth}
-        onValueChange={changeFullWidth}
+        checked={fullWidth()}
+        onChange={changeFullWidth}
       />
-      <Switch label={t().tabMovesFocus} description={t().tabMovesFocusDescription} value={tabMovesFocus} onValueChange={change} />
-      <SaveStatus loading={false} saved error={null} label={t().savedBrowser} />
-    </SettingsGroup>
+      <Check switch label={t().tabMovesFocus} description={t().tabMovesFocusDescription} checked={tabMovesFocus()} onChange={change} />
+    </Section>
   );
 }
 
@@ -68,28 +68,25 @@ export function DefaultPresentationSection(props: {
   onCleanup(mutation.abort);
 
   return (
-    <SettingsGroup title={t().defaultView} description={t().defaultViewDescription}>
-      <SettingsField label={t().defaultView} description={t().defaultViewHelp} error={() => undefined}>
+    <>
+      <Setting label={t().defaultView} hint={t().defaultViewHelp}>
         <Select
-          aria-label={t().defaultView}
-          value={() => props.notebook.defaultPresentationMode}
-          onValueChange={(next) => {
+          value={props.notebook.defaultPresentationMode}
+          onChange={(next) => {
             if (props.isAdmin && !mutation.loading() && isPresentationMode(next) && next !== props.notebook.defaultPresentationMode) {
               void mutation.mutate(next);
             }
           }}
           options={[
-            { value: "write", label: t().writeView, icon: "ti ti-pencil" },
-            { value: "book", label: t().bookView, icon: "ti ti-book" },
-            { value: "readonly", label: t().readonlyView, icon: "ti ti-eye" },
+            { value: "write", label: t().writeView },
+            { value: "book", label: t().bookView },
+            { value: "readonly", label: t().readonlyView },
           ]}
-          searchable={false}
-          clearable={false}
           disabled={!props.isAdmin || mutation.loading()}
         />
-      </SettingsField>
-      <SaveStatus loading={mutation.loading()} saved={!mutation.error()} error={mutation.error()?.message ?? null} />
-    </SettingsGroup>
+      </Setting>
+      <SaveStatus loading={mutation.loading()} error={mutation.error()?.message} retry={() => void mutation.retry()} />
+    </>
   );
 }
 
@@ -100,9 +97,11 @@ export function FeaturesSection(props: {
   host: () => Element;
 }) {
   return (
-    <>
-      <DefaultPresentationSection notebook={props.notebook} isAdmin={props.isAdmin} onNotebookChange={props.onNotebookChange} />
-      <PersonalViewSection host={props.host} />
-    </>
+    <div>
+      <Pane>
+        <DefaultPresentationSection notebook={props.notebook} isAdmin={props.isAdmin} onNotebookChange={props.onNotebookChange} />
+        <PersonalViewSection host={props.host} />
+      </Pane>
+    </div>
   );
 }

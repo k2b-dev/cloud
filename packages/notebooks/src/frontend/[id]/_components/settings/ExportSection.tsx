@@ -18,12 +18,14 @@ import { type Accessor, createEffect, createSignal, onCleanup, type Setter, Show
 import { apiClient } from "@/api/client";
 import type { Notebook } from "../sidebar/types";
 import { notebookSettingsMessages } from "./messages";
+import { SnapshotSummary } from "./shared";
 import type { BackupRunResult, BackupStatus } from "./types";
 import { backupDraftFromStatus, backupDraftIsDirty, readErrorMessage, snapshotLogEntryFromRun } from "./utils";
 
 function SnapshotUploadAction(props: {
   enabled: boolean;
   configured: boolean;
+  dirty: boolean;
   loading: boolean;
   disabled: boolean;
   lastRun: BackupRunResult | null;
@@ -34,10 +36,13 @@ function SnapshotUploadAction(props: {
   return (
     <Show when={props.enabled}>
       <div class="flex flex-wrap items-center justify-end gap-2">
+        <Show when={props.dirty}>
+          <span class="text-xs text-dimmed">{t().saveDestination}</span>
+        </Show>
         <Button
           variant="secondary"
           size="sm"
-          disabled={props.disabled || !props.configured}
+          disabled={props.disabled || props.dirty || !props.configured}
           onClick={props.onRun}
           loading={props.loading}
           loadingLabel={t().uploading}
@@ -58,7 +63,6 @@ function SnapshotUploadAction(props: {
 }
 
 function SnapshotConfigFields(props: {
-  notebookShortId: string;
   enabled: Accessor<boolean>;
   setEnabled: Setter<boolean>;
   endpoint: Accessor<string>;
@@ -88,14 +92,12 @@ function SnapshotConfigFields(props: {
         disabled={props.saving}
       />
 
-      <NoticeCard tone="info">
-        {t().automaticSchedule}: <span class="font-mono text-primary">{props.status?.scheduleCron ?? "0 3 * * *"}</span>
-        <span class="ml-2 text-dimmed">{t().scheduleAdminHint}</span>
-      </NoticeCard>
+      <SnapshotSummary status={props.status} enabled={props.enabled()} missing={props.missing} />
 
       <Show when={props.enabled()}>
         <div class="grid gap-2">
           <TextInput
+            disabled={props.saving}
             label={t().endpoint}
             value={props.endpoint}
             onValueChange={props.setEndpoint}
@@ -103,11 +105,9 @@ function SnapshotConfigFields(props: {
             icon="ti ti-link"
             type="url"
           />
-          <NoticeCard tone="info" title={t().s3Endpoint}>
-            {t().s3EndpointDescription} <code>notebooks/{props.notebookShortId}/</code>
-          </NoticeCard>
           <div class="grid gap-2 md:grid-cols-2">
             <TextInput
+              disabled={props.saving}
               label={t().region}
               value={props.region}
               onValueChange={props.setRegion}
@@ -115,6 +115,7 @@ function SnapshotConfigFields(props: {
               icon="ti ti-map"
             />
             <TextInput
+              disabled={props.saving}
               label={t().bucket}
               value={props.bucket}
               onValueChange={props.setBucket}
@@ -124,6 +125,7 @@ function SnapshotConfigFields(props: {
           </div>
           <div class="grid gap-2 md:grid-cols-2">
             <TextInput
+              disabled={props.saving}
               label={t().accessKeyId}
               value={props.accessKeyId}
               onValueChange={props.setAccessKeyId}
@@ -131,6 +133,7 @@ function SnapshotConfigFields(props: {
               icon="ti ti-key"
             />
             <TextInput
+              disabled={props.saving}
               label={t().secretAccessKey}
               value={props.secretAccessKey}
               onValueChange={props.setSecretAccessKey}
@@ -139,14 +142,6 @@ function SnapshotConfigFields(props: {
               password
             />
           </div>
-          <NoticeCard tone={props.missing === "none" ? "info" : "warning"}>
-            {t().target}: <span class="font-medium text-primary">{props.status?.target ?? t().notConfigured}</span>
-            <Show when={props.missing !== "none"}>
-              <span class="ml-2">
-                {t().missing}: {props.missing}
-              </span>
-            </Show>
-          </NoticeCard>
         </div>
       </Show>
     </>
@@ -225,7 +220,9 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
     setReconcileError(null);
     setReconciling(true);
     try {
-      await Promise.all(includeStatus ? [status.invalidate(), logs.invalidate()] : [logs.invalidate()]);
+      // Keep fields locked until both reads settle, even if the first one fails.
+      const reads = await Promise.allSettled(includeStatus ? [status.invalidate(), logs.invalidate()] : [logs.invalidate()]);
+      if (reads.some((read) => read.status === "rejected")) throw new Error(t().snapshotReconcileFailed);
       setReconcileScope(null);
     } catch {
       setReconcileScope(includeStatus);
@@ -335,7 +332,10 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
             enabled={enabled()}
             configured={!!status.data()?.configured}
             loading={backupMutation.loading()}
-            disabled={status.loading() || backupMutation.loading() || reconciling()}
+            dirty={dirty()}
+            disabled={
+              status.loading() || configMutation.loading() || backupMutation.loading() || reconciling() || reconcileScope() === true
+            }
             lastRun={lastRun()}
             onRun={() => backupMutation.mutate(undefined)}
           />
@@ -359,7 +359,6 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
             }
           >
             <SnapshotConfigFields
-              notebookShortId={props.notebook.id}
               enabled={enabled}
               setEnabled={setEnabled}
               endpoint={endpoint}
@@ -374,7 +373,7 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
               setSecretAccessKey={setSecretAccessKey}
               status={status.data() ?? undefined}
               missing={missing()}
-              saving={configMutation.loading() || reconciling()}
+              saving={configMutation.loading() || reconciling() || backupMutation.loading()}
             />
           </Show>
         </Show>
@@ -391,7 +390,7 @@ export function ExportSection(props: { notebook: Notebook; onDirtyChange: (dirty
               type="button"
               variant="secondary"
               size="sm"
-              disabled={reconciling()}
+              disabled={reconciling() || (dirty() && reconcileScope() === true)}
               onClick={() => void reconcile(reconcileScope() ?? true)}
             >
               {t().retryReload}

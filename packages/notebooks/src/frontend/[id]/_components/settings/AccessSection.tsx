@@ -117,7 +117,7 @@ export function PermissionsSection(props: { notebook: Notebook }) {
   // Set by every saved change, also when a later one fails and the person discards the rest.
   let wrote = false;
   // A plain guard, not a loading state: a disabled button could not take focus back when the dialog closes.
-  let running = false;
+  const [running, setRunning] = createSignal(false);
   const grantAccess = async (principal: Principal, permission: GrantableLevel) => {
     const response = await apiClient[":id"].access.$post({
       param: { id: props.notebook.id },
@@ -165,19 +165,25 @@ export function PermissionsSection(props: { notebook: Notebook }) {
     if (wrote) await reconcile();
   };
   const run = () => {
-    if (running) return;
-    running = true;
+    if (running()) return;
+    setRunning(true);
     edit()
       .catch((error: Error) => prompts.error(error.message))
       .finally(() => {
-        running = false;
+        setRunning(false);
       });
   };
 
   return (
     <SettingsGroup title={t().peopleGroups} description={t().peopleGroupsDescription}>
       <SettingsGroup.Action>
-        <Button size="sm" variant="secondary" disabled={!accessEntries.data()} onClick={run}>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={running() || accessEntries.refreshing()}
+          disabled={!accessEntries.data() || running() || accessEntries.refreshing()}
+          onClick={run}
+        >
           <i class="ti ti-lock-access" aria-hidden="true" />
           {t().editAccess}
         </Button>
@@ -245,7 +251,7 @@ export function NoteDeleteAndLockSection(props: { notebook: Notebook; onNotebook
           disabled={mutation.loading()}
         />
       </SettingsField>
-      <SaveStatus loading={mutation.loading()} saved={!mutation.error()} error={mutation.error()?.message ?? null} />
+      <SaveStatus loading={mutation.loading()} error={mutation.error()?.message} retry={() => void mutation.retry()} />
     </SettingsGroup>
   );
 }

@@ -234,9 +234,7 @@
   font-weight: 600;
   line-height: 22px;
   color: var(--k2-n950);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .nb-ad-ptitle p {
   margin-top: 1px;

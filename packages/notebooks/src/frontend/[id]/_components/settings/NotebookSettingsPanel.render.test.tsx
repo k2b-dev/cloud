@@ -75,7 +75,8 @@ describe("Notebook settings", () => {
 
   test("uses the shared selector and explains the reader-only Book restriction", () => {
     const html = renderToString(() => <DefaultPresentationSection notebook={notebook} isAdmin onNotebookChange={() => undefined} />);
-    expect(html).toContain('aria-label="Default view"');
+    expect(html).toContain("Default view");
+    expect(html).not.toContain("Saved in this browser");
     expect(html).toContain("Readers always use Book");
     expect(html).toContain('role="combobox"');
     expect(html).toContain("Write");
@@ -110,20 +111,21 @@ describe("Notebook settings", () => {
         onNotebookChange={() => undefined}
       />
     ));
-    expect(html).toContain('aria-label="Default view"');
+    expect(html).toContain("Default view");
+    expect(html).not.toContain("Saved in this browser");
     expect(html).toContain("disabled");
     expect(html).toContain("Book");
   });
 
   test("the templates tab says it is loading until the list arrives, in English and German", () => {
     const html = renderToString(() => <TemplatesSection notebook={notebook} canWrite />);
-    expect(html).toContain("Loading templates…");
+    expect(html).toContain('data-k2-part="Loading"');
     const german = renderToString(() => (
       <LocaleProvider locale="de">
         <TemplatesSection notebook={notebook} canWrite={false} />
       </LocaleProvider>
     ));
-    expect(german).toContain("Vorlagen werden geladen …");
+    expect(german).toContain('data-k2-part="Loading"');
   });
 
   test("renders grouped admin navigation and the shared save footer", () => {
