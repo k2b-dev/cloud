@@ -328,7 +328,7 @@ describe("Grids v2 › bases", () => {
       await dialog.getByRole("button", { name: "Anlegen" }).click();
       expect(await name.isDisabled()).toBe(true);
       await tab.keyboard.press("Escape");
-      expect(await dialog.isVisible()).toBe(true);
+      await dialog.waitFor({ state: "visible" });
       release();
       await dialog.getByRole("button", { name: "Abbrechen", disabled: false }).click();
       await dialog.waitFor({ state: "hidden" });
