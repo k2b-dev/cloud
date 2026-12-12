@@ -7,7 +7,7 @@ import { GridsBase } from "../engine/base";
 import { titleSql } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
-import { type BaseCaller, basePermission } from "./access";
+import { type BaseCaller, requireBase } from "./access";
 import { getBase, type V2Base } from "./bases";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { purgeRecord } from "./records";
@@ -68,10 +68,15 @@ const REVIEW_TITLE_CHARS = 100;
 
 /** Expiry is a review list, not authorization. Held drafts remain visible; only the purge guard can allow removal. */
 export async function listExpiredRecords(baseId: string, input: RetentionPageInput, caller: BaseCaller): Promise<Result<ExpiredPage>> {
+  if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
+  const [directory] = await sql<{ generation: number; object: string }[]>`SELECT generation,coalesce(object,id::text) AS object
+    FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL`;
+  if (!directory) return fail(err.notFound("Base"));
+  const access = await requireBase(baseId, caller, "read");
+  if (!access?.id) return fail(err.notFound("Base"));
+  const base = access.id;
   const parsed = RetentionPageInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput("Invalid retention page."));
-  if (!z.uuid().safeParse(baseId).success || (await basePermission(baseId, caller)) === "none") return fail(err.notFound("Base"));
-  const base = baseId.toLowerCase();
   let after: z.infer<typeof Cursor> | undefined;
   if (parsed.data.after) {
     try {
@@ -81,9 +86,6 @@ export async function listExpiredRecords(baseId: string, input: RetentionPageInp
     }
     if (after.base !== base || Date.parse(after.at) > Date.now()) return fail(err.badInput("Invalid retention cursor."));
   }
-  const [directory] = await sql<{ generation: number; object: string }[]>`SELECT generation,coalesce(object,id::text) AS object
-    FROM grids.bases WHERE id=${base}::uuid AND deleted_at IS NULL`;
-  if (!directory) return fail(err.notFound("Base"));
   if (after && after.generation !== directory.generation) return fail(err.conflict("The base changed. Start the review again."));
   try {
     // A read never clears restore/delete fences. A concurrently moved object asks the person to review again.
@@ -174,12 +176,13 @@ export async function listExpiredRecords(baseId: string, input: RetentionPageInp
 
 /** Sequential, independently committed items: retry the same selection after a partial result. */
 export async function destroyReviewedRecords(baseId: string, input: DestroyRecordsInput, caller: BaseCaller, signal?: AbortSignal) {
+  if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
+  const admitted = await requireBase(baseId, caller, "admin");
+  if (!admitted) return fail(err.notFound("Base"));
+  if (!admitted.id) return fail(err.forbidden("Removing a record from the trash needs Manage."));
+  baseId = admitted.id;
   const parsed = DestroyRecordsInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput("Invalid destruction selection."));
-  if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
-  const permission = await basePermission(baseId, caller);
-  if (permission === "none") return fail(err.notFound("Base"));
-  if (permission !== "admin") return fail(err.forbidden("Removing a record from the trash needs Manage."));
   const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
   const budget = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const entries = [];

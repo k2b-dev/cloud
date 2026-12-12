@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { PER_GROUP_MAX } from "../engine/page";
+import { baseCaller } from "../v2/access";
 import { RecordFilterSchema } from "../v2/record-filter";
 import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import {
@@ -156,7 +157,7 @@ const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
       )
     : respond(c, result);
 
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 
 /**
  * Records of a Grids v2 table, mounted at `/api/grids/bases/:id/tables/:table/records` behind the bases router's
