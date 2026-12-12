@@ -818,7 +818,7 @@ const q = query.createInfinite({
   source: () => props.filter,
   initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
   loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readRows({ filter, cursor, signal: abortSignal })), filter }),
-  getNextCursor: (page) => page.nextCursor,
+  getNextCursor: (page: { nextCursor?: string }) => page.nextCursor, // typed page: TypeScript infers the cursor from here
 });
 // After a source change the query keeps the pages and the cursor of the old source until the first page of the new
 // one arrived, and for good when that page fails. The paged table therefore mounts only for a result of the

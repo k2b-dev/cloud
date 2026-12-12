@@ -51,14 +51,22 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   screen that it saw fail, until a refresh works:
 
   ```tsx
-  const refresh = createMemo<{ ran: boolean; failed: boolean }>(
-    (last) =>
-      q.refreshing()
-        ? { ran: true, failed: last.failed }
-        : { ran: false, failed: q.stale() && (last.failed || (last.ran && Boolean(q.error()))) },
-    { ran: false, failed: false },
+  // `shown()` is the source the kept pages answer (each page carries it, as in the `VirtualList` example)
+  const refresh = createMemo<{ source?: Filter; running: boolean; failed: boolean }>(
+    (last) => {
+      const source = shown();
+      const running = q.refreshing();
+      const ended = last.running && !running && source === props.filter;
+      return {
+        source,
+        running,
+        // another result on screen starts clean; a read of the shown source that ended decides; later pages keep it
+        failed: source !== last.source ? false : ended ? q.error() !== null : last.failed,
+      };
+    },
+    { running: false, failed: false },
   );
-  // the strip shows while `refresh().failed` holds for the result of the requested source
+  // the strip shows while `refresh().failed` holds
   ```
 
   A next page that failed without such a refresh stays with the paging
