@@ -2,7 +2,26 @@ import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { NavProps, Person } from "@k2b/ui/v2";
-import { Avatar, Bar, Button, Canvas, HeadSearch, Icon, Mark, Menu, Pane, Tabs, Text, useLocale, useToast } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Empty,
+  Facts,
+  HeadSearch,
+  Inline,
+  Menu,
+  Notice,
+  Pane,
+  RecordHead,
+  Row,
+  Section,
+  Table,
+  Tabs,
+  Text,
+  useLocale,
+  useToast,
+} from "@k2b/ui/v2";
 import { For, onCleanup, Show } from "solid-js";
 import { spacesAdminMessages } from "../admin-messages";
 import { deleteSpace, openSpaceAccess } from "./admin-space-actions";
@@ -89,11 +108,6 @@ const DAY = 86_400_000;
  * for 30 days. Per Space a row shows who has access, its open items, its changes of 30 days and its last change. A
  * Space opens beside the list under its tinted head: its facts, who has access and who writes in it, with its deeds
  * (access, delete). No figure above the list.
- *
- * Ported under the MOCKUP-PORT standard from the approved administration list of Notebooks
- * (cloud-dev/notebooks-v2-mockup v1, screen 5, the same screen for another app's containers): the list and the open
- * Space are that markup inside a Canvas, styled by styles/admin.port.css; @k2b/ui gives the frame, the head, the
- * search, the menu, the buttons, the marks and the faces.
  */
 export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
   const locale = useLocale();
@@ -127,6 +141,9 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
     ({ user: t().kindUser, group: t().kindGroup, service_account: t().kindAccount, authenticated: t().kindGroup })[kind];
   const permissionWord = (permission: string) =>
     permission === "admin" ? t().permissionAdmin : permission === "write" ? t().permissionWrite : t().permissionRead;
+  const sign = (row: AdminSpaceRow | AdminSpaceDetail) => ({ icon: "layout-kanban", color: row.color });
+  const accessLabel = (row: AdminSpaceRow) =>
+    row.permissionCount === 0 ? <Text tone="bad">{t().nobody}</Text> : t().withAccess({ count: count(row.permissionCount) });
   const listHref = () => pageHref(props.view, props.search, props.page);
   // an access list still loading when the page goes opens no dialog over another page
   const leaving = new AbortController();
@@ -189,223 +206,153 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
     >
       <Pane.Split>
         <Pane label={t().spaces} width={props.detail ? { min: 520, default: 760 } : undefined} scrollKey="admin-spaces">
-          <Canvas label={t().spaceRecords} height="fill">
-            <div class="sp-admin">
-              <Show
-                when={props.rows.length > 0}
-                fallback={
-                  <div class="sp-ad-empty">
-                    <Mark
-                      icon={
-                        props.search
-                          ? "filter-off"
-                          : props.view === "noaccess"
-                            ? "shield-check"
-                            : props.view === "quiet"
-                              ? "pencil"
-                              : "layout-kanban"
-                      }
-                    />
-                    <p>
-                      {props.search
-                        ? t().noMatching({ search: props.search })
-                        : props.view === "noaccess"
-                          ? t().noneWithoutAccess
-                          : props.view === "quiet"
-                            ? t().noneQuiet
-                            : t().noSpaces}
-                    </p>
-                    <Show when={props.search}>
-                      <Button icon="x" href={pageHref(props.view, "", 1)}>
-                        {t().resetSearch}
-                      </Button>
-                    </Show>
-                  </div>
+          <Show
+            when={props.rows.length > 0}
+            fallback={
+              <Empty
+                fill
+                icon={
+                  props.search
+                    ? "filter-off"
+                    : props.view === "noaccess"
+                      ? "shield-check"
+                      : props.view === "quiet"
+                        ? "pencil"
+                        : "layout-kanban"
                 }
-              >
-                <div class="sp-ad-tbl" role="table" aria-label={t().spaceRecords}>
-                  <div class="sp-ad-th" role="row">
-                    <span role="columnheader">{t().space}</span>
-                    <span role="columnheader">{t().access}</span>
-                    <span role="columnheader" class="sp-ad-num">
-                      {t().openItems}
-                    </span>
-                    <span role="columnheader" class="sp-ad-num">
-                      {t().changes30}
-                    </span>
-                    <span role="columnheader">{t().lastChange}</span>
-                  </div>
-                  <For each={props.rows}>
-                    {(row) => (
-                      <div class="sp-ad-row" role="row" classList={{ "sp-ad-sel": row.id === props.detail?.id }}>
-                        <span role="cell" class="sp-ad-name">
-                          <Mark icon="layout-kanban" color={row.color} />
-                          <span class="sp-ad-title">
-                            {/* the name opens the Space beside the list; its press area is the whole row */}
-                            <a
-                              class="sp-ad-open"
-                              href={pageHref(props.view, props.search, props.page, row.id)}
-                              aria-current={row.id === props.detail?.id ? "true" : undefined}
-                            >
-                              {row.name}
-                            </a>
-                            <Show when={row.description}>{(description) => <span class="sp-ad-desc">{description()}</span>}</Show>
-                          </span>
-                          {/* the phone's second line: who has access, the open items, the last change */}
-                          <span class="sp-ad-pmeta">
-                            {row.permissionCount === 0 ? (
-                              <span class="sp-ad-bad">{t().nobody}</span>
-                            ) : (
-                              t().withAccess({ count: count(row.permissionCount) })
-                            )}
-                            {` · ${t().openCount({ count: count(row.openItems) })} · `}
-                            {lastChange(row.lastChangeAt)}
-                          </span>
-                        </span>
-                        <span role="cell" class="sp-ad-access">
-                          {row.permissionCount === 0 ? (
-                            <span class="sp-ad-nobody">
-                              <span class="sp-ad-dot" aria-hidden="true" />
-                              {t().nobody}
-                            </span>
-                          ) : (
-                            <>
-                              <span class="sp-ad-stack" role="img" aria-label={t().withAccess({ count: count(row.permissionCount) })}>
-                                <For each={row.access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
-                              </span>
-                              <Show when={row.permissionCount > row.access.length}>
-                                <span class="sp-ad-more">{`+${count(row.permissionCount - row.access.length)}`}</span>
-                              </Show>
-                            </>
-                          )}
-                        </span>
-                        <span role="cell" class="sp-ad-num">
-                          {count(row.openItems)}
-                        </span>
-                        <span role="cell" class="sp-ad-num">
-                          {count(row.changes)}
-                        </span>
-                        <span role="cell" class="sp-ad-when">
-                          {lastChange(row.lastChangeAt)}
-                          {/* the row's deeds show on hover and focus only, above the row's press area */}
-                          <span class="sp-ad-act">
-                            <Menu label={t().actionsFor({ name: row.name })} items={deeds(row)} />
-                          </span>
-                        </span>
-                      </div>
-                    )}
-                  </For>
-                </div>
-                <Show when={props.pages > 1}>
-                  <div class="sp-ad-pager">
-                    <span>{t().pageOf({ page: props.page, pages: props.pages })}</span>
+                text={
+                  props.search
+                    ? t().noMatching({ search: props.search })
+                    : props.view === "noaccess"
+                      ? t().noneWithoutAccess
+                      : props.view === "quiet"
+                        ? t().noneQuiet
+                        : t().noSpaces
+                }
+                action={props.search ? { label: t().resetSearch, icon: "x", href: pageHref(props.view, "", 1) } : undefined}
+              />
+            }
+          >
+            <Table
+              label={t().spaceRecords}
+              rows={props.rows}
+              rowKey={(row) => row.id}
+              current={props.detail?.id}
+              open={(row) => ({ href: pageHref(props.view, props.search, props.page, row.id) })}
+              menu={deeds}
+              phone={(row) => ({
+                mark: sign(row),
+                lines: [
+                  row.name,
+                  <>
+                    {accessLabel(row)} · {t().openCount({ count: count(row.openItems) })} · {lastChange(row.lastChangeAt)}
+                  </>,
+                ],
+              })}
+              columns={[
+                {
+                  title: t().space,
+                  width: { min: 170, default: 260 },
+                  mark: sign,
+                  cell: (row) => (row.description ? { lines: [row.name, row.description] } : row.name),
+                },
+                {
+                  title: t().access,
+                  width: { min: 100, default: 130 },
+                  cell: (row) =>
+                    row.access.length ? (
+                      <Inline>
+                        <Avatar.Stack people={row.access.map(face)} max={3} label={t().withAccess({ count: count(row.permissionCount) })} />
+                        <Show when={row.permissionCount > row.access.length}>+{count(row.permissionCount - row.access.length)}</Show>
+                      </Inline>
+                    ) : (
+                      accessLabel(row)
+                    ),
+                },
+                { title: t().openItems, width: { min: 100, default: 130 }, align: "end", cell: (row) => count(row.openItems) },
+                { title: t().changes30, width: { min: 120, default: 160 }, align: "end", drop: true, cell: (row) => count(row.changes) },
+                { title: t().lastChange, width: { min: 130, default: 160 }, cell: (row) => lastChange(row.lastChangeAt) },
+              ]}
+            />
+            <Show when={props.pages > 1}>
+              <Bar
+                start={<Inline>{t().pageOf({ page: props.page, pages: props.pages })}</Inline>}
+                end={
+                  <>
                     <Button icon="chevron-left" href={pageHref(props.view, props.search, props.page - 1)} disabled={props.page <= 1}>
                       {t().previous}
                     </Button>
                     <Button href={pageHref(props.view, props.search, props.page + 1)} disabled={props.page >= props.pages} forward>
                       {t().next}
                     </Button>
-                  </div>
-                </Show>
-              </Show>
-            </div>
-          </Canvas>
+                  </>
+                }
+              />
+            </Show>
+          </Show>
         </Pane>
         <Show when={props.detail}>
           {(detail) => (
             // one way back: the head's × closes the Space and returns to the list, also on the phone (no back row)
-            <Pane detail label={detail().name}>
-              <Canvas label={detail().name} height="fill">
-                <div class="sp-admin sp-ad-detail" style={{ "--sp-c": detail().color ?? "var(--k2-app)" }}>
-                  {/* the open Space's tinted head: its sign, its name, one line about it, its deeds */}
-                  <div class="sp-ad-phead">
-                    <Mark icon="layout-kanban" color={detail().color} />
-                    <div class="sp-ad-ptitle">
-                      <h2>{detail().name}</h2>
-                      <p>{detail().description ?? t().createdOn({ date: dates.formatDate(detail().createdAt, props.dateConfig) })}</p>
-                    </div>
-                    <span class="sp-ad-pacts">
+            <Pane
+              detail
+              label={detail().name}
+              head={
+                <RecordHead
+                  name={detail().name}
+                  mark={sign(detail())}
+                  meta={detail().description ?? undefined}
+                  actions={
+                    <>
                       <Menu label={t().actionsFor({ name: detail().name })} items={deeds(detail())} />
                       <Button variant="ghost" icon="x" label={t().close} href={listHref()} />
-                    </span>
-                  </div>
-                  <div class="sp-ad-pbody">
-                    {/* a problem stands right under the head */}
-                    <Show when={detail().accessTotal === 0}>
-                      <div class="sp-ad-alert" role="alert">
-                        <div>
-                          <b>{t().nobodyHasAccess}</b>
-                          <p>{t().nobodyHasAccessText}</p>
-                        </div>
-                        <Button icon="shield" onClick={() => editAccess(detail())}>
-                          {t().permissions}
-                        </Button>
-                      </div>
-                    </Show>
-                    <section class="sp-ad-sec">
-                      <dl class="sp-ad-fl">
-                        <dt>{t().openItems}</dt>
-                        <dd>{`${count(detail().openItems)} · ${t().createdOn({ date: dates.formatDate(detail().createdAt, props.dateConfig) })}`}</dd>
-                        <dt>{t().changesLabel}</dt>
-                        <dd>{t().changesValue({ count: count(detail().changes) })}</dd>
-                        <dt>{t().lastChange}</dt>
-                        <dd>{lastChangeBy(detail())}</dd>
-                      </dl>
-                    </section>
-                    <section class="sp-ad-sec" aria-labelledby="sp-ad-access">
-                      <h3 id="sp-ad-access">
-                        {t().access}
-                        <em>{count(detail().accessTotal)}</em>
-                        <span class="sp-ad-hact">
-                          <Button icon="shield" onClick={() => editAccess(detail())}>
-                            {t().permissions}
-                          </Button>
-                        </span>
-                      </h3>
-                      <Show when={detail().access.length > 0} fallback={<p class="sp-ad-quiet">{t().noAccessEntries}</p>}>
-                        <ul class="sp-ad-rows">
-                          <For each={detail().access}>
-                            {(entry) => (
-                              <li class="sp-ad-lrow">
-                                {entry.principal.kind === "user" ? (
-                                  <Avatar {...face(entry.principal)} decorative />
-                                ) : (
-                                  <span class="sp-ad-m22" aria-hidden="true">
-                                    <Icon name={entry.principal.kind === "service_account" ? "robot" : "users"} />
-                                  </span>
-                                )}
-                                <span class="sp-ad-lname">{face(entry.principal).name}</span>
-                                <span class="sp-ad-lmeta">{`${kindWord(entry.principal.kind)} · ${permissionWord(entry.permission)}`}</span>
-                              </li>
-                            )}
-                          </For>
-                        </ul>
-                      </Show>
-                    </section>
-                    <section class="sp-ad-sec" aria-labelledby="sp-ad-writers">
-                      <h3 id="sp-ad-writers">
-                        {t().writers}
-                        <Show when={detail().writers.length > 0}>
-                          <em>{count(detail().writers.length)}</em>
-                        </Show>
-                      </h3>
-                      <Show when={detail().writers.length > 0} fallback={<p class="sp-ad-quiet">{t().noWriters}</p>}>
-                        <ul class="sp-ad-rows">
-                          <For each={detail().writers}>
-                            {(writer) => (
-                              <li class="sp-ad-lrow">
-                                <Avatar {...face(writer)} decorative />
-                                <span class="sp-ad-lname">{writer.name}</span>
-                                <span class="sp-ad-lmeta">{`${t().writerChanges({ count: count(writer.changes) })} · ${when(writer.lastAt)}`}</span>
-                              </li>
-                            )}
-                          </For>
-                        </ul>
-                      </Show>
-                    </section>
-                  </div>
-                </div>
-              </Canvas>
+                    </>
+                  }
+                />
+              }
+            >
+              <Show when={detail().accessTotal === 0}>
+                <Notice
+                  title={t().nobodyHasAccess}
+                  tone="bad"
+                  primary={{ label: t().permissions, icon: "shield", onClick: () => editAccess(detail()) }}
+                >
+                  {t().nobodyHasAccessText}
+                </Notice>
+              </Show>
+              <Facts
+                items={[
+                  { label: t().openItems, value: count(detail().openItems) },
+                  { label: t().changesLabel, value: t().changesValue({ count: count(detail().changes) }) },
+                  { label: t().lastChange, value: lastChangeBy(detail()) },
+                  { label: t().created, value: dates.formatDate(detail().createdAt, props.dateConfig) },
+                ]}
+              />
+              <Section
+                title={t().access}
+                count={detail().accessTotal}
+                actions={[{ label: t().permissions, icon: "shield", onClick: () => editAccess(detail()) }]}
+              >
+                <For each={detail().access} fallback={<Text muted>{t().noAccessEntries}</Text>}>
+                  {(entry) => (
+                    <Row
+                      avatar={entry.principal.kind === "user" ? face(entry.principal) : undefined}
+                      icon={entry.principal.kind === "user" ? undefined : entry.principal.kind === "service_account" ? "robot" : "users"}
+                      lines={[face(entry.principal).name, [kindWord(entry.principal.kind), permissionWord(entry.permission)].join(" · ")]}
+                    />
+                  )}
+                </For>
+              </Section>
+              <Section title={t().writers} count={detail().writers.length || undefined}>
+                <For each={detail().writers} fallback={<Text muted>{t().noWriters}</Text>}>
+                  {(writer) => (
+                    <Row
+                      avatar={face(writer)}
+                      lines={[writer.name, [t().writerChanges({ count: count(writer.changes) }), when(writer.lastAt)].join(" · ")]}
+                    />
+                  )}
+                </For>
+              </Section>
             </Pane>
           )}
         </Show>

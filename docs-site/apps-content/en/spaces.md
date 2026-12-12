@@ -78,6 +78,10 @@ to the same item are grouped to keep the feed useful.
 Use one Space for work that shares a team and access boundary. Create another
 when the audience or lifecycle is different.
 
+In the administration area, open a Space to see its creation date, open item
+count, recent changes and access list. Close the detail to return to the same
+search and page.
+
 ## React to an item
 
 Open a task or event to see its reactions below **Properties**. Each emoji
