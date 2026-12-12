@@ -9,6 +9,7 @@ import {
   getEffectivePermissions,
   type PermissionContext,
   type PermissionLevel,
+  type RequestAuthority,
 } from "@k2b/cloud/server";
 import type { Context, MiddlewareHandler } from "hono";
 import { fixedBookPermission } from "./service/access";
@@ -49,19 +50,26 @@ const facts = defineFactLoader({
 export const contactBook = defineRule({ name: "contacts.book", loader: facts, decide: (facts) => facts.book });
 export const bookMembership = defineRule({ name: "contacts.book.membership", loader: facts, decide: (facts) => facts.member });
 
+export const createContactPermissions = (authority: RequestAuthority, signal?: AbortSignal) => ({
+  ...createPermissionContext(authority, { signal }),
+  canManageBook: async (id: string, db: typeof sql) =>
+    (await createPermissionContext(authority, { db, signal }).require(contactBook, id, "admin")).ok,
+});
+export type ContactPermissions = ReturnType<typeof createContactPermissions>;
+
 declare module "hono" {
   interface ContextVariableMap {
-    contactsPermissions: PermissionContext;
+    contactsPermissions: ContactPermissions;
   }
 }
 
 /** Installed inside each application router, after that router's authentication. */
 export const contactPermissionMiddleware: MiddlewareHandler<AuthContext> = auth.readOnlyMiddleware(async (c, next) => {
-  c.set("contactsPermissions", createPermissionContext(auth.getAuthority(c), { signal: c.req.raw.signal }));
+  c.set("contactsPermissions", createContactPermissions(auth.getAuthority(c), c.req.raw.signal));
   await next();
 });
 
-export function contactPermissions(c: Pick<Context<AuthContext>, "get">): PermissionContext {
+export function contactPermissions(c: Pick<Context<AuthContext>, "get">): ContactPermissions {
   const permissions = c.get("contactsPermissions");
   if (!permissions) throw new Error("Contacts permission context is missing");
   return permissions;

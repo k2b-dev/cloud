@@ -1,9 +1,9 @@
-import { createPermissionContext } from "@k2b/cloud/server";
+import { createContactPermissions } from "./permissions";
 import type { BookCaller } from "./service";
 
 /** Each fixture entry supplies its current authority, without resolving resource keys. */
 export const createBookContext = <T extends BookCaller>(caller: T) =>
-  createPermissionContext({
+  createContactPermissions({
     actor: caller.actor,
     accessSubject: caller.accessSubject,
     credentialKind: caller.actor.kind === "user" ? "session" : "api_key",

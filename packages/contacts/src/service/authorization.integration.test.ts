@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { LIVE_LIMITS, type LiveViewer } from "@k2b/cloud/events";
-import type { PermissionContext } from "@k2b/cloud/server";
 import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { contactBook } from "../permissions";
+import { type ContactPermissions, contactBook } from "../permissions";
 import { createBookContext } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
@@ -78,7 +77,7 @@ type Fixture = {
 type Operation = {
   name: string;
   level: "read" | "write" | "admin";
-  run: (caller: BookCaller & { permissions: PermissionContext }, fixture: Fixture) => Promise<Result<unknown>>;
+  run: (caller: BookCaller & { permissions: ContactPermissions }, fixture: Fixture) => Promise<Result<unknown>>;
 };
 const entry = async (caller: BookCaller, _fixture: Pick<Fixture, "bookId" | "targetBookId">) => ({
   ...caller,

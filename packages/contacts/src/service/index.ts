@@ -11,7 +11,7 @@ import {
   userFromActor,
 } from "@k2b/cloud/server";
 import { err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
-import { bookMembership, contactBook } from "../permissions";
+import { bookMembership, type ContactPermissions, contactBook } from "../permissions";
 import { capByCredential, credentialPermission, isContactsAdministrator, readableBookScope } from "./access";
 import * as addressLocation from "./address-location";
 import type * as apiKeys from "./api-keys";
@@ -37,6 +37,7 @@ import type {
 export type BookCaller = { actor: RequestActor; accessSubject: AccessSubject };
 
 type BookAccess = BookCaller & { permissions: PermissionContext };
+type BookManager = BookCaller & { permissions: ContactPermissions };
 
 const readableIds = async (caller: BookCaller): Promise<Result<string[]>> => {
   const scope = readableBookScope(caller);
@@ -264,35 +265,27 @@ export const contactsService = {
         if (!member.ok) return member;
         return ok(await authorizedDomain.members(member.data));
       },
-      grant: async (config: BookAccess & { bookId: string; principal: AccessEntry["principal"]; permission: PermissionLevel }) => {
+      grant: async (config: BookManager & { bookId: string; principal: AccessEntry["principal"]; permission: PermissionLevel }) => {
         const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
         if (!access.ok) return access;
         return wake(
           authorizedDomain.booksAccessGrant(access.data, {
             ...config,
             permissionLevel: await config.permissions.level(contactBook, authorizedId(access.data, contactBook, "admin")),
-            caller: { ...config, authority: "grant" },
+            caller: { ...config, authority: config.permissions.canManageBook },
           }),
         );
       },
-      update: async (config: {
-        bookId: string;
-        accessId: string;
-        permission: PermissionLevel;
-        actor: RequestActor;
-        accessSubject: AccessSubject;
-        locale?: string;
-        permissions: PermissionContext;
-      }) => {
+      update: async (config: BookManager & { bookId: string; accessId: string; permission: PermissionLevel; locale?: string }) => {
         const allowed = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
         return allowed.ok
-          ? wake(authorizedDomain.booksAccessUpdate(allowed.data, { ...config, authority: "grant" }))
+          ? wake(authorizedDomain.booksAccessUpdate(allowed.data, { ...config, authority: config.permissions.canManageBook }))
           : Promise.resolve(allowed);
       },
-      remove: async (config: BookAccess & { bookId: string; accessId: string; locale?: string }) => {
+      remove: async (config: BookManager & { bookId: string; accessId: string; locale?: string }) => {
         const allowed = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
         return allowed.ok
-          ? wake(authorizedDomain.booksAccessRemove(allowed.data, { ...config, authority: "grant" }))
+          ? wake(authorizedDomain.booksAccessRemove(allowed.data, { ...config, authority: config.permissions.canManageBook }))
           : Promise.resolve(allowed);
       },
       apiKeys: {
@@ -301,7 +294,7 @@ export const contactsService = {
           if (!access.ok) return access;
           return ok(await authorizedDomain.apiKeysList(access.data, config));
         },
-        create: async (config: BookAccess & { bookId: string; data: Parameters<typeof apiKeys.create>[0]["data"] }) => {
+        create: async (config: BookManager & { bookId: string; data: Parameters<typeof apiKeys.create>[0]["data"] }) => {
           const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
           if (!access.ok) return access;
           const user = userFromActor(config.actor);
