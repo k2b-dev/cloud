@@ -70,6 +70,7 @@ function codePermissions(
   owners?: PermissionContext<CodeEntry>,
 ) {
   const permissions: PermissionContext<CodeEntry> = createPermissionContext<CodeEntry>(authority, {
+    app: "core",
     db,
     signal,
     entry: {

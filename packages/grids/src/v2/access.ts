@@ -89,6 +89,14 @@ const activeBase = grantRule({
   accessIds: (id) => sql`SELECT ba.access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id
     WHERE ba.base_id = ${id}::uuid AND b.deleted_at IS NULL`,
 });
+// Preview reads stored rows under a manager's grant, without authorizing a schema change.
+export const rulePreview = grantRule({
+  name: "grids.base.rule-preview",
+  binding,
+  accessIds: (id) => sql`SELECT ba.access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id
+    JOIN auth.access a ON a.id = ba.access_id
+    WHERE ba.base_id = ${id}::uuid AND b.deleted_at IS NULL AND a.permission = 'admin'`,
+});
 export const includingTrash = grantRule({
   name: "grids.base.including-trash",
   binding,
@@ -111,7 +119,7 @@ export async function requireBase(
   caller: BaseCaller,
   need: Exclude<PermissionLevel, "none">,
   db?: SQL,
-  rule: typeof activeBase | typeof includingTrash | typeof memberBase = activeBase,
+  rule: typeof activeBase | typeof includingTrash | typeof memberBase | typeof rulePreview = activeBase,
 ) {
   if ("destruction" in caller) {
     if (!db || need !== "admin" || rule !== activeBase) return null;

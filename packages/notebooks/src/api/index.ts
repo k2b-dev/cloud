@@ -68,7 +68,7 @@ import {
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
 import { isTablerName } from "@/lib/tabler-signs";
-import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
+import { authorizeBookPreview, type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
 import { notebooksService, reindexRuntime } from "../service";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../service/activity";
@@ -1781,12 +1781,15 @@ const app = new Hono<AuthContext>()
       const actor = requireUserBackedActor(c);
       if (!actor.ok) return respond(c, actor);
       const { markdown, pages } = c.req.valid("json");
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, markdown === undefined ? "read" : "write");
-      if (error) return error;
+      const notebook = await notebooksService.notebook.getByShortId({ shortId: c.req.param("id")! });
+      if (!notebook) return respond(c, fail(notFoundMessage(messages(c).notebookNotFound)));
+      const permissions = c.get("notebookPermissions");
+      const notebookId = await authorizeBookPreview(permissions, notebook.id, markdown);
+      if (!notebookId) return respond(c, fail(err.forbidden(messages(c).accessDenied)));
       const result = await loadBookBlockPreview({
-        permissions: c.get("notebookPermissions"),
-        notebookId: notebook!.id,
-        notebookShortId: notebook!.shortId,
+        permissions,
+        notebookId,
+        notebookShortId: notebook.shortId,
         noteShortId: c.req.param("noteId")!,
         userId: actor.data.id,
         bypassAccess: hasRole(actor.data, "admin"),

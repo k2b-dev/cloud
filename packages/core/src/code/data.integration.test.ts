@@ -1859,6 +1859,8 @@ databaseSuite()("Core Code data and Query authorization", () => {
         await meter.close();
       }
       expect(() => access.codePerson(readOnly, true)).toThrow("Credential");
+      await sql`UPDATE auth.access SET permission='read' WHERE id=${grant.id}::uuid`;
+      expect(await actualReadCodeOwner({ kind: "app", appId: "scope-app" }, readOnly)).toEqual({ title: "Scope App", admin: false });
     } finally {
       registry.mockRestore();
     }

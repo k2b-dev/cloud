@@ -4,6 +4,7 @@ import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AuthContext,
   auth,
+  authorizedId,
   createPermissionContext,
   defineFactLoader,
   defineRule,
@@ -42,6 +43,12 @@ const facts = defineFactLoader({
   },
 });
 export const notebookGrant = defineRule({ name: "notebooks.notebook", loader: facts, decide: (f) => f.grant });
+// Rendering an unsaved draft is a read operation reserved for notebook writers.
+const draftPreview = defineRule({
+  name: "notebooks.notebook.draftPreview",
+  loader: facts,
+  decide: ({ grant }) => (grant === "write" || grant === "admin" ? "read" : "none"),
+});
 export const notebookMember = defineRule({ name: "notebooks.notebook.member", loader: facts, decide: (f) => f.member });
 
 // Only interactive workspace routes allow the installation administrator override.
@@ -63,6 +70,11 @@ export type NotebookPermissions = {
   rule: typeof notebookGrant | typeof administrator;
   forExecutor: (db: typeof sql) => PermissionContext;
 };
+export async function authorizeBookPreview({ context, rule }: NotebookPermissions, id: string, markdown: string | undefined) {
+  const preview = markdown !== undefined && rule === notebookGrant ? draftPreview : rule;
+  const proof = await context.require(preview, id, "read");
+  return proof.ok ? authorizedId(proof.data, preview, "read") : null;
+}
 export type NotebookMinimum = Exclude<PermissionLevel, "none">;
 export const notebookPermissions = (
   authority: RequestAuthority,

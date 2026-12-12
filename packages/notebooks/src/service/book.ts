@@ -5,7 +5,7 @@ import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/book-renderer-messages";
 import { parseNoteIcon } from "../lib/note-appearance";
 import { parseNotebookQueryBlocks, queryPageSize } from "../lib/query-blocks";
-import type { NotebookPermissions } from "../permissions";
+import { authorizeBookPreview, type NotebookPermissions } from "../permissions";
 import * as attachments from "./attachments";
 import { notebookMapState } from "./maps";
 import { type NoteQueryResult, resolveNoteQuery } from "./note-query";
@@ -188,11 +188,8 @@ export const loadBookBlockPreview = async ({
   /** Pages the queries as Book and the editor show them; without it, as for an agent, each query returns its `limit`. */
   pages?: ReadonlyMap<number, number>;
 }) => {
-  const requiredLevel = params.markdown === undefined ? "read" : "write";
-  const { context, rule } = permissions;
-  const allowed = await context.require(rule, requested, requiredLevel);
-  if (!allowed.ok) return { kind: "denied" as const };
-  const notebookId = authorizedId(allowed.data, rule, requiredLevel);
+  const notebookId = await authorizeBookPreview(permissions, requested, params.markdown);
+  if (!notebookId) return { kind: "denied" as const };
   const note = await notes.getWithContentByShortId({ shortId: params.noteShortId });
   if (!note || note.notebookId !== notebookId) return { kind: "not_found" as const };
   if (params.markdown !== undefined && note.lockedAt) return { kind: "denied" as const };

@@ -29,6 +29,7 @@ import { session } from "../packages/cloud/src/services/session";
 import { buildProjectedUser } from "../packages/cloud/src/services/session/user";
 import * as settings from "../packages/cloud/src/services/settings";
 import { app as core } from "../packages/core/src/config";
+import { stubConnections } from "../scripts/fixtures/platform";
 import { useUnitClients } from "../scripts/fixtures/unit-clients";
 
 useUnitClients();
@@ -272,6 +273,7 @@ test("app-prefixed write survives the stable 307 and reaches the real owner rout
   const redirect = await router.request("/_cloud/app-access/inventory", init);
   expect(redirect.status).toBe(307);
   expect(redirect.headers.get("location")).toBe("/api/inventory/_cloud/access/inventory");
+  spies.push(stubConnections({ appId: managed.id }));
   const response = await owner.request(redirect.headers.get("location")!, init);
   expect(response.status).toBe(200);
   expect(changes[0]?.authority).toMatchObject({ credentialKind: "api_key", scopes: ["inventory:write"] });
@@ -282,6 +284,7 @@ test("app-prefixed write survives the stable 307 and reaches the real owner rout
   expect(await repair.json()).toMatchObject({ code: "FORBIDDEN" });
   for (const scopes of [["inventory:read"], ["mail:write"]]) {
     current.credential.scopes = scopes;
+    expect((await router.request("/_cloud/app-access/inventory", init)).status).toBe(403);
     const rejected = await owner.request(redirect.headers.get("location")!, init);
     expect(rejected.status).toBe(403);
     expect(await rejected.json()).toMatchObject({ code: "FORBIDDEN" });
