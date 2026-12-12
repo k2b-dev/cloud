@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
-import type { AccessSubject } from "@k2b/cloud/server";
+import { authorizedId, createPermissionContext } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { publishItemEvent } from "../app-events";
 import type { SpaceItemResourceReferenceInput, User } from "../contracts";
@@ -21,8 +21,8 @@ import {
   MAX_PREPARED_EVENT_INVITATION_CALENDAR_LENGTH,
 } from "../integration";
 import { withShortId } from "../lib/short-id";
+import { type SpaceRequest, spaceRule } from "../permissions";
 import { buildSpaceCalendarUid, buildSpaceItemHref } from "../routes";
-import { getSpacePermission } from "./access";
 import { calendarDateInTimeZone } from "./calendar-timezones";
 import { ItemResourceReferenceLimitError, insertMany as insertItemResourceReferences } from "./item-resource-references";
 import * as items from "./items";
@@ -289,11 +289,15 @@ const findExisting = async (mailboxId: string, uid: string, db: SqlExecutor = sq
   };
 };
 
-const lockCalendarSourceForItem = async (
-  db: SqlExecutor,
-  itemId: string,
-  target?: { mailboxId: string; calendarUid: string },
-): Promise<boolean> => {
+// Deletion cascades from the parent item into sources and deliveries. Take their locks in the same order.
+const lockCalendarItem = async (tx: SqlExecutor, itemId: string) => {
+  const [item] = await tx<{ space_id: string; starts_at: Date | null; ends_at: Date | null }[]>`
+    SELECT space_id, starts_at, ends_at FROM spaces.items WHERE id = ${itemId}::uuid FOR SHARE
+  `;
+  return item;
+};
+
+const lockCalendarSourceForItem = async (db: SqlExecutor, itemId: string, target?: { mailboxId: string; calendarUid: string }) => {
   const [observed] = await db<{ mailbox_id: string; calendar_uid: string }[]>`
     SELECT mailbox_id, calendar_uid
     FROM spaces.calendar_invitation_sources
@@ -306,6 +310,8 @@ const lockCalendarSourceForItem = async (
     await db`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
   }
   await db`SELECT pg_advisory_xact_lock(hashtextextended(${calendarItemLockKey(itemId)}, 0))`;
+  const item = await lockCalendarItem(db, itemId);
+  if (!item) return null;
   const [current] = await db<{ mailbox_id: string; calendar_uid: string }[]>`
     SELECT mailbox_id, calendar_uid
     FROM spaces.calendar_invitation_sources
@@ -315,14 +321,15 @@ const lockCalendarSourceForItem = async (
   const unchanged = observed
     ? current?.mailbox_id === observed.mailbox_id && current.calendar_uid === observed.calendar_uid
     : current === undefined;
-  if (!unchanged || !target) return unchanged;
+  if (!unchanged) return null;
+  if (!target) return item;
   const [targetSource] = await db<{ item_id: string }[]>`
     SELECT item_id
     FROM spaces.calendar_invitation_sources
     WHERE mailbox_id = ${target.mailboxId} AND calendar_uid = ${target.calendarUid}
     FOR UPDATE
   `;
-  return !targetSource || targetSource.item_id === itemId;
+  return !targetSource || targetSource.item_id === itemId ? item : null;
 };
 
 export const previewCalendarInvitation = async (
@@ -338,7 +345,7 @@ export const previewCalendarInvitation = async (
 
 export const getCalendarResponseCommitContext = async (params: {
   input: CalendarInvitationResponseCommitInput;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
 }): Promise<Result<{ itemId: string; spaceId: string; title: string }>> => {
   const [source] = await sql<{ item_id: string; space_id: string }[]>`
     SELECT source.item_id, item.space_id
@@ -348,15 +355,24 @@ export const getCalendarResponseCommitContext = async (params: {
       AND source.message_id = ${params.input.messageId}
   `;
   if (!source) return fail(err.badInput("Add this invitation to Spaces before responding"));
-  const permission = await getSpacePermission({ spaceId: source.space_id, subject: params.subject });
-  if (permission !== "write" && permission !== "admin") return fail(err.badInput("Add this invitation to Spaces before responding"));
+  const access = await params.requestAccess.permissions.require(spaceRule, source.space_id, "write");
+  if (!access.ok) return fail(err.badInput("Add this invitation to Spaces before responding"));
   const item = await items.get({ id: source.item_id });
-  return item ? ok({ itemId: item.id, spaceId: source.space_id, title: item.title }) : fail(err.notFound("Event"));
+  return item && item.spaceId === authorizedId(access.data, spaceRule, "write")
+    ? ok({ itemId: item.id, spaceId: item.spaceId, title: item.title })
+    : fail(err.notFound("Event"));
+};
+
+// A Mail lookup or a wait for a worker may separate the entry check from this write.
+const writableInTransaction = async (tx: SqlExecutor, request: SpaceRequest, lockedSpaceId: string, expectedSpaceId: string) => {
+  if (lockedSpaceId !== expectedSpaceId) return false;
+  const grant = await createPermissionContext(request.authority, { db: tx }).require(spaceRule, lockedSpaceId, "write");
+  return grant.ok && authorizedId(grant.data, spaceRule, "write") === expectedSpaceId;
 };
 
 export const commitCalendarResponse = async (params: {
   input: CalendarInvitationResponseCommitInput;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
 }): Promise<Result<CalendarInvitationResponseState>> => {
   const source = await getCalendarResponseCommitContext(params);
   if (!source.ok) return source;
@@ -367,7 +383,8 @@ export const commitCalendarResponse = async (params: {
     updatedAt: new Date().toISOString(),
   };
   return sql.begin(async (tx) => {
-    if (!(await lockCalendarSourceForItem(tx, source.data.itemId))) {
+    const locked = await lockCalendarSourceForItem(tx, source.data.itemId);
+    if (!locked) {
       return fail(err.conflict("Calendar invitation linkage changed concurrently"));
     }
     const [current] = await tx<{ item_id: string }[]>`
@@ -379,6 +396,8 @@ export const commitCalendarResponse = async (params: {
       FOR UPDATE
     `;
     if (!current) return fail(err.badInput("Add this invitation to Spaces before responding"));
+    if (!(await writableInTransaction(tx, params.requestAccess, locked.space_id, source.data.spaceId)))
+      return fail(err.badInput("Add this invitation to Spaces before responding"));
     await tx`
       UPDATE spaces.calendar_invitation_sources
       SET last_response = ${state}::jsonb, updated_at = now()
@@ -403,11 +422,10 @@ const importParsedCalendarInvitation = async (params: {
   input: InternalCalendarInvitationImportInput;
   invitation: CalendarInvitation;
   user: User;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
 }): Promise<Result<InternalCalendarInvitationImportResult>> => {
   const { invitation } = params;
-  const permission = await getSpacePermission({ spaceId: params.input.spaceId, subject: params.subject });
-  if (permission !== "write" && permission !== "admin") return fail(err.forbidden("Write access to the destination Space is required"));
+  const requestedId = params.input.spaceId;
   let result: Result<InternalCalendarInvitationImportResult>;
   try {
     result = await withShortId("item", (shortId) =>
@@ -417,27 +435,32 @@ const importParsedCalendarInvitation = async (params: {
         hashtextextended(${calendarSourceLockKey(params.input.mailboxId, invitation.uid)}, 0)
       )
     `;
-        let existing = await findExisting(params.input.mailboxId, invitation.uid, tx, true);
+        let existing = await findExisting(params.input.mailboxId, invitation.uid, tx);
         if (existing) {
           await tx`SELECT pg_advisory_xact_lock(hashtextextended(${calendarItemLockKey(existing.itemId)}, 0))`;
+          await tx`SELECT id FROM spaces.items WHERE id = ${existing.itemId}::uuid FOR UPDATE`;
           const current = await findExisting(params.input.mailboxId, invitation.uid, tx, true);
           if (!current || current.itemId !== existing.itemId) return fail(err.conflict("Calendar invitation linkage changed concurrently"));
           existing = current;
         }
-        if (existing && existing.spaceId !== params.input.spaceId) {
+        const access = await createPermissionContext(params.requestAccess.authority, { db: tx }).require(spaceRule, requestedId, "write");
+        if (!access.ok) return fail(err.forbidden("Write access to the destination Space is required"));
+        const spaceId = authorizedId(access.data, spaceRule, "write");
+
+        if (existing && existing.spaceId !== spaceId) {
           return fail(err.conflict("This calendar event is already linked to another Space"));
         }
         const decision = decideCalendarImport({ existing, invitation });
         if (existing && decision === "unchanged") {
           await insertItemResourceReferences(tx, existing.itemId, [params.input.conversation]);
-          await publishSpaceChange(tx, { type: "item.updated", spaceId: existing.spaceId, itemId: existing.itemId });
-          return ok({ itemId: existing.itemId, spaceId: existing.spaceId, href: existing.href, outcome: "unchanged" });
+          await publishSpaceChange(tx, { type: "item.updated", spaceId, itemId: existing.itemId });
+          return ok({ itemId: existing.itemId, spaceId, href: existing.href, outcome: "unchanged" });
         }
         const cancelled = invitation.method === "cancel" || invitation.status === "cancelled";
         if (decision === "reject_cancellation") return fail(err.badInput("A cancellation cannot create a new event"));
         const persisted = await items.persistCalendarEvent({
           db: tx,
-          spaceId: params.input.spaceId,
+          spaceId,
           itemId: existing?.itemId ?? null,
           createdBy: params.user.id,
           completed: cancelled,
@@ -473,12 +496,12 @@ const importParsedCalendarInvitation = async (params: {
           await insertItemResourceReferences(tx, existing.itemId, [params.input.conversation]);
           await publishSpaceChange(tx, {
             type: cancelled ? "item.completed" : "item.updated",
-            spaceId: existing.spaceId,
+            spaceId,
             itemId: existing.itemId,
           });
           return ok({
             itemId: existing.itemId,
-            spaceId: existing.spaceId,
+            spaceId,
             href: existing.href,
             outcome: cancelled ? "cancelled" : "updated",
           });
@@ -494,11 +517,11 @@ const importParsedCalendarInvitation = async (params: {
         const publicRef = await publicEventRef(persisted.data.id, tx);
         if (!publicRef) return fail(err.internal("Created calendar event has no public ID"));
         await insertItemResourceReferences(tx, persisted.data.id, [params.input.conversation]);
-        await publishItemEvent(tx, "item.created", persisted.data.id, params.input.spaceId);
-        await publishSpaceChange(tx, { type: "item.created", spaceId: params.input.spaceId, itemId: persisted.data.id });
+        await publishItemEvent(tx, "item.created", persisted.data.id, spaceId);
+        await publishSpaceChange(tx, { type: "item.created", spaceId, itemId: persisted.data.id });
         return ok({
           itemId: persisted.data.id,
-          spaceId: params.input.spaceId,
+          spaceId,
           href: buildSpaceItemHref(publicRef.spaceId, publicRef.itemId),
           outcome: "created",
         });
@@ -517,11 +540,14 @@ const importParsedCalendarInvitation = async (params: {
 export const importCalendarInvitation = async (params: {
   input: InternalCalendarInvitationImportInput;
   user: User;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
 }): Promise<Result<InternalCalendarInvitationImportResult>> => {
-  const invitation = parseCalendarInvitation(params.input.calendar);
+  const access = await params.requestAccess.permissions.require(spaceRule, params.input.spaceId, "write");
+  if (!access.ok) return fail(err.forbidden("Write access to the destination Space is required"));
+  const input = { ...params.input, spaceId: authorizedId(access.data, spaceRule, "write") };
+  const invitation = parseCalendarInvitation(input.calendar);
   if (!invitation.ok) return invitation;
-  return importParsedCalendarInvitation({ ...params, invitation: invitation.data });
+  return importParsedCalendarInvitation({ ...params, input, invitation: invitation.data });
 };
 
 const escapeText = (value: string) => value.replace(/\\/gu, "\\\\").replace(/\n/gu, "\\n").replace(/,/gu, "\\,").replace(/;/gu, "\\;");
@@ -569,25 +595,25 @@ export const buildCalendarResponse = (input: CalendarInvitationResponseInput): R
 
 export const prepareCalendarResponse = async (params: {
   input: CalendarInvitationResponseInput;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
 }): Promise<Result<CalendarInvitationResponse>> => {
   const parsed = parseCalendarInvitation(params.input.calendar);
   if (!parsed.ok) return parsed;
   const existing = await findExisting(params.input.mailboxId, parsed.data.uid);
   if (!existing) return fail(err.badInput("Add this invitation to Spaces before responding"));
-  const permission = await getSpacePermission({ spaceId: existing.spaceId, subject: params.subject });
-  if (permission !== "write" && permission !== "admin") return fail(err.badInput("Add this invitation to Spaces before responding"));
+  const access = await params.requestAccess.permissions.require(spaceRule, existing.spaceId, "write");
+  if (!access.ok) return fail(err.badInput("Add this invitation to Spaces before responding"));
   if (existing.sequence !== parsed.data.sequence || existing.messageId !== params.input.messageId) {
     return fail(err.conflict("A newer invitation is already linked in Spaces"));
   }
   return buildCalendarResponse(params.input);
 };
 
-const requireWritableEvent = async (params: { spaceId: string; itemId: string; subject: AccessSubject }) => {
-  const permission = await getSpacePermission({ spaceId: params.spaceId, subject: params.subject });
-  if (permission !== "write" && permission !== "admin") return fail(err.forbidden("Write access to this Space is required"));
+const requireWritableEvent = async (params: { spaceId: string; itemId: string; requestAccess: SpaceRequest }) => {
+  const access = await params.requestAccess.permissions.require(spaceRule, params.spaceId, "write");
+  if (!access.ok) return fail(err.forbidden("Write access to this Space is required"));
   const item = await items.get({ id: params.itemId });
-  if (!item || item.spaceId !== params.spaceId) return fail(err.notFound("Event"));
+  if (!item || item.spaceId !== authorizedId(access.data, spaceRule, "write")) return fail(err.notFound("Event"));
   if (!item.startsAt || !item.endsAt) return fail(err.badInput("Calendar invitations require an event with a start and end time"));
   return ok(item);
 };
@@ -674,7 +700,7 @@ export const preparedEventInvitationCalendarFits = (calendar: string): boolean =
 export const prepareEventInvitationAttachment = async (params: {
   spaceId: string;
   itemId: string;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
   deliveryId: string;
   mailboxId: string;
   draftId: string;
@@ -693,7 +719,7 @@ export const prepareEventInvitationAttachment = async (params: {
   const requestFingerprint = createHash("sha256")
     .update(
       JSON.stringify({
-        itemId: params.itemId,
+        itemId: item.data.id,
         mailboxId: params.mailboxId,
         draftId: params.draftId,
         senderIdentityId: params.senderIdentityId,
@@ -704,7 +730,7 @@ export const prepareEventInvitationAttachment = async (params: {
     .digest("hex");
   const filename = "invitation.ics";
   const contentType = "text/calendar; method=REQUEST; charset=utf-8";
-  const publicRef = await publicEventRef(params.itemId);
+  const publicRef = await publicEventRef(item.data.id);
   if (!publicRef) return fail(err.notFound("Event"));
   const uid = buildSpaceCalendarUid(publicRef.itemId);
 
@@ -714,6 +740,8 @@ export const prepareEventInvitationAttachment = async (params: {
         hashtextextended(${`spaces:event-invitation:${params.deliveryId}`}, 0)
       )
     `;
+    const locked = await lockCalendarSourceForItem(tx, item.data.id, { mailboxId: params.mailboxId, calendarUid: uid });
+    if (!locked) return fail(err.conflict("Calendar invitation linkage changed concurrently"));
     const [existing] = await tx<
       {
         item_id: string;
@@ -730,9 +758,11 @@ export const prepareEventInvitationAttachment = async (params: {
       WHERE idempotency_key = ${params.deliveryId}::uuid
       FOR UPDATE
     `;
+    if (!(await writableInTransaction(tx, params.requestAccess, locked.space_id, item.data.spaceId)))
+      return fail(err.forbidden("Write access to this Space is required"));
     if (existing) {
       if (
-        existing.item_id !== params.itemId ||
+        existing.item_id !== item.data.id ||
         existing.mailbox_id !== params.mailboxId ||
         existing.draft_id !== params.draftId ||
         existing.request_fingerprint !== requestFingerprint
@@ -747,7 +777,7 @@ export const prepareEventInvitationAttachment = async (params: {
       }
       return ok({
         deliveryId: params.deliveryId,
-        itemId: params.itemId,
+        itemId: item.data.id,
         mailboxId: params.mailboxId,
         draftId: params.draftId,
         sequence: existing.sequence,
@@ -757,14 +787,11 @@ export const prepareEventInvitationAttachment = async (params: {
       });
     }
 
-    if (!(await lockCalendarSourceForItem(tx, params.itemId, { mailboxId: params.mailboxId, calendarUid: uid }))) {
-      return fail(err.conflict("Calendar invitation linkage changed concurrently"));
-    }
     const [insertedSource] = await tx<{ sequence: number }[]>`
       INSERT INTO spaces.calendar_invitation_sources (
         item_id, mailbox_id, message_id, calendar_uid, sequence, method, organizer, attendees
       ) VALUES (
-        ${params.itemId}::uuid, ${params.mailboxId}, NULL, ${uid}, 0, 'request',
+        ${item.data.id}::uuid, ${params.mailboxId}, NULL, ${uid}, 0, 'request',
         ${organizer}::jsonb, ${attendees}::jsonb
       )
       ON CONFLICT (item_id) DO NOTHING
@@ -775,7 +802,7 @@ export const prepareEventInvitationAttachment = async (params: {
       const [source] = await tx<{ sequence: number }[]>`
         SELECT sequence
         FROM spaces.calendar_invitation_sources
-        WHERE item_id = ${params.itemId}::uuid
+        WHERE item_id = ${item.data.id}::uuid
         FOR UPDATE
       `;
       if (!source) return fail(err.internal("Invitation source could not be reserved"));
@@ -789,7 +816,7 @@ export const prepareEventInvitationAttachment = async (params: {
             organizer = ${organizer}::jsonb,
             attendees = ${attendees}::jsonb,
             updated_at = now()
-        WHERE item_id = ${params.itemId}::uuid
+        WHERE item_id = ${item.data.id}::uuid
       `;
     }
     const calendar = buildEventInvitation({
@@ -810,14 +837,14 @@ export const prepareEventInvitationAttachment = async (params: {
         idempotency_key, item_id, mailbox_id, sender_identity_id, sequence, method, state,
         draft_id, request_fingerprint, calendar_payload, attachment_filename
       ) VALUES (
-        ${params.deliveryId}::uuid, ${params.itemId}::uuid, ${params.mailboxId},
+        ${params.deliveryId}::uuid, ${item.data.id}::uuid, ${params.mailboxId},
         ${params.senderIdentityId}, ${sequence}, 'request', 'prepared', ${params.draftId},
         ${requestFingerprint}, ${calendar}, ${filename}
       )
     `;
     return ok({
       deliveryId: params.deliveryId,
-      itemId: params.itemId,
+      itemId: item.data.id,
       mailboxId: params.mailboxId,
       draftId: params.draftId,
       sequence,
@@ -834,7 +861,7 @@ export const prepareEventInvitationAttachment = async (params: {
 
 export const getEventInvitationCommitContext = async (params: {
   deliveryId: string;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
 }): Promise<Result<{ deliveryId: string; itemId: string; spaceId: string; draftId: string; title: string }>> => {
   const [delivery] = await sql<{ item_id: string; draft_id: string | null }[]>`
     SELECT item_id, draft_id
@@ -844,42 +871,59 @@ export const getEventInvitationCommitContext = async (params: {
   if (!delivery?.draft_id) return fail(err.notFound("Prepared invitation"));
   const item = await items.get({ id: delivery.item_id });
   if (!item) return fail(err.notFound("Event"));
-  const writable = await requireWritableEvent({ spaceId: item.spaceId, itemId: item.id, subject: params.subject });
-  return writable.ok
-    ? ok({ deliveryId: params.deliveryId, itemId: item.id, spaceId: item.spaceId, draftId: delivery.draft_id, title: item.title })
-    : writable;
+  const writable = await requireWritableEvent({ spaceId: item.spaceId, itemId: item.id, requestAccess: params.requestAccess });
+  if (!writable.ok) return writable.error.status === 403 ? fail(err.notFound("Event")) : writable;
+  return ok({ deliveryId: params.deliveryId, itemId: item.id, spaceId: item.spaceId, draftId: delivery.draft_id, title: item.title });
 };
 
-export const commitEventInvitationAttachment = async (params: {
+export const commitEventInvitationAttachment = async ({
+  deliveryId,
+  itemId,
+  spaceId,
+  draftId,
+  requestAccess,
+}: {
   deliveryId: string;
-  subject: AccessSubject;
-}): Promise<Result<{ deliveryId: string; itemId: string; draftId: string; state: "drafted" }>> => {
-  const delivery = await getEventInvitationCommitContext(params);
-  if (!delivery.ok) return delivery;
-  const [updated] = await sql<{ item_id: string; draft_id: string }[]>`
+  itemId: string;
+  spaceId: string;
+  draftId: string;
+  requestAccess: SpaceRequest;
+}) =>
+  sql.begin(async (tx): Promise<Result<{ deliveryId: string; itemId: string; draftId: string; state: "drafted" }>> => {
+    const locked = await lockCalendarItem(tx, itemId);
+    if (!locked) return fail(err.notFound("Event"));
+    const [delivery] = await tx<{ item_id: string; draft_id: string | null }[]>`
+    SELECT item_id, draft_id FROM spaces.calendar_invitation_deliveries
+    WHERE idempotency_key = ${deliveryId}::uuid FOR UPDATE
+  `;
+    if (!delivery || delivery.item_id !== itemId || delivery.draft_id !== draftId) return fail(err.notFound("Prepared invitation"));
+    if (!(await writableInTransaction(tx, requestAccess, locked.space_id, spaceId))) return fail(err.notFound("Event"));
+    if (!locked.starts_at || !locked.ends_at) return fail(err.badInput("Calendar invitations require an event with a start and end time"));
+    const [updated] = await tx`
     UPDATE spaces.calendar_invitation_deliveries
     SET state = 'drafted', error_message = NULL, updated_at = now()
-    WHERE idempotency_key = ${params.deliveryId}::uuid
-      AND state IN ('prepared', 'drafted')
-      AND draft_id IS NOT NULL
-    RETURNING item_id, draft_id
+    WHERE idempotency_key = ${deliveryId}::uuid AND state IN ('prepared', 'drafted')
+    RETURNING item_id
   `;
-  if (!updated) return fail(err.conflict("Invitation is not ready to commit"));
-  return ok({ deliveryId: params.deliveryId, itemId: updated.item_id, draftId: updated.draft_id, state: "drafted" });
-};
+    if (!updated) return fail(err.conflict("Invitation is not ready to commit"));
+    return ok({ deliveryId, itemId, draftId, state: "drafted" });
+  });
 
 export const getEventInvitationContext = async (params: {
   spaceId: string;
   itemId: string;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
   request: MailIntegrationRequest;
 }): Promise<Result<EventInvitationContext>> => {
   const item = await requireWritableEvent(params);
   if (!item.ok) return item;
   const mailboxes = await listInvitationMailboxes(params.request);
   if (!mailboxes.ok) return fail(err.internal(mailboxes.message));
+  const current = await createPermissionContext(params.requestAccess.authority).require(spaceRule, item.data.spaceId, "write");
+  if (!current.ok) return fail(err.forbidden("Write access to this Space is required"));
   const [source] = await sql<{ attendees: CalendarAddress[] | string; method: string }[]>`
-    SELECT attendees, method FROM spaces.calendar_invitation_sources WHERE item_id = ${params.itemId}::uuid
+    SELECT attendees, method FROM spaces.calendar_invitation_sources WHERE item_id = ${item.data.id}::uuid
+      AND EXISTS (SELECT 1 FROM spaces.items WHERE id = item_id AND space_id = ${authorizedId(current.data, spaceRule, "write")}::uuid)
   `;
   const [delivery] = await sql<
     {
@@ -893,7 +937,8 @@ export const getEventInvitationContext = async (params: {
   >`
     SELECT sequence, method, state, draft_id, error_message, updated_at
     FROM spaces.calendar_invitation_deliveries
-    WHERE item_id = ${params.itemId}::uuid
+    WHERE item_id = ${item.data.id}::uuid
+      AND EXISTS (SELECT 1 FROM spaces.items WHERE id = item_id AND space_id = ${authorizedId(current.data, spaceRule, "write")}::uuid)
     ORDER BY updated_at DESC, created_at DESC
     LIMIT 1
   `;
@@ -922,25 +967,29 @@ export const getEventInvitationContext = async (params: {
 export const createEventInvitationDraft = async (params: {
   spaceId: string;
   itemId: string;
-  subject: AccessSubject;
+  requestAccess: SpaceRequest;
   input: CreateEventInvitationDraftInput;
   request: MailIntegrationRequest;
 }): Promise<Result<EventInvitationDraft>> => {
   const item = await requireWritableEvent(params);
   if (!item.ok) return item;
   const mailboxes = await listInvitationMailboxes(params.request);
+  const current = await createPermissionContext(params.requestAccess.authority).require(spaceRule, item.data.spaceId, "write");
+  if (!current.ok) return fail(err.forbidden("Write access to this Space is required"));
   if (!mailboxes.ok) return fail(err.internal(mailboxes.message));
+  const spaceId = authorizedId(current.data, spaceRule, "write");
   const mailbox = mailboxes.data.find((candidate) => candidate.id === params.input.mailboxId);
   if (!mailbox) return fail(err.forbidden("The selected mailbox cannot send invitations"));
   const identity = mailbox.identities.find((candidate) => candidate.id === params.input.senderIdentityId);
   if (!identity) return fail(err.forbidden("The selected verified sender identity is unavailable"));
   const attendees = normalizeAttendees(params.input.attendees, identity.from.address);
-  if (attendees.length === 0) return fail(err.badInput("Add at least one attendee other than the organizer"));
-  const publicRef = await publicEventRef(params.itemId);
+  const publicRef = await publicEventRef(item.data.id);
   if (!publicRef) return fail(err.notFound("Event"));
   const uid = buildSpaceCalendarUid(publicRef.itemId);
 
   const prepared = await sql.begin(async (tx) => {
+    const locked = await lockCalendarSourceForItem(tx, item.data.id, { mailboxId: mailbox.id, calendarUid: uid });
+    if (!locked) return fail(err.conflict("Calendar invitation linkage changed concurrently"));
     const [delivery] = await tx<
       {
         item_id: string;
@@ -957,9 +1006,12 @@ export const createEventInvitationDraft = async (params: {
       WHERE idempotency_key = ${params.input.idempotencyKey}::uuid
       FOR UPDATE
     `;
+    if (!(await writableInTransaction(tx, params.requestAccess, locked.space_id, spaceId)))
+      return fail(err.forbidden("Write access to this Space is required"));
+    if (attendees.length === 0) return fail(err.badInput("Add at least one attendee other than the organizer"));
     if (delivery) {
       if (
-        delivery.item_id !== params.itemId ||
+        delivery.item_id !== item.data.id ||
         delivery.mailbox_id !== mailbox.id ||
         (delivery.sender_identity_id !== null && delivery.sender_identity_id !== identity.id) ||
         delivery.method !== params.input.method
@@ -976,11 +1028,8 @@ export const createEventInvitationDraft = async (params: {
       `;
       return ok({ sequence: delivery.sequence, draftId: null, alreadyDrafted: false });
     }
-    if (!(await lockCalendarSourceForItem(tx, params.itemId, { mailboxId: mailbox.id, calendarUid: uid }))) {
-      return fail(err.conflict("Calendar invitation linkage changed concurrently"));
-    }
     const [source] = await tx<{ sequence: number }[]>`
-      SELECT sequence FROM spaces.calendar_invitation_sources WHERE item_id = ${params.itemId}::uuid FOR UPDATE
+      SELECT sequence FROM spaces.calendar_invitation_sources WHERE item_id = ${item.data.id}::uuid FOR UPDATE
     `;
     if (!source && params.input.method === "cancel") {
       return fail(err.badInput("No invitation has been created for this event yet"));
@@ -990,7 +1039,7 @@ export const createEventInvitationDraft = async (params: {
       INSERT INTO spaces.calendar_invitation_sources (
         item_id, mailbox_id, message_id, calendar_uid, sequence, method, organizer, attendees
       ) VALUES (
-        ${params.itemId}::uuid, ${mailbox.id}, NULL, ${uid}, ${sequence}, ${params.input.method},
+        ${item.data.id}::uuid, ${mailbox.id}, NULL, ${uid}, ${sequence}, ${params.input.method},
         ${identity.from}::jsonb, ${attendees}::jsonb
       )
       ON CONFLICT (item_id) DO UPDATE SET
@@ -1006,7 +1055,7 @@ export const createEventInvitationDraft = async (params: {
       INSERT INTO spaces.calendar_invitation_deliveries (
         idempotency_key, item_id, mailbox_id, sender_identity_id, sequence, method, state
       ) VALUES (
-        ${params.input.idempotencyKey}::uuid, ${params.itemId}::uuid, ${mailbox.id}, ${identity.id},
+        ${params.input.idempotencyKey}::uuid, ${item.data.id}::uuid, ${mailbox.id}, ${identity.id},
         ${sequence}, ${params.input.method}, 'preparing'
       )
     `;
