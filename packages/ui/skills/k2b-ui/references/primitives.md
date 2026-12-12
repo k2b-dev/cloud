@@ -1341,9 +1341,15 @@ screens. Compact buttons keep 28 px.
   phone keyboard, such as `numeric` for a code), `spellcheck` and
   `autocapitalize` (`false` and `off` for names, codes and keys). Never set
   them through `ref` after hydration.
-- `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
+- `Select`: `options` (strings or `{ value, label, disabled, description?, meta? }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
-  shown, while it cannot be changed). The page carries its trigger and
+  shown, while it cannot be changed). An option can show a quiet `description`
+  under its label and short `meta` at the end, like a menu entry; both are
+  announced as its description. The chosen value and typeahead use only
+  the label. `id` addresses the visible trigger and survives lazy loading.
+  `DateInput id` addresses its text input, and `Choice id` its visible
+  radio or checkbox group. Field labels and feedback keep naming them.
+  The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then. With `multiple`,
   `value` and `onChange` hold a list: the field is one line of the chosen

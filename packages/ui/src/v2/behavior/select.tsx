@@ -37,7 +37,7 @@ const listAnnouncement =
           : t().listEmpty;
 
 /** One choice. `value` is the stable key, `label` what the trigger, typeahead and search read. */
-export type ChoiceItem = { value: string; label: string; disabled?: boolean };
+export type ChoiceItem = { value: string; label: string; disabled?: boolean; description?: string; meta?: string };
 
 type ChoiceOptions<Value> = {
   items: ChoiceItem[];
