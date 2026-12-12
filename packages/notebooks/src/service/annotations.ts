@@ -1,6 +1,7 @@
 import { createSql, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { hasPermission, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
+
+import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import { SQL, type TransactionSQL } from "bun";
@@ -30,15 +31,18 @@ import {
   AnnotationReplySchema,
 } from "../lib/annotation-contracts";
 import { noteContentHash } from "../lib/note-edit";
-import { getNotebookPermission } from "./access";
+import { capabilityPermissions, type NotebookPermissions, notebookGrant } from "../permissions";
+
 import * as activity from "./activity";
-import { resolveNotebookApiKeyPermission } from "./api-key-permissions";
 import { COMMENT_MUTATION_WINDOW_MS } from "./comments";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
 import * as workspaceEvents from "./workspace-events";
 
-export type AnnotationContext = Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale" | "requestId" | "signal"> &
+export type AnnotationContext = { permissions?: NotebookPermissions } & Pick<
+  CapabilityExecutionContext,
+  "actor" | "accessSubject" | "locale" | "requestId" | "signal"
+> &
   Partial<Pick<CapabilityExecutionContext, "origin" | "authority" | "target">>;
 const messages = i18n.define({
   baseLocale: "en",
@@ -138,16 +142,13 @@ export const authorize = async (noteId: string, context: AnnotationContext, writ
     )
       return notFound(context);
   } else if (subject.type !== "user" || subject.userId !== context.actor.user.id) return notFound(context);
-  let permission = await getNotebookPermission({
-    notebookId: note.notebookId,
-    userId: subject.type === "user" ? subject.userId : null,
-    serviceAccountId: subject.type === "service_account" ? subject.serviceAccountId : null,
-  });
-  if (context.actor.kind === "service_account" && context.actor.serviceAccount.kind !== "user_delegated")
-    permission = resolveNotebookApiKeyPermission(permission, context.actor.scopes);
-  if (!hasPermission(permission, "read")) return notFound(context);
-  if (write && !hasPermission(permission, "write")) return fail(err.forbidden(words(context).write));
-  return ok({ note, canWrite: hasPermission(permission, "write") });
+  const permissions = context.permissions ?? capabilityPermissions(context);
+  const read = await permissions.context.require(notebookGrant, note.notebookId, "read");
+  if (!read.ok) return notFound(context);
+  const notebookId = authorizedId(read.data, notebookGrant, "read");
+  const writable = await permissions.context.require(notebookGrant, notebookId, "write");
+  if (write && !writable.ok) return fail(err.forbidden(words(context).write));
+  return ok({ note, canWrite: writable.ok, permissions });
 };
 
 type SuggestionRow = {
@@ -268,7 +269,7 @@ export const close = async () => {
   await pool?.close();
 };
 const withNoteLock = async <T>(
-  noteId: string,
+  access: { note: { id: string; notebookId: string }; permissions: NotebookPermissions },
   context: AnnotationContext,
   run: (tx: TransactionSQL) => Promise<Result<T>>,
 ): Promise<Result<T>> => {
@@ -277,8 +278,10 @@ const withNoteLock = async <T>(
       context.signal.throwIfAborted();
       // Only the fixed platform budget is interpolated into SET LOCAL.
       await tx.unsafe(`SET LOCAL lock_timeout = '${ANNOTATION_LOCK_TIMEOUT_MS}ms'`);
-      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`notebooks.annotations:${noteId}`}, 0))`;
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`notebooks.annotations:${access.note.id}`}, 0))`;
       context.signal.throwIfAborted();
+      const current = await access.permissions.forExecutor(tx).require(notebookGrant, access.note.notebookId, "write");
+      if (!current.ok) return fail(err.forbidden(words(context).write));
       return run(tx);
     }, annotationTransactions());
   } catch (error) {
@@ -477,7 +480,7 @@ export const create = async (noteId: string, input: z.input<typeof AnnotationCre
   const identity = actor(context);
   const value = parsed.data;
   const hash = noteContentHash(JSON.stringify({ ...value, suggestion: value.suggestion ?? null }));
-  const result = await withNoteLock(access.data.note.id, context, async (tx) => {
+  const result = await withNoteLock(access.data, context, async (tx) => {
     const [existing] = await sql<
       RootRow[]
     >`SELECT *, created_at::text AS cursor_at, restore_revision::text FROM notebooks.annotations WHERE note_id = ${access.data.note.id}::uuid
@@ -524,7 +527,7 @@ export const create = async (noteId: string, input: z.input<typeof AnnotationCre
     }
   });
   if (!result.ok) return result;
-  return read(noteId, result.data, context);
+  return read(noteId, result.data, { ...context, permissions: access.data.permissions });
 };
 const replyHasContent = async (root: RootRow, body: string, suggestion: string | null, context: AnnotationContext) => {
   if (body) return true;
@@ -550,7 +553,7 @@ export const reply = async (noteId: string, id: string, input: z.input<typeof An
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
   const identity = actor(context);
-  return withNoteLock(access.data.note.id, context, async (tx) => {
+  return withNoteLock(access.data, context, async (tx) => {
     const root = await loadRoot(access.data.note.id, id);
     if (!root || root.deleted_at) return notFound(context);
     const suggestion = parsed.data.suggestion ?? null;
@@ -618,7 +621,7 @@ export const mutate = async (
     return notFound(context);
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
-  const result = await withNoteLock(access.data.note.id, context, async (tx) => {
+  const result = await withNoteLock(access.data, context, async (tx) => {
     const root = await loadRoot(access.data.note.id, id);
     if (!root || (root.deleted_at && (input.kind !== "restore" || input.replyId))) return notFound(context);
     const [replyRow] = input.replyId
@@ -704,7 +707,7 @@ export const reject = async (noteId: string, id: string, input: z.input<typeof A
   if (!AnnotationIdSchema.safeParse(id).success) return notFound(context);
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
-  return withNoteLock(access.data.note.id, context, async (tx) => {
+  return withNoteLock(access.data, context, async (tx) => {
     const root = await loadRoot(access.data.note.id, id);
     if (!root || root.deleted_at) return notFound(context);
     const selected = await loadSuggestion(root, parsed.data.replyId);
@@ -771,7 +774,7 @@ export const operate = async (
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
   const identity = actor(context);
-  return withNoteLock(access.data.note.id, context, async () => {
+  return withNoteLock(access.data, context, async () => {
     const root = await loadRoot(access.data.note.id, id);
     if (!root || root.deleted_at) return notFound(context);
     // Recheck lock inside the serialization boundary, including retries.

@@ -1,6 +1,6 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
-import { hasRole, type PermissionLevel } from "@k2b/cloud/contracts";
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { hasRole } from "@k2b/cloud/contracts";
+import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { extractNamedBlockSummaries } from "@k2b/editor/markdown/lib/named-blocks";
 import type { Context } from "hono";
@@ -13,9 +13,10 @@ import { SIDEBAR_PAGE_SIZE, type SidebarTreeState } from "@/lib/sidebar-tree";
 import { notebooksService } from "@/service";
 import { countOpenAnnotations } from "@/service/annotation-count";
 import * as annotations from "@/service/annotations";
-import { loadBookNote } from "@/service/book";
+import { readBookNote } from "@/service/book";
 import type { Note } from "@/service/notes";
 import { loadSelectedNoteRouteState, type SelectedNoteRouteState } from "@/service/route-state";
+import { type NotebookPermissions, workspacePermissions } from "../../permissions";
 import { buildNoteUrl } from "../params";
 import { extractTocFromMarkdown } from "./_components/detail/toc";
 import { parseGraphViewState } from "./_components/graph/view-state";
@@ -37,14 +38,18 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   let notebook = await notebooksService.notebook.getByShortId({ shortId: notebookShortId });
   if (!notebook) return { kind: "not_found" as const };
 
-  const notebookId = notebook.id;
+  const requested = notebook.id;
+  const permissions = workspacePermissions(c);
   // Capture the cursor before the snapshot (below), beside the access check: events published while the snapshot loads
   // may replay redundantly, but an event can never be skipped between SSR and the browser subscription. That is why
   // the notebook is read twice: once to find it and its access, once as the snapshot after the cursor.
-  const [permission, workspaceCursor] = await Promise.all([
-    hasRole(user, "admin") ? ("admin" as const) : notebooksService.notebook.permission.get({ notebookId, userId: user.id }),
-    notebooksService.workspaceEvents.latestCursor({ notebookId }),
+  const [admitted, workspaceCursor] = await Promise.all([
+    permissions.context.require(permissions.rule, requested, "read"),
+    notebooksService.workspaceEvents.latestCursor({ notebookId: requested }),
   ]);
+  if (!admitted.ok) return { kind: "access_denied" as const };
+  const notebookId = authorizedId(admitted.data, permissions.rule, "read");
+  const permission = await permissions.context.level(permissions.rule, notebookId);
   if (permission === "none") return { kind: "access_denied" as const };
 
   const isAdmin = permission === "admin";
@@ -92,8 +97,9 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     resolvedNote && !resolvedNote.row ? await readNoteInNotebook(notebookId, resolvedNote.shortId) : (resolvedNote?.row ?? null);
 
   const selected = await loadSelectedNote({
+    proof: admitted.data,
+    rule: permissions.rule,
     requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
-    notebookId,
     notebookShortId: notebook.shortId,
     selectedNoteId,
     selectedRow,
@@ -163,7 +169,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           pagination: { page: 1, perPage: 30 },
         })
       : null,
-    notebooksService.pageTemplate.list({ notebookId, permission, locale }),
+    notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
     // The margin's comments arrive with the page, so its first render already shows them where they belong.
     selectedCommentNote && selected.note
       ? annotations
@@ -171,6 +177,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
             selected.note.id,
             {},
             {
+              permissions,
               actor: c.get("actor"),
               accessSubject: c.get("accessSubject"),
               locale: getLocale(c),
@@ -186,9 +193,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     loadFirstListPage(notebookId, user.id, sidebarFilter),
     // Everyone with access of their own, a group's, or all signed-in people's may see who else has access; public
     // access alone may not. `GET /:id/access/members` decides the same way.
-    showDetailPanel && !hasRole(user, "admin")
-      ? notebooksService.notebook.access.memberPermission({ notebookId, subject: c.get("accessSubject") })
-      : null,
+    showDetailPanel && !hasRole(user, "admin") ? notebooksService.notebook.access.memberPermission({ notebookId, permissions }) : null,
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
@@ -323,9 +328,10 @@ async function resolveSelectedNote(params: {
 }
 
 async function loadSelectedNote(params: {
+  proof: Authorized<NotebookPermissions["rule"], "read">;
+  rule: NotebookPermissions["rule"];
   requestId: string;
   geoCaller?: CapabilityCaller;
-  notebookId: string;
   notebookShortId: string;
   selectedNoteId: string | null;
   /** The note read once above (null when it is not in this notebook). */
@@ -352,6 +358,7 @@ async function loadSelectedNote(params: {
     return { internalNoteId: null, note: null, routeState: null, tocItems: [], namedBlocks: [], bookHtml: null };
   }
 
+  const notebookId = authorizedId(params.proof, params.rule, "read");
   const presentationMode = resolvePresentationMode({
     permission: params.permission,
     requestedMode: params.requestedMode,
@@ -359,9 +366,8 @@ async function loadSelectedNote(params: {
     locked: false,
   });
   if (presentationMode === "book" && !params.isVersionsMode && params.requestedMode !== "graph") {
-    const book = await loadBookNote({
+    const book = await readBookNote(params.proof, params.rule, {
       pages: params.queryPages,
-      notebookId: params.notebookId,
       notebookShortId: params.notebookShortId,
       noteShortId: params.selectedNoteId,
       geoCaller: params.geoCaller,
@@ -451,7 +457,7 @@ async function loadSelectedNote(params: {
 
   const routeState = await loadSelectedNoteRouteState({
     requestId: params.requestId,
-    notebookId: params.notebookId,
+    notebookId,
     notebookShortId: params.notebookShortId,
     noteId: params.selectedNoteId,
     note: params.selectedRow,
@@ -489,7 +495,7 @@ export const loadSidebarWithoutNote = async (params: {
   sort: NotebookContext["settings"]["treeSort"];
   locale: string;
   filter: SidebarFilter;
-  permission: PermissionLevel;
+  permissions: NotebookPermissions;
 }) => {
   const [sidebarTree, sidebarList, pageTemplates] = await Promise.all([
     notebooksService.note.sidebar.tree({
@@ -500,7 +506,7 @@ export const loadSidebarWithoutNote = async (params: {
       selectedNoteId: null,
     }),
     loadFirstListPage(params.notebook.id, params.userId, params.filter),
-    notebooksService.pageTemplate.list({ notebookId: params.notebook.id, permission: params.permission, locale: params.locale }),
+    notebooksService.pageTemplate.list({ notebookId: params.notebook.id, permissions: params.permissions, locale: params.locale }),
   ]);
   return { sidebarTree, sidebarList, pageTemplates: pageTemplates.ok ? pageTemplates.data : [] };
 };
