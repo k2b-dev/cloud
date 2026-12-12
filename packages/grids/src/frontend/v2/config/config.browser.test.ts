@@ -233,6 +233,20 @@ describe("Konfiguration › Felder", () => {
     }
   }, 60_000);
 
+  test("discard resets the open column's unit without leaving the editor", async () => {
+    const { context, tab } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
+    try {
+      const editor = tab.getByRole("complementary", { name: "Positionen" });
+      await editor.getByRole("button", { name: "Menge", exact: true }).click();
+      const unit = editor.getByRole("textbox", { name: "Einheit" });
+      await unit.fill("kg");
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      expect(await unit.inputValue()).toBe("");
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
   test("a new list column takes focus and becomes a selectable source for a sum", async () => {
     const { context, tab } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
     try {

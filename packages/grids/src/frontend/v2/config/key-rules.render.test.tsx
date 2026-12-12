@@ -64,7 +64,7 @@ test("uniqueness and overlap rules render as sections of sentences in the first 
   expect(html).toContain(">Eindeutig <em>1</em>");
   expect(html).toContain(">Keine Überschneidung <em>1</em>");
   expect(html).toContain(">Aufbewahren</h2>");
-  expect(html).toContain('aria-label="Papierkorb"');
+  expect(html).toMatch(/id="([^"]+)" title="Papierkorb"[^>]*>[^]*?role="combobox"[^>]*aria-labelledby="\1"/);
   expect(html).toContain("Protokoll und finalisierte Datensätze bleiben erhalten.");
   expect(html).toContain("Pro Kunde und Tag eine Rechnung.");
   expect(html).toContain("Wenn Leistungsdatum ist leer, dann nur einmal: Kunde und Datum");

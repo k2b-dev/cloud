@@ -525,7 +525,10 @@ export default function FieldEditor(props: FieldEditorProps) {
             <Input
               label={t().maxLength}
               inputMode="numeric"
-              value={String(current.maxLength ?? "")}
+              value={(() => {
+                const c = read();
+                return c.type === "text" ? String(c.maxLength ?? "") : "";
+              })()}
               onInput={(text) => {
                 const c = read();
                 if (c.type === "text") setColumn({ ...c, maxLength: text ? whole(text, c.maxLength ?? 0) : undefined });
@@ -567,7 +570,10 @@ export default function FieldEditor(props: FieldEditorProps) {
           control: (
             <Input
               label={t().unit}
-              value={current.unit ?? ""}
+              value={(() => {
+                const c = read();
+                return c.type === "decimal" ? (c.unit ?? "") : "";
+              })()}
               onInput={(unit) => {
                 const c = read();
                 if (c.type === "decimal") setColumn({ ...c, unit });

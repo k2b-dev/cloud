@@ -29,7 +29,7 @@ describe("table retention on the server", () => {
     const html = render();
     expect(html).toContain(">Aufbewahren</h2>");
     expect(html).toContain("Protokoll und finalisierte Datensätze bleiben erhalten.");
-    expect(html).toContain('aria-label="Papierkorb"');
+    expect(html).toMatch(/id="([^"]+)" title="Papierkorb"[^>]*>[^]*?role="combobox"[^>]*aria-labelledby="\1"/);
     expect(html).toContain("Keine Frist");
     expect(html).toContain("Tabellen richtest du am Computer ein");
     expect(html).not.toContain('data-k2-part="Loading"');
