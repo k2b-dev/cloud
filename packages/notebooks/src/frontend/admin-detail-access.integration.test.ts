@@ -1,4 +1,5 @@
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { testPermissions } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
@@ -98,9 +99,13 @@ suite("The administration's open notebook names notes only through the reader's 
 
   test("a member who administers notebook A reads nothing of notebook B through the same service", async () => {
     const member = { userId: memberAdmin, serviceAccountId: null };
-    expect(await notebooksService.notebook.permission.get({ notebookId: notebookB.id, ...member })).toBe("none");
+    expect(await notebooksService.notebook.permission.get({ notebookId: notebookB.id, permissions: testPermissions(memberAdmin) })).toBe(
+      "none",
+    );
     expect((await notebooksService.activity.list({ ...member, notebookId: notebookB.id })).items).toEqual([]);
-    expect(await notebooksService.notebook.permission.get({ notebookId: notebookA.id, ...member })).toBe("admin");
+    expect(await notebooksService.notebook.permission.get({ notebookId: notebookA.id, permissions: testPermissions(memberAdmin) })).toBe(
+      "admin",
+    );
     expect((await notebooksService.activity.list({ ...member, notebookId: notebookA.id })).items.map((item) => item.note?.title)).toEqual([
       titleA,
     ]);

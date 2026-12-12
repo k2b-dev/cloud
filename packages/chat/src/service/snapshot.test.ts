@@ -3,6 +3,7 @@ import { UserSchema } from "@k2b/cloud/contracts";
 import * as cloudServer from "@k2b/cloud/server";
 import * as entry from "../conversation-entry";
 import type { ChatRequestContext } from "../request-context";
+import type { ChatContext } from "./access";
 import { ConversationSchema } from "./contracts";
 import { conversations } from "./conversations";
 import { chatLive } from "./live";
@@ -71,8 +72,10 @@ beforeEach(() => {
     ok: true,
     data: {
       ...input,
-      kind: "chat",
-      permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [], provider: [] }),
+      permissions: cloudServer.createPermissionContext<ChatContext>(
+        { actor: input.actor, accessSubject: input.accessSubject, credentialKind: "invocation", scopes: [] },
+        { entry: input },
+      ),
     },
   }));
 });
@@ -86,8 +89,10 @@ test("SSR reads cursor, sidebar, then the same focused snapshot as the browser",
       ok: true,
       data: {
         ...input,
-        kind: "chat",
-        permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [], provider: [] }),
+        permissions: cloudServer.createPermissionContext<ChatContext>(
+          { actor: input.actor, accessSubject: input.accessSubject, credentialKind: "invocation", scopes: [] },
+          { entry: input },
+        ),
       },
     };
   });

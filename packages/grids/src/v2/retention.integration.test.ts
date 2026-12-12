@@ -30,6 +30,7 @@ import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess, updateBaseAccess } from "./access";
+import { testCaller, testIdentity } from "./access.test-fixture";
 import { eraseConfirmedAuditImages } from "./audit-erasure";
 import {
   cleanBaseBackups,
@@ -98,7 +99,8 @@ const person = (name: string): User => ({
   managesGroupIds: [],
   ipa: null,
 });
-const callerOf = (user: User): BaseCaller => ({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
+const callerOf = (user: User): BaseCaller =>
+  testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
 const holdInput = () => ({ id: testUuid(), scope: { type: "base" as const }, reason: "Preserve the case" });
 
 describe("Grids v2 retention foundations", () => {
@@ -757,7 +759,7 @@ describe("Grids v2 retention foundations", () => {
   });
 
   retentionTest(
-    "the settings' summary groups periods, counts tables without one and names who set each hold, in five statements",
+    "the settings' summary groups periods, counts tables without one and names who set each hold, in four statements",
     async () => {
       const id = await fixture();
       expect((await setPolicy(id, "other", { revision: 0, minimumDays: 3650 }, caller)).ok).toBe(true);
@@ -776,9 +778,9 @@ describe("Grids v2 retention foundations", () => {
       try {
         expect(
           await meter.during(async () => {
-            read.summary = await retentionSummary(base.data, caller);
+            read.summary = await retentionSummary(base.data, testCaller(caller));
           }),
-        ).toHaveLength(5);
+        ).toHaveLength(4);
       } finally {
         await meter.close();
       }
@@ -809,7 +811,7 @@ describe("Grids v2 retention foundations", () => {
       // the table goes and comes again under its name: the new one has no period, and the old one fills no page
       expect((await removeTable(id, "other", { version: 2 }, caller)).ok).toBe(true);
       expect((await addTable(id, { version: 3, name: "other" }, caller)).ok).toBe(true);
-      // with a hold, so its setter's name is read too: the pinned five statements
+      // with a hold, so its setter's name is read too: the pinned four statements
       const held = { ...holdInput(), reason: "Audit 2026" };
       expect((await createHold(id, held, caller)).ok).toBe(true);
       const meter = await meterSql();
@@ -819,9 +821,9 @@ describe("Grids v2 retention foundations", () => {
         if (!base.ok) throw new Error(base.error.message);
         expect(
           await meter.during(async () => {
-            read.summary = await retentionSummary(base.data, caller);
+            read.summary = await retentionSummary(base.data, testCaller(caller));
           }),
-        ).toHaveLength(5);
+        ).toHaveLength(4);
         expect(read.summary).toMatchObject({ periods: [], without: 3 });
       } finally {
         await meter.close();
@@ -1159,6 +1161,8 @@ describe("Grids v2 retention foundations", () => {
         requireAdmin: async (c, next) => {
           c.set("actor", operator.actor);
           c.set("accessSubject", operator.accessSubject);
+          c.set("credentialKind", operator.actor.kind === "user" ? "session" : "api_key");
+          c.set("credentialScopes", operator.actor.kind === "service_account" ? operator.actor.scopes : []);
           await next();
         },
       });
@@ -3087,10 +3091,10 @@ describe("Grids v2 retention foundations", () => {
       createdBy: null,
       createdAt: "2026-12-03T12:00:00Z",
     });
-    const delegated: BaseCaller = {
+    const delegated: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: ben, scopes: ["grids:write"] },
       accessSubject: callerOf(ben).accessSubject,
-    };
+    });
     expect(await createHold(id, holdInput(), delegated)).toMatchObject({ ok: false, error: { status: 404 } });
     expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller })).ok).toBe(true);
     const held = await createHold(id, holdInput(), delegated);
@@ -3131,10 +3135,10 @@ describe("Grids v2 retention foundations", () => {
         })
       ).ok,
     ).toBe(true);
-    const scoped: BaseCaller = {
+    const scoped: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:read"] },
       accessSubject: { type: "service_account", serviceAccountId: accountId },
-    };
+    });
     expect((await listHolds(id, {}, scoped)).ok).toBe(true);
     expect(await createHold(id, holdInput(), scoped)).toMatchObject({ ok: false, error: { status: 403 } });
     const boundAccount = ServiceAccountSchema.parse({
@@ -3146,10 +3150,10 @@ describe("Grids v2 retention foundations", () => {
     });
     await sql`UPDATE auth.service_accounts SET kind='resource_bound',app_id='grids',resource_type='base',resource_id=${boundAccount.resourceId}
       WHERE id=${accountId}::uuid`;
-    const bound: BaseCaller = {
+    const bound: BaseCaller = testCaller({
       ...scoped,
       actor: { kind: "service_account", serviceAccount: boundAccount, delegatedUser: null, scopes: ["grids:admin"] },
-    };
+    });
     expect(await listHolds(id, {}, bound)).toMatchObject({ ok: false, error: { status: 404 } });
     expect(await createHold(id, holdInput(), bound)).toMatchObject({ ok: false, error: { status: 404 } });
   });
@@ -3195,13 +3199,13 @@ describe("Grids v2 retention foundations", () => {
     const meter = await meterSql();
     try {
       for (const read of [
-        () => getPolicy(id, "entry", caller),
-        () => listRetentionPolicies(id, {}, caller),
-        () => listRetentionPolicies(id, { after: policy.data.next ?? undefined }, caller),
-        () => listHolds(id, {}, caller),
-        () => listHolds(id, { tableId: identity(id, "entry") }, caller),
-        () => listHolds(id, { after: first.data.next ?? undefined }, caller),
-        () => listHolds(id, { status: "released" }, caller),
+        () => getPolicy(id, "entry", callerOf(anna)),
+        () => listRetentionPolicies(id, {}, callerOf(anna)),
+        () => listRetentionPolicies(id, { after: policy.data.next ?? undefined }, callerOf(anna)),
+        () => listHolds(id, {}, callerOf(anna)),
+        () => listHolds(id, { tableId: identity(id, "entry") }, callerOf(anna)),
+        () => listHolds(id, { after: first.data.next ?? undefined }, callerOf(anna)),
+        () => listHolds(id, { status: "released" }, callerOf(anna)),
       ]) {
         const statements = await meter.during(async () => {
           expect((await read()).ok).toBe(true);
@@ -3209,7 +3213,7 @@ describe("Grids v2 retention foundations", () => {
         expect(statements).toHaveLength(2);
       }
       const tableRead = await meter.during(async () => {
-        expect((await readTableRetention(id, "entry", caller)).ok).toBe(true);
+        expect((await readTableRetention(id, "entry", callerOf(anna))).ok).toBe(true);
       });
       expect(tableRead).toHaveLength(3);
       expect(tableRead.some((statement) => /FOR UPDATE|BEGIN|COMMIT/i.test(statement))).toBe(false);

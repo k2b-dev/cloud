@@ -3,6 +3,7 @@ import { type AccessSubject, err, fail, ok, type Result } from "@k2b/cloud/serve
 import { toPgUuidArray } from "@k2b/cloud/services";
 import type { z } from "zod";
 import {
+  type AdmittedConversation,
   boundConversation,
   type ChatContext,
   type ConversationContext,
@@ -13,7 +14,6 @@ import {
   personalChannelKey,
   principalCondition,
   readableMemberCondition,
-  readConversation,
   subjectPrincipal,
 } from "./access";
 import {
@@ -221,13 +221,13 @@ const advanceThreads = async (db: typeof sql, context: ChatContext, id: string, 
     RETURNING thread_id`;
 };
 const read = async (input: Input & { input: unknown }) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   const parsed = parse(ReadSchema, input.input, input);
   if (!parsed.ok) return parsed;
   let published = false;
   const result = await sql.begin(async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     const selector = parsed.data.thread;
     const selected = selector !== "general" && selector !== "all" ? await findThread(db, allowed.data.id, selector, input) : null;
@@ -268,13 +268,13 @@ const read = async (input: Input & { input: unknown }) => {
   return result;
 };
 const markUnread = async (input: Input & { input: unknown }) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
   const parsed = parse(MarkUnreadSchema, input.input, input);
   if (!parsed.ok) return parsed;
   let published = false;
   const result = await sql.begin(async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     const self = subjectPrincipal(input.accessSubject);
     const page = await visibleThreadIdPage(db, input, allowed.data.id);
@@ -325,11 +325,14 @@ const markUnread = async (input: Input & { input: unknown }) => {
   return result;
 };
 export const openParticipant = async (input: Input) => {
-  const admission = conversationAccess(input, "read");
-  if (!admission.ok) return admission;
+  const admission = await conversationAccess(input, "read");
+  return admission.ok ? openAdmittedParticipant(admission.data) : admission;
+};
+export const openAdmittedParticipant = async (admission: AdmittedConversation) => {
+  const input = admission.context;
   let published = false;
   const result = await sql.begin(async (db) => {
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.current(db);
     if (!allowed.ok) return allowed;
     const created = await createParticipant(db, input, allowed.data.id);
     if (created && allowed.data.kind !== "system") published = await publish(db, input, await update(db, input, allowed.data.id));

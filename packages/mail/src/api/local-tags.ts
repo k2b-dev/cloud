@@ -1,6 +1,6 @@
 import { v } from "@k2b/cloud/server";
 import { err, fail } from "@k2b/stdlib";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import {
   addConversationLocalTagsSchema,
   createLocalTagSchema,
@@ -9,12 +9,13 @@ import {
   setConversationLocalTagsSchema,
   updateLocalTagSchema,
 } from "../contracts";
-import { localTags, type MailRequestContext, publicResources } from "../service";
+import { localTags, publicResources } from "../service";
 import {
   internalMailboxId,
   internalParams,
   type MailApiContext,
   mailboxParamSchema,
+  requestContext,
   resolveMailboxResourceParam,
   resolvePublicRelations,
   respondPublic,
@@ -22,11 +23,6 @@ import {
 
 const tagParamSchema = mailboxParamSchema.extend({ tagId: ResourceShortIdSchema });
 const conversationParamSchema = mailboxParamSchema.extend({ conversationId: ResourceShortIdSchema });
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-});
 
 const resolveTagParam = resolveMailboxResourceParam("tags", "tagId", "Tag");
 const resolveConversationParam = resolveMailboxResourceParam("conversations", "conversationId", "Conversation");

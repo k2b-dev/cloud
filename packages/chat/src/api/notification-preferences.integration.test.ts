@@ -159,6 +159,7 @@ suiteFor(
     if (actor.kind !== "user") throw new Error("Expected user fixture");
     const context: CapabilityExecutionContext = {
       actor,
+      authority: owner.context.authority,
       accessSubject: owner.context.accessSubject,
       user: actor.user,
       locale: "en",
@@ -175,7 +176,7 @@ suiteFor(
     });
     const denied = await chatCapabilities.queries["notifications.read"].run(
       { conversation: chat.shortId },
-      { ...context, actor: outsider.context.actor, accessSubject: outsider.context.accessSubject },
+      { ...context, actor: outsider.context.actor, authority: outsider.context.authority, accessSubject: outsider.context.accessSubject },
     );
     expect(denied).toMatchObject({ ok: false, error: { status: 404 } });
   });
@@ -302,6 +303,7 @@ suiteFor(
     const otherChat = await f.fixture(owner);
     const capabilityContext: CapabilityExecutionContext = {
       actor: owner.context.actor,
+      authority: owner.context.authority,
       accessSubject: owner.context.accessSubject,
       user: owner.context.actor.kind === "user" ? owner.context.actor.user : null,
       locale: "en",

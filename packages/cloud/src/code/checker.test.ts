@@ -540,7 +540,7 @@ test("cld code init's html page passes cld code check and its generated editor t
 test("core.ai.decide is AI in the generated SDK and mail triage checks category before urgency", async () => {
   const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.decide": aiDecisionQuery } })];
   const sdk = generateCodeSdk(manifests, { mode: "code_run" });
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-ai-examples.md")).text();
   // The Code authoring skill's own examples are checked by its examples test in packages/assistant.
   const snippet = (text: string) => text.split("<!-- ai1-mail-triage -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const source = snippet(docs);
@@ -606,7 +606,7 @@ test("the documented query loop checks against a third-party SDK with a bounded 
 
 test("text and JSON generation SDK example passes the real checker as AI for one-off and lasting Code", async () => {
   const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.generate": aiGenerationQuery } })];
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-ai-examples.md")).text();
   const source = docs.split("<!-- gate-1a-generation -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const aiOperations = ["core.ai.generate"];
   const checked = await check(source, { sdk: generateCodeSdk(manifests, { mode: "code_run" }), aiOperations });
@@ -1397,7 +1397,7 @@ export default app;`,
   for (const runtime of ["solid-js", "hono", "react/jsx-runtime"]) expect(result.bundle).not.toContain(runtime);
 }, 30000);
 test("the page example in the docs checks and builds an html page", async () => {
-  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-sdk.md")).text();
+  const docs = await Bun.file(resolve(import.meta.dir, "../../../../docs-site/docs/en/platform/code-files-and-pages.md")).text();
   const snippet = (text: string) => text.split("<!-- code-page-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const source = snippet(docs);
   const result = await checkCode(
@@ -1415,9 +1415,10 @@ test("the page example in the docs checks and builds an html page", async () => 
 }, 30000);
 test("the survey template is identical in skill and Fibel and declares a public page in the visitor frame", async () => {
   const sources = await Promise.all(
-    ["../../../../docs-site/docs/en/platform/code-sdk.md", "../../../assistant/src/skills/code-authoring/templates/survey.md"].map((path) =>
-      Bun.file(resolve(import.meta.dir, path)).text(),
-    ),
+    [
+      "../../../../docs-site/docs/en/platform/code-files-and-pages.md",
+      "../../../assistant/src/skills/code-authoring/templates/survey.md",
+    ].map((path) => Bun.file(resolve(import.meta.dir, path)).text()),
   );
   const snippet = (text: string) => text.split("<!-- code-survey-example -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   expect(snippet(sources[1]!)).toBe(snippet(sources[0]!));
@@ -1433,8 +1434,8 @@ test("the survey template is identical in skill and Fibel and declares a public 
 test("the invoice template is identical in skill and Fibel, checks against the live Mail SDK and passes FileRefs", async () => {
   const sources = await Promise.all(
     [
-      "../../../../docs-site/docs/en/platform/code-sdk.md",
-      "../../../../docs-site/docs/en/platform/capabilities.md",
+      "../../../../docs-site/docs/en/platform/code-files-and-pages.md",
+      "../../../../docs-site/docs/en/platform/capability-invocation.md",
       "../../../assistant/src/skills/code-authoring/templates/mail-invoices.md",
     ].map((path) => Bun.file(resolve(import.meta.dir, path)).text()),
   );

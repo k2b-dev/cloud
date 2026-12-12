@@ -5,6 +5,7 @@ import { sql } from "@k2b/cloud";
 import * as capabilityServer from "@k2b/cloud/capabilities/server";
 import { type CapabilityExecutionContext, type CapabilityInvocationResult, capabilityResultSchema, type User } from "@k2b/cloud/contracts";
 import { err, fail, type Result } from "@k2b/stdlib";
+import { withAuthority } from "@/permissions.test-fixture";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../../../mail/src/lib/short-id";
 import type { MailRequestContext } from "../../../mail/src/service/auth";
@@ -90,7 +91,7 @@ suite("Mail Exchange invitations through the Spaces capability contract", () => 
     // Replace only the cross-process transport. Real producer inputs, handlers,
     // permissions, persistence and consumer result schemas remain in the path.
     transport = spyOn(capabilityServer, "invokeCapabilityWithDataSchema").mockImplementation(async (call, schema) => {
-      const execution: CapabilityExecutionContext = {
+      const execution: CapabilityExecutionContext = withAuthority({
         ...context,
         user,
         locale: "de",
@@ -98,7 +99,7 @@ suite("Mail Exchange invitations through the Spaces capability contract", () => 
         origin: "app",
         signal: new AbortController().signal,
         target: call.target,
-      };
+      });
       let result: CapabilityInvocationResult<unknown>;
       switch (call.capabilityId) {
         case "calendar-destination.list":

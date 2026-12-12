@@ -35,7 +35,12 @@ const fixture = async () => {
     agent,
     boundId: bound!.id,
     grant,
-    caller: { actor: { kind: "user" as const, user: callerUser }, accessSubject: { type: "user" as const, userId: user!.id } },
+    caller: {
+      credentialKind: "session" as const,
+      scopes: [],
+      actor: { kind: "user" as const, user: callerUser },
+      accessSubject: { type: "user" as const, userId: user!.id },
+    },
     cleanup: async () => {
       await sql`DELETE FROM spaces.spaces WHERE id = ${resource!.id}::uuid`;
       for (const id of entries) await sql`DELETE FROM auth.access WHERE id = ${id}::uuid`;

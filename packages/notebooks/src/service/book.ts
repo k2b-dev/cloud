@@ -1,17 +1,19 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
+import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { highlight } from "@k2b/stdlib";
 import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/book-renderer-messages";
 import { parseNoteIcon } from "../lib/note-appearance";
 import { parseNotebookQueryBlocks, queryPageSize } from "../lib/query-blocks";
+import type { NotebookPermissions } from "../permissions";
 import * as attachments from "./attachments";
 import { notebookMapState } from "./maps";
 import { type NoteQueryResult, resolveNoteQuery } from "./note-query";
-import * as notebooks from "./notebooks";
 import * as notes from "./notes";
 
 /** The same authorized server document is used for direct Book loads and future previews. */
-export const loadBookNote = async (params: {
+type BookRequest = {
+  permissions: NotebookPermissions;
   notebookId: string;
   notebookShortId: string;
   noteShortId: string;
@@ -21,13 +23,23 @@ export const loadBookNote = async (params: {
   geoCaller?: CapabilityCaller;
   /** The page each query shows, by its source line; queries without one show their first page. */
   pages?: ReadonlyMap<number, number>;
-}) => {
-  if (!params.bypassAccess && !(await notebooks.canAccess({ notebookId: params.notebookId, userId: params.userId, requiredLevel: "read" })))
-    return null;
+};
+export const loadBookNote = async ({ notebookId, permissions, ...params }: BookRequest) => {
+  const { context, rule } = permissions;
+  const allowed = await context.require(rule, notebookId, "read");
+  return allowed.ok ? readBookNote(allowed.data, rule, params) : null;
+};
+export const readBookNote = async (
+  proof: Authorized<NotebookPermissions["rule"], "read">,
+  rule: NotebookPermissions["rule"],
+  params: Omit<BookRequest, "permissions" | "notebookId">,
+) => {
+  const notebookId = authorizedId(proof, rule, "read");
   const note = await notes.getWithContentByShortId({ shortId: params.noteShortId });
-  if (!note || note.notebookId !== params.notebookId) return null;
+  if (!note || note.notebookId !== notebookId) return null;
   const { document } = await renderBookDocument({
     ...params,
+    notebookId,
     noteId: note.id,
     markdown: note.contentMd ?? "",
     pages: params.pages ?? new Map(),
@@ -159,7 +171,12 @@ const renderBookDocument = async (params: {
 };
 
 /** Drafts are never persisted. Read-only callers can preview only the saved document. */
-export const loadBookBlockPreview = async (params: {
+export const loadBookBlockPreview = async ({
+  notebookId: requested,
+  permissions,
+  ...params
+}: {
+  permissions: NotebookPermissions;
   notebookId: string;
   notebookShortId: string;
   noteShortId: string;
@@ -172,15 +189,17 @@ export const loadBookBlockPreview = async (params: {
   pages?: ReadonlyMap<number, number>;
 }) => {
   const requiredLevel = params.markdown === undefined ? "read" : "write";
-  if (!params.bypassAccess && !(await notebooks.canAccess({ notebookId: params.notebookId, userId: params.userId, requiredLevel }))) {
-    return { kind: "denied" as const };
-  }
+  const { context, rule } = permissions;
+  const allowed = await context.require(rule, requested, requiredLevel);
+  if (!allowed.ok) return { kind: "denied" as const };
+  const notebookId = authorizedId(allowed.data, rule, requiredLevel);
   const note = await notes.getWithContentByShortId({ shortId: params.noteShortId });
-  if (!note || note.notebookId !== params.notebookId) return { kind: "not_found" as const };
+  if (!note || note.notebookId !== notebookId) return { kind: "not_found" as const };
   if (params.markdown !== undefined && note.lockedAt) return { kind: "denied" as const };
   const markdown = (params.markdown ?? note.contentMd ?? "").replace(/\r\n?/g, "\n");
   const { document, diagnostics: queryDiagnostics } = await renderBookDocument({
     ...params,
+    notebookId,
     noteId: note.id,
     markdown,
     linkMode: params.markdown === undefined ? "readonly" : "write",

@@ -1,0 +1,478 @@
+---
+title: Coordinate deployment upgrades
+navTitle: Coordinate deployment upgrades
+section: Operations
+order: 1133
+description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
+tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
+updated: 2026-12-12
+---
+
+# Coordinate deployment upgrades
+
+Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
+
+## Coordinate an existing installation's identity upgrade
+
+Use one maintenance window for the gateway, Core, OAuth, applications, and
+background workers. Replacing images alone is insufficient when the old
+installation lacks NATS or the identity secrets below. Record the actual image
+digests and source revisions; an approximate installation date does not identify
+which migrations apply. The identity checks do not replace the separate Sync,
+Notebook, or application-schema upgrade checks.
+
+### Prepare before stopping services
+
+1. Pull a complete immutable release image set and retain the previous image
+   digests and deployment configuration for recovery. Include independently
+   deployed apps and workers in the inventory; old processes must not keep
+   writing after the migration.
+2. Preserve the existing `APP_SECRET`, database, and saved public `app.url`.
+   If Core identity keys already exist, preserve their current KEK. If this is
+   the installation's first Core identity release, provision an independent
+   `CLOUD_IDENTITY_KEY_ENCRYPTION_KEY` for Core; Core creates its signing keys
+   during startup. Do not replace a KEK protecting existing rows with a newly
+   generated value.
+3. When running OAuth, supply
+   an enrolled `oauth` app key, or give the same legacy
+   `CLOUD_OAUTH_BROKER_SECRET` to Core and OAuth. OAuth needs no workload-credential
+   provisioning. Supply private Core/OAuth origins as described in
+   [Runtime configuration](/en/docs/operations/runtime-configuration), and check
+   NATS, database, cache, private-network, and clock prerequisites above.
+4. Quiesce user writes and new background work while old workers finish accepted
+   work. Close Notebook editing connections and prove that their final updates
+   reached durable snapshots before stopping the old snapshot workers. For an
+   existing NATS installation, use the applicable
+   [snapshot cutover check](/en/docs/operations/notebooks-snapshot-cutover).
+   That NATS check does not inspect Redis-backed Sync v5 history; a v5 upgrade
+   needs snapshot coverage established against the old release first.
+5. Stop all old application processes after their drain checks pass. Take a
+   consistent recovery backup of Postgres, the applicable broker state, file
+   storage, and the independent deployment secrets. Verify the restore path
+   before allowing new migrations to run. Keep ingress restricted.
+
+### Start the new release and verify it
+
+1. Check persistent infrastructure, then start updated Core alone. Wait for
+   migrations, key initialization, and its private `/_cloud/ready` endpoint.
+   Confirm that the private session and invocation JWKS endpoints respond.
+2. Start updated OAuth and the other selected apps, then the gateway. OAuth
+   checks Core's authority before its migrations. Check every service's private
+   readiness and its registered public route; gateway health alone is not enough.
+   The supplied Compose orders OAuth after Core, but does not impose that order
+   on every other application. Core and OAuth must run the same new release;
+   OAuth sign-ins and refreshes fail until both are updated. Update every
+   application built on `@k2b/cloud` to enforce the live account-epoch check.
+3. Sign in again with the installation's normal account method. Check logout
+   and re-login, an authorized app page, global search, a dashboard widget, and
+   a Notebook edit that survives reconnect and reload. If OAuth is used, test an
+   existing client's authorization and refresh flow through the real HTTPS
+   ingress. Old browser sessions and old OAuth access/ID tokens are rejected;
+   client registrations and client secrets are retained. Existing OAuth sign-ins
+   of people end once, including their refresh grants and unredeemed codes.
+   Run `cld login` again and reconnect MCP clients and other apps. See
+   [OAuth sign-ins end once on upgrade](/en/docs/reference/deprecations-and-migrations#oauth-sign-ins-end-once-on-upgrade)
+   for rolling-update behavior.
+4. Check startup logs and the
+   [JSON metadata repairs](/en/docs/operations/repair-jsonb-containers). Those
+   repairs run on startup; no blanket manual repair or database reset is needed.
+   Apply each app's separate schema requirements before enabling it. Provision
+   Mail's workload credential only if its background integrations are used;
+   routines without a mandate require owner recreation. Neither is
+   an OAuth startup prerequisite.
+5. For the supplied platform Compose, run the read-only
+   [fleet check](/en/docs/operations/build-and-deploy#deploy-the-service) against
+   the new release. Review each app's Sync resources and failures, then reopen
+   normal traffic. Keep backups and retired broker resources through acceptance.
+
+If a startup or functional check fails, keep traffic restricted and inspect the
+owning service. Do not restart old binaries against the migrated database or
+flush shared Valkey/NATS state. Restore the coordinated pre-upgrade data,
+secrets, and old image set if rollback is necessary. See the
+[identity cutover contract](/en/docs/reference/deprecations-and-migrations#jwt-only-sessions-and-internal-invocations)
+for token compatibility and [Identity key operations](/en/docs/operations/identity-key-operations)
+for key recovery.
+
+## Enable nested capability Queries
+
+Upgrade Core and the applications taking part in a nested Query to the same
+Cloud release before using `context.query()`. Older invocation verifiers reject
+the child token's new parent binding. Core adds three nullable columns to
+`capabilities.executions` during its normal migration; existing history remains
+readable.
+
+Set the existing `CLOUD_CORE_INTERNAL_ORIGIN` on the calling application and
+allow its private requests to Core's
+`POST /api/_internal/identity/v1/invoke-child` route. Core and the target
+application need their shared Valkey connection. Core holds a short-lived
+exchange lease there, containing revocation coordinates and turn metadata,
+never the original session cookie or bearer credential. Optional lease setup
+runs after signing commits and gets 1% of the 30-second parent-token window
+(300 ms); a failed or stalled store disables nesting. Leases expire within
+the parent's 30-second token lifetime. Cleanup starts when dispatch ends and
+does not delay the original response; expiry bounds cleanup failures.
+Unavailable or lost lease state disables nesting without failing the original
+invocation. It denies the nested Query; do not substitute an
+application permission cache.
+
+The initial budget permits one child Query and no further nesting. Mandate
+policies and Assistant tool restrictions must include that Query explicitly.
+Check a permitted reader, a denied reader and cancellation before enabling the
+consuming workflow. Use `requestId`, `parentInvocationId` and `viaAppId` in
+capability execution history to inspect the chain. See
+[App capabilities](/en/docs/platform/capabilities#read-from-another-capability-handler).
+
+## Upgrade from Sync v5
+
+The Redis-backed Sync v5 runtime cannot read or write Sync v6 state. Finish or
+explicitly reconcile accepted work before switching all applications together.
+Notebook updates must be fully snapshotted into Postgres before the cursor
+schema changes. Follow the repository's Sync v6 migration runbook; backing up
+Redis alone does not prove that a notebook snapshot includes its last update.
+
+Use the Sync view in Gateway Ops to inspect each application's resources,
+schedules and dead letters. Requeue and manual schedule runs are administrator
+actions routed through Core with target-bound invocation credentials.
+Use the separate NATS view for infrastructure diagnostics. Configure its
+system-account credentials only on Gateway Ops and set up independent outage
+monitoring as described in [NATS operations](/en/docs/operations/nats-operations).
+
+## Upgrade from Sync 6.2.0
+
+Deploy Cloud's pinned Sync 6.4.0 version after stopping every old producer and
+worker. Old workers can overwrite or delete repaired coalescing claims, so
+these versions must not share a running fleet. Keep Postgres, Valkey, and NATS
+data and take backups before starting the new release. If readiness reports a
+`ResourceDriftError`, repair only the named resource as the migration runbook
+describes: a drifted consumer is deleted alone and its stream keeps the
+retained work; a drifted stream is deleted only where the runbook lists its
+work as ephemeral or recoverable from Postgres.
+
+First quiesce new work while old workers can finish. Complete the
+[notebook snapshot checks](/en/docs/operations/notebooks-snapshot-cutover) and
+the [FreeIPA backfill checks](/en/docs/operations/freeipa#backfill-account-expiry-dates).
+Keep retired broker resources through verification.
+
+Grids requires a fresh schema when replacing an older Grids storage layout;
+there is no in-place upgrade. See [Grids schema reset](/en/docs/reference/deprecations-and-migrations#grids-starts-with-a-fresh-schema).
+
+If Sync reports a legacy pending claim without queued input, reconcile that
+specific job against its application's durable state before clearing its
+claim and resubmitting it. Do not clear claims in bulk or fabricate lost input.
+After startup, verify each application's resources, schedules, and dead letters
+through Core, plus normal domain reads and recovery.
+
+Application authors remove calls to `syncOps.registerDeadLetters()` and
+`syncOps.registerScheduler()`: Cloud discovers native handles automatically.
+Custom administration clients must include `queue`, `job`, or `topic` in dead-letter
+mutation paths, between `/dead-letters/` and the resource name.
+
+## Exact Notebook source appends
+
+Clients that save source in chunks require a Notebooks deployment whose
+`note.edit` capability accepts `separator: "none"` on append operations.
+Upgrade Notebooks before enabling those clients. Existing append calls retain
+their paragraph behavior; capability request limits, permissions, and revision
+checks are unchanged. See [Notebooks](/en/apps/notebooks) for chunk limits and
+recovery after a lost response.
+
+## Optional BM25 search ranking
+
+Notebooks, Mail, Assistant conversations, AI memories, and AI Skills
+search with native PostgreSQL full-text search. BM25 ranking with
+`pg_textsearch` is optional; it changes the order of matches, not which
+matches a user may see. This integration was verified with `pg_textsearch`
+1.4.0 and 1.5.1 on PostgreSQL 17. The extension supports PostgreSQL 17 and 18;
+check its [installation instructions](https://github.com/timescale/pg_textsearch)
+against your operator-managed database before enabling it. Read
+[Keep the library loaded while BM25 indexes exist](/en/docs/operations/deployment-requirements#keep-the-library-loaded-while-bm25-indexes-exist)
+first: enabling BM25 is easy to undo only while the library is still loaded.
+
+1. Install the extension package matching the database major version and architecture.
+2. Add `pg_textsearch` to `shared_preload_libraries` and restart Postgres during
+   an approved maintenance window.
+3. Enable it in the Cloud database with `CREATE EXTENSION pg_textsearch`.
+4. Restart Core, then Notebooks and Mail. Their setup creates the BM25 indexes.
+
+| Application | BM25 indexes |
+| --- | --- |
+| Assistant conversations (Core) | `ai.conversations_search_bm25_idx`, `ai.messages_search_bm25_idx` |
+| AI memories (Core) | `ai.memories_search_bm25_idx` |
+| AI Skills (Core) | `ai.skills_search_bm25_idx` |
+| Notebooks | `notebooks.notes_search_bm25_idx` |
+| Mail | `mail.message_contents_bm25_idx`, built in the background; see [Optional Mail search ranking](/en/docs/operations/deployment-requirements#optional-mail-search-ranking) |
+
+Step 3 can happen without you. On PostgreSQL 17 and later, Core's AI setup and
+Notebooks setup run `CREATE EXTENSION IF NOT EXISTS pg_textsearch` when the
+package is installed. Without the preload this fails and setup continues with
+native search. With the preload and a database role that may create the
+extension, it succeeds. A Postgres image that preloads `pg_textsearch`
+therefore creates the extension and the AI and Notebooks indexes on the next
+start, and from then on the database needs the library. Mail
+builds its index on its first start after the extension exists. Run step 3
+before restarting to create every index in one pass.
+
+Mail checks extension and index availability on every search, so
+running processes use the indexes once they are ready. Assistant
+conversations, AI memories, AI Skills, and Notebooks check once per process
+and use new indexes after Core or Notebooks restarts. If the extension or an
+index is absent, native search remains active. Ordinary database failures are
+still reported as errors.
+
+Keep the existing database's storage and major version unchanged when testing
+BM25 in a separate environment. Verify both search modes with real application
+articles and the required language; a healthy Postgres container alone does
+not prove that the optional indexes are usable.
+
+### Keep the library loaded while BM25 indexes exist
+
+BM25 is optional when you set it up, not afterwards. Once any index above
+exists, Postgres rejects every statement on its table unless `pg_textsearch`
+is in `shared_preload_libraries`. Reads, writes, `DROP INDEX`, and
+`DROP EXTENSION pg_textsearch CASCADE` all fail:
+
+```text
+ERROR:  pg_textsearch must be loaded via shared_preload_libraries
+HINT:  Add 'pg_textsearch' to shared_preload_libraries in postgresql.conf and restart the server.
+```
+
+When the package is missing from the server entirely, the same statements fail
+with `could not access file "$libdir/pg_textsearch"`, and a server that still
+lists `pg_textsearch` in `shared_preload_libraries` does not start.
+
+Native search cannot take over, because it reads the same tables:
+
+- Core setup stops with this error, so Core does not start. Notebooks setup
+  fails the same way.
+- Mail usually starts, but conversation lists, messages, search, and
+  synchronization fail, because they read and write `mail.message_contents`.
+  An upgrade whose Mail setup changes that table stops Mail setup too.
+
+Treat the preloaded library as part of the database. Every server that runs it
+needs the package installed and `pg_textsearch` in `shared_preload_libraries`:
+
+- streaming replicas and standbys that serve reads or can be promoted;
+- any server you restore a backup into;
+- the new cluster of a major-version upgrade, which must be PostgreSQL 17 or
+  later;
+- a replacement Postgres image or configuration. The `postgres:17-alpine`
+  image, for example, does not include the package.
+
+#### Recover a server without the library
+
+1. Install the package matching the server's major version.
+2. Add `pg_textsearch` to `shared_preload_libraries` and restart Postgres.
+3. Restart Core, then the other applications. Processes that kept running may
+   have switched to native ranking and return to BM25 only after a restart.
+
+The tables and BM25 indexes are intact; nothing needs to be rebuilt.
+
+#### Return to native search
+
+Remove BM25 while the library is still loaded:
+
+1. Stop Core, Notebooks, and Mail, so that their setup cannot recreate the
+   extension or its indexes.
+2. In the Cloud database, remove the extension together with every BM25 index:
+
+   ```sql
+   DROP EXTENSION pg_textsearch CASCADE;
+   ```
+
+   Dropping only the indexes is not enough: while the extension remains, Core,
+   Notebooks, and Mail create them again on their next start. Run the same
+   statement in every other database on this server that has the extension.
+3. Remove `pg_textsearch` from `shared_preload_libraries` and restart Postgres.
+   Do this before starting Cloud again; otherwise setup can recreate the
+   extension.
+4. Start Core, then the other applications. Setup logs that the optional BM25
+   indexes are unavailable and keeps native search.
+
+Mailboxes set to `pg_textsearch` then search natively;
+`cld mail operator status --mailbox <mailbox>` shows `search postgres (fallback)`.
+
+#### Restore a backup without the library
+
+With default options, `pg_restore` into a server without the library restores
+every table and row, but exits with status 1: creating the extension and each
+BM25 index fails. The restored database then searches natively. With
+`--single-transaction` or `--exit-on-error`, the restore stops at the
+extension before any table exists. To restore a custom-format dump without
+these errors, with or without these options, leave the BM25 objects out:
+
+```bash
+pg_restore --list cloud.dump | grep -v -E 'pg_textsearch|_bm25_' > restore.list
+pg_restore --use-list restore.list --dbname <target-database> cloud.dump
+```
+
+Compare the two lists first: only the extension, its comment, and the indexes
+in the table above may be missing. To keep BM25, restore into a server that
+preloads the library instead.
+
+A plain-format dump restored with `psql` reports the same errors. By default
+`psql` continues, restores the data, and exits with status 0; with
+`ON_ERROR_STOP` it stops at the extension before any table exists. Check that
+every error names `pg_textsearch` or `bm25`, or restore into a server that
+preloads the library.
+
+### Files capability downloads
+
+The Filegate public origin must be reachable from the requesting user's browser
+or CLI. See [private file lists and downloads](/en/apps/filesv2#compose-private-file-lists-and-downloads)
+for the capability flow, lease expiry, and access checks.
+
+## Upgrade Filegate to 7.1.0
+
+This Cloud release uses `@k2b/filegate` 7.1.0. Upgrade the Filegate server to
+7.1.0 before starting the updated Files application. The development Compose
+configuration uses `ghcr.io/k2b-dev/filegate:7.1.0`; production operators update
+their independently managed Filegate service.
+
+Stop Filegate and take a coordinated backup of its roots, including `.filegate`,
+and its complete `state_dir`, preserving ownership, ACLs, extended attributes,
+and inode identity. Keep the root paths, configuration, token and state directory
+in place. The first 7.1.0 startup rebuilds each index still stored in format 2
+once; allow additional startup time for large roots. File IDs, managed revisions,
+versions and upload sessions are retained. Do not delete the state directory to
+force a rebuild.
+
+After startup, verify authorized browsing, filename search, upload and download,
+and denied access on each storage area. Restart any paginated query that returns
+`409 cursor_invalid`: the daemon restart invalidates old cursors. Search scans
+have a ten-second server budget; if Files reports a search limit, narrow the
+folder or query before retrying.
+
+See the [Filegate 7.1.0 release notes](https://github.com/k2b-dev/filegate/releases/tag/v7.1.0).
+
+## Optional Mail search ranking
+
+Mail searches with native PostgreSQL full-text search on every supported
+version. With `pg_textsearch` installed as described in
+[Optional BM25 search ranking](/en/docs/operations/deployment-requirements#optional-bm25-search-ranking), Mail ranks with
+BM25 once its index `mail.message_contents_bm25_idx` is valid. Mailboxes set
+to `postgres` keep native ranking.
+
+Mail creates the index itself. After its schema setup, every Mail start checks
+for the extension and the index. If the index is missing or invalid, Mail
+builds it in the background with `CREATE INDEX CONCURRENTLY`:
+
+- Mail starts and searches natively while the index builds; mail keeps
+  arriving.
+- One Mail process builds at a time, coordinated through a NATS lease. A build
+  that another process or an operator is still running is left alone. Postgres
+  hides which index another database role builds, so while another role builds
+  any index in the same database, Mail logs that and leaves the build to its
+  next start. Every step is a single statement without session state, so the
+  build also works behind a transaction pooler.
+- The build has no time limit. With `pg_textsearch` 1.5.1, a build reacts to a
+  cancel request or `statement_timeout` only after it has read every message,
+  so a limit would only discard a finished build.
+- A build that fails is removed, logged as a warning from `mail:migrate`, and
+  tried again on the next start. An invalid index left by an interrupted build,
+  or an index of another kind under the same name, is replaced on the next
+  start.
+
+Build time grows with the stored message text. With 92,000 invented messages
+of about 1 KB of text each on PostgreSQL 17 and `pg_textsearch` 1.4.0, the
+build took 18 to 24 seconds and the index used 34 MB. While it runs, the build
+holds a lock that keeps autovacuum and other schema changes on Mail messages
+waiting. The current Mail setup does not need that lock once its indexes exist,
+but an older Mail image that starts during the build waits for it and can fail
+its setup until the build finishes.
+
+To decide when the build runs, create the index yourself before Mail starts,
+for example in a maintenance window. Mail then finds the valid index and skips
+its build:
+
+```sql
+SET statement_timeout = 0;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS message_contents_bm25_idx
+  ON mail.message_contents
+  USING bm25 ((COALESCE(subject, '') || ' ' || COALESCE(subject, '') || ' ' || COALESCE(plain_text, '')))
+  WITH (text_config = 'simple');
+```
+
+Check a mailbox with `cld mail status --mailbox <mailbox> --json`:
+`search.pgTextsearchInstalled` shows the extension, and `search.bm25Ready`
+turns `true` once the index is valid. To return one mailbox to native ranking,
+run `cld mail configure --mailbox <mailbox> --search-backend postgres`. To
+remove BM25 ranking for every mailbox, drop the index:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS mail.message_contents_bm25_idx;
+```
+
+Mail builds the index again on its next start while the extension stays
+installed, so set the mailboxes to `postgres` first if BM25 should stay off.
+Dropping Mail's index does not remove the need for the preloaded library while
+the other BM25 indexes exist; to stop using `pg_textsearch` entirely, follow
+[Return to native search](/en/docs/operations/deployment-requirements#return-to-native-search). See [Mail search in large mailboxes](/en/apps/mail#search-in-large-mailboxes)
+for how search bounds its work.
+
+### Browser map images in PDF
+
+Map image exports reuse the browser's existing Cloud map and the isolated
+print-image decoder. They require no new service, provider key, network access
+for Gotenberg or credential forwarding. The application must bound its multipart
+request before parsing, authorize the saved document and bind uploaded images to
+its current revision. Headless exports without a browser capture retain an
+explicit map-image omission or fail when images are required. See
+[Upload browser map snapshots](/en/docs/platform/pdf-and-templates#upload-browser-map-snapshots).
+
+### Assistant saved maps
+
+AI Core's existing migration creates `ai.maps` in its PostgreSQL database.
+Conversation deletion removes its maps. Map changes require the current owner
+and an unchanged revision; concurrent edits are rejected before provider work.
+No new service, environment variable, or browser credential is required. Configure
+Geo in Core to enable provider queries; without configuration, Assistant keeps
+the conversation and shows the unavailable state without requesting map assets.
+Core reserves estimated routing costs from straight-line distance × 2.0.
+Actual overruns are recorded and stop further paid steps until the person
+explicitly continues. Geoapify does not guarantee a cap on its side.
+
+### Named place searches
+
+Core's `place.search` accepts an optional `name` filter within its required
+categories and geographic controls. Assistant route searches expose this filter.
+Existing category-only callers continue to work. There is no new configuration,
+migration, or service requirement; searches use the existing Geoapify key and
+credit budget. See [Places and maps](/en/docs/platform/places-and-maps).
+
+### Administrative Cloud app pairing
+
+Deploy Core and the `pwa` application from the same release before enabling
+administrators to pair the Cloud app from Accounts. Core startup adds the
+initiating administrator and device-confirmation hash to app pairings, extends
+the existing pairing state constraint, and stores the setup administrator on
+paired devices for notification retries. The migration is additive and retains
+existing self-pairings and devices. It needs no new configuration, service or
+secret. Allow Core's startup migration to finish before serving the new routes.
+
+Administrative pairing pauses after the web code match until the claiming
+device explicitly confirms its named account and setup administrator. Older
+clients that only poll completion remain waiting and receive no credentials;
+reload the installed app to use its current confirmation screen. Verify this
+boundary with an administrator web sign-in less than ten minutes old and an
+active test account: reject once and check that no device appears, then start
+again and confirm on the device. Check the account's device list, paired-device
+notice and audit identities. Self-pairing and Cloud Login keep their existing
+flows. See [administrative Cloud app pairing](/en/docs/reference/account-administration#pair-the-cloud-app-for-another-account)
+for endpoints and states.
+
+## Capability content provenance after the upgrade
+
+Capability Query, Action, review, and stream handlers receive the framework-derived `via`
+metadata (`assistant`, `mcp`, or `null`). Application authors must persist and display it when implementing Actions that
+create or change visible content. Existing stored content is not backfilled.
+This adds no permission and needs no operator configuration. See
+[App capabilities](/en/docs/platform/capabilities).
+
+## Chat posting Action after the upgrade
+
+Deploy Chat with `chat.message.post` to let authorized background callers post
+results into existing Chat conversations and channels. It uses current write
+access and the normal Chat rate limits; its explicit policy grants no access.
+No new service, setting, secret or data migration is required. Existing item
+discussions keep `chat.discussion.post`. See [Post a message to a Chat
+conversation](/en/docs/platform/chat-discussions#post-a-message-to-a-chat-conversation).

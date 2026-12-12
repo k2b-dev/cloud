@@ -15,8 +15,7 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import type { PermissionLevel } from "@k2b/cloud/server";
-import { type PermissionSet, requirePermission } from "@k2b/cloud/server";
+import type { PermissionContext, PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
@@ -60,7 +59,7 @@ import {
 import { type ContactCapabilityMessages, contactCapabilityMessages } from "./capability-messages";
 import { contactsCapabilityPresentation } from "./capability-presentation";
 import { ContactComposeInputSchema } from "./commands";
-import { resolveBookPermissions } from "./permissions";
+import { type BookMinimum, capabilityPermissions, contactBook } from "./permissions";
 import { type Contact, type ContactBook, type ContactNote, type ContactTag, contactsService } from "./service";
 import { readableBookScope } from "./service/access";
 import {
@@ -455,33 +454,33 @@ const withCollectionAccessMessage = <T extends Result<unknown>>(result: T): T | 
     : result;
 
 /** Preserve book errors when a transport step fails before the checking operation runs. */
-const failAfterBookAccess = <Key extends "book" | "target">(
-  permissions: PermissionSet<Key>,
-  checks: { key: NoInfer<Key>; level: PermissionLevel }[],
+const failAfterBookAccess = async (
+  permissions: PermissionContext,
+  checks: { id: string; level: BookMinimum }[],
   error: ServiceError,
-): Result<never> => {
+): Promise<Result<never>> => {
   for (const check of checks) {
-    const allowed = withBookAccessMessage(requirePermission(permissions, check.key, check.level), check.level);
+    const allowed = withBookAccessMessage(await permissions.require(contactBook, check.id, check.level), check.level);
     if (!allowed.ok) return allowed;
   }
   return fail(error);
 };
 
-const requireBookPermission = async (publicBookId: string, context: CapabilityExecutionContext, required: PermissionLevel) => {
+const requireBookPermission = async (publicBookId: string, context: CapabilityExecutionContext, required: BookMinimum) => {
   const bookId = await resolvePublicId("books", publicBookId);
   if (!bookId) return fail(err.notFound("Book"));
-  const permissions = await resolveBookPermissions({ ...context, bookId });
-  const allowed = withBookAccessMessage(requirePermission(permissions, "book", required), required);
+  const permissions = capabilityPermissions(context);
+  const allowed = withBookAccessMessage(await permissions.require(contactBook, bookId, required), required);
   if (!allowed.ok) return allowed;
   const access = await contactsService.book.get({ ...context, permissions, id: bookId });
   return access.ok ? ok({ ...access.data, bookId, permissions }) : access;
 };
 
-const resolveContactAtLevel = async (contactId: string, context: CapabilityExecutionContext, required: PermissionLevel = "read") => {
+const resolveContactAtLevel = async (contactId: string, context: CapabilityExecutionContext, required: BookMinimum = "read") => {
   const target = await resolveContactTarget(contactId);
   if (!target || (context.target && context.target.id !== target.bookShortId)) return fail(err.notFound("Contact"));
-  const permissions = await resolveBookPermissions({ ...context, bookId: target.bookId });
-  const allowed = withBookAccessMessage(requirePermission(permissions, "book", required), required);
+  const permissions = capabilityPermissions(context);
+  const allowed = withBookAccessMessage(await permissions.require(contactBook, target.bookId, required), required);
   if (!allowed.ok) return allowed;
   const contact = await contactsService.contact.get({ ...context, permissions, bookId: target.bookId, id: target.contactId });
   if (!contact.ok) return withBookAccessMessage(contact, required);
@@ -494,10 +493,8 @@ const resolveContactMove = async (contactId: string, context: CapabilityExecutio
   const source = await resolveContactTarget(contactId);
   if (!source || (context.target && context.target.id !== source.bookShortId)) return fail(err.notFound("Contact"));
   const targetBookId = await resolvePublicId("books", context.refs?.targetBookId?.id ?? "");
-  const permissions = await resolveBookPermissions({ ...context, bookId: source.bookId, targetBookId });
-  const sourceAllowed = withBookAccessMessage(requirePermission(permissions, "book", "write"), "write");
-  if (!sourceAllowed.ok) return sourceAllowed;
-  if (!targetBookId) return fail(err.notFound("Book"));
+  const permissions = capabilityPermissions(context);
+  if (!targetBookId) return failAfterBookAccess(permissions, [{ id: source.bookId, level: "write" }], err.notFound("Book"));
   const loaded = await contactsService.contact.moveContext({
     ...context,
     permissions,
@@ -641,11 +638,11 @@ const runContactList = async (input: z.infer<typeof ContactListInputSchema>, con
   if (!cursor.ok) return cursor;
   const bookId = await resolvePublicId("books", input.bookId);
   if (!bookId) return fail(err.notFound("Book"));
-  const permissions = await resolveBookPermissions({ ...context, bookId });
+  const permissions = capabilityPermissions(context);
   if (input.favoritesOnly && !userBacked(context))
-    return failAfterBookAccess(permissions, [{ key: "book", level: "read" }], err.forbidden("Favorites require a user-backed actor"));
+    return failAfterBookAccess(permissions, [{ id: bookId, level: "read" }], err.forbidden("Favorites require a user-backed actor"));
   const tagIds = input.tagIds ? await resolveBookPublicIds("tags", bookId, input.tagIds) : undefined;
-  if (input.tagIds && !tagIds) return failAfterBookAccess(permissions, [{ key: "book", level: "read" }], err.notFound("Tag"));
+  if (input.tagIds && !tagIds) return failAfterBookAccess(permissions, [{ id: bookId, level: "read" }], err.notFound("Tag"));
   const result = await contactsService.contact.list({
     permissions: permissions,
     actor: context.actor,
@@ -740,7 +737,7 @@ const runContactRead = async (input: z.infer<typeof ContactReadInputSchema>, con
 const runBookRead = async (input: z.infer<typeof ContactBookReadInputSchema>, context: CapabilityExecutionContext) => {
   const bookId = await resolvePublicId("books", input.id);
   if (!bookId) return fail(err.notFound("Book"));
-  const permissions = await resolveBookPermissions({ ...context, bookId });
+  const permissions = capabilityPermissions(context);
   const access = withBookAccessMessage(
     await contactsService.book.get({ permissions: permissions, actor: context.actor, accessSubject: context.accessSubject, id: bookId }),
     "read",
@@ -769,7 +766,7 @@ const runBookRead = async (input: z.infer<typeof ContactBookReadInputSchema>, co
 const runTagRead = async (input: z.infer<typeof ContactTagReadInputSchema>, context: CapabilityExecutionContext) => {
   const target = await resolveTagTarget(input.id);
   if (!target) return fail(err.notFound("Tag"));
-  const permissions = await resolveBookPermissions({ ...context, bookId: target.bookId });
+  const permissions = capabilityPermissions(context);
   const tag = withBookAccessMessage(
     await contactsService.tag.get({ ...context, permissions, bookId: target.bookId, id: target.tagId }),
     "read",
@@ -789,7 +786,7 @@ const runTagRead = async (input: z.infer<typeof ContactTagReadInputSchema>, cont
 const runNoteRead = async (input: z.infer<typeof ContactNoteReadInputSchema>, context: CapabilityExecutionContext) => {
   const target = await resolveNoteTarget(input.id);
   if (!target) return fail(err.notFound("Note"));
-  const permissions = await resolveBookPermissions({ ...context, bookId: target.bookId });
+  const permissions = capabilityPermissions(context);
   const note = withBookAccessMessage(
     await contactsService.contact.notes.get({
       ...context,
@@ -849,7 +846,7 @@ const runTagList = async (input: z.infer<typeof ContactTagListInputSchema>, cont
   if (!cursor.ok) return cursor;
   const bookId = await resolvePublicId("books", input.bookId);
   if (!bookId) return fail(err.notFound("Book"));
-  const permissions = await resolveBookPermissions({ ...context, bookId });
+  const permissions = capabilityPermissions(context);
   const result = withBookAccessMessage(
     await contactsService.tag.listPage({
       permissions: permissions,
@@ -899,11 +896,11 @@ const runNoteList = async (input: z.infer<typeof ContactNoteListInputSchema>, co
 const reviewContactAction = async (
   contactId: string,
   context: CapabilityExecutionContext,
-  required: PermissionLevel,
+  required: BookMinimum,
   describe: (
     contact: Contact,
     internalContact: Contact,
-    permissions: PermissionSet<"book">,
+    permissions: PermissionContext,
   ) => Omit<CapabilityActionReview, "links"> | Result<never> | Promise<Omit<CapabilityActionReview, "links"> | Result<never>>,
 ) => {
   const resolved = await resolveContactAtLevel(contactId, context, required);
@@ -936,10 +933,10 @@ const runContactCreate = async (input: z.infer<typeof ContactCreateInputSchema>,
       if (!context.idempotencyKey) return fail(err.badInput("Idempotency-Key is required"));
       const internalBookId = await resolvePublicId("books", context.target?.id ?? "");
       if (!internalBookId) return fail(err.notFound("Book"));
-      const permissions = await resolveBookPermissions({ ...context, bookId: internalBookId });
+      const permissions = capabilityPermissions(context);
       const data = input;
       const internalData = await resolveWriteRelations(internalBookId, data);
-      if (!internalData.ok) return failAfterBookAccess(permissions, [{ key: "book", level: "write" }], internalData.error);
+      if (!internalData.ok) return failAfterBookAccess(permissions, [{ id: internalBookId, level: "write" }], internalData.error);
       const result = await contactsService.contact.createIdempotent({
         permissions: permissions,
         actor: context.actor,
@@ -997,7 +994,8 @@ const runContactUpdate = async (input: z.infer<typeof ContactUpdateInputSchema>,
     if (!resolved.ok) return resolved;
     const { contactId, expectedUpdatedAt, ...data } = input;
     const internalData = await resolveWriteRelations(resolved.data.bookId, data);
-    if (!internalData.ok) return failAfterBookAccess(resolved.data.permissions, [{ key: "book", level: "write" }], internalData.error);
+    if (!internalData.ok)
+      return failAfterBookAccess(resolved.data.permissions, [{ id: resolved.data.bookId, level: "write" }], internalData.error);
     const result = await contactsService.contact.update({
       permissions: resolved.data.permissions,
       actor: context.actor,
@@ -1110,7 +1108,7 @@ const runTagChange = async (input: z.infer<typeof ContactTagChangeInputSchema>, 
     const addTagIds = await resolveBookPublicIds("tags", resolved.data.bookId, input.addTagIds);
     const removeTagIds = await resolveBookPublicIds("tags", resolved.data.bookId, input.removeTagIds);
     if (!addTagIds || !removeTagIds)
-      return failAfterBookAccess(resolved.data.permissions, [{ key: "book", level: "write" }], err.notFound("Tag"));
+      return failAfterBookAccess(resolved.data.permissions, [{ id: resolved.data.bookId, level: "write" }], err.notFound("Tag"));
     const result = await contactsService.tag.changeAssignments({
       permissions: resolved.data.permissions,
       actor: context.actor,

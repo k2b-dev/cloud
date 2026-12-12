@@ -21,8 +21,10 @@ import {
   type User,
 } from "@k2b/cloud/contracts";
 import { resolveCapabilityResourceReader } from "@k2b/cloud/contracts/capabilities";
+import * as cloudServer from "@k2b/cloud/server";
 import { audit, coreSettings } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
+import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
 import {
   decodeNotebookCapabilityCursor,
   decodeNotebookTreeCursor,
@@ -50,6 +52,7 @@ import {
 import { notebookCapabilityMessages } from "./capability-messages";
 import type { Annotation } from "./lib/annotation-contracts";
 import { noteContentHash } from "./lib/note-edit";
+import { testPermissions, withAuthority } from "./permissions.test-fixture";
 
 const annotationFixture = (): Annotation => ({
   id: "77777777-7777-4777-8777-777777777777",
@@ -95,6 +98,7 @@ import * as noteStore from "./service/notes";
 import * as noteSearch from "./service/search";
 import * as noteTags from "./service/tags";
 
+useUnitClients();
 const userId = "11111111-1111-4111-8111-111111111111";
 const serviceAccountId = "22222222-2222-4222-8222-222222222222";
 const notebookId = "33333333-3333-4333-8333-333333333333";
@@ -137,7 +141,7 @@ const user = {
   managesGroupIds: [],
 } satisfies User;
 
-const userContext = {
+const userContext = withAuthority({
   actor: { kind: "user", user },
   accessSubject: { type: "user", userId },
   user,
@@ -146,10 +150,10 @@ const userContext = {
   target: { type: "notebooks.notebook", id: "abc123" },
   origin: "app",
   signal: new AbortController().signal,
-} satisfies CapabilityExecutionContext;
+} satisfies CapabilityExecutionContext);
 
 const resourceContext = (scopes: string[]) =>
-  ({
+  withAuthority({
     actor: {
       kind: "service_account",
       serviceAccount: {
@@ -439,7 +443,7 @@ describe("notebooks capabilities", () => {
   test("agent service accounts list, read and edit through their direct grant within their scopes", async () => {
     const agentId = "77777777-7777-4777-8777-777777777777";
     const agentContext = (scopes: string[]) =>
-      ({
+      withAuthority({
         ...resourceContext(scopes),
         actor: {
           ...resourceContext(scopes).actor,
@@ -460,7 +464,8 @@ describe("notebooks capabilities", () => {
     });
     trackedSpy(spyOn(noteStore, "getByShortId")).mockResolvedValue(note);
     trackedSpy(spyOn(notebookStore, "get")).mockResolvedValue(notebook);
-    const permission = trackedSpy(spyOn(notebookStore, "getPermission")).mockResolvedValue("write");
+    const permission = trackedSpy(spyOn(notebookStore, "getPermission"));
+    const grants = trackedSpy(spyOn(cloudServer, "getEffectivePermissions")).mockResolvedValue(["write", "write"]);
     trackedSpy(spyOn(noteStore, "getCurrentWithContent")).mockResolvedValue({ ...note, yjsSnapshot: null, yjsRestoreRevision: "0" });
     const edit = trackedSpy(spyOn(noteStore, "editContent")).mockResolvedValue({
       ok: true,
@@ -483,18 +488,23 @@ describe("notebooks capabilities", () => {
       (await notebooksCapabilities.queries["note.read"].run({ id: note.shortId, contentOffset: 0, contentLimit: 1000 }, agent)).ok,
     ).toBeTrue();
     expect((await notebooksCapabilities.actions["note.edit"].run(editInput, agent)).ok).toBeTrue();
-    expect(permission).toHaveBeenCalledWith({ notebookId, userId: null, serviceAccountId: agentId });
+    expect(permission).toHaveBeenCalledWith({
+      notebookId,
+      permissions: expect.objectContaining({ context: expect.anything() }),
+      requiredLevel: "write",
+    });
+    expect(agent.authority.accessSubject).toEqual({ type: "service_account", serviceAccountId: agentId });
 
     edit.mockClear();
     // Scopes cap the grant, and without a grant nothing is reachable.
-    permission.mockResolvedValue("admin");
+    grants.mockResolvedValue(["admin", "admin"]);
     const readOnly = await notebooksCapabilities.queries["note.read"].run(
       { id: note.shortId, contentOffset: 0, contentLimit: 1 },
       agentContext(["read"]),
     );
     expect(readOnly.ok && readOnly.data.data.container.permission).toBe("read");
     expect((await notebooksCapabilities.actions["note.edit"].run(editInput, agentContext(["read"]))).ok).toBeFalse();
-    permission.mockResolvedValue("none");
+    grants.mockResolvedValue(["none", "none"]);
     expect(
       (await notebooksCapabilities.queries["note.read"].run({ id: note.shortId, contentOffset: 0, contentLimit: 1000 }, agent)).ok,
     ).toBeFalse();
@@ -532,7 +542,7 @@ describe("notebooks capabilities", () => {
     trackedSpy(spyOn(noteStore, "getByShortId")).mockResolvedValue(note);
     trackedSpy(spyOn(noteStore, "resolveIdsToShortIds")).mockResolvedValue(new Map([[note.id, note.shortId]]));
     trackedSpy(spyOn(annotationStore, "readResource")).mockResolvedValue(ok(annotationFixture()));
-    trackedSpy(spyOn(annotationStore, "authorize")).mockResolvedValue(ok({ note, canWrite: true }));
+    trackedSpy(spyOn(annotationStore, "authorize")).mockResolvedValue(ok({ note, canWrite: true, permissions: testPermissions(user.id) }));
     const cases: Record<string, { reader: string; read: () => Promise<CapabilityInvocationResult<unknown>> }> = {
       annotation: {
         reader: "annotation.read",
@@ -1217,7 +1227,7 @@ describe("notebooks capabilities", () => {
     trackedSpy(spyOn(notebookStore, "get")).mockResolvedValue(notebook);
     trackedSpy(spyOn(notebookStore, "getPermission")).mockResolvedValue("write");
 
-    trackedSpy(spyOn(annotationStore, "authorize")).mockResolvedValue(ok({ note, canWrite: true }));
+    trackedSpy(spyOn(annotationStore, "authorize")).mockResolvedValue(ok({ note, canWrite: true, permissions: testPermissions(user.id) }));
     const results: CapabilityActionReviewResult[] = [
       await notebooksCapabilities.actions["annotation.create"].review!(
         { noteId: note.shortId, quote: "passage", body: "Review" },
@@ -1528,7 +1538,7 @@ test("notebook targets reject a note, parent or annotation from another notebook
 test("note.create starts from a page template only for writers, with the caller filled in", async () => {
   setSystemTime(new Date("2026-11-05T10:00:00.000Z"));
   const byShortId = trackedSpy(spyOn(notebookStore, "getByShortId")).mockResolvedValue(notebook);
-  const permission = trackedSpy(spyOn(notebookStore, "getPermission")).mockResolvedValue("read");
+  const permission = trackedSpy(spyOn(cloudServer, "getEffectivePermissions")).mockResolvedValue(["read", "read"]);
   trackedSpy(spyOn(noteStore, "defaultDateConfig")).mockResolvedValue({ timeZone: "UTC", locale: "en", firstDayOfWeek: 1 });
   const create = trackedSpy(spyOn(noteStore, "create")).mockResolvedValue({ ok: true, data: note });
   trackedSpy(spyOn(audit, "recordResultAfterSideEffect")).mockImplementation(async ({ result }) => result);
@@ -1539,7 +1549,7 @@ test("note.create starts from a page template only for writers, with the caller 
   expect((await operation.run(input, userContext)).ok).toBe(false);
   expect(create).not.toHaveBeenCalled();
 
-  permission.mockResolvedValue("write");
+  permission.mockResolvedValue(["write", "write"]);
   const review = await operation.review!(input, userContext);
   expect(review.ok).toBe(true);
   if (review.ok) {

@@ -21,6 +21,7 @@ test("SSR service reads share one request budget while separate requests start f
   const app = new Hono<AuthContext>().get("/", async (c) => {
     c.set("actor", { kind: "service_account", serviceAccount: account, scopes: ["read"], delegatedUser: null });
     c.set("accessSubject", { type: "service_account", serviceAccountId: account.id });
+    c.set("credentialKind", "api_key");
     c.set("credentialScopes", ["read"]);
     const first = discussionRead(chatRequestContext(c));
     expect(first.remaining).toBe(60);

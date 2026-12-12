@@ -3,25 +3,32 @@ import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
+  type Authorized,
+  authorizedId,
   buildAccessPrincipalCondition,
+  createPermissionContext,
+  defineFactLoader,
+  defineRule,
   err,
   fail,
+  getEffectivePermissions,
   hasPermission,
   ok,
+  type PermissionContext,
   type PermissionLevel,
-  type PermissionSet,
   type RequestActor,
+  type RequestAuthority,
   type Result,
-  requirePermission,
 } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
 import { app } from "../config";
 import { chatMessages } from "../messages";
-import type { ResourceDecision, ResourceRef } from "./resource-access";
+import { type ResourceDecision, type ResourceRef, readResource } from "./resource-access";
 
 export type ChatContext = {
   actor: RequestActor;
+  authority?: RequestAuthority;
   accessSubject: AccessSubject;
   locale?: string;
   requestId?: string;
@@ -52,8 +59,7 @@ export type ConversationRow = {
 export type AuthorizedConversation = ConversationRow & { permission: Exclude<PermissionLevel, "none"> };
 export type ConversationContext = ChatContext & {
   conversationId: string;
-  kind: ConversationRow["kind"];
-  permissions: PermissionSet<"member" | "discovery" | "provider">;
+  permissions: PermissionContext<ChatContext>;
 };
 export const messages = (context: Pick<ChatContext, "locale">) => chatMessages.resolve(context.locale ? [context.locale] : []).t;
 export const requireWriteScope = (input: ChatContext) => {
@@ -145,27 +151,190 @@ export const readableConversationsQuery = (
   `;
 };
 
-/** Read the entry's snapshot without consulting grants or the owner again. */
-export const conversationAccess = (input: ConversationContext, required: PermissionLevel): Result<Exclude<PermissionLevel, "none">> => {
-  const member = requirePermission(input.permissions, "member", "read");
-  const discovery = requirePermission(input.permissions, "discovery", "read");
-  const provider = requirePermission(input.permissions, "provider", "read");
-  const granted =
-    input.kind === "system" ? (provider.ok ? provider.data : "none") : member.ok ? member.data : discovery.ok ? "read" : "none";
-  const permission = conversationPermission(input.conversationId, granted, input.actor);
-  if (permission === "none") return fail({ code: "NOT_FOUND", message: messages(input).notFound, status: 404 });
-  return hasPermission(permission, required) ? ok(permission) : fail(err.forbidden(messages(input).forbidden));
+type ConversationFacts = {
+  member: PermissionLevel;
+  discovery: PermissionLevel;
+  provider?: PermissionLevel;
+  resourceType?: string;
+  resourceId?: string;
+};
+const transactionFacts = Symbol("transactionFacts");
+type ConversationEntry = ChatContext & { [transactionFacts]?: { id: string; grants: ConversationFacts } };
+const facts = defineFactLoader<string, ConversationFacts, ConversationEntry>({
+  name: "chat.conversation.facts",
+  async load(scope, ids, db, entry) {
+    const bound = boundConversation(scope.actor);
+    const open = ids.filter((id) => bound.ok && (!bound.data || bound.data === id));
+    const result = new Map<string, ConversationFacts>();
+    if (!open.length) return result;
+    const current = entry[transactionFacts];
+    if (current) {
+      if (open.includes(current.id)) result.set(current.id, current.grants);
+      return result;
+    }
+    const allow = await discoveryAllowed(db);
+    const subject = scope.accessSubject;
+    const grants = (targets: readonly string[], kind: ConversationRow["kind"]) =>
+      getEffectivePermissions(
+        {
+          resources: targets.flatMap((id) => [
+            {
+              subject,
+              accessIds: db`SELECT ca.access_id FROM chat.conversation_access ca JOIN chat.conversations c ON c.id = ca.conversation_id
+          WHERE c.short_id = ${id} AND c.kind = ${kind} AND ca.role = 'member'`,
+            },
+            {
+              subject,
+              accessIds: db`SELECT ca.access_id FROM chat.conversation_access ca
+          JOIN chat.conversations c ON c.id = ca.conversation_id JOIN auth.access a ON a.id = ca.access_id
+          WHERE c.short_id = ${id} AND c.kind = ${kind} AND ca.role = 'discoverable'
+          AND ${discoveryGroupCondition(subject, db)} AND (NOT a.authenticated_only OR ${allow})`,
+            },
+          ]),
+        },
+        db,
+      );
+    const levels = await grants(open, "chat");
+    const unresolved = open.filter((id, index) => {
+      const member = levels[index * 2] ?? "none";
+      const discovery = levels[index * 2 + 1] ?? "none";
+      if (member === "none" && discovery === "none") return true;
+      result.set(id, { member, discovery });
+      return false;
+    });
+    if (!unresolved.length) return result;
+    // Only the binding may be read before the provider admits a system conversation.
+    const systems = await db<{ short_id: string; resource_type: string; resource_id: string }[]>`
+      SELECT short_id, resource_type, resource_id FROM chat.conversations
+      WHERE short_id = ANY(${toPgTextArray(unresolved)}::text[]) AND kind = 'system'
+      AND resource_type IS NOT NULL AND resource_id IS NOT NULL`;
+    if (!systems.length) return result;
+    const owners = new Map<string, PermissionLevel>();
+    for (const row of systems) {
+      const owner = await readResource(entry, { type: row.resource_type, id: row.resource_id });
+      owners.set(row.short_id, owner?.permission ?? "none");
+    }
+    const local = await grants(
+      systems.map((row) => row.short_id),
+      "system",
+    );
+    for (const [index, row] of systems.entries()) {
+      result.set(row.short_id, {
+        member: local[index * 2] ?? "none",
+        discovery: local[index * 2 + 1] ?? "none",
+        provider: owners.get(row.short_id) ?? "none",
+        resourceType: row.resource_type,
+        resourceId: row.resource_id,
+      });
+    }
+    return result;
+  },
+});
+const conversation = defineRule({
+  name: "chat.conversation",
+  loader: facts,
+  decide: ({ provider, member, discovery }) => provider ?? (member !== "none" ? member : discovery !== "none" ? "read" : "none"),
+});
+const membership = defineRule({ name: "chat.conversation.member", loader: facts, decide: (f) => f.member });
+const discovery = defineRule({ name: "chat.conversation.discovery", loader: facts, decide: (f) => f.discovery });
+export const isMember = async (input: ConversationContext) =>
+  (await input.permissions.require(membership, input.conversationId, "read")).ok;
+export const mayDiscover = async (input: ConversationContext) =>
+  (await input.permissions.require(discovery, input.conversationId, "read")).ok;
+export const joinPermission = async (input: ConversationContext) => {
+  // A read credential cannot silently downgrade a write audience to a read membership.
+  const { conversationId, permissions } = input;
+  const raw = await permissions.facts(facts, conversationId);
+  const minimum = raw?.discovery === "read" ? "read" : "write";
+  const allowed = await permissions.require(discovery, conversationId, minimum, err.forbidden(messages(input).forbidden));
+  return allowed.ok ? ok<"read" | "write">(minimum) : allowed;
+};
+export const conversationPermissions = (entry: ConversationEntry, db: typeof sql = sql) => {
+  const authority = entry.authority ?? entry.caller?.authority;
+  if (!authority) throw new Error("Chat permission authority is missing");
+  return createPermissionContext(authority, { db, entry, signal: entry.caller?.signal });
 };
 
-/** Load domain state only after the required snapshot admits the caller. */
-export const readConversation = async (
-  input: ConversationContext & { required: PermissionLevel },
-  db: typeof sql = sql,
-): Promise<Result<AuthorizedConversation>> => {
-  const access = conversationAccess(input, input.required);
-  if (!access.ok) return access;
-  const [row] = await db<ConversationRow[]>`SELECT * FROM chat.conversations WHERE short_id = ${input.conversationId}`;
-  return row ? ok({ ...row, permission: access.data }) : fail({ code: "NOT_FOUND", message: messages(input).notFound, status: 404 });
+type Minimum = Exclude<PermissionLevel, "none">;
+// Read current grants with the row after the mutation's locks. This is a new
+// statement snapshot even when the lock waited for a concurrent revocation.
+const currentConversation = async <L extends Minimum>(
+  db: typeof sql,
+  input: ChatContext,
+  original: ConversationFacts | undefined,
+  id: string,
+  required: L,
+) => {
+  const allow = await discoveryAllowed(db);
+  const [row] = await db<(ConversationRow & Pick<ConversationFacts, "member" | "discovery">)[]>`
+    SELECT c.*, grants.member, grants.discovery FROM chat.conversations c
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(max(a.permission) FILTER (WHERE ca.role='member'), 'none') AS member,
+        COALESCE(max(a.permission) FILTER (WHERE ca.role='discoverable'
+          AND ${discoveryGroupCondition(input.accessSubject, db)} AND (NOT a.authenticated_only OR ${allow})), 'none') AS discovery
+      FROM chat.conversation_access ca JOIN auth.access a ON a.id=ca.access_id
+      WHERE ca.conversation_id=c.id AND ${principalCondition(input.accessSubject, db)}
+    ) grants WHERE c.short_id=${id}`;
+  if (
+    !row ||
+    (row.kind === "system" &&
+      (!original?.provider || original.resourceType !== row.resource_type || original.resourceId !== row.resource_id)) ||
+    (row.kind === "chat" && original?.provider !== undefined)
+  )
+    return fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound });
+  // Keep the entry's owner decision only for the same binding. No remote calls under a row lock.
+  const { member, discovery, ...record } = row;
+  const permissions = conversationPermissions(
+    { ...input, [transactionFacts]: { id, grants: { member, discovery, provider: original?.provider } } },
+    db,
+  );
+  const allowed = await permissions.require(conversation, id, required, err.forbidden(messages(input).forbidden));
+  if (!allowed.ok)
+    return (await permissions.level(conversation, id)) === "none"
+      ? fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound })
+      : allowed;
+  const short_id = authorizedId(allowed.data, conversation, required);
+  const permission = await permissions.level(conversation, short_id);
+  if (permission === "none") return fail(err.forbidden(messages(input).forbidden));
+  return ok<AuthorizedConversation & Pick<ConversationContext, "permissions">>({ ...record, short_id, permission, permissions });
+};
+const admittedConversation = <L extends Minimum>(
+  input: ChatContext,
+  original: ConversationFacts | undefined,
+  target: Authorized<typeof conversation, L>,
+  required: L,
+  permission: Minimum,
+  notFound: string,
+) => {
+  const id = authorizedId(target, conversation, required);
+  return {
+    id,
+    permission,
+    context: input,
+    current: (db: typeof sql) => currentConversation(db, input, original, id, required),
+    async read(db: typeof sql): Promise<Result<AuthorizedConversation>> {
+      const [row] = await db<ConversationRow[]>`SELECT * FROM chat.conversations WHERE short_id = ${id}`;
+      return row ? ok({ ...row, permission }) : fail({ code: "NOT_FOUND", message: notFound, status: 404 });
+    },
+  };
+};
+export type AdmittedConversation = ReturnType<typeof admittedConversation>;
+export const conversationAccess = async <L extends Minimum>(input: ConversationContext, required: L) => {
+  const t = messages(input);
+  const { permissions, conversationId, ...context } = input;
+  const allowed = await permissions.require(conversation, conversationId, required, err.forbidden(t.forbidden));
+  const permission = await permissions.level(conversation, conversationId);
+  if (permission === "none") return fail({ code: "NOT_FOUND", message: t.notFound, status: 404 });
+  if (!allowed.ok) return allowed;
+  const original = await permissions.facts(facts, authorizedId(allowed.data, conversation, required));
+  return ok(admittedConversation(context, original, allowed.data, required, permission, t.notFound));
+};
+export const readConversation = async (input: ConversationContext & { required: Minimum }, db: typeof sql = sql) => {
+  const access = await conversationAccess(
+    db === sql ? input : { ...input, permissions: conversationPermissions(input, db) },
+    input.required,
+  );
+  return access.ok ? access.data.read(db) : access;
 };
 
 export const memberUsers = (conversationId: string | SQLQuery, db: typeof sql = sql) => db`

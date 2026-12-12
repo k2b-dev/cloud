@@ -5,8 +5,8 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import type { MessageDataSchema } from "../capability-contracts";
 import { MailCodeSelectionInputSchema } from "../mail-code-contracts";
-import { requireMailboxAccess } from "./access";
-import type { MailRequestContext } from "./auth";
+import { capabilityRequest as requestContext, requireMailboxAccess } from "./access";
+
 import { resolveMailboxPublicId, resolvePublicId } from "./public-resources";
 import { message as messageMailbox } from "./resource-parents";
 
@@ -30,11 +30,6 @@ export const mailCodeEvent = (row: Row) => ({
   subject: { type: "mail.message", id: row.short_id },
   place: { type: "mail.mailbox", id: row.mailbox },
   data: { receiptId: row.receipt_id },
-});
-const requestContext = (context: CapabilityExecutionContext): MailRequestContext => ({
-  actor: context.actor,
-  accessSubject: context.accessSubject,
-  requestId: context.requestId,
 });
 
 export async function selectMailCodeMessages(

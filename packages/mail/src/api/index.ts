@@ -178,7 +178,6 @@ import {
   health,
   keptConversations,
   listSubscriptions,
-  type MailRequestContext,
   mailboxAccess,
   mailboxDetails,
   mailboxes,
@@ -244,6 +243,7 @@ import {
   projectDraftSeed,
   projectResourcePaths,
   projectRootRelation,
+  requestContext,
   resolveMailboxParam,
   resolveMailboxResourceParam,
   resolveReminderNotificationSourceParam,
@@ -540,14 +540,6 @@ const safeAttachmentContentType = (value: string): string =>
   /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i.test(baseAttachmentContentType(value))
     ? baseAttachmentContentType(value)
     : "application/octet-stream";
-
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  signal: c.req.raw.signal,
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-  locale: getLocale(c),
-});
 
 const integrationRequest = (c: Context<MailApiContext>) => ({
   cookie: c.req.header("Cookie"),
@@ -2833,12 +2825,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
         c,
         await messageInspector.openMessageSource({ context: requestContext(c), ...params }),
         { ...query, inline: false },
-        async (expectedBlobId, last) => {
-          const current = await messageInspector.openMessageSource({ context: requestContext(c), ...params, assess: last });
-          if (!current.ok || current.data.blobId !== expectedBlobId) {
-            throw Object.assign(new Error("Message source access was revoked during transfer"), { code: "ACCESS_REVOKED" });
-          }
-        },
+        (expectedBlobId, last) => messageInspector.recheckMessageSource({ context: requestContext(c), ...params }, expectedBlobId, last),
       );
     },
   )
@@ -2861,7 +2848,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
         await messages.openAttachment({ context, ...params }),
         await internalInput(c, c.req.valid("query")),
         async (expectedBlobId, last) => {
-          const current = await messages.openAttachment({ context, ...params, assess: last });
+          const current = await messages.openAttachment({ context: mailboxAccess.withOneAccessRead(context), ...params, assess: last });
           if (!current.ok || current.data.blobId !== expectedBlobId) {
             throw Object.assign(new Error("Attachment access was revoked during transfer"), { code: "ACCESS_REVOKED" });
           }
@@ -2897,7 +2884,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
       const context = requestContext(c);
       const params = internalParams(c, c.req.valid("param"));
       return attachmentThumbnailResponse(c, await messages.openAttachment({ context, ...params }), async (expectedBlobId, last) => {
-        const current = await messages.openAttachment({ context, ...params, assess: last });
+        const current = await messages.openAttachment({ context: mailboxAccess.withOneAccessRead(context), ...params, assess: last });
         if (!current.ok || current.data.blobId !== expectedBlobId) throw new Error("Attachment access was revoked");
       });
     },
@@ -3879,7 +3866,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
         await internalInput(c, c.req.valid("query")),
         async (expectedBlobId) => {
           const current = await drafts.openDraftAttachment({
-            context,
+            context: mailboxAccess.withOneAccessRead(context),
             ...params,
           });
           if (!current.ok || current.data.blobId !== expectedBlobId) {

@@ -7,6 +7,7 @@ import { processNotificationDelivery } from "@k2b/cloud/services/notifications/d
 import type { sendTypedNotification } from "@k2b/cloud/services/notifications/platform";
 import { Hono } from "hono";
 import { z } from "zod";
+import { measureSingleConnectionSql } from "../../../../scripts/fixtures/single-connection-sql";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import chatApi from "../api";
@@ -174,6 +175,14 @@ suiteFor(
     expect(sent).toHaveLength(1);
     expect(sent[0]!.data.text).toContain("Kept");
     expect(JSON.stringify(sent[0]!.data)).not.toContain("Withdrawn");
+  });
+  test("a push rechecks ordinary grants without borrowing a second connection", async () => {
+    const { author, recipient, chat } = await setup();
+    const message = await post(author, chat.shortId);
+    await deliverMessage(message.uuid);
+    await due(chat.id);
+    await measureSingleConnectionSql(() => sendPush(recipient.id, chat.id));
+    expect(sent).toHaveLength(1);
   });
   test("revoked access between fan-out and push suppresses all content", async () => {
     const { author, recipient, chat } = await setup();
