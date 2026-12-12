@@ -1425,6 +1425,12 @@ test("'Teilen …' of a row makes a public link in its dialog and shows it once 
     await dialog.waitFor();
     // as in the mockup: seven days unless the person chooses otherwise, and the foot says what the link allows
     await dialog.getByText("Wer den Link hat, kann die Datei 7 Tage lang laden.").waitFor();
+    // every button of the foot stands whole inside the dialog
+    const frame = (await dialog.boundingBox())!;
+    for (const name of ["Abbrechen", "Link erstellen"]) {
+      const button = (await dialog.getByRole("button", { name, exact: true }).boundingBox())!;
+      expect(button.x >= frame.x && button.x + button.width <= frame.x + frame.width).toBe(true);
+    }
     await shoot(page, "page-teilen", 1440);
     await dialog.getByRole("button", { name: "Link erstellen" }).click();
     await dialog.getByRole("button", { name: "Link kopieren" }).waitFor();

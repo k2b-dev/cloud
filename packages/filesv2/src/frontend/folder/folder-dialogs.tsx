@@ -105,13 +105,6 @@ export function ShareDialog(props: {
       open
       onOpenChange={(open) => !open && close()}
       dismissible={!busy()}
-      footStart={
-        created() ? undefined : (
-          <Text muted type="meta">
-            {reach()}
-          </Text>
-        )
-      }
       foot={
         <Show
           when={created()}
@@ -176,6 +169,10 @@ export function ShareDialog(props: {
             <Field name="note" label={b().shareNote}>
               <Input multiline rows={2} value={note()} onInput={setNote} placeholder={a().notePlaceholder} maxLength={500} />
             </Field>
+            {/* what the link allows, under the fields: a sentence wraps here and stays on the phone, where a foot keeps only its buttons */}
+            <Text muted type="meta">
+              {reach()}
+            </Text>
           </>
         }
       >
