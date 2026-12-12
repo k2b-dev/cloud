@@ -1219,6 +1219,11 @@ include `comments` and `commentsCursor`. These are the existing internal notes:
 plain text, author name and avatar, creation and edit times, deletion markers,
 and `canEdit`/`canDelete`. Only the author can edit or delete within ten minutes.
 Deleted notes have `body: null`. Saving a note never creates a draft or sends mail.
+
+When you edit a note, Mail keeps the editor open until the save succeeds.
+If the note has changed, compare the current text with your edit before
+choosing which version to keep. You can retry failed sections of the reader
+while continuing to read the messages that loaded.
 The newest 100 notes arrive in creation order. Fetch older notes through
 `GET /api/mail/mailboxes/{mailboxId}/conversations/{conversationId}/comments`
 with `order=newest`, `limit`, and `cursor=commentsCursor`. Each page is in creation

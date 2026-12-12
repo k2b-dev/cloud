@@ -1,13 +1,14 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
-import { hotkeys } from "@k2b/stdlib/solid";
-import { toast, useLocale } from "@k2b/ui";
+import { hotkeys, mutation } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import {
   Avatar,
   Button,
   Canvas,
   Chip,
   Dialog,
+  Failed,
   Input,
   Loading,
   Menu,
@@ -20,6 +21,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { apiClient } from "../../../api/client";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
@@ -111,9 +113,10 @@ function MessageV2(props: {
       props.identities.filter((identity) => identity.status === "verified").map((identity) => identity.fromAddress.trim().toLowerCase()),
     );
     const recipients = props.message.to.map((address) => address.name || address.address).join(", ") || t().undisclosedRecipients;
-    return !outgoing() && props.message.to.some((recipient) => own.has(recipient.address.trim().toLowerCase()))
-      ? t().toMe
-      : t().toRecipient({ recipients });
+    const all = [...props.message.to, ...props.message.cc];
+    if (!outgoing() && all.some((address) => own.has(address.address.trim().toLowerCase())))
+      return all.length > 1 ? props.text.toMeAndMore({ count: all.length - 1 }) : t().toMe;
+    return t().toRecipient({ recipients });
   };
   const when = () => mailV2MessageTime(props.message.sentAt ?? props.message.internalDate, props.dateConfig);
   // Cloud's origin from the server: the frame's typeface loads from there, the same document in SSR and the browser.
@@ -186,30 +189,71 @@ function MessageV2(props: {
       Boolean(props.message.sanitizedHtml),
       Boolean(props.message.plainText?.trim()),
     );
+  const [waiting, setWaiting] = createSignal(false);
+  const waitMs = 30_000;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(deadline));
+  // The server already rendered the envelope. Ask the mailbox to prioritize its missing body.
+  const bodyRequest = mutation.create<"unavailable" | void, boolean>({
+    abortOnCleanup: true,
+    mutation: async (retry, { abortSignal }) => {
+      clearTimeout(deadline);
+      const started = performance.now();
+      const response = await apiClient.mailboxes[":mailboxId"].messages[":messageId"]["body-request"].$post(
+        { param: { mailboxId: props.mailboxId, messageId: props.message.id }, json: retry ? { retry: true } : {} },
+        { init: { signal: AbortSignal.any([abortSignal, AbortSignal.timeout(waitMs)]) } },
+      );
+      if (!response.ok) throw new Error(t().bodyRequestFailed);
+      const result = await response.json();
+      if (abortSignal.aborted) return;
+      if (result.state === "unavailable") return "unavailable";
+      if (result.state === "loaded" || retry) await c().requireWorkspaceReconcile();
+      if (abortSignal.aborted) return;
+      setWaiting(false);
+      if (result.state !== "loaded") {
+        const elapsed = Math.max(result.waitedMs, performance.now() - started);
+        deadline = setTimeout(() => setWaiting(true), Math.max(0, waitMs - elapsed));
+      }
+    },
+  });
+  const missingBody = () => {
+    const state = props.message.hydrationStatus;
+    if (state === "complete" || state === "body") return attachments().length ? null : <Text muted>{t().noBody}</Text>;
+    const failure = bodyRequest.error() ? t().bodyRequestFailed : bodyRequest.data() === "unavailable" ? t().bodyUnavailable : null;
+    if (failure || state === "failed") return <Failed text={failure ?? t().bodySyncFailed} onRetry={() => void bodyRequest.mutate(true)} />;
+    if (waiting())
+      return (
+        <Notice
+          tone="warn"
+          actions={[{ label: t().requestBodyAgain, busy: bodyRequest.loading(), onClick: () => void bodyRequest.mutate(true) }]}
+        >
+          {t().bodyWaitsForMailbox}
+        </Notice>
+      );
+    return <Loading rows={1} lines={2} />;
+  };
+  onMount(() => {
+    if (!format() && !["complete", "body", "failed"].includes(props.message.hydrationStatus)) void bodyRequest.mutate(false);
+  });
   const attachmentHref = (id: string) => `/api/mail/mailboxes/${props.mailboxId}/messages/${props.message.id}/attachments/${id}`;
   // Images the text shows in place are part of the text, not attachments of their own.
   const attachments = () => {
     const inline = new Set(referencedContentIds(props.message.sanitizedHtml ?? "").map(normalizeContentId));
     return props.message.attachments.filter((attachment) => !attachment.contentId || !inline.has(normalizeContentId(attachment.contentId)));
   };
-  const downloadAll = async () => {
-    const files = attachments().map((attachment) => ({
-      name: attachment.filename?.trim() || props.text.attachments,
-      href: attachmentHref(attachment.id),
-      size: attachment.sizeBytes,
-    }));
-    try {
+  const download = mutation.create<void, void>({
+    abortOnCleanup: true,
+    mutation: async (_, { abortSignal }) => {
+      const files = attachments().map((attachment) => ({
+        name: attachment.filename?.trim() || props.text.attachments,
+        href: attachmentHref(attachment.id),
+        size: attachment.sizeBytes,
+      }));
       const zip = await importOnDemand(() => import("../mail-attachments-zip"));
-      if (zip)
-        await zip.downloadMailAttachments(
-          files,
-          `${props.message.subject.trim() || props.text.attachments}.zip`,
-          new AbortController().signal,
-        );
-    } catch {
-      toast.error(props.text.retry);
-    }
-  };
+      if (!zip) throw new Error(props.text.downloadFailed);
+      await zip.downloadMailAttachments(files, `${props.message.subject.trim() || props.text.attachments}.zip`, abortSignal);
+    },
+  });
   // what its delivery or the security check says about it, above its text
   const notices = () =>
     props.message.delivery || flagged() ? (
@@ -247,10 +291,16 @@ function MessageV2(props: {
     ) : undefined;
   return (
     <ReaderMessage
+      selected={c().data.selectedMessageId === props.message.id}
       label={`${senderName()} · ${when()}`}
       name={senderName()}
       face={<Avatar name={senderName()} />}
-      address={outgoing() ? route() : `${sender()?.address ?? ""} · ${route()}`}
+      address={route()}
+      addresses={[
+        ...props.message.from.map((a) => a.address),
+        t().toRecipient({ recipients: props.message.to.map((a) => a.address).join(", ") || t().undisclosedRecipients }),
+        ...(props.message.cc.length ? [`Cc ${props.message.cc.map((a) => a.address).join(", ")}`] : []),
+      ]}
       time={when()}
       end={
         <>
@@ -263,7 +313,7 @@ function MessageV2(props: {
       }
       notices={notices()}
       body={
-        <Show when={format()} fallback={<Text muted>{props.text.bodyLoading}</Text>}>
+        <Show when={format()} fallback={missingBody()}>
           {(bodyFormat) => (
             // the message's own document draws in its sandboxed frame
             <MailMessageBody
@@ -295,7 +345,20 @@ function MessageV2(props: {
             }))
       }
       attachmentsLabel={props.text.attachments}
-      more={attachments().length > 1 && !linksDisabled() ? { label: props.text.downloadAll, onClick: () => void downloadAll() } : undefined}
+      more={
+        attachments().length > 1 && !linksDisabled() ? (
+          <Button variant="text" mutation={download} failed={false} action={() => download.mutate()}>
+            {props.text.downloadAll}
+          </Button>
+        ) : undefined
+      }
+      downloadError={
+        download.error() ? (
+          <Notice tone="bad" actions={[{ label: props.text.retry, busy: download.loading(), onClick: () => void download.mutate() }]}>
+            {props.text.downloadFailed}
+          </Notice>
+        ) : undefined
+      }
     />
   );
 }
@@ -315,6 +378,11 @@ export default function MailReaderV2(props: {
   const c = () => props.controller;
   const data = () => c().data;
   const item = () => c().selectedListItem();
+  const sectionFailure = (label: string) => (
+    <Notice tone="bad" actions={[{ label: props.text.retry, onClick: () => void c().reconcileWorkspace() }]}>
+      {label}
+    </Notice>
+  );
   const listHref = () => buildMailListHref(mailRouteUrl(c().requestPath()));
   const showToast = useToast();
   const [replyRequest, setReplyRequest] = createSignal(0);
@@ -379,20 +447,36 @@ export default function MailReaderV2(props: {
     comments: () => data().comments,
     cursor: () => data().commentsCursor,
   });
-  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()).reverse());
-  // A note is edited in a dialog over the reader; the save runs after it closes, a failure offers Retry (v1's).
+  // Key the list by the reconciled records. The timeline wrappers are new even when only a note changed.
+  // Keeping the message mounted preserves its body request, open addresses and the reader's scroll position.
+  const timeline = createMemo(() =>
+    buildMailConversationTimeline(data().detailMessages, notes.notes())
+      .reverse()
+      .map((entry) => (entry.kind === "message" ? entry.message : entry.note)),
+  );
+  // Keep the text until the server confirms the edit, including while comparing a concurrent change.
   const [editing, setEditing] = createSignal<ConversationComment | null>(null);
   const [noteDraft, setNoteDraft] = createSignal("");
+  const [noteError, setNoteError] = createSignal<string>();
+  const changedNote = () => {
+    const note = editing();
+    return note && notes.notes().find((item) => item.id === note.id && item.revision > note.revision);
+  };
   const editNote = (note: ConversationComment) => {
+    setNoteError(undefined);
     setNoteDraft(note.body ?? "");
     setEditing(note);
   };
-  const saveNote = () => {
-    const note = editing();
+  const saveNote = async () => {
+    const original = editing();
+    const note = changedNote() ?? original;
     const body = noteDraft().trim();
-    if (!note || !body) return;
-    setEditing(null);
-    if (body !== (note.body ?? "").trim()) void notes.save(note, body);
+    if (!note || !body || !note.canEdit || notes.saving()) return;
+    setNoteError(undefined);
+    const saved = body === (note.body ?? "").trim() || (await notes.saveInline(note, body));
+    if (editing() !== original) return;
+    if (saved) setEditing(null);
+    else setNoteError(notes.editError()?.message ?? mailConversationUiMessages.resolve([locale()]).t.updateCommentFailed);
   };
   const noteActions = (note: ConversationComment): { label: string; onClick: () => void }[] | undefined => {
     const edit = note.canEdit ? [{ label: readerText().editNote, onClick: () => editNote(note) }] : [];
@@ -474,9 +558,8 @@ export default function MailReaderV2(props: {
     menus.summary.edit();
   };
   const run = (actionId: "archive" | "trash") => {
-    const open = item();
-    const target = open ? c().actionTargetForItem(open, actionId) : null;
-    if (target) void c().runAction(actionId, { targets: [target] });
+    const targets = c().readerTargets(actionId);
+    if (targets.length) void c().runAction(actionId, { targets });
   };
   // what the head's line says: how many messages, with whom, since when (the mockup's .ometa)
   const meta = () => {
@@ -651,6 +734,7 @@ export default function MailReaderV2(props: {
       <Canvas label={props.text.messageText} sticky>
         <div class={footShown() ? "mail-rp thread with-foot" : "mail-rp thread"}>
           {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
+          <Show when={data().detailErrors.summary}>{sectionFailure(props.text.summaryFailed)}</Show>
           <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
             {(summary) => (
               <MailSummaryV2
@@ -662,11 +746,28 @@ export default function MailReaderV2(props: {
                 onEdit={editSummary}
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
+                action={(deed) => (
+                  <Button variant="ai" disabled={deed().disabled} onClick={() => deed().onClick()}>
+                    {deed().label}
+                  </Button>
+                )}
                 menu={(items) => <Menu items={items} />}
               />
             )}
           </Show>
-          <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
+          <Show when={data().detailError}>{(error) => sectionFailure(error())}</Show>
+          <Show when={data().detailErrors.drafts}>{sectionFailure(props.text.draftsFailed)}</Show>
+          <Show
+            when={
+              data().collaborationError ||
+              data().detailErrors.assignableUsers ||
+              data().detailErrors.reminder ||
+              data().detailErrors.reference ||
+              data().detailErrors.activity
+            }
+          >
+            {(error) => sectionFailure(error())}
+          </Show>
           <Show when={reply()?.shown() ? reply() : null}>
             {(open) => (
               // on the phone the resting composer gives way to the foot's "Antworten"; the open reply stands here
@@ -686,11 +787,12 @@ export default function MailReaderV2(props: {
               </div>
             )}
           </Show>
+          <Show when={data().detailErrors.comments}>{sectionFailure(props.text.notesFailed)}</Show>
           <For each={timeline()}>
             {(entry) =>
-              entry.kind === "message" ? (
+              "hydrationStatus" in entry ? (
                 <MessageV2
-                  message={entry.message}
+                  message={entry}
                   mailboxId={data().mailbox.id}
                   identities={data().identities}
                   controller={c()}
@@ -703,19 +805,19 @@ export default function MailReaderV2(props: {
                 />
               ) : (
                 <Show
-                  when={!entry.note.deletedAt && entry.note.body !== null}
+                  when={!entry.deletedAt && entry.body !== null}
                   fallback={
                     <ReaderNote
                       gone
-                      title={`${readerText().noteDeletedBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.deletedAt ?? entry.note.createdAt, props.dateConfig)}`}
+                      title={`${readerText().noteDeletedBy({ name: entry.author.displayName })} · ${mailV2MessageTime(entry.deletedAt ?? entry.createdAt, props.dateConfig)}`}
                     />
                   }
                 >
                   <ReaderNote
-                    title={`${props.text.noteBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.createdAt, props.dateConfig)}`}
-                    deeds={noteActions(entry.note)}
+                    title={`${props.text.noteBy({ name: entry.author.displayName })} · ${mailV2MessageTime(entry.createdAt, props.dateConfig)}`}
+                    deeds={noteActions(entry)}
                   >
-                    {entry.note.body ?? ""}
+                    {entry.body ?? ""}
                   </ReaderNote>
                 </Show>
               )
@@ -730,9 +832,9 @@ export default function MailReaderV2(props: {
             )}
           </Show>
           <Show when={notes.hasEarlier() && !notes.earlierError()}>
-            <button type="button" class="earlier" disabled={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
+            <Button variant="text" busy={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
               {readerText().earlierNotes}
-            </button>
+            </Button>
           </Show>
           {/* the phone's foot: the reply opens from here, Later and Archive beside it */}
           <Show when={footShown()}>
@@ -750,18 +852,34 @@ export default function MailReaderV2(props: {
         title={props.text.editNoteTitle}
         open={editing() !== null}
         onOpenChange={(open) => {
-          if (!open) setEditing(null);
+          if (!open && !notes.saving()) setEditing(null);
         }}
         foot={
           <>
-            <Button onClick={() => setEditing(null)}>{readerText().cancel}</Button>
-            <Button variant="primary" disabled={!noteDraft().trim()} busy={notes.saving()} onClick={saveNote}>
-              {readerText().saveNote}
+            <Button disabled={notes.saving()} onClick={() => setEditing(null)}>
+              {readerText().cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!noteDraft().trim() || changedNote()?.canEdit === false}
+              busy={notes.saving()}
+              onClick={() => void saveNote()}
+            >
+              {changedNote()?.canEdit ? props.text.useOwnNote : readerText().saveNote}
             </Button>
           </>
         }
       >
+        <Show when={noteError()}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
+        <Show when={changedNote()}>
+          {(current) => (
+            <Notice tone="warn" title={props.text.currentNote}>
+              {current().body ?? props.text.noteDeleted}
+            </Notice>
+          )}
+        </Show>
         <Input
+          disabled={notes.saving()}
           multiline
           rows={6}
           label={editing() ? props.text.noteBy({ name: editing()!.author.displayName }) : readerText().editNote}
