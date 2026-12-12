@@ -38,6 +38,24 @@ render(() => [
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the field buttons.");
 const script = await build.outputs[0]!.text();
+
+/** Pins only `Date` in the page (timers and frames stay real): the clock flows on from `at`. */
+const pinDate = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 let browser: Browser;
 beforeAll(async () => {
   browser = await launchBrowser();
@@ -50,8 +68,8 @@ for (const width of [1440, 390])
   test(`required field buttons expose their visible text at ${width} px`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     try {
-      await page.clock.setFixedTime(new Date("2026-10-09T12:00:00Z"));
       await page.setContent(`<!doctype html><html lang="en"><style>${css}</style><body class="k2b-ui"><main></main></body></html>`);
+      await page.evaluate(pinDate, Date.parse("2026-10-09T12:00:00Z"));
       await page.addScriptTag({ content: script });
       await page.addScriptTag({ content: axe });
       await settled(page);
