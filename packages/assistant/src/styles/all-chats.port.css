@@ -72,16 +72,10 @@
   gap: 8px;
   padding: 20px 0 12px;
 }
+/* the search keeps v2's field height and focus, as the project menu beside it keeps its control height */
 .gc-search {
   flex: 1;
   min-width: 0;
-  --k2-h-control: 36px;
-  --k2-blue: var(--k2-ai);
-  --k2-blue-ring: color-mix(in srgb, var(--k2-ai) 18%, transparent);
-}
-/* the phone's fields grow to 44 px; this search stays as high as the project menu beside it (36 px) */
-.gc .gc-search .k2-input {
-  --k2-h-control: 36px;
 }
 .gc-tool > :not(.gc-search) {
   max-width: 50%;

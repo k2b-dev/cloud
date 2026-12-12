@@ -3744,7 +3744,16 @@ describe("Assistant on v2", () => {
         expect(Math.round(tabs[0]!.left - (await views.evaluate((nav) => nav.getBoundingClientRect().left)))).toBe(0);
         expect([Math.round(tabs[1]!.left - tabs[0]!.right), Math.round(tabs[2]!.left - tabs[1]!.right)]).toEqual([24, 24]);
         // The search narrows the page as the server does.
-        expect((await dialog.locator('[data-k2-part="Input"]').boundingBox())?.height).toBe(36);
+        // The search and the project menu beside it stand in one control height, the platform's.
+        const toolHeights = () =>
+          dialog.locator(".gc-tool").evaluate((tool) => {
+            const search = tool.querySelector('.gc-search [data-k2-part="Input"]')!;
+            const menu = [...tool.children].find((child) => !child.classList.contains("gc-search"))!;
+            const trigger = menu.matches("button") ? menu : menu.querySelector("button")!;
+            return [search, trigger].map((control) => Math.round(control.getBoundingClientRect().height));
+          });
+        const [wideSearch, wideMenu] = await toolHeights();
+        expect(wideSearch).toBe(wideMenu);
         await dialog.getByRole("searchbox").fill("Rechnung");
         await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
@@ -3764,16 +3773,13 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().click();
         await until(() => posted.some((entry) => entry.path.endsWith("/restore")));
         expect(posted.some((entry) => entry.path.endsWith("/restore"))).toBe(true);
-        // Below 1024 px fields grow to 44 px; the search stays as high as the project menu beside it.
+        // Below 1024 px v2's fields grow to the finger's height; the search grows with them (no height of its own), and
+        // the project menu, stacked under it on the phone, keeps the platform's button height.
         await page.setViewportSize({ width: 390, height: 844 });
         await settled(page);
-        const heights = await dialog.locator(".gc-tool").evaluate((tool) => {
-          const search = tool.querySelector('.gc-search [data-k2-part="Input"]')!;
-          const menu = [...tool.children].find((child) => !child.classList.contains("gc-search"))!;
-          const trigger = menu.matches("button") ? menu : menu.querySelector("button")!;
-          return [search, trigger].map((control) => Math.round(control.getBoundingClientRect().height));
-        });
-        expect(heights).toEqual([36, 36]);
+        const [phoneSearch, phoneMenu] = await toolHeights();
+        expect(phoneSearch).toBeGreaterThan(wideSearch);
+        expect(phoneSearch).toBeGreaterThanOrEqual(phoneMenu);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
