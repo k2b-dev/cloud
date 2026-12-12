@@ -10,6 +10,7 @@ export type CalendarEntry = {
   title: string;
   /** The further fields in one line, such as "Mia Lindqvist · Jonas". */
   meta: string;
+  category?: string;
   /** The colour as hex, for the calendar, which draws hex and lightens it on a dark page itself. */
   color: string;
   /** Its option's palette name, when the colour is one: the legend and the agenda draw its token (`dotColor`). */

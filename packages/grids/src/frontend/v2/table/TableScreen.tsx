@@ -14,7 +14,7 @@ import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import { viewAddress } from "../views/view-address";
-import { kindIcon, type ViewKind, type ViewSummary } from "../views/view-kind";
+import { kindIcon, kindMenu, unavailableKinds, type ViewKind, type ViewSummary } from "../views/view-kind";
 import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
 import RecordsTable from "./RecordsTable.port";
 
@@ -230,11 +230,21 @@ export default function TableScreen(props: TableScreenProps) {
       }),
   });
   const filtered = () => first().matching !== first().total;
+  const unavailable = (): ViewKind[] => (props.views ? unavailableKinds(props.views.calendar) : ["tiles", "calendar"]);
+  const kinds = () => ({ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar });
   const newRecord = () => v2Paths.record(props.base.id, props.table.id, "neu");
   return (
     <GridsV2Frame
       base={props.base}
       current={props.table.id}
+      menu={
+        props.views
+          ? {
+              label: k().tableMenu({ table: props.table.name }),
+              items: kindMenu("table", unavailable(), kinds(), (kind) => href(state(), kind)),
+            }
+          : undefined
+      }
       live={
         // invalidate settles only with a new snapshot, so the live client acknowledges what the page shows
         props.liveCursor === undefined
@@ -321,9 +331,9 @@ export default function TableScreen(props: TableScreenProps) {
                   <KindSwitch
                     kind="table"
                     // tiles always, a calendar once the table chose a begin (Darstellung)
-                    unavailable={props.views ? (props.views.calendar ? [] : ["calendar"]) : ["tiles", "calendar"]}
+                    unavailable={unavailable()}
                     href={(kind) => href(state(), kind)}
-                    labels={{ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar }}
+                    labels={kinds()}
                   />
                 </Canvas>
               </>

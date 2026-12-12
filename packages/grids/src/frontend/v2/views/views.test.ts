@@ -140,6 +140,7 @@ describe("records as tiles and calendar entries", () => {
   test("an entry begins at its date, takes its option's own colour and is a point in time without an end", () => {
     expect(entryOf(row, ctx)).toEqual({
       id: "7",
+      category: "Regal B",
       title: "Bremsbelag Shimano B01S",
       meta: "SH-B01S · 0",
       // the option's own colour (emerald), not a colour by its place among the options

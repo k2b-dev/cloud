@@ -31,6 +31,7 @@ export type ViewBarProps = {
 
 /** How a view of tiles shows: how many records, of how many, and its kind; the order is a slot of its own. */
 export type ViewTools = {
+  unavailable?: readonly ViewKind[];
   /** How many records the open view shows, of how many: "8 von 642"; without a filter only the total. */
   count?: { shown: number; total: number };
   /** The open view's kind, for the kind switch. */
@@ -143,7 +144,7 @@ export default function ViewBar(props: ViewBarProps) {
               </Canvas>
             )}
           </Show>
-          <Button variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} />
+          <Button wideOnly variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} />
           <Button variant="primary" icon="plus" href={props.paths.newRecord} floats>
             {props.record}
           </Button>

@@ -186,6 +186,7 @@ export function entryOf(row: Row, ctx: RecordsContext): CalendarEntry | null {
   return {
     id: String(row.id),
     title: titleOf(row, ctx),
+    ...(colorField && row[colorField.name] ? { category: valueText(colorField, row[colorField.name], ctx) } : {}),
     meta,
     ...entryColor(colorField, colorField ? row[colorField.name] : null),
     start: begin,

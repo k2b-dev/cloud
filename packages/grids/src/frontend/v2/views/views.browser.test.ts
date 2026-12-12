@@ -18,6 +18,41 @@ const KINDS = { Annahme: "#2563eb", Reparatur: "#047857", Abholung: "#b45309", L
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
 
 describe("a real table's views", () => {
+  test("a change of query retires the old cursor before its answer arrives", async () => {
+    const { tab, context } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles?variant=paged");
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await tab.route("**/api/grids/bases/**", async (route) => {
+        await hold;
+        await route.fulfill({ json: { rows: PART_ROWS.slice(0, 2), total: 645, matching: 2, groups: [], titles: {}, people: {} } });
+      });
+      const more = tab.getByRole("link", { name: "Weitere zeigen" });
+      await more.waitFor();
+      await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
+      expect(await more.count()).toBe(0);
+      release();
+      await tab.locator(".gw-count").filter({ hasText: "2 von 645" }).first().waitFor();
+      expect(await tab.locator(".gk-card").count()).toBe(2);
+      expect(words(await tab.getByRole("link", { name: /Katalog/ }).innerText())).toContain("2");
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 30000);
+  test("calendar filters can be cleared without leaving the week or restoring the saved filter", async () => {
+    const { tab, context } = await open(wide, "/app/grids/werkstatt/termine/view-calendar?variant=filtered");
+    try {
+      await tab.getByRole("button", { name: "Filter Titel entfernen" }).click();
+      await tab.waitForURL((url) => url.searchParams.get("woche") === "2026-11-30");
+      const search = new URL(tab.url()).searchParams;
+      expect([search.get("view"), search.get("stand"), search.has("titel")]).toEqual(["1", "eigen", false]);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
   for (const view of [wide, phone])
     for (const variant of ["plain", "worst"] as const)
       test(`tiles show the records as the display chose (${view.name}, ${variant})`, async () => {
@@ -33,6 +68,7 @@ describe("a real table's views", () => {
           expect(await first.locator(".gk-chip").textContent()).toBe("Bestellt");
           expect(words(await first.locator(".gk-foot [data-tone=bad]").textContent())).toBe("0 Stück");
           if (variant === "worst") expect(words(await cards.nth(4).innerText())).toBe("#11");
+          expect(await tab.locator('a.gw-kind[title="Kalender"]').count()).toBe(0);
           // the phone's head names the table, as the mockup does
           if (view === phone) expect(words(await tab.locator("header").first().innerText())).toContain("Ersatzteile");
           // the views of the table are the head's tabs; "Neue Ansicht" makes one in place
@@ -75,6 +111,7 @@ describe("a real table's views", () => {
         } else {
           await tab.locator(".gc-agenda .gc-row").first().waitFor();
           expect(await tab.locator(".gc-agenda .gc-row").count()).toBe(8);
+          expect(await tab.locator(".gc-agenda .gc-row").first().innerText()).toContain("Annahme");
           // the agenda's dots: the same colours, in time order (Annahme, Abholung, Reparatur)
           const dots = await tab
             .locator(".gc-agenda .gc-row .gc-dot")
@@ -311,7 +348,7 @@ describe("a real table's views", () => {
       expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
       expect(asked - before).toBe(1);
       expect(await failed.count()).toBe(0);
-      expect(words(await tab.locator(".gw-count").first().textContent())).toBe("642");
+      expect(await tab.locator(".gw-count").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -330,7 +367,7 @@ describe("a real table's views", () => {
       const status = tab.locator('.k2-pane [data-slot="status"]').first();
       expect(await status.getByText("Lagerort").count()).toBe(0);
       expect(await tab.getByText("Zurücksetzen").count()).toBe(0);
-      expect(await tab.locator(".gw-count").first().textContent()).toBe("642");
+      expect(await tab.locator(".gw-count").count()).toBe(0);
       await expectClean(tab);
       expect(errors).toEqual([]);
     } finally {
