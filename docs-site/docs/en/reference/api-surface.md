@@ -26,7 +26,7 @@ and such changes are not treated as breaking until then.
 | --- | --- | --- |
 | `@k2b/cloud` | Supported, server-only | Application declarations, notifications, native `sql` and `redis`, `createSql`, `createRedis`, `connections`, `lazySync`, and `storage` with `parseStorageBucketId`, `DEFAULT_STORAGE_BUCKET_ID` and the `StorageBucketId`, `StorageBucketSummary` and `ObjectStoreErrorCode` types |
 | `@k2b/cloud/start` | Supported, server-only | `startPlatform`, `initializePlatform`, and `PlatformStartOptions`; [startup contract](/en/docs/build/platform-start) |
-| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, results, and access |
+| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, results, and access, including `createPermissionContext`, `defineFactLoader`, `defineRule`, `grantRule`, `defineFamily`, `authorizedId`, `Authorized`, `PermissionContext`, `PermissionRule`, and `FactLoader`; see [Permission contexts](/en/docs/identity/permission-context) |
 | `@k2b/cloud/services` | Supported, server-only | Feature services named by a capability guide |
 | `@k2b/cloud/services/rsql` | Supported, server-only | App-scoped SQLite databases over the installation's shared connection; see [Application databases](/en/docs/platform/application-databases) |
 | `@k2b/cloud/shared` | Supported, portable | Shared helpers, including `previewSourceKind` and `PreviewVariant` for [file previews](/en/docs/platform/previews), and `adminAuthorityErrorMessage` for [localized administrator safeguard messages](/en/docs/server/locale-and-time#opt-into-message-catalogs) |

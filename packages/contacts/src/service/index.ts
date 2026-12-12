@@ -1,26 +1,28 @@
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
+  authorizedId,
   hasPermission,
+  type PermissionContext,
   type PermissionLevel,
-  type PermissionSet,
   paginate,
   paginateItems,
   type RequestActor,
-  requirePermission,
   userFromActor,
 } from "@k2b/cloud/server";
 import { err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
-import { capByCredential, credentialPermission, isContactsAdministrator, listBookAccessMembers, readableBookScope } from "./access";
+import { bookMembership, contactBook } from "../permissions";
+import { capByCredential, credentialPermission, isContactsAdministrator, readableBookScope } from "./access";
 import * as addressLocation from "./address-location";
-import * as apiKeys from "./api-keys";
+import type * as apiKeys from "./api-keys";
+import { authorizedDomain } from "./authorized-domain";
 import * as books from "./books";
 import * as contactLookup from "./contact-lookup";
 import * as contacts from "./contacts";
 import * as favorites from "./favorites";
 import * as imports from "./imports";
 import { contactsLive } from "./live";
-import * as notes from "./notes";
+import type * as notes from "./notes";
 import { isUuid } from "./shared";
 import * as tags from "./tags";
 import type {
@@ -34,7 +36,7 @@ import type {
 
 export type BookCaller = { actor: RequestActor; accessSubject: AccessSubject };
 
-type BookAccess = BookCaller & { permissions: PermissionSet<"book"> };
+type BookAccess = BookCaller & { permissions: PermissionContext };
 
 const readableIds = async (caller: BookCaller): Promise<Result<string[]>> => {
   const scope = readableBookScope(caller);
@@ -79,19 +81,20 @@ export const contactsService = {
       return user ? favorites.listKeysForContacts({ userId: user.id, contacts: config.contacts }) : Promise.resolve([]);
     },
     has: async (config: BookAccess & { bookId: string; contactId: string }) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
       const user = userFromActor(config.actor);
       if (!user) return fail(err.forbidden("This endpoint requires a user-backed actor"));
-      return ok(await favorites.has({ ...config, userId: user.id }));
+      return ok(await authorizedDomain.favoritesHas(access.data, { ...config, userId: user.id }));
     },
     set: async (config: BookAccess & { bookId: string; contactId: string; favorite: boolean }) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
       const user = userFromActor(config.actor);
       if (!user) return fail(err.forbidden("This endpoint requires a user-backed actor"));
-      if (config.favorite && !(await contacts.get({ bookId: config.bookId, id: config.contactId }))) return fail(err.notFound("Contact"));
-      await favorites.set({ ...config, userId: user.id });
+      if (config.favorite && !(await authorizedDomain.contactsGet(access.data, { id: config.contactId })))
+        return fail(err.notFound("Contact"));
+      await authorizedDomain.favoritesSet(access.data, { ...config, userId: user.id });
       return ok(undefined);
     },
   },
@@ -139,33 +142,37 @@ export const contactsService = {
       return ok(await books.findReadableByName({ ...config, subject: config.accessSubject, ...scope.data }));
     },
     get: async (config: BookAccess & { id: string }) => {
-      const permission = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const permission = await config.permissions.require(contactBook, config.id, "read", err.forbidden("Access denied"));
       if (!permission.ok) return permission;
-      const book = await books.get({ id: config.id });
-      return book ? ok({ book, permission: permission.data }) : fail(err.notFound("Book"));
+      const book = await authorizedDomain.booksGet(permission.data, {});
+      return book
+        ? ok({ book, permission: await config.permissions.level(contactBook, authorizedId(permission.data, contactBook, "read")) })
+        : fail(err.notFound("Book"));
     },
     settingsContext: async (config: BookAccess & { id: string }) => {
-      const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.id, "admin", err.forbidden("Access denied"));
       if (!access.ok) return access;
       const [accessEntries, keys, bookTags] = await Promise.all([
-        books.access.list({ bookId: config.id, permission: access.data }),
-        apiKeys.list({ bookId: config.id }),
-        tags.list({ bookId: config.id }),
+        authorizedDomain.booksAccessList(access.data, {
+          permission: await config.permissions.level(contactBook, authorizedId(access.data, contactBook, "admin")),
+        }),
+        authorizedDomain.apiKeysList(access.data, {}),
+        authorizedDomain.tagsList(access.data, {}),
       ]);
-      const book = await books.get({ id: config.id });
+      const book = await authorizedDomain.booksGet(access.data, {});
       if (!book) return fail(err.notFound("Book"));
       return ok({ book, accessEntries: accessEntries.items, apiKeys: keys, tags: bookTags });
     },
     create: (config: { data: CreateBookInput; creatorId: string }) => wake(books.create(config)),
     update: async (config: BookAccess & { id: string; data: UpdateBookInput }) => {
-      const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.id, "admin", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(books.update(config));
+      return wake(authorizedDomain.booksUpdate(access.data, config));
     },
     remove: async (config: BookAccess & { id: string }) => {
-      const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.id, "admin", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(books.remove(config));
+      return wake(authorizedDomain.booksRemove(access.data, config));
     },
     admin: {
       get: async (config: { id: string; actor: RequestActor }): Promise<Result<ContactBook>> => {
@@ -199,20 +206,18 @@ export const contactsService = {
       access: {
         list: async (config: Parameters<typeof books.access.list>[0] & BookAccess) => {
           if (!isContactsAdministrator(config.actor)) return fail(err.forbidden("Access denied"));
-          const permission = requirePermission(config.permissions, "book", "none");
-          if (!permission.ok) return permission;
-          return ok(await books.access.list({ ...config, permission: permission.data }));
+          const permission = await config.permissions.level(contactBook, config.bookId);
+          return ok(await books.access.list({ ...config, permission }));
         },
         grant: async (config: Parameters<typeof books.access.grant>[0] & BookAccess) => {
           if (!isContactsAdministrator(config.actor)) return fail(err.forbidden("Access denied"));
           const user = userFromActor(config.actor);
           if (!user) return fail(err.forbidden("Access denied"));
-          const permission = requirePermission(config.permissions, "book", "none");
-          if (!permission.ok) return permission;
+          const permission = await config.permissions.level(contactBook, config.bookId);
           return wake(
             books.access.grant({
               ...config,
-              permissionLevel: permission.data,
+              permissionLevel: permission,
               caller: {
                 actor: config.actor,
                 accessSubject: {
@@ -242,99 +247,120 @@ export const contactsService = {
           };
         },
       ) => {
-        const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return ok(await books.access.list({ ...config, permission: access.data }));
+        return ok(
+          await authorizedDomain.booksAccessList(access.data, {
+            ...config,
+            permission: await config.permissions.level(contactBook, authorizedId(access.data, contactBook, "admin")),
+          }),
+        );
       },
       /** Who has access, read-only, for everyone with access of their own; public access alone is refused. */
-      members: async (config: BookCaller & { permissions: PermissionSet<"book" | "members"> } & { bookId: string }) => {
-        const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      members: async (config: BookCaller & { permissions: PermissionContext } & { bookId: string }) => {
+        const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        const member = requirePermission(config.permissions, "members", "read", err.forbidden("Access denied"));
+        const member = await config.permissions.require(bookMembership, config.bookId, "read", err.forbidden("Access denied"));
         if (!member.ok) return member;
-        return ok(await listBookAccessMembers(config.bookId));
+        return ok(await authorizedDomain.members(member.data));
       },
       grant: async (config: BookAccess & { bookId: string; principal: AccessEntry["principal"]; permission: PermissionLevel }) => {
-        const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return wake(books.access.grant({ ...config, permissionLevel: access.data, caller: { ...config, authority: "grant" } }));
+        return wake(
+          authorizedDomain.booksAccessGrant(access.data, {
+            ...config,
+            permissionLevel: await config.permissions.level(contactBook, authorizedId(access.data, contactBook, "admin")),
+            caller: { ...config, authority: "grant" },
+          }),
+        );
       },
-      update: (config: {
+      update: async (config: {
         bookId: string;
         accessId: string;
         permission: PermissionLevel;
         actor: RequestActor;
         accessSubject: AccessSubject;
         locale?: string;
-        permissions: PermissionSet<"book">;
+        permissions: PermissionContext;
       }) => {
-        const allowed = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
-        return allowed.ok ? wake(books.access.update({ ...config, authority: "grant" })) : Promise.resolve(allowed);
+        const allowed = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
+        return allowed.ok
+          ? wake(authorizedDomain.booksAccessUpdate(allowed.data, { ...config, authority: "grant" }))
+          : Promise.resolve(allowed);
       },
-      remove: (config: BookAccess & { bookId: string; accessId: string; locale?: string }) => {
-        const allowed = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
-        return allowed.ok ? wake(books.access.remove({ ...config, authority: "grant" })) : Promise.resolve(allowed);
+      remove: async (config: BookAccess & { bookId: string; accessId: string; locale?: string }) => {
+        const allowed = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
+        return allowed.ok
+          ? wake(authorizedDomain.booksAccessRemove(allowed.data, { ...config, authority: "grant" }))
+          : Promise.resolve(allowed);
       },
       apiKeys: {
         list: async (config: BookAccess & { bookId: string }) => {
-          const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+          const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
           if (!access.ok) return access;
-          return ok(await apiKeys.list(config));
+          return ok(await authorizedDomain.apiKeysList(access.data, config));
         },
         create: async (config: BookAccess & { bookId: string; data: Parameters<typeof apiKeys.create>[0]["data"] }) => {
-          const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+          const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
           if (!access.ok) return access;
           const user = userFromActor(config.actor);
           if (!user) return fail(err.forbidden("This endpoint requires a user-backed actor"));
-          const book = await books.get({ id: config.bookId });
+          const book = await authorizedDomain.booksGet(access.data, {});
           if (!book) return fail(err.notFound("Book"));
-          return apiKeys.create({ ...config, bookName: book.name, actor: user, caller: config, permissionLevel: access.data });
+          return authorizedDomain.apiKeysCreate(access.data, {
+            ...config,
+            bookName: book.name,
+            actor: user,
+            caller: config,
+            permissionLevel: await config.permissions.level(contactBook, authorizedId(access.data, contactBook, "admin")),
+          });
         },
         revoke: async (config: BookAccess & { bookId: string; credentialId: string }) => {
-          const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+          const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
           if (!access.ok) return access;
           const user = userFromActor(config.actor);
           if (!user) return fail(err.forbidden("This endpoint requires a user-backed actor"));
-          return apiKeys.revoke({ ...config, actor: user });
+          return authorizedDomain.apiKeysRevoke(access.data, { ...config, actor: user });
         },
       },
     },
   },
   tag: {
     list: async (config: BookAccess & Parameters<typeof tags.list>[0]) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return ok(await tags.list(config));
+      return ok(await authorizedDomain.tagsList(access.data, config));
     },
     listPage: async (config: BookAccess & Parameters<typeof tags.listPage>[0]) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return ok(await tags.listPage(config));
+      return ok(await authorizedDomain.tagsListPage(access.data, config));
     },
     create: async (config: BookAccess & Parameters<typeof tags.create>[0]) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(tags.create(config));
+      return wake(authorizedDomain.tagsCreate(access.data, config));
     },
     update: async (config: BookAccess & Parameters<typeof tags.update>[0]) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(tags.update(config));
+      return wake(authorizedDomain.tagsUpdate(access.data, config));
     },
     remove: async (config: BookAccess & Parameters<typeof tags.remove>[0]) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(tags.remove(config));
+      return wake(authorizedDomain.tagsRemove(access.data, config));
     },
     changeAssignments: async (config: BookAccess & Parameters<typeof tags.changeAssignments>[0]) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(tags.changeAssignments(config));
+      return wake(authorizedDomain.tagsChangeAssignments(access.data, config));
     },
     get: async (config: BookAccess & { id: string; bookId: string }) => {
-      const allowed = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const allowed = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!allowed.ok) return allowed;
-      const tag = await tags.get({ id: config.id, bookId: config.bookId });
+      const tag = await authorizedDomain.tagsGet(allowed.data, { id: config.id });
       return tag ? ok(tag) : fail(err.notFound("Tag"));
     },
     listForBooks: async (config: BookCaller & { bookIds: string[] }) => {
@@ -346,34 +372,36 @@ export const contactsService = {
   },
   contact: {
     MAX_BULK_CONTACTS: contacts.MAX_BULK_CONTACTS,
-    moveContext: async (
-      config: BookCaller & { permissions: PermissionSet<"book" | "target">; bookId: string; targetBookId: string; id: string },
-    ) => {
-      const source = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
-      if (!source.ok) return source;
-      const target = requirePermission(config.permissions, "target", "write", err.forbidden("Access denied"));
-      if (!target.ok) return target;
-      const contact = await contacts.get({ bookId: config.bookId, id: config.id });
+    moveContext: async (config: BookCaller & { permissions: PermissionContext; bookId: string; targetBookId: string; id: string }) => {
+      const pair = await config.permissions.requireMany(
+        contactBook,
+        [config.bookId, config.targetBookId],
+        "write",
+        err.forbidden("Access denied"),
+      );
+      if (!pair.ok) return pair;
+      const [source, target] = pair.data;
+      const contact = await authorizedDomain.contactsGet(source, { id: config.id });
       if (!contact) return fail(err.notFound("Contact"));
-      const book = await books.get({ id: config.targetBookId });
+      const book = await authorizedDomain.booksGet(target, {});
       return book ? ok({ contact, targetBook: book }) : fail(err.notFound("Book"));
     },
     exportPages: async (config: BookAccess & { bookId: string }) => {
-      const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      const book = await books.get({ id: config.bookId });
+      const book = await authorizedDomain.booksGet(access.data, {});
       if (!book) return fail(err.notFound("Book"));
-      return ok({ book, pages: (signal: AbortSignal) => contacts.exportPages({ bookId: config.bookId, signal }) });
+      return ok({ book, pages: (signal: AbortSignal) => authorizedDomain.contactsExportPages(access.data, { signal }) });
     },
     list: async (config: BookAccess & Parameters<typeof contacts.list>[0]) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return ok(await contacts.list(config));
+      return ok(await authorizedDomain.contactsList(access.data, config));
     },
     get: async (config: BookAccess & Parameters<typeof contacts.get>[0]) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return ok(await contacts.get({ bookId: config.bookId, id: config.id }));
+      return ok(await authorizedDomain.contactsGet(access.data, { id: config.id }));
     },
     /**
      * Resolves a pending address location once, for anyone who may read the contact. The geocoder runs as
@@ -385,10 +413,10 @@ export const contactsService = {
           "geocode" | "signal"
         >,
     ) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
       if (!isUuid(config.addressId)) return fail(err.notFound("Address"));
-      const contact = await contacts.get({ bookId: config.bookId, id: config.contactId });
+      const contact = await authorizedDomain.contactsGet(access.data, { id: config.contactId });
       if (!contact) return fail(err.notFound("Contact"));
       return addressLocation.locateAddress({
         contactId: contact.id,
@@ -398,78 +426,86 @@ export const contactsService = {
       });
     },
     getMany: async (config: BookAccess & Parameters<typeof contacts.getMany>[0]) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return contacts.getMany(config);
+      return authorizedDomain.contactsGetMany(access.data, config);
     },
     tree: async (config: BookAccess & Parameters<typeof contacts.tree>[0]) => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return ok(await contacts.tree(config));
+      return ok(await authorizedDomain.contactsTree(access.data, config));
     },
     create: async (config: BookAccess & { bookId: string; data: CreateContactInput }) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(contacts.create(config));
+      return wake(authorizedDomain.contactsCreate(access.data, config));
     },
     createIdempotent: async (config: BookAccess & Parameters<typeof contacts.createIdempotent>[0]) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(contacts.createIdempotent(config));
+      return wake(authorizedDomain.contactsCreateIdempotent(access.data, config));
     },
     update: async (config: BookAccess & { bookId: string; id: string; data: UpdateContactInput; expectedUpdatedAt?: string }) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(contacts.update(config));
+      return wake(authorizedDomain.contactsUpdate(access.data, config));
     },
-    move: async (config: BookCaller & { permissions: PermissionSet<"book" | "target"> } & Parameters<typeof contacts.move>[0]) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
-      if (!access.ok) return access;
-      const target = requirePermission(config.permissions, "target", "write", err.forbidden("Access denied"));
-      if (!target.ok) return target;
-      return wake(contacts.move(config));
+    move: async (config: BookCaller & { permissions: PermissionContext } & Parameters<typeof contacts.move>[0]) => {
+      const pair = await config.permissions.requireMany(
+        contactBook,
+        [config.sourceBookId, config.targetBookId],
+        "write",
+        err.forbidden("Access denied"),
+      );
+      if (!pair.ok) return pair;
+      const [source, target] = pair.data;
+      return wake(authorizedDomain.contactsMove(source, target, config));
     },
     remove: async (config: BookAccess & Parameters<typeof contacts.remove>[0]) => {
-      const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return wake(contacts.remove(config));
+      return wake(authorizedDomain.contactsRemove(access.data, config));
     },
     findBookId: (config: Parameters<typeof contacts.findBookId>[0]) => contacts.findBookId(config),
     findByDisplayName: async (config: BookAccess & Parameters<typeof contacts.findByDisplayName>[0]): Promise<Result<string[]>> => {
-      const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      const { bookId, name, limit } = config;
-      return ok(await contacts.findByDisplayName({ bookId, name, limit }));
+      const { name, limit } = config;
+      return ok(await authorizedDomain.contactsFindByDisplayName(access.data, { name, limit }));
     },
     bulk: {
       addTags: async (config: BookAccess & Parameters<typeof contacts.addTags>[0]) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return wake(contacts.addTags(config));
+        return wake(authorizedDomain.contactsAddTags(access.data, config));
       },
       remove: async (config: BookAccess & Parameters<typeof contacts.removeMany>[0]) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return wake(contacts.removeMany(config));
+        return wake(authorizedDomain.contactsRemoveMany(access.data, config));
       },
-      move: async (config: BookCaller & { permissions: PermissionSet<"book" | "target"> } & Parameters<typeof contacts.moveMany>[0]) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
-        if (!access.ok) return access;
-        const target = requirePermission(config.permissions, "target", "write", err.forbidden("Access denied"));
-        if (!target.ok) return target;
-        return wake(contacts.moveMany(config));
+      move: async (config: BookCaller & { permissions: PermissionContext } & Parameters<typeof contacts.moveMany>[0]) => {
+        const pair = await config.permissions.requireMany(
+          contactBook,
+          [config.sourceBookId, config.targetBookId],
+          "write",
+          err.forbidden("Access denied"),
+        );
+        if (!pair.ok) return pair;
+        const [source, target] = pair.data;
+        return wake(authorizedDomain.contactsMoveMany(source, target, config));
       },
     },
     duplicates: {
       list: async (config: BookAccess & Parameters<typeof contacts.findDuplicates>[0]) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return ok(await contacts.findDuplicates(config));
+        return ok(await authorizedDomain.contactsFindDuplicates(access.data, config));
       },
       merge: async (config: BookAccess & Parameters<typeof contacts.mergeDuplicate>[0]) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return wake(contacts.mergeDuplicate(config));
+        return wake(authorizedDomain.contactsMergeDuplicate(access.data, config));
       },
     },
     search: async (config: BookCaller & Omit<Parameters<typeof contacts.search>[0], "subject" | "boundBookId">) => {
@@ -479,50 +515,61 @@ export const contactsService = {
     },
     notes: {
       list: async (config: BookAccess & Omit<Parameters<typeof notes.list>[0], "viewerUserId">) => {
-        const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return ok(await notes.list({ ...config, viewerUserId: userFromActor(config.actor)?.id ?? null }));
+        return ok(await authorizedDomain.notesList(access.data, { ...config, viewerUserId: userFromActor(config.actor)?.id ?? null }));
       },
       listPage: async (config: BookAccess & Omit<Parameters<typeof notes.listPage>[0], "viewerUserId">) => {
-        const access = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
         if (!access.ok) return access;
-        return ok(await notes.listPage({ ...config, viewerUserId: userFromActor(config.actor)?.id ?? null }));
+        return ok(await authorizedDomain.notesListPage(access.data, { ...config, viewerUserId: userFromActor(config.actor)?.id ?? null }));
       },
       get: async (config: BookAccess & { id: string; bookId: string; contactId: string }) => {
-        const allowed = requirePermission(config.permissions, "book", "read", err.forbidden("Access denied"));
+        const allowed = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
         if (!allowed.ok) return allowed;
-        const note = await notes.get({ id: config.id, bookId: config.bookId, viewerUserId: userFromActor(config.actor)?.id ?? null });
+        const note = await authorizedDomain.notesGet(allowed.data, {
+          id: config.id,
+          viewerUserId: userFromActor(config.actor)?.id ?? null,
+        });
         return note && note.contactId === config.contactId ? ok(note) : fail(err.notFound("Note"));
       },
       create: async (config: BookAccess & Omit<Parameters<typeof notes.create>[0], "authorUserId" | "authorDisplayName">) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
         const user = userFromActor(config.actor);
         if (!user) return fail(err.forbidden("A user identity is required to create notes"));
-        return wake(notes.create({ ...config, authorUserId: user.id, authorDisplayName: user.displayName ?? user.uid }));
+        return wake(
+          authorizedDomain.notesCreate(access.data, { ...config, authorUserId: user.id, authorDisplayName: user.displayName ?? user.uid }),
+        );
       },
       createIdempotent: async (
         config: BookAccess & Omit<Parameters<typeof notes.createIdempotent>[0], "authorUserId" | "authorDisplayName">,
       ) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
         const user = userFromActor(config.actor);
         if (!user) return fail(err.forbidden("A user identity is required to create notes"));
-        return wake(notes.createIdempotent({ ...config, authorUserId: user.id, authorDisplayName: user.displayName ?? user.uid }));
+        return wake(
+          authorizedDomain.notesCreateIdempotent(access.data, {
+            ...config,
+            authorUserId: user.id,
+            authorDisplayName: user.displayName ?? user.uid,
+          }),
+        );
       },
       update: async (config: BookAccess & Omit<Parameters<typeof notes.update>[0], "authorUserId">) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
         const user = userFromActor(config.actor);
         if (!user) return fail(err.forbidden("Only the author may edit this note"));
-        return wake(notes.update({ ...config, authorUserId: user.id }));
+        return wake(authorizedDomain.notesUpdate(access.data, { ...config, authorUserId: user.id }));
       },
       remove: async (config: BookAccess & Omit<Parameters<typeof notes.remove>[0], "authorUserId">) => {
-        const access = requirePermission(config.permissions, "book", "write", err.forbidden("Access denied"));
+        const access = await config.permissions.require(contactBook, config.bookId, "write", err.forbidden("Access denied"));
         if (!access.ok) return access;
         const user = userFromActor(config.actor);
         if (!user) return fail(err.forbidden("Only the author may delete this note"));
-        return wake(notes.remove({ ...config, authorUserId: user.id }));
+        return wake(authorizedDomain.notesRemove(access.data, { ...config, authorUserId: user.id }));
       },
     },
   },
@@ -531,14 +578,14 @@ export const contactsService = {
     MAX_IMPORT_CONTENT_CHARS: imports.MAX_IMPORT_CONTENT_CHARS,
     MAX_IMPORT_BODY_BYTES: imports.MAX_IMPORT_BODY_BYTES,
     preview: async (config: BookAccess & Parameters<typeof imports.preview>[0]) => {
-      const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return imports.preview(config);
+      return authorizedDomain.importsPreview(access.data, config);
     },
     commit: async (config: BookAccess & Parameters<typeof imports.commit>[0]) => {
-      const access = requirePermission(config.permissions, "book", "admin", err.forbidden("Access denied"));
+      const access = await config.permissions.require(contactBook, config.bookId, "admin", err.forbidden("Access denied"));
       if (!access.ok) return access;
-      return ok(await wake(imports.commit(config)));
+      return ok(await wake(authorizedDomain.importsCommit(access.data, config)));
     },
   },
 };

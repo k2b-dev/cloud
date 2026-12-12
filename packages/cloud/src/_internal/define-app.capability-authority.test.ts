@@ -6,6 +6,7 @@ import { appAccess } from "../contracts/app-access";
 import { type CapabilityExecutionContext, type CapabilityStream, defineCapabilities } from "../contracts/capabilities";
 import { stubConnections } from "../runtime/connections.test-fixture";
 import type { RequestActor } from "../server/middleware/auth";
+import { createPermissionContext, defineFactLoader, defineRule, type PermissionContext } from "../server/services/permission-context";
 import * as invocationActor from "../services/identity/invocation-actor";
 import * as invocationToken from "../services/identity/invocation-token";
 import * as linksRuntime from "../services/links/runtime";
@@ -46,10 +47,25 @@ test("generated capability routes hand resolved invocation authority to execute,
     pump: unused,
     scheduler: unused,
   };
-  const contexts: { handler: string; context: CapabilityExecutionContext }[] = [];
-  const capture = (handler: string, context: CapabilityExecutionContext) => {
+  const contexts: { handler: string; context: CapabilityExecutionContext; permissions: PermissionContext }[] = [];
+  let loads = 0;
+  const loader = defineFactLoader({
+    name: "capability.entry",
+    load: async (_scope, ids) => {
+      loads++;
+      return new Map(ids.map((id) => [id, true]));
+    },
+  });
+  const rule = defineRule({ name: "capability.entry", loader, decide: () => "read" });
+  const capture = async (handler: string, context: CapabilityExecutionContext) => {
     expect(typeof context.query).toBe(handler.startsWith("stream.") ? "undefined" : "function");
-    contexts.push({ handler, context });
+    if (!context.authority) throw new Error("Missing capability authority");
+    const permissions = createPermissionContext(context.authority, { signal: context.signal });
+    const before = loads;
+    expect((await permissions.require(rule, "same-target", "read")).ok).toBe(true);
+    await permissions.level(rule, "same-target");
+    expect(loads - before).toBe(1);
+    contexts.push({ handler, context, permissions });
   };
   const capabilities = defineCapabilities({
     protocolVersion: 2,
@@ -61,7 +77,7 @@ test("generated capability routes hand resolved invocation authority to execute,
         data: z.object({}).strict(),
         openWorld: false,
         run: async (_input, context) => {
-          capture("query", context);
+          await capture("query", context);
           return ok({
             data: {},
             view: { version: 1, blocks: [{ kind: "Status", items: [{ tone: "ok", text: "Ready" }] }] },
@@ -72,7 +88,7 @@ test("generated capability routes hand resolved invocation authority to execute,
           direction: "read",
           maxBytes: 1,
           read: async (_stream, context) => {
-            capture("stream.read", context);
+            await capture("stream.read", context);
             return new Response("x");
           },
         },
@@ -88,11 +104,11 @@ test("generated capability routes hand resolved invocation authority to execute,
         openWorld: false,
         idempotency: "none",
         run: async (_input, context) => {
-          capture("action", context);
+          await capture("action", context);
           return ok({ data: {} });
         },
         review: async (_input, context) => {
-          capture("review", context);
+          await capture("review", context);
           return ok({ message: "Update item?" });
         },
       },
@@ -110,15 +126,15 @@ test("generated capability routes hand resolved invocation authority to execute,
           maxBytes: 1,
           write: async (_stream, body, context) => {
             expect(await new Response(body).text()).toBe("x");
-            capture("stream.write", context);
+            await capture("stream.write", context);
             return { data: {} };
           },
           status: async (_stream, context) => {
-            capture("stream.status", context);
+            await capture("stream.status", context);
             return { state: "open" };
           },
           abort: async (_stream, context) => {
-            capture("stream.abort", context);
+            await capture("stream.abort", context);
           },
         },
       },
@@ -305,6 +321,7 @@ test("generated capability routes hand resolved invocation authority to execute,
           "stream.abort",
           "stream.status",
         ]);
+        expect(new Set(contexts.map((entry) => entry.permissions)).size).toBe(contexts.length);
         for (const { handler, context } of contexts) {
           expect(context.widget).toEqual(handler === "query" ? { size: "medium" } : undefined);
           expect(context.via).toBe(origin === "mcp" || origin === "assistant" ? origin : null);
