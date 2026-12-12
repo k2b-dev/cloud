@@ -2,12 +2,12 @@ import { AccessList } from "@k2b/cloud/access/v2";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { icons as iconCatalogue } from "@k2b/cloud/shared";
 import { text } from "@k2b/stdlib";
-import { Button, Input, Menu, useLocale } from "@k2b/ui/v2";
+import { Button, ColorInput, Disclosure, Input, Menu, Setting, useLocale } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import type { BaseSettingsTab } from "../paths";
 import type { NamedHold } from "./HoldDialogs";
-import { BASE_COLORS } from "./identity";
+import { BASE_COLOR_HEX, BASE_COLORS, baseColor } from "./identity";
 import { basesMessages } from "./messages";
 
 export type BaseIdentity = { name: string; icon: string; color: string };
@@ -31,6 +31,7 @@ export type BaseSettingsDrawingProps = {
   now: string;
   timeZone: string;
   entries: AccessEntry[];
+  onRetryRetention: () => void;
   onExport: () => void;
   onRemove: () => void;
   onEditAccess: () => void;
@@ -86,15 +87,17 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
     </section>
   );
   const row = (label: string, value: JSX.Element, hint?: string) => (
-    <div class="bs-row">
-      <span class="bs-l">
-        {label}
-        <Show when={hint}>
-          <small>{hint}</small>
-        </Show>
-      </span>
-      <div class="bs-v">{value}</div>
-    </div>
+    <Setting label={label} hint={hint}>
+      {value}
+    </Setting>
+  );
+  const retry = () => (
+    <span class="bs-with">
+      {t().retentionUnknown}
+      <Button variant="text" onClick={props.onRetryRetention}>
+        {t().retrySettings}
+      </Button>
+    </span>
   );
 
   const periodsLine = (facts: RetentionSummary) => {
@@ -154,21 +157,16 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
           )}
           {row(
             t().color,
-            <span class="bs-swatches" role="group" aria-label={t().color}>
-              <For each={BASE_COLORS}>
-                {(color) => (
-                  <button
-                    type="button"
-                    class={`bs-swatch bs-c-${color}`}
-                    aria-pressed={color === props.identity.color}
-                    aria-label={t().colorName({ color })}
-                    title={t().colorName({ color })}
-                    disabled={!props.manages}
-                    onClick={() => props.onChange("color", color)}
-                  />
-                )}
-              </For>
-            </span>,
+            <ColorInput
+              custom={false}
+              disabled={!props.manages}
+              value={baseColor(props.identity.color)}
+              swatches={BASE_COLORS.map((color) => ({ value: BASE_COLOR_HEX[color], label: t().colorName({ color }) }))}
+              onChange={(value) => {
+                const color = BASE_COLORS.find((key) => BASE_COLOR_HEX[key] === value.toLowerCase());
+                if (color) props.onChange("color", color);
+              }}
+            />,
           )}
         </>,
       )}
@@ -182,23 +180,24 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
               {(storage) => {
                 const used = bytes(storage().used);
                 const limit = storage().limit;
-                return `${limit === null ? used : t().usedOf({ used, limit: bytes(limit) })} · ${t().filesSize({ size: bytes(storage().files) })}`;
+                return (
+                  <span>{`${limit === null ? used : t().usedOf({ used, limit: bytes(limit) })} · ${t().filesSize({ size: bytes(storage().files) })}`}</span>
+                );
               }}
             </Show>,
           )}
           {row(
-            t().export,
+            t().sqliteFile,
             <Button icon="download" onClick={props.onExport}>
               {t().export}
             </Button>,
-            t().exportLead,
           )}
         </>,
       )}
       {section(
         t().retention,
         t().retentionLead,
-        <Show when={props.retention} fallback={row(t().periods, t().retentionUnknown)}>
+        <Show when={props.retention} fallback={row(t().periods, retry())}>
           {(facts) => (
             <>
               {row(t().periods, periodsLine(facts()))}
@@ -237,7 +236,7 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
               )}
               {row(
                 t().expiredRow,
-                <Show when={props.expired} fallback={t().retentionUnknown}>
+                <Show when={props.expired} fallback={retry()}>
                   {(expired) => (
                     <span class="bs-with">
                       <span>{expired().records ? t().expiredValue(expired()) : t().noExpired}</span>
@@ -274,10 +273,7 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
   const access = () => (
     <>
       {section(
-        <>
-          {t().whoHasAccess}
-          <em>{props.entries.length.toLocaleString(locale())}</em>
-        </>,
+        t().whoHasAccess,
         props.manages ? t().accessLead : t().onlyManagers,
         <AccessList entries={props.entries} label={t().whoHasAccess} />,
         {
@@ -290,15 +286,11 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
           ),
         },
       )}
-      {section(
-        t().levels,
-        undefined,
-        <>
-          {row(t().levelRead, t().levelReadText)}
-          {row(t().levelWrite, t().levelWriteText)}
-          {row(t().levelAdmin, t().levelAdminText)}
-        </>,
-      )}
+      <Disclosure title={t().levels}>
+        {row(t().levelRead, t().levelReadText)}
+        {row(t().levelWrite, t().levelWriteText)}
+        {row(t().levelAdmin, t().levelAdminText)}
+      </Disclosure>
     </>
   );
 

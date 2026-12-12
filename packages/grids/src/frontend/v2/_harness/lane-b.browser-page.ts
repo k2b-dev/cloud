@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { SWITCHER } from "../_fixtures/bases";
 
 // The page of a browser test of lane B's Grids v2 screens: the real Cloud shell (icon rail, page title, phone bar)
 // around the screen, Cloud's and Grids' styles compiled as they ship, the real type (Onest) and icons, and the
@@ -175,6 +176,7 @@ export const open = async (view: View, address: string, prepare?: (tab: Page) =>
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/grids/bases" && route.request().method() === "GET") return route.fulfill({ json: SWITCHER });
     if (url.pathname.startsWith("/app/grids/"))
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: await page(`${url.pathname}${url.search}`) });
     const script = harness.scripts.get(url.pathname);

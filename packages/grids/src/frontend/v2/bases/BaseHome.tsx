@@ -1,7 +1,7 @@
 import { openPanel } from "@k2b/cloud/browser/panel";
 import { mutation } from "@k2b/stdlib/solid";
 import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { createSignal, onMount } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import type { BaseCode } from "../model";
 import { GRIDS_BASE, v2Paths } from "../paths";
@@ -56,7 +56,7 @@ export default function BaseHome(props: BaseHomeProps) {
   };
 
   const ask = () => {
-    if (props.assistant) openPanel(props.assistant.provider);
+    if (!props.assistant || !openPanel(props.assistant.provider)) toast(t().assistantUnavailable, { status: "bad" });
   };
   // what "Neu" makes: a table, and with an assistant that writes code a page or an automation
   const create = (): MenuEntry[] => [
@@ -75,6 +75,14 @@ export default function BaseHome(props: BaseHomeProps) {
       : []),
   ];
   const toast = useToast();
+  onMount(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.get("new") !== "page") return;
+    url.searchParams.delete("new");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    if (manages()) ask();
+    else toast(t().needsManage, { status: "bad" });
+  });
   // the base to the trash, as its settings do it; an administrator can restore it from there
   const remove = mutation.create({
     onBefore: async (_intent: void, { cancel }) => {
@@ -139,7 +147,13 @@ export default function BaseHome(props: BaseHomeProps) {
       current={OVERVIEW}
       menu={baseMenu()}
       // on the phone "Neu" floats with the same entries as in the head
-      primary={creates() ? { label: t().newAction, icon: "plus", items: create() } : undefined}
+      primary={
+        creates()
+          ? props.assistant
+            ? { label: t().newAction, icon: "plus", items: create() }
+            : { label: t().table, icon: "plus", onClick: () => setCreating(true) }
+          : undefined
+      }
     >
       <Pane label={base().name} scrollKey={`grids-v2-home-${base().id}`}>
         <Canvas label={base().name} height="fill">

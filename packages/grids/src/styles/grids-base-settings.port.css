@@ -39,12 +39,6 @@
   color: var(--k2-text);
   overflow-wrap: anywhere;
 }
-.bs-sec h2 em {
-  margin-left: 6px;
-  font-style: normal;
-  font-weight: 400;
-  color: var(--k2-muted);
-}
 /* two classes: the configuration's reset of paragraphs (`.gv-cfg :where(p)`) comes later in the sheet */
 .bs .bs-desc {
   margin: 3px 0 14px;
@@ -56,38 +50,6 @@
   color: var(--k2-bad);
 }
 
-/* a row: its name (and a quiet line under it) on the left, its value or control on the right */
-.bs-row {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 16px;
-  align-items: center;
-  min-height: 42px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--k2-line-subtle);
-  font-size: 13px;
-}
-.bs-row:last-child {
-  border-bottom: 0;
-}
-.bs-l {
-  font-weight: 500;
-  color: var(--k2-text);
-}
-.bs-l small {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--k2-muted);
-}
-.bs-v {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.bs-v b {
-  font-weight: 500;
-}
 .bs-inp {
   display: block;
   max-width: 360px;
@@ -120,17 +82,11 @@
 }
 
 /* the base's sign: the current one in its colour, the others grey; the chosen one ringed */
-.bs-icons,
-.bs-swatches {
+.bs-icons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-}
-.bs-icons {
   gap: 6px;
-}
-.bs-swatches {
-  gap: 8px;
 }
 .bs-mark {
   --c: var(--k2-data-zinc);
@@ -146,29 +102,16 @@
   background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
   cursor: pointer;
 }
-.bs-swatch {
-  --c: var(--k2-data-zinc);
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: var(--c);
-  cursor: pointer;
-}
-.bs-mark[aria-pressed="true"],
-.bs-swatch[aria-pressed="true"] {
+.bs-mark[aria-pressed="true"] {
   box-shadow:
     0 0 0 2px var(--k2-surface),
     0 0 0 4px var(--k2-text);
 }
-.bs-mark:focus-visible,
-.bs-swatch:focus-visible {
+.bs-mark:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 4px;
 }
-.bs-mark:disabled,
-.bs-swatch:disabled {
+.bs-mark:disabled {
   cursor: default;
 }
 /* the base's colours: the card palette's data colours (frontend/v2/bases/identity.ts), lighter in the dark theme */
@@ -205,13 +148,5 @@
   .bs-sec {
     display: block;
     padding: 20px 0 18px;
-  }
-  .bs-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    min-height: 0;
-  }
-  .bs-l {
-    font-size: 12.5px;
   }
 }

@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { Avatar, Button, Icon, Menu, type MenuEntry, type Person, useLocale } from "@k2b/ui/v2";
+import { Avatar, Button, Empty, Icon, Menu, type MenuEntry, type Person, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { v2Paths } from "../paths";
 import { kindIcon } from "../views/view-kind";
@@ -106,9 +106,18 @@ export default function BaseHomeDrawing(props: BaseHomeDrawingProps) {
               {(entries) => (
                 // on the phone "Neu" floats instead (the Workspace's primary), so the head keeps only its "…"
                 <span class="bh-new">
-                  <Menu variant="primary" icon="plus" items={entries()}>
-                    {t().newAction}
-                  </Menu>
+                  <Show
+                    when={entries().length > 1}
+                    fallback={
+                      <Button variant="primary" icon="plus" onClick={props.onFirstTable}>
+                        {t().table}
+                      </Button>
+                    }
+                  >
+                    <Menu variant="primary" icon="plus" items={entries()}>
+                      {t().newAction}
+                    </Menu>
+                  </Show>
                 </span>
               )}
             </Show>
@@ -140,19 +149,11 @@ export default function BaseHomeDrawing(props: BaseHomeDrawingProps) {
           <Show
             when={props.base.tables.length > 0}
             fallback={
-              // a new base: what a table is for, and the one way to make it
-              <div class="bh-empty">
-                <span class="bh-mark bh-m40">
-                  <Icon name="table-plus" />
-                </span>
-                <h2>{t().noTableYet}</h2>
-                <p>{t().noTableText}</p>
-                <Show when={props.base.permission === "admin"}>
-                  <Button variant="primary" icon="plus" onClick={props.onFirstTable}>
-                    {t().table}
-                  </Button>
-                </Show>
-              </div>
+              <Empty
+                icon="table-plus"
+                text={t().noTableYet}
+                action={props.base.permission === "admin" ? { label: t().table, icon: "plus", onClick: props.onFirstTable } : undefined}
+              />
             }
           >
             <table aria-label={t().tables}>

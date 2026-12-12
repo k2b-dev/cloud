@@ -45,6 +45,8 @@ export const v2Messages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      switcherFailed: "Could not load the other bases.",
+      retrySwitcher: "Reload bases",
       liveFailed: "Live updates stopped. Changes made elsewhere no longer appear here.",
       retryLive: "Follow again",
       app: "Grids",
@@ -253,6 +255,8 @@ export const v2Messages = i18n.define({
         })[code] ?? `${field}: cannot be saved like this.`,
     },
     de: {
+      switcherFailed: "Die anderen Bases ließen sich nicht laden.",
+      retrySwitcher: "Bases erneut laden",
       liveFailed: "Live-Updates sind unterbrochen. Änderungen von anderswo erscheinen hier nicht mehr.",
       retryLive: "Wieder verfolgen",
       app: "Grids",

@@ -45,8 +45,8 @@ export const basesApi = {
     return response.json();
   },
   /** One page of the bases the caller may read, oldest first, at most 1000 (the API's own bound); `after` the last id. */
-  list: async (words: FailureWords, after?: string) => {
-    const response = await client.index.$get({ query: { limit: "1000", after } });
+  list: async (words: FailureWords, after?: string, signal?: AbortSignal) => {
+    const response = await client.index.$get({ query: { limit: "1000", after } }, { init: { signal } });
     if (!response.ok) throw failure(response, words);
     return response.json();
   },

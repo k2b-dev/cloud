@@ -324,7 +324,7 @@ describe("Grids v2 › Frist erreicht", () => {
     for (const as of ["", "?as=read"]) {
       const { context, tab, errors } = await openV2(wide, `${SETTINGS}${as}`);
       try {
-        const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+        const row = tab.locator('[data-k2-part="Setting"]').filter({ hasText: "Frist erreicht" });
         await row.getByText("10 Entwürfe · 2 davon gesperrt").waitFor();
         const review = row.getByRole("link", { name: "Prüfen und vernichten" });
         if (as) expect(await review.count()).toBe(0);

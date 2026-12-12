@@ -1,6 +1,7 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { codeNavAttentionLabel } from "@k2b/cloud/ssr/code-nav-status";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
+import { query } from "@k2b/stdlib/solid";
 import {
   type Action,
   Button,
@@ -17,7 +18,7 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
 import { templateSummaries } from "../../../v2/templates/summaries";
-import type { BaseLink } from "../bases/api";
+import { type BaseLink, basesApi } from "../bases/api";
 import CreateBaseDialog, { type NewBaseAsked } from "../bases/CreateBaseDialog";
 import { baseColor } from "../bases/identity";
 import { basesMessages } from "../bases/messages";
@@ -40,7 +41,7 @@ const CODE_COLOR = "#7c3aed";
 
 export type GridsV2FrameProps = {
   base: Base;
-  /** The bases the person may open, for the switcher; without them it offers the open base alone. */
+  /** The bases the person may open, for the switcher; when missing the frame loads the same first page. */
   bases?: readonly BaseLink[];
   /** The table or page open now, by id, or `OVERVIEW` on the base's home; its sidebar entry is the current one. */
   current?: string;
@@ -145,7 +146,19 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
   ];
   const [creating, setCreating] = createSignal(props.newBase !== undefined);
   const imports = createImportFlow(props.importing);
-  const others = (): readonly BaseLink[] => props.bases ?? [{ id: props.base.id, name: props.base.name }];
+  const switcher = query.create({
+    source: () => props.base.id,
+    enabled: () => !props.bases?.length,
+    load: async (_, { abortSignal }) => {
+      const failed = t().switcherFailed;
+      const bases = await basesApi.list({ failed, needsManage: failed }, undefined, abortSignal);
+      return bases.map(({ id, name, icon, color }) => ({ id, name, icon, color })).sort((a, b) => a.name.localeCompare(b.name));
+    },
+  });
+  const others = (): readonly BaseLink[] => {
+    const listed = props.bases?.length ? props.bases : switcher.data();
+    return listed?.length ? listed : [{ id: props.base.id, name: props.base.name }];
+  };
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
   return (
     <>
@@ -231,6 +244,11 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         head={props.head}
         primary={props.primary}
       >
+        <Show when={switcher.error()}>
+          <Notice tone="bad" title={t().switcherFailed} actions={[{ label: t().retrySwitcher, onClick: () => void switcher.refresh() }]}>
+            {""}
+          </Notice>
+        </Show>
         <Show when={updates.failed()}>
           <Notice tone="bad" title={t().liveFailed}>
             <Button onClick={updates.retry}>{t().retryLive}</Button>
