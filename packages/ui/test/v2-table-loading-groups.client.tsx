@@ -33,7 +33,7 @@ const Fixture = () => {
           rows={items()}
           rowKey={(row) => row.id}
           virtual={new URLSearchParams(location.search).has("virtual") ? { restoreKey: "loading-groups" } : undefined}
-          sticky
+          sticky={!new URLSearchParams(location.search).has("nosticky")}
           loading={loading()}
           group={
             plain

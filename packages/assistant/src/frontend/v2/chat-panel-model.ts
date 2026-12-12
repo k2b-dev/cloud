@@ -51,17 +51,15 @@ export type ChatPanelTile = { key: string; path: string; name: string; size: str
 
 export type ChatPanelModel = {
   tabs: ChatPanelTab[];
-  /** What the folded panel's button and the phone's button count: results, files, Code and alarms. */
-  count: number;
-  live: { groups: ChatPanelGroup[]; more: number };
+  live: { groups: ChatPanelGroup[]; more: boolean };
   files: {
     tiles: ChatPanelTile[];
     /** Files beyond the tiles the panel draws: "Show all" opens the chat's overview. */
-    more: number;
+    more: boolean;
     working: { count: number; rows: ChatPanelRow[]; used: string; max: string; percent: number } | null;
   };
   alarms: ChatPanelRow[];
-  sources: { cloud: ChatPanelRow[]; web: ChatPanelRow[]; more: number };
+  sources: { cloud: ChatPanelRow[]; web: ChatPanelRow[]; more: boolean };
 };
 
 /** Results "Now" lists before "Show all"; the overview holds every one. */
@@ -300,8 +298,7 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
 
   return {
     tabs,
-    count: snapshot.results.length + fileCount + alarms.length,
-    live: { groups: live, more: Math.max(0, results.length - shownResults.length) + (snapshot.resultsTruncated ? 1 : 0) },
+    live: { groups: live, more: results.length > shownResults.length || snapshot.resultsTruncated },
     files: {
       tiles: files.slice(0, PANEL_FILE_TILES).map((file) => {
         const kind = fileKind(file.mediaType, file.path);
@@ -314,7 +311,7 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
           title: `${fileName(file.path)} · ${file.origin === "user" ? input.fromYou : input.fromGustav}`,
         };
       }),
-      more: Math.max(0, fileCount - Math.min(files.length, PANEL_FILE_TILES)),
+      more: fileCount > Math.min(files.length, PANEL_FILE_TILES),
       working: snapshot.working.count
         ? {
             count: snapshot.working.count,
@@ -329,7 +326,7 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
     sources: {
       cloud: sources.filter((source) => source.kind === "resource").map((source) => sourceRow(source, input)),
       web: sources.filter((source) => source.kind !== "resource").map((source) => sourceRow(source, input)),
-      more: Math.max(0, snapshot.sourceCount - snapshot.sources.length),
+      more: snapshot.sourceCount > snapshot.sources.length,
     },
   };
 };

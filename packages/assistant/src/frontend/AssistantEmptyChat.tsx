@@ -126,7 +126,7 @@ export default function AssistantEmptyChat(props: {
               {place.starters.map((starter) => (
                 <Button variant="ghost" size="sm" class="assistant-place-starter" onClick={() => place.onStarter(starter)}>
                   <i class="ti ti-sparkles" aria-hidden="true" />
-                  <span class="truncate">{starter.label}</span>
+                  <span>{starter.label}</span>
                 </Button>
               ))}
             </div>
