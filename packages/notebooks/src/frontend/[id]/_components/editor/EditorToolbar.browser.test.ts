@@ -1236,7 +1236,11 @@ test("on the phone the bar holds the page half while the note has no focus, and 
     expect(await page.locator(".nb-fab, .nb-fab-btn, .nb-sheet-tool").count()).toBe(0);
     const shown = () =>
       page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>(".nb-pill .nb-edit, .nb-pill .nb-book-link, .nb-pill .nb-det, .nb-pill .k2-btn, .nb-pill .k2b-button")]
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            ".nb-pill .nb-edit, .nb-pill .nb-book-link, .nb-pill .nb-det, .nb-pill .k2-btn, .nb-pill .k2b-button",
+          ),
+        ]
           .filter((control) => control.getClientRects().length > 0 && control.getBoundingClientRect().width > 0)
           .map((control) => control.className.split(" ")[0]),
       );
@@ -1279,7 +1283,12 @@ test("the phone's ⋯ offers the view options and the note's symbol and cover, a
     const menu = page.getByRole("menu");
     await menu.waitFor();
     for (const name of [/^Formatiert/, /^Markdown/, /^Volle Breite/, /^Versionsverlauf/])
-      await menu.getByRole("menuitemradio", { name }).or(menu.getByRole("menuitemcheckbox", { name })).or(menu.getByRole("menuitem", { name })).first().waitFor();
+      await menu
+        .getByRole("menuitemradio", { name })
+        .or(menu.getByRole("menuitemcheckbox", { name }))
+        .or(menu.getByRole("menuitem", { name }))
+        .first()
+        .waitFor();
     const symbol = menu.getByRole("menuitem", { name: /^Symbol/ });
     const cover = menu.getByRole("menuitem", { name: /^Titelbild/ });
     expect(await symbol.textContent()).toContain("📦");

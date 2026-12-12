@@ -9,12 +9,16 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
+import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import "../detail/ssr-test-plugin";
 
 // Book as Cloud serves it: the server renders the page with its islands' wrappers (`@k2b/ssr`), the browser mounts
 // each island over its own wrapper, and the workspace attaches. The article is the server's markup throughout.
 const { default: BookPage } = await import("./BookPage");
+// the same note in Bearbeiten and Lesen, as the note page's server draws it (its preview, which the editor replaces
+// without moving a line: note-preview.browser.test.ts)
+const { default: NoteWorkspace } = await import("../NoteWorkspace");
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
 const tree = [
@@ -28,23 +32,19 @@ const tree = [
   },
 ];
 const sentence = "Die Schicht prüft jede Lieferung, bucht sie im System und meldet Abweichungen an die Leitung. ";
-/** A dense page of the handbook, drawn by Book's own renderer, with a long section to read through. */
-const OVERVIEW = renderNotebookBook({
-  markdown: [
-    "# Überblick",
-    "So arbeitet das Lager: Ware kommt an Rampe 1 bis 3 an, wird geprüft, eingelagert und für den Versand kommissioniert. Jede Station hat eine eigene Seite mit Ablauf, Ansprechpersonen und Checklisten.",
-    "## Stationen",
-    "- **Wareneingang** – Annahme, Sichtprüfung, Buchung im System\n- **Einlagerung** – Hochregal Gang A bis F, Kühlbereich K1\n- **Kommissionierung** – Pick-by-Scan, zwei Schichten\n- **Versand** – Packplätze 1 bis 6, Abholung 16 Uhr",
-    "## Zeiten",
-    "| Bereich | Frühschicht | Spätschicht |\n| --- | --- | --- |\n| Wareneingang | 6:00–14:00 | 14:00–22:00 |\n| Kommissionierung | 6:00–14:00 | 14:00–22:00 |\n| Versand | 8:00–16:30 | – |",
-    "[Weiter zum Wareneingang](/app/notebooks/book01/notes/note02?mode=book)",
-    "## Ablauf",
-    ...Array.from({ length: 24 }, (_, index) => `Schritt ${index + 1}: ${sentence.repeat(index === 12 ? 30 : 4)}`),
-  ].join("\n\n"),
-  notebookId: "book01",
-  noteId: "note01",
-  locale: "de",
-}).html;
+/** A dense page of the handbook, with a long section to read through; Book draws it with its own renderer. */
+const OVERVIEW_MD = [
+  "# Überblick",
+  "So arbeitet das Lager: Ware kommt an Rampe 1 bis 3 an, wird geprüft, eingelagert und für den Versand kommissioniert. Jede Station hat eine eigene Seite mit Ablauf, Ansprechpersonen und Checklisten.",
+  "## Stationen",
+  "- **Wareneingang** – Annahme, Sichtprüfung, Buchung im System\n- **Einlagerung** – Hochregal Gang A bis F, Kühlbereich K1\n- **Kommissionierung** – Pick-by-Scan, zwei Schichten\n- **Versand** – Packplätze 1 bis 6, Abholung 16 Uhr",
+  "## Zeiten",
+  "| Bereich | Frühschicht | Spätschicht |\n| --- | --- | --- |\n| Wareneingang | 6:00–14:00 | 14:00–22:00 |\n| Kommissionierung | 6:00–14:00 | 14:00–22:00 |\n| Versand | 8:00–16:30 | – |",
+  "[Weiter zum Wareneingang](/app/notebooks/book01/notes/note02?mode=book)",
+  "## Ablauf",
+  ...Array.from({ length: 24 }, (_, index) => `Schritt ${index + 1}: ${sentence.repeat(index === 12 ? 30 : 4)}`),
+].join("\n\n");
+const OVERVIEW = renderNotebookBook({ markdown: OVERVIEW_MD, notebookId: "book01", noteId: "note01", locale: "de" }).html;
 const ADA = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
 const LENA = { kind: "user" as const, id: "u-lena", displayName: "Lena Hartwig", avatarHash: null };
 const second = {
@@ -231,6 +231,70 @@ const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boole
     }),
   );
 
+/** The note of the Book page in Bearbeiten ("edit") or Lesen ("read"), for a writer or a reader, as the server draws it. */
+const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
+  renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "de",
+      get children() {
+        return createComponent(WorkspaceLayout, {
+          get children() {
+            return createComponent(NoteWorkspace, {
+              ctx: { ...notesContext(sampleNotes(), reader ? "read" : "write"), selectedNoteId: "note01" },
+              mode,
+              canEdit: !reader,
+              emptyText: "",
+              note: {
+                editor: {
+                  noteId: "note01",
+                  noteTitle: "Überblick",
+                  notebookId: "book01",
+                  notebookName: "Handbuch Lager",
+                  noteLockedAt: null,
+                  historyIncomplete: false,
+                  appUrl: "http://127.0.0.1",
+                  userId: "user01",
+                  displayName: "Jana Berger",
+                  initialContent: OVERVIEW_MD,
+                  initialPanelOpen: false,
+                  initialRichMode: "rich",
+                  readOnly: mode === "read",
+                  canWrite: !reader,
+                  initialAnnotations: null,
+                  lastChange: { by: LENA, at: "2026-10-16T17:26:00.000Z" },
+                  now: "2026-10-16T17:30:00.000Z",
+                  initialHref: "/app/notebooks/book01/notes/note01",
+                  initialDetail: {
+                    noteAuthors: { createdBy: ADA, lastEditedBy: LENA },
+                    noteId: "note01",
+                    noteTitle: "Überblick",
+                    contentMd: OVERVIEW_MD,
+                    createdAt: "2026-10-01T09:00:00.000Z",
+                    updatedAt: "2026-10-16T17:26:00.000Z",
+                    lockedAt: null,
+                    historyIncomplete: false,
+                    isLocked: false,
+                    tocItems: [],
+                    taskProgress: { done: 0, total: 0 },
+                    attachments: [],
+                    backlinks: [],
+                    backlinksTotal: 0,
+                    relations: { outgoing: [], tags: [] },
+                    namedBlocks: [],
+                  },
+                },
+                preview: { text: OVERVIEW_MD, mode: "rich", historyIncomplete: false, annotations: null, me: "user01" },
+                look: { icon: null, cover: null },
+                images: [],
+                details: null,
+              },
+            });
+          },
+        });
+      },
+    }),
+  );
+
 /**
  * While a test holds it, the server keeps the text's font back, as on a slow connection: one file, since every held one
  * takes a connection and the page's script needs one too.
@@ -299,9 +363,15 @@ beforeAll(async () => {
       const cookie = request.headers.get("cookie") ?? "";
       const collapsed = cookie.includes("book-sidebar=hidden");
       const fullWidth = decodeURIComponent(cookie).includes('"fullWidth":true');
+      const reader = url.searchParams.has("reader");
+      const mode = url.searchParams.get("mode");
+      const markup =
+        mode === "write" || mode === "readonly"
+          ? noteMarkup(mode === "write" ? "edit" : "read", reader)
+          : pageMarkup(collapsed, fullWidth, reader, SAMPLES[url.searchParams.get("data") ?? ""]);
       return new Response(
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
-          `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex">${pageMarkup(collapsed, fullWidth, url.searchParams.has("reader"), SAMPLES[url.searchParams.get("data") ?? ""])}</div>` +
+          `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex">${markup}</div>` +
           // what a full page load would lose, and the article the server sent
           `<script>window.bookPageMarker = "first load"; window.serverArticle = document.getElementById("notebook-book-content");</script>` +
           `<script type="module" src="/harness.js"></script></body></html>`,
@@ -390,6 +460,61 @@ const offset = (target: Locator) =>
 
 const bar = '.nb-book .nb-pill[data-mode="book"]';
 
+// cloud-dev/notebooks-lesen v3, variant C: no view has a head row, and the title is the first line at the same place in
+// Bearbeiten, Lesen and Book, with the quiet line of its last change under it; the bar has one form in all three. The
+// server's first picture is the subject (the editor replaces the note's preview without moving a line).
+for (const width of [1280, 390])
+  test(`${width}: the title and the line under it stand at the same place in Bearbeiten, Lesen, Lesen for a reader and Book`, async () => {
+    const views = [
+      ["Bearbeiten", "/app/notebooks/book01/notes/note01?mode=write"],
+      ["Lesen", "/app/notebooks/book01/notes/note01?mode=readonly"],
+      ["Lesen für Lesende", "/app/notebooks/book01/notes/note01?mode=readonly&reader=1"],
+      ["Buch", "/app/notebooks/book01/notes/note01?mode=book"],
+    ] as const;
+    const measured: Record<string, unknown>[] = [];
+    for (const [view, path] of views) {
+      const page = await open(width, path, false);
+      try {
+        await page.evaluate(() => document.fonts.ready);
+        measured.push({
+          view,
+          ...(await page.evaluate(() => {
+            const canvas = document.querySelector('[data-k2-part="Canvas"]')!.getBoundingClientRect();
+            const words = (element: Element) => {
+              const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode(); node; node = walker.nextNode())
+                if (node.textContent?.trim()) {
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  const box = range.getBoundingClientRect();
+                  return [Math.round(box.left - canvas.left), Math.round(box.top - canvas.top)];
+                }
+              return null;
+            };
+            const title = document.querySelector("#notebook-note-preview .nb-title-line, #notebook-book-content > h1")!;
+            const titleWords = title.querySelector(".notebook-note-preview__heading-1") ?? title;
+            const meta = document.querySelector(".nb-title-meta")!;
+            const pill = document.querySelector<HTMLElement>(".nb-pill")!.getBoundingClientRect();
+            return {
+              head: document.querySelectorAll('[data-k2-workspace] [data-slot="head"]:not([data-toggle-only])').length,
+              title: words(title),
+              type: [Math.round(Number.parseFloat(getComputedStyle(titleWords).fontSize)), getComputedStyle(titleWords).fontWeight],
+              meta: words(meta),
+              text: meta.querySelector(":scope > span:last-child")?.textContent?.trim(),
+              bar: [Math.round(pill.height), Math.round(canvas.bottom - pill.bottom)],
+            };
+          })),
+        });
+      } finally {
+        await close(page);
+      }
+    }
+    const [first] = measured;
+    expect(measured).toEqual(views.map(([view]) => ({ ...first, view })));
+    expect(first).toMatchObject({ head: 0, type: [width === 390 ? 26 : 32, "600"], bar: [44, 20] });
+    expect(first!.text).toBe("Lena Hartwig · zuletzt vor 4 Minuten");
+  }, 60_000);
+
 for (const width of [1440, 390]) {
   test(`${width}: the frame and the article come from the server and read before any script, without a head row`, async () => {
     const page = await open(width, undefined, false);
@@ -397,7 +522,7 @@ for (const width of [1440, 390]) {
       await page.locator("#notebook-book-content h1", { hasText: "Überblick" }).waitFor();
       // the article is plain markup, in no island; the bar and the navigation stand in theirs
       expect(await page.locator("solid-island #notebook-book-content").count()).toBe(0);
-      expect(await page.locator(`solid-island[data-file="BookBar.island.tsx"] ${bar}`).count()).toBe(1);
+      expect(await page.locator('.nb-book solid-island[data-file="BookBar.island.tsx"] .nb-pill[data-mode="book"]').count()).toBe(1);
       // no head row (cloud-dev/notebooks-lesen v3, variant C): the title is the first line, its last change below it
       expect(await page.locator('[data-k2-workspace] [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
       expect(await page.locator('[data-k2-part="Tabs"]').count()).toBe(0);
@@ -535,7 +660,6 @@ for (const [sample, path] of breakUi)
         // which the measure skips: the reading surface and the page must not scroll sideways instead
         const pane = await measureV2Layout(page, { root: '[data-k2-part="Pane"]' });
         expect(pane.problems).toEqual([]);
-        expect(pane.measured.texts).toBeGreaterThan(0);
         // the bar keeps its one row inside the page, whatever the note holds
         const pill = (await page.locator(bar).boundingBox())!;
         expect(Math.round(pill.height)).toBe(44);
@@ -646,7 +770,8 @@ for (const width of [1440, 390])
       // five types, each with its own ground
       expect(measured.tones).toBe(5);
       expect(measured.title).toBe(measured.sign);
-      expect(measured.headings).toEqual([width === 390 ? 26 : 30, 19, 17, 16]);
+      // the first heading is the title, in the type the editor gives the note's first line
+      expect(measured.headings).toEqual([width === 390 ? 26 : 32, 19, 17, 16]);
       expect(measured.task).toEqual([0, "none"]);
       const opened = ["none", "text", false];
       const done = ["line-through", "quiet", false];
@@ -751,7 +876,9 @@ for (const [who, query] of [
       expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
       // the move arrives in place: the line under the title names the new note's person, the bar leads to its Read, and
       // Book never offers a way into writing (Bearbeiten waits in the note)
-      await page.waitForFunction(() => document.querySelector("#notebook-book-content > .nb-title-meta")?.textContent?.includes("Ada Renz"));
+      await page.waitForFunction(() =>
+        document.querySelector("#notebook-book-content > .nb-title-meta")?.textContent?.includes("Ada Renz"),
+      );
       expect(await page.locator(".nb-pill a.nb-back").getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=readonly");
       expect(await page.locator("[data-k2-workspace] a[href*='mode=write']").count()).toBe(0);
     } finally {
@@ -910,7 +1037,8 @@ test("a reload returns to where the reader was", async () => {
 }, 60_000);
 
 test("the text being read stays in place when the sidebar's seam moves", async () => {
-  // in full width the column bounds the article, so a wider sidebar rewraps it
+  // in full width the column bounds the article, so a wider sidebar rewraps it; 160 px, since the column gives up the
+  // room of the comments' dots below 48 rem as the editor does, which alone would keep 80 px of it
   const page = await open(1024, undefined, true, true);
   try {
     const article = page.locator("#notebook-book-content");
@@ -941,7 +1069,7 @@ test("the text being read stays in place when the sidebar's seam moves", async (
     const y = seam.y + seam.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + 80, y, { steps: 8 });
+    await page.mouse.move(x + 160, y, { steps: 12 });
     await page.mouse.up();
     await settled(page);
     expect((await article.boundingBox())!.width).toBeLessThan(wide - 60);

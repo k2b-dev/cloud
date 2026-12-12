@@ -8,8 +8,8 @@ import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
-import { EditorNotice } from "./editor-controls";
 import { TITLE_LINE } from "../title-meta";
+import { EditorNotice } from "./editor-controls";
 import {
   NOTE_PREVIEW_BUDGET,
   NOTE_PREVIEW_ID,

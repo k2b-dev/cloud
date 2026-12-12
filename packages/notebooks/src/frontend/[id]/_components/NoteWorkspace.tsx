@@ -13,10 +13,10 @@ import NotePreview from "./editor/NotePreview";
 import NoteLookHead from "./look/NoteLook";
 import { createNoteLook, type LookImage } from "./look/note-look";
 import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControls";
-import { titleMetaHtml } from "./title-meta";
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "./sidebar/types";
+import { titleMetaHtml } from "./title-meta";
 
 export type NoteWorkspaceProps = {
   ctx: NotebookContext;

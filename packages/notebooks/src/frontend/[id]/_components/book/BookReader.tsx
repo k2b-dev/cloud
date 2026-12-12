@@ -35,7 +35,10 @@ export default function BookReader(props: BookReaderProps) {
   const noteText = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const meta = () =>
     props.initial.selectedNoteId
-      ? titleMetaHtml({ by: props.initial.authors?.lastEditedBy ?? null, at: props.initial.updatedAt ?? null }, { now: props.now, locale: locale() })
+      ? titleMetaHtml(
+          { by: props.initial.authors?.lastEditedBy ?? null, at: props.initial.updatedAt ?? null },
+          { now: props.now, locale: locale() },
+        )
       : null;
   return (
     // .nb-book: the reading surface as ported from cloud-dev/notebooks-v2-mockup v1 (book.port.css)

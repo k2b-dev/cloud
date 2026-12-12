@@ -92,6 +92,7 @@ import {
   NAVIGATION_VISIBILITY_WILL_CHANGE_EVENT,
 } from "../sidebar/navigation-visibility";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
+import { type LastChange, titleMetaHtml } from "../title-meta";
 import { openAttachmentPicker } from "./AttachmentPicker";
 import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
@@ -110,14 +111,13 @@ import { slashCommandsExtension } from "./slash-commands";
 import { createSyncEnded, SyncEndedBar } from "./sync-ended";
 import { createSyncStateBridge } from "./sync-state";
 import { createTabKeyPreference } from "./tab-key-preference";
-import { titleLineExtension } from "./title-line";
-import { type LastChange, titleMetaHtml } from "../title-meta";
 import {
   createNotebookTableStructure,
   NOTE_EDITOR_MAX_LENGTH,
   type TableStructureProvider,
   type UnknownTableAction,
 } from "./table-structure";
+import { titleLineExtension } from "./title-line";
 
 const TOC_DEBOUNCE_MS = 300;
 /** Marks the editor's own catch-up with the live document, which is no edit of the person's. */

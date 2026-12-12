@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** A note's symbol and cover: the offers above its title, the pickers and the rows of the phone's sheet. */
+/** A note's symbol and cover: the offers above its title, the pickers and the entries of the phone's "⋯". */
 export const noteLookMessages = i18n.define({
   baseLocale: "en",
   messages: {
