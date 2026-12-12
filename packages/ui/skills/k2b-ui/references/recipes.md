@@ -4,10 +4,11 @@ A recipe is a whole screen in one file under `recipes/`, with sample data at
 the top and one default export. Copy the file, keep its structure, replace
 the data. Recipes are the way without a mockup: a small change, a
 draft, and a good base for a mockup. A screen that
-has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code: they compile with `@k2b/ui` 0.67.0
-(`port/check.mjs` says whether yours has it). The
-pictures in `images/` are drawn from these files (light, 1440 and 390 px), and a browser
-test keeps every recipe free of findings, so code and picture always match.
+has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code. They compile with the version of `@k2b/ui`
+that they ship in (`port/check.mjs` names the earliest one). The
+pictures in `images/` are drawn from these files (light, 1440 and 390 px) with
+`scripts/v2-preview.ts --png` of the package. A browser test checks the layout,
+outline and content of every recipe; it does not compare the pictures.
 
 Read the recipe file next to its picture: each part in the code is one
 thing you can point at in the image.
@@ -55,7 +56,7 @@ its `primary` ("Neuer Auftrag", the "+" beside the app's name, mirrored as
 and a status `Bar` with `Inline` chips.
 
 - What is open comes from the address. Without an open entry the detail is
-  not rendered (`undefined`, never `false`), and `detailEmpty` holds its
+  not rendered, and `detailEmpty` holds its
   place, so nothing moves when it opens.
 - In a narrow window the sidebar becomes a drawer behind a button in the head; on
   the phone the open entry is the page and `back` is its one way back.
@@ -717,8 +718,8 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
   `@k2b/editor/styles.css`) in a `Canvas`, where its toolbar follows v2. Its
   bubble, slash and toolbar menus still open in the v1 look (gap).
 - Code to read and copy is a `Facts` item with `mono` and `copy`; a code
-  block with highlighting is a gap. Media open from their `Tiles`; an image
-  or video viewer is a gap.
+  block with highlighting is a gap. Media open from their `Tiles`; the
+  large view of a picture, video or PDF is `Lightbox`.
 - A chart is a `Chart` of `@k2b/ui` in a `Canvas` in its `Section`, sized
   `style={{ height: "100%" }}`. Inside `.k2-ui` it takes the v2 font, the
   meta role (12 px), the v2 inks and lines, the surface as separator in

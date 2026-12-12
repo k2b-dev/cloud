@@ -238,8 +238,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` does this: it breaks between words, never cuts, and the row
-grows with the name.
+A `Table` column with `wrap` does this: it breaks between words, never
+cuts, and the row grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -524,7 +524,7 @@ Port with `NavItem hint`, also on a folding entry. Group-level description
 lines and worded group actions stay forbidden.
 
 A fold starts open while one of its descendants is current, at any depth,
-including in server markup. Show that in a mockup with the active child
+or with `open` on the folding `NavItem`, including in server markup. Show that in a mockup with the active child
 visible and `aria-expanded="true"`. A person can close it; that choice lasts
 through model refreshes until navigation makes another descendant current.
 Unrelated folds keep their visit state, with no persisted state between

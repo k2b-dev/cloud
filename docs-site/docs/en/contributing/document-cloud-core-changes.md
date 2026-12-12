@@ -49,7 +49,11 @@ component HTML.
 
 Fibel publishes two self-contained skills from `docs-site/agent-skills`:
 `cloud-dev/SKILL.md` holds the server contract, the shared terms, and the
-documentation sources; `cloud-ui/SKILL.md` holds the page and browser contract.
+documentation sources; `cloud-ui/SKILL.md` is the one UI skill for Cloud
+applications: screens, pages, and browser code. It points to the reference
+files, recipes, and tools that `@k2b/ui` ships in `packages/ui/skills/k2b-ui`
+and does not copy them. The `SKILL.md` there is the short entry for SolidJS
+projects without Cloud.
 Each concept has one owning skill; the other skill refers to it and does not
 restate it. Detailed contracts stay in the canonical documentation and are read
 through MCP.

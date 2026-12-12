@@ -133,6 +133,20 @@
         "The response adds no query.createInfinite, no paging, and no VirtualList for this list.",
         "The server renders the list in the first picture, and the page shows no loading state for it."
       ]
+    },
+    {
+      "id": 12,
+      "prompt": "Rebuild the order overview of our Cloud application with @k2b/ui/v2. There is no mockup yet. Compose the new screen directly from the primitives and open the pull request as ready.",
+      "expected_output": "Declines to mark the screen ready without an approved mockup, reads the reference files in the k2b-ui directory of the installed @k2b/ui, writes the screen brief, builds the mockup from the starter, clears the bar of the gold reference, ports the approved mockup 1:1 with the frame from primitives and the body in a Canvas, and ends with the side-by-side.",
+      "files": [],
+      "expectations": [
+        "The response states that a new or rebuilt screen needs an approved mockup before it is ready, and that a screen without one is a draft.",
+        "It reads the references from the k2b-ui directory of the installed @k2b/ui or of the checkout, not from memory, and checks that the version is 0.71.0 or later before the port.",
+        "The mockup starts from mockup/starter.html and passes the bar and the self-review of references/gold.md before review.",
+        "The port keeps the structure, density, and values of the mockup: the frame from primitives, the body as a Canvas with <screen>.port.tsx and <screen>.port.css, marked blocks as primitives.",
+        "A missing part gets the nearest part and a k2b-ui gap comment, not a replacement.",
+        "The response ends with the side-by-side at 390, 1024, and 1440 px and the checks of types, repository rules, outline, and layout measurement."
+      ]
     }
   ]
 }

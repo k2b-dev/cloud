@@ -1,6 +1,6 @@
 # See what you built
 
-You cannot see the screen. Four kinds of feedback replace the look, from the
+You cannot see the screen. Five kinds of feedback replace the look, from the
 cheapest to the most expensive. Run them in this order after every change
 and fix what the cheaper one finds before you pay for the next.
 
@@ -45,8 +45,8 @@ columns dropped.
 
 ## In your app's tests
 
-`@k2b/ui/v2/testing` brings the checks to a Playwright test of your app (port
-phase: `@k2b/ui` 0.67.0 or later) (Playwright is an optional peer dependency of `@k2b/ui`):
+`@k2b/ui/v2/testing` brings the checks to a Playwright test of your app
+(Playwright is an optional peer dependency of `@k2b/ui`):
 
 ```ts
 import { expect, test } from "@playwright/test";

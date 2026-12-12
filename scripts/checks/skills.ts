@@ -4,8 +4,12 @@ import { isDirectory } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const expectedSkills = ["cloud-cli", "ssr", "stdlib"] as const;
-/** Skills a package ships in its npm tarball, in the same version as the code they describe. */
-const packageSkills = [{ name: "k2b-ui", dir: "packages/ui/skills/k2b-ui" }] as const;
+/**
+ * Skills a package ships in its npm tarball, in the same version as the code they describe. The SKILL.md of k2b-ui is
+ * the one-page entry for projects without Cloud; cloud-ui is the entry for Cloud applications and points into the same
+ * references.
+ */
+const packageSkills = [{ name: "k2b-ui", dir: "packages/ui/skills/k2b-ui", maxLines: 60 }] as const;
 
 /** Every recipe of a package skill is listed in references/recipes.md and has its picture at 1440 and 390 px. */
 const recipeFindings = (skillDir: string): Finding[] => {
@@ -38,8 +42,9 @@ const recipeFindings = (skillDir: string): Finding[] => {
 };
 
 /**
- * Skills that Fibel publishes, in directory order. Each is one self-contained SKILL.md and keeps the guidance
- * that only it owns: cloud-dev the documentation sources and the server contract, cloud-ui the browser contract.
+ * Skills that Fibel publishes, in directory order. Each is one SKILL.md and keeps the guidance that only it owns:
+ * cloud-dev the documentation sources and the server contract, cloud-ui the screens, pages and browser code. cloud-ui
+ * names the files that @k2b/ui ships under skills/k2b-ui; each named file must exist there.
  */
 const publishedSkillSet = [
   {
@@ -62,7 +67,9 @@ const publishedSkillSet = [
     name: "cloud-ui",
     required: [
       "cloud-dev",
-      "k2b-ui",
+      "node_modules/@k2b/ui/skills/k2b-ui/",
+      "packages/ui/skills/k2b-ui/",
+      "0.71.0",
       "@k2b/stdlib",
       "@k2b/ssr",
       "@k2b/ui",
@@ -229,14 +236,14 @@ export const rule: Rule = {
     }
 
     const checked = [
-      ...expectedSkills.map((skill) => ({ skill: skill as string, skillDir: join(skillsRoot, skill) })),
-      ...packageSkills.map(({ name, dir }) => ({ skill: name as string, skillDir: join(workspaceRoot, dir) })),
+      ...expectedSkills.map((skill) => ({ skill: skill as string, skillDir: join(skillsRoot, skill), maxLines: MAX_SKILL_LINES })),
+      ...packageSkills.map(({ name, dir, maxLines }) => ({ skill: name as string, skillDir: join(workspaceRoot, dir), maxLines })),
     ];
     for (const { skillDir } of checked.slice(expectedSkills.length))
       if (!isDirectory(skillDir)) violations.push({ file: skillDir, message: "Expected package skill folder is missing." });
       else violations.push(...recipeFindings(skillDir));
 
-    for (const { skill, skillDir } of checked) {
+    for (const { skill, skillDir, maxLines } of checked) {
       if (!isDirectory(skillDir)) continue;
 
       const skillMd = join(skillDir, "SKILL.md");
@@ -285,10 +292,10 @@ export const rule: Rule = {
       }
 
       const skillLines = skillSource.split("\n").length;
-      if (skillLines > MAX_SKILL_LINES) {
+      if (skillLines > maxLines) {
         violations.push({
           file: skillMd,
-          message: `SKILL.md is ${skillLines} lines (max ${MAX_SKILL_LINES}). It routes to references; move detail into one.`,
+          message: `SKILL.md is ${skillLines} lines (max ${maxLines}). It routes to references; move detail into one.`,
         });
       }
 
@@ -430,6 +437,14 @@ export const rule: Rule = {
         for (const guidance of required) {
           if (!source.includes(guidance)) {
             violations.push({ file: skillMd, message: `Published skill is missing required guidance: '${guidance}'.` });
+          }
+        }
+
+        // A file of a package skill that a published skill names (`k2b-ui/references/rules.md`) exists in that skill.
+        for (const { name: packageSkill, dir } of packageSkills) {
+          for (const match of source.matchAll(new RegExp(`\`${packageSkill}/([\\w./-]+)\``, "g"))) {
+            if (existsSync(join(workspaceRoot, dir, match[1]!))) continue;
+            violations.push({ file: skillMd, message: `Names '${match[0]}', which ${dir} does not ship.` });
           }
         }
       }

@@ -232,8 +232,11 @@ Before calling a change complete, decide which of these apply:
   UI guidance and representative live states;
 - `docs-site/agent-skills/cloud-dev` — portable server contract for Cloud
   applications, with the shared terms and documentation sources;
-- `docs-site/agent-skills/cloud-ui` — portable page and browser contract for
-  Cloud applications;
+- `docs-site/agent-skills/cloud-ui` — the one UI skill for Cloud
+  applications: screens, pages, and browser code;
+- `packages/ui/skills/k2b-ui` — UI references, recipes, pictures, and the
+  mockup and port tools that ship in `@k2b/ui`, with a short entry for
+  SolidJS projects without Cloud;
 - `skills/cloud-cli` — operating an installed Cloud through `cld`;
 - `skills/ssr` — building applications with `@k2b/ssr`;
 - `skills/stdlib` — using `@k2b/stdlib`;

@@ -1,21 +1,23 @@
 ---
 name: cloud-ui
 description: >
-  Page and browser contract for applications on Cloud. Use this skill
-  whenever work touches the frontend of an application built with
-  @k2b/cloud: SSR pages, Solid islands, server-backed state with queries
+  The UI skill for applications on Cloud. Use this skill whenever work
+  touches the frontend of an application built with @k2b/cloud: screens
+  with @k2b/ui/v2, mockups and ports, SSR pages, Solid islands, queries
   and infinite queries, mutations, long lists, URL state, live updates,
-  locale, or frontend tests. Requires the cloud-dev skill for the server
-  contract. Use k2b-ui for the choice and look of @k2b/ui components.
+  locale, or frontend tests. It routes to the references, recipes, and
+  tools in the k2b-ui directory of @k2b/ui. Requires the cloud-dev skill
+  for the server contract.
 ---
 
-# Cloud application: pages and browser
+# Cloud application: UI
 
 ## 1. Scope
 
-- This skill owns pages, islands, browser state, lists, URL state, live subscriptions, and locale.
+- This skill owns screens, pages, islands, browser state, lists, URL state, live subscriptions, and locale.
 - The `cloud-dev` skill owns the server contract, the terms, and the documentation sources. Its RFC 2119 words and its sections 2 and 3 apply here.
-- The `k2b-ui` skill owns the choice, composition, and look of components, and the presentation of loading and failure states.
+- `@k2b/ui` ships the UI references in its `skills/k2b-ui/` directory: in the Cloud repository at `packages/ui/skills/k2b-ui/`, in another project at `node_modules/@k2b/ui/skills/k2b-ui/`. A path below that starts with `k2b-ui/` is in that directory.
+- Those files own the choice, composition, and look of parts, and the presentation of loading and failure states. They describe the version that they ship with: the agent MUST read them from the installed package or the checkout. The port and the recipes need `@k2b/ui` 0.71.0 or later; `node k2b-ui/port/check.mjs`, run in the application folder, reports an older version.
 - The `ssr` skill owns `@k2b/ssr`. The `stdlib` skill owns `@k2b/stdlib`.
 
 ## 2. Patterns
@@ -30,7 +32,40 @@ description: >
 - **Typed transport**: browser code MUST call the HTTP API through `api.create<ApiType>()` from `@k2b/cloud/browser`, never a typed JSON route with raw `fetch()`. Shape: `api.create<ApiType>({ baseUrl: "/api/<id>" })`.
 - **Immutable boundary data**: island props and mutation variables MUST be serializable snapshots.
 
-## 3. Page
+## 3. Screen
+
+- A new or rebuilt screen MUST use `@k2b/ui/v2`. `@k2b/ui/v2` is provisional: the agent MUST check a name or prop against the installed types.
+- A screen MUST use the part that owns a control, feedback, surface, or layout: `k2b-ui/references/rules.md` names it for each need. An application MUST NOT recreate it.
+- A v2 screen MUST return one `Workspace`, an administration screen one `AdminWorkspace` from `@k2b/cloud/ssr/islands`. It MUST NOT set `class`, `style`, `size`, or `gap` on a part, and MUST NOT add CSS outside `Canvas`. In the Cloud repository, the rules `v2-app-layout-css`, `v2-native-form-controls`, and `v2-part-classes` report a violation.
+- If no part fits, the agent MUST use the nearest part, MUST write `// k2b-ui gap: <what is missing>` at that place, and MUST report the gap. It MUST agree with the application author whether to extend `@k2b/ui`.
+- A state change MUST NOT move or resize the surrounding content.
+- The application MUST declare its color as `appearance.accent` in `defineApp`. Port CSS MUST NOT set a `--k2-` token.
+- Application-owned UI MUST follow the visual, interaction, and accessibility rules of `/en/docs/conventions/frontend`.
+- File choice MUST use `chooseFiles()` from `@k2b/cloud/browser/files`. Each download MUST offer `SaveFilesButton` or `saveFiles()`.
+- Open approvals MUST show only through `Approvals` from `@k2b/cloud/approvals/ui`.
+
+| Subject | Source |
+| --- | --- |
+| part for a need, rules, main actions | `k2b-ui/references/rules.md` |
+| props and places of each part | `k2b-ui/references/primitives.md`, `/en/ui/v2/<topic>` |
+| look, density, phone, screen brief | `k2b-ui/references/look.md` |
+| whole screens as code and picture | `k2b-ui/recipes/`, `k2b-ui/images/`, `k2b-ui/references/recipes.md` |
+| loading, failed, and busy presentation | `k2b-ui/references/data.md` |
+| filter, sort, and group controls | `k2b-ui/references/list-queries.md` |
+| finding of a check and its fix | `k2b-ui/references/mistakes.md` |
+
+## 4. Mockup and port
+
+- A new or rebuilt screen MUST have an approved HTML mockup before it is ready. A screen without one is a draft.
+- A small change to an existing screen (a field, a column, a state) needs no mockup. The agent MUST build it in the way of that screen.
+- A draft MUST start from the closest recipe and MUST keep its structure.
+- The agent MUST write the screen brief first, then MUST build the mockup from `k2b-ui/mockup/starter.html` by the rules of `k2b-ui/references/mockups.md`. `k2b-ui/mockup/shoot.mjs` takes the pictures at 390, 1024, 1440, and 1920 px.
+- A mockup MUST pass the bar and the self-review of `k2b-ui/references/gold.md` before review.
+- The approved mockup is the specification. A port MUST keep its structure, density, and values. A change MUST go into the mockup first.
+- In a port, the frame MUST come from primitives. The body MUST be a `Canvas` with the markup of the mockup in `<screen>.port.tsx` and its CSS in `<screen>.port.css`. Each marked block MUST become its primitive.
+- A port is done when the side-by-side with the mockup shows no difference at 390, 1024, and 1440 px in light mode, and axe reports no violation.
+
+## 5. Page
 
 - A page is an SSR handler made with `ssr()`. Every page route MUST be mapped explicitly in Hono, fixed routes before dynamic routes.
 - A page handler is an entry. The entry rules of `cloud-dev`, section 7, apply. The page MUST render only the authorized result.
@@ -44,7 +79,7 @@ description: >
 - An anonymous page MUST use its own page prefix, not `/public/<id>`. A moved path MUST redirect with its parameters.
 - Documentation: `/en/docs/frontend/ssr-pages-and-routing`, `/en/docs/frontend/layout-and-navigation`.
 
-## 4. Island
+## 6. Island
 
 - Only an interaction that needs the browser MAY be an island (`*.island.tsx`) or a client component (`*.client.tsx`).
 - An island MUST receive the route as a path from `requestPath(c)`, never as the absolute request URL.
@@ -54,7 +89,7 @@ description: >
 - A window `message` listener MUST compare `event.source` with the expected window before it acts.
 - Documentation: `/en/docs/frontend/islands-and-hydration`.
 
-## 5. Read state
+## 7. Read state
 
 - A query MUST receive a successful server read as `initial` with its exact source. A read that waits for an interaction, and a server read that failed, MUST use `enabled`.
 - A failed server read MUST reach the island as failed. The island MUST show the failure with a retry and MUST keep the query off until the retry.
@@ -63,7 +98,7 @@ description: >
 - A refresh that confirms the content on screen MUST keep the content mounted. If it fails, the content MUST stay and a compact notice MUST offer a retry.
 - Documentation: `/en/docs/frontend/server-backed-island-state`.
 
-## 6. Lists
+## 8. Lists
 
 - A list whose size user data decides is unbounded. It MUST load in pages.
 - A long or unbounded list MUST draw only the rows in view, also when all its rows are loaded.
@@ -72,12 +107,12 @@ description: >
 - The screen MUST pass projected, deduplicated rows with keys of stable identity, so that focus survives a refresh.
 - A long v1 feed that loads at either end MUST use `VirtualFeed` with its load callbacks.
 - A list without paging and windowing MAY exist only when configuration bounds its size.
-- A v2 list MUST declare its filters, sorts, and groups with `defineListQuery` from `@k2b/ui/v2/list-query`. The service applies them (`cloud-dev`, section 6).
+- A v2 list MUST declare its filters, sorts, and groups with `defineListQuery` from `@k2b/ui/v2/list-query`, and MUST show them with `FilterBar` and `ListOrder`. The service applies them (`cloud-dev`, section 6).
 
-## 7. Mutations
+## 9. Mutations
 
 - The mutation function MUST check the response and MUST throw a safe error for a refused request. Without that check, a `403` or `503` response counts as a success.
-- A mutation MUST NOT load a result set. The `k2b-ui` skill owns the failure report. One failure MUST have one report.
+- A mutation MUST NOT load a result set. The bound v2 `Button` reports the failure. One failure MUST have one report.
 - The variables MUST hold the complete intent: resources, destination, payload, and idempotency key. A changed payload MUST get a new key.
 - The mutation function MUST NOT read the current selection. A form save is the exception: it takes no variables, and it MUST read and validate the fields each time it runs, also on a retry.
 - The request MUST receive the `abortSignal` of the mutation. A dialog close MUST use the same cancellation.
@@ -92,7 +127,7 @@ description: >
 - A `503` with code `maintenance` or `app_unavailable` is a failed action. The input of the Cloud user MUST stay.
 - Documentation: `/en/docs/frontend/browser-clients-and-mutations`, `/en/docs/frontend/forms-prompts-and-feedback`.
 
-## 8. URL and navigation
+## 10. URL and navigation
 
 - Reloadable view state MUST be in the URL: filters, sorting, pagination, the selected resource, the active tab, and date ranges. The query source derives from the URL.
 - Hover, focus, open menus, and unsaved input MUST NOT be in the URL.
@@ -101,14 +136,14 @@ description: >
 - Reload, Back, and cancel MUST return the Cloud user to the same result.
 - Documentation: `/en/docs/frontend/url-state-and-navigation`.
 
-## 9. Live updates
+## 11. Live updates
 
 - An island MUST follow a channel with `live.create()` from `@k2b/cloud/browser/live`.
 - It MUST pass the live cursor of the server-rendered state as `cursor` (`cloud-dev`, section 10) and MUST name every affected query in `refresh`. The cursor moves only after those reads.
 - `revoked` ends the subscription: the island MUST leave the resource. The status `failed` can be retried: the island MUST offer `retry()`.
 - Documentation: `/en/docs/frontend/realtime-ui`.
 
-## 10. Locale and text
+## 12. Locale and text
 
 - Code MUST resolve the locale once per request: `getLocale(c)` on the server, the inherited `@k2b/ui` locale (`useLocale`) in Solid.
 - Code MUST NOT keep a process-global locale and MUST NOT pass the locale through component props.
@@ -119,18 +154,10 @@ description: >
 - Groups MUST be named with `groupDisplayName()` and principals with `principalLabel()`, never with IDs.
 - Documentation: `/en/docs/build/internationalization`, `/en/docs/build/product-language-and-tone`.
 
-## 11. Components
+## 13. Verification
 
-- A screen MUST use the public `@k2b/ui` component that owns a control, feedback, surface, or layout. An application MUST NOT recreate it.
-- A new or rebuilt screen MUST use `@k2b/ui/v2` and MUST follow the `k2b-ui` skill. `@k2b/ui/v2` is provisional: the agent MUST check the types of the installed version.
-- If no component fits, the agent MUST report the gap and MUST agree with the application author whether to extend `@k2b/ui` or to build application-owned UI.
-- Application-owned UI MUST follow the visual, interaction, and accessibility rules of `/en/docs/conventions/frontend`.
-- A state change MUST NOT move or resize the surrounding content.
-- File choice MUST use `chooseFiles()` from `@k2b/cloud/browser/files`. Each download MUST offer `SaveFilesButton` or `saveFiles()`.
-- Open approvals MUST show only through `Approvals` from `@k2b/cloud/approvals/ui`.
-
-## 12. Verification
-
+- The agent MUST check a v2 screen in this order and MUST fix each finding before the next check: types, the repository rules, the outline of `describeV2`, the measurement of `measureV2Layout`, a screenshot. `k2b-ui/references/seeing.md` describes each check.
+- A Playwright test of a v2 screen SHOULD assert `describeV2Page` and `measureV2Layout` from `@k2b/ui/v2/testing` at 1440 and 390 px.
 - An SSR route test MUST run through Hono and MUST cover identities, permissions, query parsing, links, and content. A denied record MUST be absent from the HTML.
 - An island test MUST start from serialized props and MUST cover interaction, async states, focus, and cleanup. It MUST mock only the typed API boundary.
 - The agent MUST review each changed screen at desktop width and at phone width (below 1024 px), in light and dark mode, with the keyboard, in Chromium and WebKit.

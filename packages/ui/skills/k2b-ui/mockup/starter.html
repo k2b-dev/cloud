@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Mockup starter for @k2b/ui v2 (works outside any repository, with every published @k2b/ui: it needs only v2.css,
-  plex.css and tabler.css, no component).
+  Mockup starter for @k2b/ui v2 (works outside any repository: it needs only v2.css, onest.css and tabler.css of
+  the package, no component).
   Copy this file, keep its frame and its numbers, replace the content with your screen.
   - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
   - SSR fills the initial table/list/record; no first-paint loading screen. #loading and #loading-detail represent
@@ -20,7 +20,6 @@
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
     and owns focus/escape in this mockup. In the port the standalone Workspace supplies the menu and its sheet.
-  - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
 <html lang="de">
@@ -28,9 +27,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mockup · Anfragen</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/plex.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/tabler.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/v2.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/onest.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/tabler.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/v2.css" />
   <style>
     /* Mockup host scope: Cloud's Layout supplies the app colour and each theme's readable ink on its v2 scope.
        In a port use appearance.accent + Layout ui="v2" (or Workspace accent for data colour), never set --k2- tokens
@@ -42,7 +41,7 @@
       /* the soft tone (32 %) for earlier bars and OK ticks; no token yet */
       --app-soft: color-mix(in srgb, var(--app) 32%, var(--k2-surface));
       --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
-      --mono: var(--k2-font-mono, "IBM Plex Mono", ui-monospace, monospace);
+      --mono: var(--k2-font-mono, "Geist Mono", ui-monospace, monospace);
       --line-soft: var(--k2-line-subtle, var(--k2-n100));
       margin: 0;
       background: var(--k2-canvas);

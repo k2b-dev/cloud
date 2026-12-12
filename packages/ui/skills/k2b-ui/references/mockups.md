@@ -36,11 +36,9 @@ A mockup ports mechanically when it already speaks the library's language.
   `--k2-warn-ink`), the edge `--k2-edge`, the heights `--k2-h-head` (56),
   `--k2-h-status` (52), `--k2-h-bar` (40), `--k2-h-row` (40), the widths
   `--k2-w-side` and `--k2-w-list`, the radii `--k2-r-control`,
-  `--k2-r-round`. Since 0.67.0 also `--k2-t-figure`, `--k2-line-subtle`,
-  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`; for an
-  older version read them with their value as fallback
-  (`var(--k2-t-figure, 600 30px/34px var(--k2-font))`). Check a name in the
-  package's `dist/v2.css` before you use it.
+  `--k2-r-round`, `--k2-t-figure`, `--k2-line-subtle`,
+  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`. Check a
+  name in the package's `dist/v2.css` before you use it.
 - **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
   30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
   weights. A number without a token stays a number: list it with its reason
@@ -252,9 +250,7 @@ Start from the kit beside the skill, not from an empty file:
   `#worst-detail` for its worst case). It loads the
   styles and fonts from a CDN at a pinned version, so it works in any
   project; point the links at `node_modules/@k2b/ui/dist/` instead when the
-  package is installed. A token that a published version does not have
-  yet is read with its value as fallback (`var(--k2-t-figure, 600 30px/34px
-  var(--k2-font))`).
+  package is installed.
 - `mockup/shoot.mjs`: `node shoot.mjs screen.html shots --states
   01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
   takes every state at 390, 1024, 1440 and 1920 px after
@@ -297,11 +293,11 @@ Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
-The port needs `@k2b/ui` 0.67.0 or later (`Mark`, `Menu`,
-`Dialog`, `attachWorkspaces`, `Chip quiet`, `@k2b/ui/v2/list-query`). Run
-`node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
-port" or names what the installed version lacks, instead of compile errors
-later. Until then the mockup is the work.
+Run `node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
+port", or it names the earliest version that the port and the recipes
+need and the frame parts that the installed one lacks. The check reads
+the version and probes the frame parts; it does not compile the recipes.
+Until then the mockup is the work.
 
 The approved version is the specification. Take its structure, density and
 values as they are; reinterpret nothing and improve nothing on the way. A
@@ -310,8 +306,8 @@ change you think is better goes back into the mockup and through review.
 - **Frame from primitives:** `Workspace`, `Nav`, `Pane`, the head `Bar` or
   `Tabs`, `Pane status`. One rule wins over a mockup: a head that only says
   where you are (a path, a search) is left out; the active sidebar entry
-  shows the place. Where the main actions stand is one rule in SKILL.md
-  ("The main actions"): creating is the `Nav primary`, the open object's
+  shows the place. Where the main actions stand is one rule
+  ([rules](rules.md#the-main-actions)): creating is the `Nav primary`, the open object's
   deed the filled button in its head, and `Workspace primary` floats on the
   phone.
 - **The body is a `Canvas`** with the mockup's markup as JSX, in
