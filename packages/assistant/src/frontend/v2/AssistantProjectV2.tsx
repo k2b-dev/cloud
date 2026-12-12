@@ -1,5 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
-import { FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
+import { confirmDiscardIfDirty, FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
 import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
@@ -77,9 +77,20 @@ export default function AssistantProjectV2(
     return untrack(() => openSettings());
   });
   /** Another view of the Project: from its settings, the address leaves `?settings=1` first. */
-  const show = (next: "chats" | "context") => {
+  let lastField: HTMLElement | undefined;
+  const show = async (next: "chats" | "context", focus = false) => {
+    const current = settings();
+    if (current?.draft.dirty() && !(await confirmDiscardIfDirty(current.draft.dirty))) {
+      lastField?.focus();
+      return;
+    }
+    if (current !== settings()) return;
     settingsOf()?.onLeave();
     setView(next);
+    if (focus) {
+      if (p.newChat) p.newChat();
+      else queueMicrotask(() => composer?.querySelector<HTMLElement>("textarea, [contenteditable='true']")?.focus());
+    }
   };
   let composer: HTMLDivElement | undefined;
   const project = () => p.props.project;
@@ -87,11 +98,6 @@ export default function AssistantProjectV2(
   const contextCount = () => {
     const data = p.context.data();
     return data ? data.knowledge.length + data.files.length + data.references.length : undefined;
-  };
-  // "New chat" in a Project starts it here: the composer below the head, which writes into this Project.
-  const startChat = () => {
-    setView("chats");
-    queueMicrotask(() => composer?.querySelector<HTMLElement>("textarea, [contenteditable='true']")?.focus());
   };
   const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -107,15 +113,9 @@ export default function AssistantProjectV2(
                 </span>
                 <div class="gp-oname">
                   <h1>{project().name}</h1>
-                  <p class="gp-ometa">
-                    {t().projectKind} · {project().description || t().projectRule}
-                  </p>
+                  <Show when={project().description}>{(description) => <p class="gp-ometa">{description()}</p>}</Show>
                 </div>
                 <dl class="gp-facts">
-                  <div>
-                    <dt>{t().projectChats}</dt>
-                    <dd>{p.chatTotal().toLocaleString(locale())}</dd>
-                  </div>
                   <Show when={p.chatItems()[0]}>
                     {(newest) => (
                       <div>
@@ -152,7 +152,7 @@ export default function AssistantProjectV2(
                   </button>
                 </Show>
                 <span class="gp-tabs__end">
-                  <button type="button" class="gp-btn gp-primary" onClick={() => (p.newChat ? p.newChat() : startChat())}>
+                  <button type="button" class="gp-btn gp-primary" onClick={() => void show("chats", true)}>
                     <i class="ti ti-plus" aria-hidden="true" />
                     {t().newChatPage}
                   </button>
@@ -162,7 +162,12 @@ export default function AssistantProjectV2(
 
             <Show when={settings()}>
               {(open) => (
-                <div class="gp-body gp-body--settings">
+                <div
+                  class="gp-body gp-body--settings"
+                  onFocusIn={(event) => {
+                    if (event.target instanceof HTMLElement) lastField = event.target;
+                  }}
+                >
                   <ProjectSettingsBody project={project()} draft={open().draft} settings={open().state} />
                 </div>
               )}
@@ -190,13 +195,6 @@ export default function AssistantProjectV2(
                     {p.props.composer}
                   </div>
                   <section class="gp-sec" aria-label={t().projectChats}>
-                    <div class="gp-shead">
-                      <h2>
-                        {t().projectChats}
-                        <em>{p.chatTotal().toLocaleString(locale())}</em>
-                      </h2>
-                      <span class="gp-act gp-muted">{t().lastUsedFirst}</span>
-                    </div>
                     {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
                     <Show when={p.chatItems().length === 0 && p.chats.error()}>
                       {(error) => <Failed text={error().message} onRetry={() => void p.chats.refresh()} />}

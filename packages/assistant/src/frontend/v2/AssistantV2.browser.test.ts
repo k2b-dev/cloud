@@ -3216,7 +3216,9 @@ describe("Assistant on v2", () => {
         for (const title of ["Rechnung 2026-118 prüfen", "Mahnung an Kunde Berger formulieren", "Steuerberater: Fragen zur Umsatzsteuer"]) {
           expect(await pane.getByRole("link", { name: title }).count()).toBe(1);
           // Each chat's settings in its row's menu, as the mockup's ⋯.
-          expect(await pane.getByRole("button", { name: `Aktionen für „${title}“` }).count()).toBe(1);
+          const menu = pane.getByRole("button", { name: `Aktionen für „${title}“` });
+          expect(await menu.count()).toBe(1);
+          expect(await menu.evaluate((element) => element.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
         }
         expect(await page.getByPlaceholder("Neuen Chat in Buchhaltung 2026 beginnen").count()).toBe(1);
         const side = pane.getByRole("complementary", { name: "Projektkontext" });
@@ -3840,6 +3842,42 @@ describe("Assistant on v2", () => {
       }
     }
   }, 60_000);
+
+  test("changing project views respects dirty settings and New chat focuses the mounted field", async () => {
+    const { page, context } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
+    try {
+      const field = page.getByRole("textbox", { name: "Name", exact: true });
+      await field.fill("Entwurf");
+      for (const name of [/^Chats/, /^Kontext/, /^Neuer Chat/]) {
+        await page.locator(".gp-tabs").getByRole("button", { name }).click();
+        await page
+          .getByRole("dialog", { name: "Ungespeicherte Änderungen" })
+          .getByRole("button", { name: "Abbrechen", exact: true })
+          .click();
+        expect(await field.inputValue()).toBe("Entwurf");
+        await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
+        expect(page.url()).toContain("settings=1");
+      }
+      await page.locator(".gp-tabs").getByRole("button", { name: "Neuer Chat" }).click();
+      await page.getByRole("dialog", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Verwerfen", exact: true }).click();
+      await page.waitForFunction(() => Boolean(document.activeElement?.closest(".gp-composer")));
+      expect(new URL(page.url()).search).toBe("?project=Prj03");
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+  test("phone Back commits the opened project address", async () => {
+    const { page, context } = await open(phone, "/app/assistant?conversation=" + FIXTURE_OPEN_ID, { results: true });
+    try {
+      await page.locator('[data-k2-part="Back"]').getByRole("link", { name: "Buchhaltung 2026" }).click();
+      await page.locator(".gp-chats").waitFor();
+      expect(new URL(page.url()).search).toBe("?project=Prj03");
+      await page.reload();
+      await page.locator(".gp-chats").waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 60000);
 
   test("a Project's settings open as a page from its head, save, and return to the Project", async () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
