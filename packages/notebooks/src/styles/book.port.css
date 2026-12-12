@@ -1,36 +1,61 @@
 /* Book's reading surface, ported from cloud-dev/notebooks-v2-mockup v1, screen 6 ("Buch"): the mockup's `.bookart`,
-   `.crumb`, `.pn` and article type, scoped under `.nb-book` (BookReader.tsx, BookPager.tsx). Values map to @k2b/ui v2
-   tokens where one exists; the mockup's own numbers stay where none does:
-   - column 680 px, padding 44/48/32 px (phone 22/16 px), title 30/38 (phone 26/33) with -0.01em, body 16/1.7,
-     heading 19 px with 28/8 px around it, chapter line 12.5 px, choice cards radius 10 px, padding 10/14 px, gap 12 px,
-     line above them 28/20 px. */
+   `.pn` and article type, scoped under `.nb-book` (BookReader.tsx, BookPager.tsx); its column, title and bar since
+   cloud-dev/notebooks-lesen v3 (variant C) as the note's (note.port.css). Values map to @k2b/ui v2 tokens where one
+   exists; the mockups' own numbers stay where none does:
+   - title 32/40 (phone 26/32) with -0.01em, body 16/1.7, heading 19 px with 28/8 px around it, choice cards radius
+     10 px, padding 10/14 px, gap 12 px, line above them 28/20 px. */
 
+/* Book's column is the editor's (cloud-dev/notebooks-lesen v3: the title stands at the same place in Bearbeiten, Lesen
+   and Book, and nothing moves between them): the scroller's 1 rem beside the text, the text at most the note's measure
+   wide, with room for the comments' dots and the margin beside it as the editor keeps it (app.css,
+   `.notebook-comments-host .cm-content`), 40 px above the title (20 px on the phone, note-look.port.css) and below
+   the page the bar's room. */
+.nb-book {
+  container: notebook-surface / inline-size;
+  /* the scroller, and the bar over its bottom edge */
+  flex-direction: column;
+}
 .nb-book .nb-book-col {
   width: 100%;
-  max-width: calc(680px + 2 * 48px);
+  padding: 40px 1rem 88px;
+}
+.nb-book .nb-book-col > * {
+  max-width: min(100%, var(--notebook-measure));
   margin-inline: auto;
-  padding: 44px 48px 32px;
 }
-/* Full width lets the page take the pane, as before the port. */
-.nb-book[data-full-width] .nb-book-col {
-  max-width: none;
+@container notebook-surface (min-width: 48rem) {
+  .nb-book .nb-book-col > * {
+    max-width: min(100% - 5rem, var(--notebook-measure));
+  }
 }
-/* The column holds the measure and the air; the article inside it holds only the page. */
+@container notebook-surface (min-width: 69.5rem) {
+  .nb-book:not([data-full-width]) .nb-book-col > * {
+    max-width: var(--notebook-measure);
+    margin-inline: max(1.5rem, (100cqi - 66.5rem) / 2) auto;
+  }
+}
+@container notebook-surface (min-width: 90rem) {
+  .nb-book:not([data-full-width]) .nb-book-col > * {
+    margin-inline: auto;
+  }
+}
+/* The article inside the column holds only the page. */
 .nb-book .nb-book-col > .notebook-book-content {
-  max-width: none;
-  margin: 0;
   padding: 0;
   font-size: 16px;
   line-height: 1.7;
 }
-.nb-book .nb-book-crumb {
-  margin: 0 0 8px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--k2-n500);
-}
-.nb-book .notebook-book-content > h1:first-child {
+/* The title, as the editor draws the note's first line (note.port.css), and the quiet line under it. */
+.nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1) {
   margin-top: 0;
+  font-size: 32px;
+  line-height: 40px;
+}
+.nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1):has(+ .nb-title-meta) {
+  margin-bottom: 0;
+}
+.nb-book .notebook-book-content > .nb-title-meta {
+  margin: 8px 0 22px;
 }
 .nb-book .notebook-book-content h1 {
   margin-bottom: 16px;
@@ -272,44 +297,25 @@
 }
 
 @container k2b-app-area (max-width: 47.99rem) {
-  .nb-book .nb-book-col {
-    padding: 22px 16px;
-  }
   .nb-book .notebook-book-content h1 {
     font-size: 26px;
     line-height: 33px;
   }
 }
-
-/* A writer's head: who changed the page last, in words, only where the head has room for them beside the views. */
-@container k2b-app-area (max-width: 79.99rem) {
-  [data-nb-book-changed] {
-    display: none;
+/* the phone: the title 20 px below the top in 26 px with the line height of the editor's heading (1.25) */
+@container k2b-app-area (max-width: 600px) {
+  .nb-book .nb-book-col {
+    padding-top: 20px;
   }
-}
-
-/* The head's face and a writer's comments are parts of the head's row, as wide as what they hold. On the phone the
-   comments stand in "…" (the mockup's row: the views, the face, the view menu, "…"). */
-[data-nb-book-face],
-[data-nb-book-comments] {
-  display: inline-flex;
-  flex: none;
-}
-[data-nb-book-comments="menu"] {
-  display: none;
-}
-@container k2b-app-area (max-width: 47.99rem) {
-  [data-nb-book-comments="row"] {
-    display: none;
-  }
-  [data-nb-book-comments="menu"] {
-    display: inline-flex;
+  .nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1) {
+    font-size: 26px;
+    line-height: 1.25;
   }
 }
 
 @media print {
-  .nb-book .nb-book-crumb,
-  .nb-book .nb-book-pn {
+  .nb-book .nb-book-pn,
+  .nb-book .nb-pillrow {
     display: none;
   }
   .nb-book .nb-book-col {

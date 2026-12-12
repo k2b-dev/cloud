@@ -366,6 +366,7 @@ const renderNotebookWithNotes = async (
   preferences: Record<string, unknown>,
   mode: "graph" | "write" | "readonly" = "graph",
   query = "",
+  permission: "read" | "write" = "write",
 ) => {
   const note = (shortId: string, title: string) => ({
     id: `uuid-${shortId}`,
@@ -389,8 +390,8 @@ const renderNotebookWithNotes = async (
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
-  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]));
-  spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue([permission, permission]));
+  spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue(permission));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
   spies.push(...mockNoteTree([note("note01", "Private folder"), note("note02", "Team notes")]));
@@ -611,13 +612,17 @@ test("a note's symbol and cover stand in the first HTML above its text, outside 
   expect((await select(html, "#notebook-note-preview .notebook-note-preview__line"))[0]?.text).toBe("Wochenplan");
 });
 
-test("a note without a look offers a symbol and a cover to writers, and readers get no look at all", async () => {
+test("a note without a look offers a symbol and a cover to writers; readers keep only the row's empty room", async () => {
   const html = await renderEditorPage();
   expect((await select(html, "#notebook-note-preview .nb-offers .nb-offer")).map((offer) => offer.text)).toEqual([
     "Symbol hinzufügen",
     "Titelbild hinzufügen",
   ]);
-  expect(await select(await renderEditorPage({ mode: "readonly" }), ".nb-look")).toEqual([]);
+  // the title stands where Bearbeiten and Book have it (cloud-dev/notebooks-lesen v3): the reader's row is empty room
+  const reader = await renderEditorPage({ mode: "readonly" });
+  const [row] = await select(reader, "#notebook-note-preview .nb-look .nb-offers");
+  expect(row?.attributes["aria-hidden"]).toBe("true");
+  expect(await select(reader, ".nb-look button")).toEqual([]);
 });
 
 test.each([{ mode: "readonly" as const }, { locked: true }])(
@@ -1018,22 +1023,48 @@ for (const mode of ["write", "book", "graph", "graph&from=readonly"] as const)
     expect(shell.panel.context.scope.id).not.toBe(notebook.id);
   });
 
-// Write and Read-only have no head row: the note's tool pill holds the views, the Details toggle and the note's menu
-// from the server's first frame, and the phone's round button stands beside it (cloud-dev/notebooks-editor-pill v1).
-test.each(["write", "readonly"] as const)("%s: the note's pill holds the views and the Details toggle", async (mode) => {
+// Write and Read-only have no head row: the note's bar holds Bearbeiten as a toggle, the way into Book, the Details
+// toggle and "⋯" from the server's first frame, on the phone as well; there is no round button (cloud-dev/notebooks-lesen
+// v3, variant C).
+test.each(["write", "readonly"] as const)("%s: the note's bar holds Bearbeiten, Book and the Details toggle", async (mode) => {
   const html = await renderNotebookWithNotes({}, mode);
-  const views = await select(html, ".nb-pill .nb-seg a");
-  expect(views.map((view) => view.text.trim())).toEqual(["Bearbeiten", "Lesen", "Buch"]);
-  expect(views.map((view) => view.attributes["aria-current"])).toEqual(
-    mode === "write" ? ["page", undefined, undefined] : [undefined, "page", undefined],
-  );
+  const [edit] = await select(html, ".nb-pill button.nb-edit");
+  expect(edit?.text.trim()).toBe("Bearbeiten");
+  expect(edit?.attributes["aria-pressed"]).toBe(mode === "write" ? "true" : "false");
+  expect(edit?.attributes.title).toBe(mode === "write" ? "Bearbeiten beenden" : "Bearbeiten");
+  const [book] = await select(html, ".nb-pill a.nb-book-link");
+  expect(book?.attributes["aria-label"]).toBe("Als Buch lesen");
+  expect(book?.attributes.href).toEndWith("?mode=book");
+  expect(book?.text.trim()).toBe("");
+  // Read is Bearbeiten released: no segment, no tab, no word "Lesen"
+  expect(await select(html, ".nb-pill .nb-seg")).toEqual([]);
   expect(await select(html, ".nb-pill button.nb-det[aria-pressed]")).toHaveLength(1);
   expect(await select(html, '.nb-pill button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
-  expect(await select(html, '.nb-fab button[aria-label="Notiz: Schreiben, Ansicht, Details"]')).toHaveLength(1);
+  expect(await select(html, ".nb-fab")).toEqual([]);
   expect(await select(html, '[data-k2-part="Tabs"]')).toEqual([]);
   expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
   // the writing half is drawn by the server too, never an empty stretch before the editor loads; Read has none
   const room = await select(html, ".nb-pill .nb-pill-tools-room .nb-room-tool");
   expect(room).toHaveLength(mode === "write" ? 9 : 0);
   if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Normal");
+});
+
+test("a reader's bar has no Bearbeiten and no writing tools; the way into Book says Buch", async () => {
+  const html = await renderNotebookWithNotes({}, "readonly", "", "read");
+  expect(await select(html, ".nb-pill .nb-edit")).toEqual([]);
+  expect(await select(html, ".nb-pill .nb-pill-tools-room")).toEqual([]);
+  const [book] = await select(html, ".nb-pill a.nb-book-link");
+  expect(book?.text.trim()).toBe("Buch");
+  expect(book?.attributes.href).toEndWith("?mode=book");
+  expect(await select(html, '.nb-pill button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
+});
+
+test("the title is the first line and a quiet line with the last change follows it in the first HTML", async () => {
+  const html = await renderEditorPage({ mode: "readonly" });
+  const [first] = await select(html, "#notebook-note-preview .notebook-note-preview__line");
+  expect(first?.attributes.class).toContain("nb-title-line");
+  expect(first?.text).toContain("Wochenplan");
+  const [meta] = await select(html, "#notebook-note-preview .nb-title-meta-block .nb-title-meta");
+  expect(meta?.text).toContain("zuletzt");
+  expect(await select(html, "#notebook-note-preview .nb-title-meta .nb-title-face")).toHaveLength(1);
 });

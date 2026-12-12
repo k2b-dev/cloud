@@ -4,7 +4,7 @@ import { attachWorkspaces } from "@k2b/ui/v2";
 import { mount } from "../../../../../../ssr/src/mount";
 import BookCharts from "./BookCharts";
 import BookController from "./BookController";
-import BookHead from "./BookHead";
+import BookBar from "./BookBar";
 import BookMermaid from "./BookMermaid";
 import BookPager from "./BookPager";
 import BookSidebar from "./BookSidebar";
@@ -24,7 +24,7 @@ declare global {
 // (`@k2b/ssr` mount), and the frame entry attaches the workspace.
 const island = (name: string) => `solid-island[data-file="${name}.island.tsx"]`;
 mount(BookSidebar, island("BookSidebar"));
-mount(BookHead, island("BookHead"));
+mount(BookBar, island("BookBar"));
 mount(BookController, island("BookController"));
 mount(BookMermaid, island("BookMermaid"));
 mount(BookCharts, island("BookCharts"));

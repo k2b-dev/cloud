@@ -34,8 +34,8 @@ export function NoteCoverBand(props: { notebookId: string; cover: { kind: string
  * The note's symbol and cover above its title, outside the text (ported from cloud-dev/notebooks-editor-pill v4,
  * section 5, note-look.port.css). The server draws it in the first HTML, so nothing moves when the editor mounts; the
  * pickers load when one opens. Writers get the two offers in a row of their own, which is always there and invisible at
- * rest, so a pointer over the title moves nothing; on a phone the offers live in the note's sheet. Readers see the look
- * without any offer.
+ * rest, so a pointer over the title moves nothing; on a phone the offers live in the bar's "⋯". Readers see the look
+ * without any offer, and its row stays as empty room, so the title stands where Bearbeiten and Book have it.
  */
 export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boolean; me: string }) {
   const locale = useLocale();
@@ -73,9 +73,9 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
   const id = createUniqueId();
   onMount(() => onCleanup(props.store.claim(id)));
 
+  // The look always stands, also for a reader without symbol or cover: its row keeps the title's place in every view.
   return (
-    <Show when={props.canEdit || symbol() || cover()}>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: a press on the look stays with it (the note's surface moves a missed press into the text); its buttons take the keys. */}
+    // biome-ignore lint/a11y/noStaticElementInteractions: a press on the look stays with it (the note's surface moves a missed press into the text); its buttons take the keys.
       <div
         ref={root}
         class="nb-look"
@@ -112,6 +112,10 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
           )}
         </Show>
         <div class="nb-look-col">
+          {/* The offers' row stands also for a reader, empty: the title keeps its place in Bearbeiten, Lesen and Book. */}
+          <Show when={!props.canEdit && (!symbol() || !cover())}>
+            <div class="nb-offers" aria-hidden="true" />
+          </Show>
           <Show when={props.canEdit && (!symbol() || !cover())}>
             <div class="nb-offers">
               <Show when={!symbol()}>
@@ -156,6 +160,5 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
           </Show>
         </div>
       </div>
-    </Show>
   );
 }

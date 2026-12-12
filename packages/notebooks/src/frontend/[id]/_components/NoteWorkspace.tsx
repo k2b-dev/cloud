@@ -12,7 +12,8 @@ import type { NoteEditorProps } from "./editor/NoteEditor";
 import NotePreview from "./editor/NotePreview";
 import NoteLookHead from "./look/NoteLook";
 import { createNoteLook, type LookImage } from "./look/note-look";
-import NotePillRow, { NotePagePill, type NotePageProps, NotePageSheet } from "./NotePageControls";
+import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControls";
+import { titleMetaHtml } from "./title-meta";
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "./sidebar/types";
@@ -127,9 +128,6 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                               {...view().editor}
                               lookHead={lookHead}
                               pagePill={() => <NotePagePill {...page(view())} look={look.look} />}
-                              pageSheet={(comments, writing) => (
-                                <NotePageSheet {...page(view())} look={look.look} comments={comments} writing={writing} />
-                              )}
                             />
                           );
                         }}
@@ -141,6 +139,10 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         mode={view().preview.mode}
                         historyIncomplete={view().preview.historyIncomplete}
                         head={lookHead()}
+                        titleMeta={titleMetaHtml(view().editor.lastChange, {
+                          now: view().editor.now ?? new Date().toISOString(),
+                          locale: locale(),
+                        })}
                       />
                       <Show when={props.mode === "read" || !Editor()}>
                         <NotePillRow {...page(view())} look={look.look} />

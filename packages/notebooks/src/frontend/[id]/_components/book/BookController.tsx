@@ -9,6 +9,7 @@ import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
 import { notebookWorkspaceMessages } from "../../messages";
 import { followFullWidth } from "../full-width";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
+import { titleMetaHtml, withTitleMeta } from "../title-meta";
 import { followBookReadingPosition, restoreBookPosition } from "./book-reading-position";
 import {
   answerBookState,
@@ -125,8 +126,15 @@ export default function BookController(props: Props) {
             (block) => [block.dataset.queryLine!, block.getBoundingClientRect().height] as const,
           ),
         );
-    // This string is produced only by the permission-aware server renderer.
-    if (html !== null) article.innerHTML = html;
+    // This string is produced only by the permission-aware server renderer; the line under the title escapes its words.
+    if (html !== null)
+      article.innerHTML = withTitleMeta(
+        html,
+        titleMetaHtml(
+          { by: metadata.authors?.lastEditedBy ?? null, at: metadata.updatedAt ?? null },
+          { now: new Date().toISOString(), locale: locale() },
+        ),
+      );
     else article.textContent = metadata.hasNotes ? t().selectNote : t().empty;
     for (const block of article.querySelectorAll<HTMLElement>(".notebook-book-query[data-query-line]")) {
       const height = listHeights.get(block.dataset.queryLine!);

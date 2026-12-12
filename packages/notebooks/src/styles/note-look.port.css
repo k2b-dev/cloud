@@ -17,8 +17,10 @@
 .nb-look {
   position: relative;
 }
+/* The title's line stands 40 px below the note's top, as in cloud-dev/notebooks-lesen v3 and in Book (book.port.css):
+   this room, the offers' row (28 px and 6 px below it) and the text column's 4 px above its first line. */
 .nb-look:not([data-cover]) {
-  padding-top: 12px;
+  padding-top: 2px;
 }
 /* the pickers place themselves in .nb-look, under the control that opened them, wherever it stands */
 .nb-look-col {
@@ -219,7 +221,7 @@
 
 /* ── Book: the look leads the page's article, as wide as its text ── */
 .nb-look[data-book] {
-  margin-bottom: 4px;
+  margin-bottom: 0;
   padding-top: 0;
 }
 .nb-look[data-book] .nb-look-col {
@@ -387,8 +389,8 @@
   color: var(--k2-bad);
 }
 
-/* ── the phone: a lower band and a smaller symbol; the offers and the cover's buttons live in the note's sheet, and a
-   picker is a sheet from the bottom ── */
+/* ── the phone: a lower band and a smaller symbol; the offers live in the bar's "⋯", and a picker is a sheet from the
+   bottom ── */
 @container k2b-app-area (max-width: 600px) {
   .nb-look .nb-cover {
     height: 120px;
@@ -411,8 +413,9 @@
   .nb-look .nb-cover-act {
     display: none;
   }
+  /* without the offers' row the title stands 20 px below the top: this room and the column's 4 px */
   .nb-look:not([data-cover]) {
-    padding-top: 0;
+    padding-top: 16px;
   }
   .nb-pick {
     position: fixed;

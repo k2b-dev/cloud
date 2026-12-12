@@ -360,7 +360,6 @@ const open = async (
   return page;
 };
 const close = (page: Page) => page.context().close();
-const tabs = (page: Page) => page.locator('[data-k2-part="Tabs"] a');
 const main = ".notebook-book-main";
 /** Where the character at `share` of a block's text sits below the top of Book's scroll port: the line being read. */
 const lineAt = (block: Locator, share: number) =>
@@ -389,21 +388,21 @@ const offset = (target: Locator) =>
     main,
   );
 
+const bar = '.nb-book .nb-pill[data-mode="book"]';
+
 for (const width of [1440, 390]) {
-  test(`${width}: the frame, the head and the article come from the server and read before any script`, async () => {
+  test(`${width}: the frame and the article come from the server and read before any script, without a head row`, async () => {
     const page = await open(width, undefined, false);
     try {
       await page.locator("#notebook-book-content h1", { hasText: "Überblick" }).waitFor();
-      // the article is plain markup, in no island; the head and the navigation stand in theirs
+      // the article is plain markup, in no island; the bar and the navigation stand in theirs
       expect(await page.locator("solid-island #notebook-book-content").count()).toBe(0);
-      expect(await page.locator('solid-island[data-file="BookHead.island.tsx"] [data-k2-part="Tabs"]').count()).toBe(1);
-      // a writer's head holds the views, as the note's head does, and the note's people; the notebook is named once, by
-      // the sidebar's switcher (on the phone by the shell's title row), never again in the head
-      const head = page.locator('[data-k2-workspace] [data-slot="head"]');
-      expect(await head.textContent()).not.toContain("Handbuch Lager");
-      // the last change by its face: a writer's views take the row, so the one avatar of the head names the person
-      expect(await head.locator('[data-k2-part="Avatar"]').count()).toBe(1);
-      expect(await head.locator('[data-k2-part="Avatar"]').getAttribute("aria-label")).toBe("Lena Hartwig");
+      expect(await page.locator(`solid-island[data-file="BookBar.island.tsx"] ${bar}`).count()).toBe(1);
+      // no head row (cloud-dev/notebooks-lesen v3, variant C): the title is the first line, its last change below it
+      expect(await page.locator('[data-k2-workspace] [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+      expect(await page.locator('[data-k2-part="Tabs"]').count()).toBe(0);
+      const meta = page.locator("#notebook-book-content > h1 + .nb-title-meta");
+      expect(await meta.textContent()).toContain("Lena Hartwig · zuletzt");
       expect((await page.locator(main).boundingBox())!.height).toBeGreaterThan(400);
     } finally {
       await close(page);
@@ -417,7 +416,6 @@ for (const width of [1440, 390]) {
       expect(outline.includes("Problems (") ? outline : "").toBe("");
       // the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree)
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
-      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       // a table stands on the text edge: its box (the row lines), its first words and the end of its last column
       const table = await page.evaluate(() => {
@@ -440,51 +438,27 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
         true,
       );
-      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.textContent?.trim()))).toEqual([
-        "Bearbeiten",
-        "Lesen",
-        "Buch",
-      ]);
-      expect(await tabs(page).first().getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=write");
+      // the bar leads back to the note in Read; Bearbeiten waits there
+      const back = page.locator(`${bar} a.nb-back`);
+      expect((await back.textContent())?.trim()).toBe("Zur Notiz");
+      expect(await back.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly");
+      expect(await page.locator("[data-k2-workspace] a[href*='mode=write']").count()).toBe(0);
 
       await page.getByRole("link", { name: "Weiter zum Wareneingang" }).click();
       await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
       expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
       expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
       await page.waitForFunction(
-        () => document.querySelector('[data-k2-part="Tabs"] a')?.getAttribute("href") === "/app/notebooks/book01/notes/note02?mode=write",
+        () => document.querySelector(".nb-pill a.nb-back")?.getAttribute("href") === "/app/notebooks/book01/notes/note02?mode=readonly",
       );
-      // the head names who last changed the note it now shows
-      await page.waitForFunction(
-        () =>
-          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
-          "Ada Renz",
-      );
-      // the note's open comments: their sign and number, named in words, leading into Read at the first one
-      // k2b-ui gap: a v2 Button with words takes `label` only as its title, not as its name, so the name is the number until
-      // the Button names it in words as its contract says
-      const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
+      // the line under the title names who last changed the note it now shows
+      expect(await page.locator("#notebook-book-content > h1 + .nb-title-meta").textContent()).toContain("Ada Renz");
+      // the note's open comments: their sign and number in the bar, named in words, leading into Read at the first one
+      const comments = page.locator(`${bar} a.nb-comments`);
+      await comments.waitFor({ state: "visible" });
+      expect(await comments.getAttribute("aria-label")).toBe("2 offene Kommentare");
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=readonly&annotation=first");
-      expect(await comments.textContent()).toContain("2");
-      if (width > 600) await comments.waitFor({ state: "visible" });
-      else {
-        // on the phone a writer's views take the row: the comments wait in the head's "…", one press away, and lead to
-        // the same place; the face of the last change stays beside the view menu
-        await comments.waitFor({ state: "hidden" });
-        const face = (await page.locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]').boundingBox())!;
-        const more = page.locator("[data-nb-book-comments=menu] button");
-        const dots = (await more.boundingBox())!;
-        expect([face.width, face.height]).toEqual([24, 24]);
-        expect(face.x + face.width).toBeLessThanOrEqual(dots.x);
-        expect(dots.x + dots.width).toBeLessThanOrEqual(width);
-        await more.click();
-        const entry = page.locator('[role="menuitem"][href="/app/notebooks/book01/notes/note02?mode=readonly&annotation=first"]');
-        await entry.waitFor();
-        await entry.waitFor({ state: "visible" });
-        await page.keyboard.press("Escape");
-      }
-      // with the comments in it, the head still fits
-      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
+      expect((await comments.textContent())?.trim()).toBe("2");
       await page.goBack();
       await page.locator("#notebook-book-content h1", { hasText: "Überblick" }).waitFor();
       expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
@@ -492,30 +466,52 @@ for (const width of [1440, 390]) {
       await close(page);
     }
   }, 60_000);
+
+  test(`${width}: the bar has the mockup's measures and stays inside the page`, async () => {
+    const page = await open(width);
+    try {
+      const measured = await page.locator(bar).evaluate((pill) => {
+        const style = getComputedStyle(pill);
+        const box = pill.getBoundingClientRect();
+        const controls = [...pill.querySelectorAll<HTMLElement>(":scope > a, :scope button")]
+          .filter((control) => control.getBoundingClientRect().width > 0)
+          .map((control) => [Math.round(control.getBoundingClientRect().height), getComputedStyle(control).borderRadius]);
+        return {
+          height: Math.round(box.height),
+          radius: style.borderTopLeftRadius,
+          padding: style.paddingLeft,
+          ground: style.backgroundColor,
+          controls,
+          inside: box.left >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight,
+        };
+      });
+      expect(measured.height).toBe(44);
+      expect(measured.radius).toBe("14px");
+      expect(measured.padding).toBe("6px");
+      expect(measured.ground).toBe("rgb(255, 255, 255)");
+      expect(measured.controls.length).toBeGreaterThanOrEqual(2);
+      for (const control of measured.controls) expect(control).toEqual([32, "8px"]);
+      expect(measured.inside).toBe(true);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
 }
 
 for (const width of [1440, 390]) {
-  test(`${width}: a reader stays in Book and reaches the note's open comments from the head`, async () => {
+  test(`${width}: a reader reaches the note in Read and its open comments from the bar`, async () => {
     const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&reader=1");
     try {
-      // no views into the workspace; the head holds the note's people and the comments in the same row
-      expect(await tabs(page).count()).toBe(0);
-      const head = page.locator('[data-k2-workspace] [data-slot="head"]');
-      expect(await head.textContent()).not.toContain("Handbuch Lager");
-      const row = await head.locator('[data-k2-part="Bar"]').first().boundingBox();
-      const named = await head.locator('[data-k2-part="Avatar"]').boundingBox();
-      // the small face of the mockup's line of words, not a record's 32 px identity
-      expect([named!.width, named!.height]).toEqual([24, 24]);
-      const count = await head.locator('a[title="2 offene Kommentare"]').boundingBox();
-      expect(Math.abs(named!.y + named!.height / 2 - (count!.y + count!.height / 2))).toBeLessThanOrEqual(2);
-      expect(count!.y + count!.height).toBeLessThanOrEqual(row!.y + row!.height);
+      expect(await page.locator('[data-k2-workspace] [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+      expect(await page.locator("[data-k2-workspace] a[href*='mode=write']").count()).toBe(0);
+      expect(await page.locator(`${bar} a.nb-back`).getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly");
       // the comments: their sign and number in sight, named in words, also on the phone
-      const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
+      const comments = page.locator(`${bar} a.nb-comments`);
       await comments.waitFor({ state: "visible" });
       expect(await comments.locator(".ti-message-circle").count()).toBe(1);
       expect((await comments.textContent())?.trim()).toBe("2");
+      expect(await comments.getAttribute("title")).toBe("2 offene Kommentare");
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly&annotation=first");
-      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
     } finally {
       await close(page);
     }
@@ -532,15 +528,18 @@ const breakUi = [
 ] as const;
 for (const [sample, path] of breakUi)
   for (const width of [390, 1440])
-    test(`break-ui ${sample} at ${width}: the head and the pane keep the v2 rules, and nothing scrolls sideways`, async () => {
+    test(`break-ui ${sample} at ${width}: the pane keeps the v2 rules, the bar fits, and nothing scrolls sideways`, async () => {
       const page = await open(width, path);
       try {
-        // the head and the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree), and the article stands
-        // in a Canvas, which the measure skips: the reading surface and the page must not scroll sideways instead
-        const head = await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' });
+        // the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree), and the article stands in a Canvas,
+        // which the measure skips: the reading surface and the page must not scroll sideways instead
         const pane = await measureV2Layout(page, { root: '[data-k2-part="Pane"]' });
-        expect([...head.problems, ...pane.problems]).toEqual([]);
-        expect(head.measured.texts + pane.measured.texts).toBeGreaterThan(0);
+        expect(pane.problems).toEqual([]);
+        expect(pane.measured.texts).toBeGreaterThan(0);
+        // the bar keeps its one row inside the page, whatever the note holds
+        const pill = (await page.locator(bar).boundingBox())!;
+        expect(Math.round(pill.height)).toBe(44);
+        expect(pill.x >= 0 && pill.x + pill.width <= width).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         expect(await page.locator(main).evaluate((port) => port.scrollWidth <= port.clientWidth)).toBe(true);
       } finally {
@@ -750,16 +749,11 @@ for (const [who, query] of [
       await menu.getByRole("link", { name: "Wareneingang" }).click();
       await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
       expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
-      // the rights hold after the move: the head names the new note's person, and only a writer gets the views
-      await page.waitForFunction(
-        () =>
-          document.querySelector('[data-k2-workspace] [data-slot="head"]')?.textContent?.includes("Ada Renz") ||
-          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
-            "Ada Renz",
-      );
-      expect(await tabs(page).count()).toBe(query ? 0 : 3);
-      const ways = page.locator("[data-k2-workspace] a[href*='mode=write']");
-      expect(await ways.count()).toBe(query ? 0 : 1);
+      // the move arrives in place: the line under the title names the new note's person, the bar leads to its Read, and
+      // Book never offers a way into writing (Bearbeiten waits in the note)
+      await page.waitForFunction(() => document.querySelector("#notebook-book-content > .nb-title-meta")?.textContent?.includes("Ada Renz"));
+      expect(await page.locator(".nb-pill a.nb-back").getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=readonly");
+      expect(await page.locator("[data-k2-workspace] a[href*='mode=write']").count()).toBe(0);
     } finally {
       await close(page);
     }

@@ -1,5 +1,7 @@
 import { NoticeCard, Placeholder, useLocale } from "@k2b/ui";
 import { notebookWorkspaceMessages } from "../../messages";
+import { titleMetaHtml, withTitleMeta } from "../title-meta";
+import BookBar from "./BookBar.island";
 import BookCharts from "./BookCharts.island";
 import BookController from "./BookController.island";
 import BookMermaid from "./BookMermaid.island";
@@ -14,20 +16,27 @@ export type BookReaderProps = {
   fullWidth: boolean;
   /** What the controller starts from; later notes arrive as snapshots without a new page. */
   initial: BookMetadata;
+  /** The server's time, the base of "vor 4 Min" under the title on both sides. */
+  now: string;
   /** The page's place in the reading order on arrival; the navigation sends it again as the reader moves. */
   pager: BookPagerDetail;
 };
 
 /**
  * Book's reading surface, rendered on the server inside the v2 workspace's `Canvas`: the scroller, the history
- * warning and the article stay markup; the controller, the Mermaid diagrams and the charts are islands beside them.
- * `BookController` finds them by their ids and swaps the article when the reader moves to another note, so these ids
- * and classes are its contract.
+ * warning and the article stay markup; the controller, the Mermaid diagrams, the charts and the bar are islands beside
+ * them. `BookController` finds them by their ids and swaps the article when the reader moves to another note, so these
+ * ids and classes are its contract. The article's title is its first line, with the quiet line of its last change under
+ * it, where Bearbeiten and Lesen have them (cloud-dev/notebooks-lesen v3).
  */
 export default function BookReader(props: BookReaderProps) {
   const locale = useLocale();
   const t = () => bookMessages.resolve([locale()]).t;
   const noteText = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  const meta = () =>
+    props.initial.selectedNoteId
+      ? titleMetaHtml({ by: props.initial.authors?.lastEditedBy ?? null, at: props.initial.updatedAt ?? null }, { now: props.now, locale: locale() })
+      : null;
   return (
     // .nb-book: the reading surface as ported from cloud-dev/notebooks-v2-mockup v1 (book.port.css)
     <div class="notebook-document-surface notebook-book-document nb-book" data-full-width={props.fullWidth ? "" : undefined}>
@@ -42,9 +51,8 @@ export default function BookReader(props: BookReaderProps) {
         >
           <NoticeCard tone="warning" title={noteText().historyIncompleteTitle} detail={noteText().historyIncompleteDetail} />
         </div>
-        {/* the page at reading measure: its chapter above, the article, the way on at its end (the mockup's column) */}
+        {/* the page at reading measure: the article and the way on at its end (the mockup's column) */}
         <div class="nb-book-col">
-          <BookPager notebookId={props.notebookId} initial={props.pager} part="chapter" />
           {props.html !== null ? (
             <article
               data-print-region=""
@@ -52,19 +60,20 @@ export default function BookReader(props: BookReaderProps) {
               aria-label={props.initial.title ?? undefined}
               tabIndex={-1}
               class="notebook-book-content"
-              innerHTML={props.html}
+              innerHTML={withTitleMeta(props.html, meta())}
             />
           ) : (
             <article id="notebook-book-content" class="notebook-book-content" tabIndex={-1}>
               <Placeholder icon="ti ti-book" description={props.initial.hasNotes ? t().selectNote : t().empty} />
             </article>
           )}
-          <BookPager notebookId={props.notebookId} initial={props.pager} part="pager" />
+          <BookPager notebookId={props.notebookId} initial={props.pager} />
         </div>
         {/* each finds the server's article when it mounts */}
         <BookMermaid rootId="notebook-book-content" />
         <BookCharts rootId="notebook-book-content" />
       </div>
+      <BookBar notebookId={props.notebookId} fullWidth={props.fullWidth} initial={props.initial} />
     </div>
   );
 }
