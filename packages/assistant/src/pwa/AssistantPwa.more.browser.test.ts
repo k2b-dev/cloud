@@ -100,6 +100,24 @@ describe("Attachments in the Cloud app", () => {
 });
 
 describe("Every chat in the Cloud app", () => {
+  test("a failed older page keeps the current chats and offers an explicit retry", async () => {
+    const page = await open("screen=start", 390, 520);
+    try {
+      await page.click("a[href='/pwa/assistant/chats']");
+      await page.locator(".assistant-pwa-row").first().waitFor();
+      await page.evaluate(() => (window as unknown as { harness: Harness }).harness.fail.add("/conversations/page"));
+      await page.locator(".assistant-pwa-more").scrollIntoViewIfNeeded();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(await page.locator(".assistant-pwa-row").count()).toBeGreaterThan(0);
+      await page.evaluate(() => (window as unknown as { harness: Harness }).harness.fail.clear());
+      await retry.click();
+      await retry.waitFor({ state: "detached" });
+    } finally {
+      await page.context().close();
+    }
+  }, 30000);
+
   test("lists pinned chats first and then by time, opens from the start, and searches in the address", async () => {
     const page = await open("screen=start");
     try {

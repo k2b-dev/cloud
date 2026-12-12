@@ -3660,6 +3660,28 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  test("All chats retries the failed second page without losing the first", async () => {
+    const { page, context } = await open(wide, "/app/assistant", { state: "huge" });
+    try {
+      let attempts = 0;
+      await page.route("**/conversations/page?*", (route) => {
+        if (new URL(route.request().url()).searchParams.get("page") === "2" && ++attempts === 1)
+          return route.fulfill({ status: 503, json: { message: "offline" } });
+        return route.fallback();
+      });
+      await page.locator('[data-k2-part="Nav"]').getByText("Weitere Chats …", { exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Alle Chats" });
+      const retry = dialog.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(await dialog.locator(".gc-r").count()).toBeGreaterThan(0);
+      await retry.click();
+      await until(() => attempts === 2);
+      await retry.waitFor({ state: "detached" });
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
   test("All chats holds a thousand chats in one list: scrolling asks for the next pages, and the rendered rows stay bounded", async () => {
     const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant", { state: "huge" });
     try {
@@ -3718,6 +3740,7 @@ describe("Assistant on v2", () => {
         expect(await dialog.locator(".gc-day").count()).toBeGreaterThan(0);
         expect(await dialog.getByRole("button", { name: "Weiter" }).count()).toBe(0);
         // The search narrows the page as the server does.
+        expect((await dialog.locator('[data-k2-part="Input"]').boundingBox())?.height).toBe(36);
         await dialog.getByRole("searchbox").fill("Rechnung");
         await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
