@@ -211,7 +211,9 @@ discussion or add a comment. If you switch notes within the editor, return
 to the original note and open the composer to continue its draft.
 
 Closing a passage comment on your phone keeps the draft. Open comments
-again to continue, or choose **Cancel** to discard it.
+again to continue, or choose **Cancel** to discard it. The draft follows the
+passage as you edit the note. If the passage is deleted, you can still copy
+your draft before cancelling and selecting a new passage.
 
 ## Share a notebook with an integration or agent
 

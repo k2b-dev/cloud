@@ -1,4 +1,3 @@
-import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
 import { Canvas, Empty, Failed, Pane, Workspace } from "@k2b/ui/v2";
@@ -9,6 +8,7 @@ import type { NoteLook } from "../../../lib/note-appearance";
 import { notebookWorkspaceMessages } from "../messages";
 import { DETAIL_PANEL_STATE_EVENT } from "./detail/events";
 import NoteDetails, { type NoteDetailsProps } from "./detail/NoteDetails";
+import { loadNoteEditor } from "./editor/load-editor";
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import NotePreview from "./editor/NotePreview";
 import NoteLookHead from "./look/NoteLook";
@@ -61,9 +61,12 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
   const [failed, setFailed] = createSignal(false);
   const loadEditor = async () => {
     setFailed(false);
-    const module = await importOnDemand(() => import("./editor/NoteEditor"));
-    if (module) setEditor(() => module.default);
-    else setFailed(true);
+    try {
+      const loaded = await loadNoteEditor();
+      setEditor(() => loaded);
+    } catch {
+      setFailed(true);
+    }
   };
   onMount(() => {
     if (props.note) void loadEditor();
@@ -142,6 +145,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                           );
                         }}
                       </Show>
+                      <Show when={failed()}>
+                        <Failed text={t().editorLoadFailed} onRetry={() => void loadEditor()} />
+                      </Show>
                       <NotePreview
                         text={view().preview.text}
                         annotations={view().preview.annotations}
@@ -150,11 +156,8 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         historyIncomplete={view().preview.historyIncomplete}
                         head={lookHead()}
                       />
-                      <Show when={failed()}>
-                        <Failed text={t().editorLoadFailed} onRetry={() => void loadEditor()} />
-                      </Show>
-                      <Show when={!failed() && (props.mode === "read" || !Editor())}>
-                        <NotePillRow {...page(view())} look={look.look} />
+                      <Show when={props.mode === "read" || !Editor()}>
+                        <NotePillRow {...page(view())} look={look.look} toolsUnavailable={failed()} />
                       </Show>
                     </div>
                   </Canvas>

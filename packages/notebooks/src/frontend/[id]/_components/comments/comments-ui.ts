@@ -116,7 +116,7 @@ export const createCommentsUi = (options: {
 
   const saveDraft = async () => {
     const current = draft();
-    if (!current || current.saving) return;
+    if (!current || current.saving || current.to <= current.from) return;
     const suggestion = current.suggestion !== null && current.suggestion !== current.quote ? current.suggestion : null;
     if (!current.body.trim() && suggestion === null) return;
     setDraft({ ...current, saving: true, failed: false });
@@ -131,7 +131,7 @@ export const createCommentsUi = (options: {
     } catch {
       // The text stays in the composer; the button now says "Try again" with the same key.
       if (pending()?.idempotencyKey !== current.idempotencyKey) return;
-      setDraft({ ...current, saving: false, failed: true });
+      setDraft((latest) => latest && { ...latest, saving: false, failed: true });
       if (hidden()) toast(options.t().actionFailed, { status: "bad" });
     }
   };

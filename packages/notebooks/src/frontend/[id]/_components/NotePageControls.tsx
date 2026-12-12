@@ -26,6 +26,7 @@ export type NotePageProps = {
   initialDetailsOpen: boolean;
   fullWidth: boolean;
   initialRich: boolean;
+  toolsUnavailable?: boolean;
   /** The note's symbol and cover: in Write the phone's sheet offers to change them (look/NoteLook.tsx). */
   look?: () => NoteLook;
 };
@@ -117,7 +118,7 @@ export function NotePagePill(props: NotePageProps) {
         </button>
       </Show>
       <NoteViewMenu
-        mode={props.mode}
+        mode={props.toolsUnavailable ? "read" : props.mode}
         fullWidth={props.fullWidth}
         initialRich={props.initialRich}
         compact
@@ -239,7 +240,7 @@ export default function NotePillRow(props: NotePageProps) {
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
       <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain k2-floatbar-dock" data-mode={props.mode}>
-        <Show when={props.mode === "edit"}>
+        <Show when={props.mode === "edit" && !props.toolsUnavailable}>
           {/* The editor's writing tools as the server draws them, asleep: the same signs in the same places, so the pill
               shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}
           <span class="nb-pill-tools-room" aria-hidden="true">
