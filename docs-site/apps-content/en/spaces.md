@@ -394,7 +394,8 @@ task off, and keep their time when you drag them. All-day deadlines sit in the
 all-day row; move them in the month view, where they stay all-day, or in the task. Free time creates an event
 where it lies, and a task dragged from the row below the day view into free
 time gets that time, keeps its deadline also when it moves later, and leaves
-the row. **H**, **J**, **K**, **1** to **4**, **G**, **N**, and **Shift+N**
+the row. You can also choose **Schedule** beside a task and enter a date,
+start time and duration without dragging. **H**, **J**, **K**, **1** to **4**, **G**, **N**, and **Shift+N**
 move, switch views, go to a date, and create in the calendar, and the left
 and right arrow keys page like **K** and **J**; the keyboard button of the
 calendar lists them. In the year view, **N** and **Shift+N** open the full
@@ -491,7 +492,8 @@ becomes the blank item's title. The head's **+** stays a link to the
 `templateId`, so a reload, a new tab, or a page before hydration opens the
 form directly. N creates a blank item without the menu. The calendar's quick
 create offers **Template**; the selected time wins and the template fills the
-rest. **Save as template** in an item's **…** menu fills the template form
+rest. **With details** opens the full editor with those values.
+**Save as template** in an item's **…** menu fills the template form
 from the item and only suggests placeholders for a week or date in its title.
 In the dialog, a Space with templates of that kind
 shows a **Template** chip row (a searchable list with more than six), and

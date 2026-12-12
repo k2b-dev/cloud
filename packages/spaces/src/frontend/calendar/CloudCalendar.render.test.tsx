@@ -94,3 +94,11 @@ describe("calendar of all Spaces on the server", () => {
     expect(html).not.toContain("data-calendar-body");
   });
 });
+
+test("the day hint makes no claim outside today or during an incomplete read", () => {
+  for (const html of [
+    render("/app/spaces/calendar?view=month&date=2026-12-01"),
+    render("/app/spaces/calendar?view=week&date=2026-10-27", { pending: ["absence"] }),
+  ])
+    expect(html).not.toMatch(/Nächster um|Heute nichts mehr/);
+});

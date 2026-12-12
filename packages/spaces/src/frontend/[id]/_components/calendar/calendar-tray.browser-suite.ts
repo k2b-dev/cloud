@@ -876,3 +876,26 @@ describe(`Spaces task tray in ${browserName}`, () => {
     }
   }, 60_000);
 });
+
+test("planning a tray task with the keyboard preserves the deadline", async () => {
+  const page = await open(phone);
+  try {
+    const route = "**/api/spaces/Space1/items/Late01";
+    await page.route(route, (handler) => handler.fulfill({ json: {} }));
+    const action = page.locator('[data-spaces-tray-item="Late01"]').getByRole("button", { name: /einplanen/ });
+    await action.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const minutes = dialog.locator('input[type="number"]');
+    await minutes.fill("45");
+    const write = page.waitForRequest((request) => request.method() === "PATCH" && request.url().endsWith("/Late01"));
+    await dialog.getByRole("button", { name: "Einplanen", exact: true }).press("Enter");
+    const body = (await write).postDataJSON();
+    expect(body.deadline).toBeUndefined();
+    expect(body.allDay).toBe(false);
+    expect(Date.parse(body.endsAt) - Date.parse(body.startsAt)).toBe(45 * 60000);
+    expect(dates.formatDateKey(body.startsAt, dateConfig)).toBe(TODAY);
+  } finally {
+    await page.context().close();
+  }
+}, 60000);

@@ -50,6 +50,7 @@ import QuickCreate, {
   quickCreateKind,
 } from "./QuickCreate.port";
 import { CALENDAR_DAY_HOURS, countCalendarDays, isScrollingCalendarView } from "./range";
+import ScheduleTask from "./ScheduleTask";
 import TaskTray from "./TaskTray.port";
 import { taskTrayFiltered, taskTrayFilters, taskTrayListHref, taskTrayPlanBlock } from "./tray";
 import type { CalendarProps, CalendarView } from "./types";
@@ -685,7 +686,7 @@ export default function Calendar(props: CalendarProps) {
     toast(item.startsAt && item.endsAt ? t.eventCreated : t.taskCreated, { status: "ok" });
     reconcileAfterWrite();
   };
-  const openCreateDialog = async (defaults: QuickCreateDefaults) => {
+  const openCreateDialog = async (defaults: QuickCreateDefaults, full = false) => {
     if (createDialogOpen()) return;
     setCreateDialogOpen(true);
     const spaceId = props.spaceId;
@@ -697,7 +698,7 @@ export default function Calendar(props: CalendarProps) {
           columns={props.columns}
           tags={props.tags}
           templates={props.templates}
-          quickCreate
+          quickCreate={!full}
           defaults={{ ...filterDefaults(), ...defaults }}
           onSubmit={async (data, signal) => close(await createSpaceItem(spaceId, data, t.createItemFailed, signal))}
           onCancel={() => close(null)}
@@ -850,7 +851,7 @@ export default function Calendar(props: CalendarProps) {
       const refusal = block === "claimed" ? t.taskPlanClaimed : block === "estimated" ? t.taskPlanEstimated : undefined;
       toast(refusal?.({ title: item.title }) ?? (error instanceof Error ? error.message : t.eventTimeUpdateFailed), { status: "bad" });
       if (block) reconcileAfterWrite();
-      return;
+      return false;
     }
     const day = new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", {
       weekday: "short",
@@ -861,6 +862,7 @@ export default function Calendar(props: CalendarProps) {
     const time = (date: Date) => calendar.formatTime(date, props.dateConfig);
     toast(t.taskScheduled({ title: item.title, when: `${day}, ${time(slot.start)}–${time(slot.end)}` }), { status: "ok" });
     reconcileAfterWrite();
+    return true;
   };
 
   /** The year view has no quick create, so a task opens in the full dialog on the shown date, as New event does. */
@@ -996,7 +998,7 @@ export default function Calendar(props: CalendarProps) {
                     }}
                     onMoreOptions={(defaults) => {
                       close();
-                      void openCreateDialog(defaults);
+                      void openCreateDialog(defaults, true);
                     }}
                   />
                 )
@@ -1018,6 +1020,21 @@ export default function Calendar(props: CalendarProps) {
             return query ? taskTrayListHref(new URL(props.baseUrl, "http://spaces.local").pathname, query) : undefined;
           }}
           dateConfig={props.dateConfig}
+          onSchedule={
+            props.canWrite
+              ? (item) =>
+                  void openDialog<void>(locale(), (close) => (
+                    <ScheduleTask
+                      item={item}
+                      date={props.date}
+                      items={props.items}
+                      dateConfig={props.dateConfig}
+                      save={(slot) => scheduleItem(item, slot)}
+                      close={() => close()}
+                    />
+                  ))
+              : undefined
+          }
           onSchedulePointerDown={
             props.canWrite
               ? (event, item) =>

@@ -30,7 +30,7 @@
   gap: 4px;
   min-height: 52px;
   padding: 0 var(--k2-edge);
-  border-bottom: 1px solid var(--k2-line);
+  border-bottom: 0;
 }
 /* k2b-ui gap: Today comes after the period in the calendar's header; the mockup puts it first (visual order). The
    header's own narrow forms (content on a row of its own, the actions dissolved) give way to the mockup's one row. */

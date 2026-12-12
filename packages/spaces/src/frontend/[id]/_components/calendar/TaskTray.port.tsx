@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Check, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Check, useLocale, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, createUniqueId, For, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { SpaceItem } from "@/contracts";
@@ -28,6 +28,7 @@ type Props = {
   listHref: (section: TaskTraySection) => string | undefined;
   dateConfig?: DateContext;
   /** Starts dragging a task into the free time of the day above, to plan it there; without it tasks only open. */
+  onSchedule?: (item: SpaceItem) => void;
   onSchedulePointerDown?: (event: PointerEvent, item: SpaceItem) => void;
 };
 
@@ -262,6 +263,15 @@ export default function TaskTray(props: Props) {
                               )}
                             </Show>
                           </a>
+                          <Show when={plannable() && props.onSchedule}>
+                            <Button
+                              variant="ghost"
+                              icon="calendar-plus"
+                              label={t.scheduleTask({ title: item.title })}
+                              disabled={busy(item.id) || leaving.held().has(item.id)}
+                              onClick={() => props.onSchedule?.(item)}
+                            />
+                          </Show>
                         </div>
                       </div>
                     </Row>

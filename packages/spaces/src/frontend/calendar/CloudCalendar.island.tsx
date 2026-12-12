@@ -1,29 +1,13 @@
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { navigate } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { Calendar, type CalendarCommand, type CalendarEvent, useLocale } from "@k2b/ui";
-import {
-  Bar,
-  Button,
-  Canvas,
-  Empty,
-  Failed,
-  Illustration,
-  Menu,
-  type MenuEntry,
-  Notice,
-  Pane,
-  StatusRow,
-  Tabs,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Calendar, type CalendarCommand, type CalendarEvent } from "@k2b/ui";
+import { Bar, Canvas, Empty, Failed, Illustration, Menu, type MenuEntry, Notice, Pane, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
 import { CalendarItemContent } from "../[id]/_components/calendar/ItemContent";
 import { CALENDAR_DAY_HOURS } from "../[id]/_components/calendar/range";
 import type { SpacesSidebarData } from "../[id]/_components/sidebar/spaces-navigation";
-import { overviewMessages } from "../overview-messages";
 import AgendaList from "./AgendaList";
 import { fetchCalendarEvents, fetchCalendarSources } from "./calendar-client";
 import {
@@ -84,8 +68,7 @@ export type CloudCalendarProps = {
 /** Every calendar a person can see in Cloud, in one view: all their Spaces and the calendars other apps offer. */
 export default function CloudCalendar(props: CloudCalendarProps) {
   const t = useCalendarViewMessages();
-  const locale = useLocale();
-  const { t: overview } = overviewMessages.resolve([locale()]);
+  const [now, setNow] = createSignal(props.now);
   const context = () => ({ weekStartsOn: 1 as const, ...props.dateConfig });
   const [sources, setSources] = createSignal(props.sources ?? []);
   const [catalogFailed, setCatalogFailed] = createSignal(props.sources === null);
@@ -296,7 +279,9 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     void complete();
     let last = Date.now();
     const refresh = () => {
-      if (document.visibilityState !== "visible" || Date.now() - last < CALENDAR_REFRESH_MS) return;
+      if (document.visibilityState !== "visible") return;
+      setNow(new Date().toISOString());
+      if (Date.now() - last < CALENDAR_REFRESH_MS) return;
       last = Date.now();
       void readAll(() => selection(), false);
     };
@@ -382,7 +367,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   };
 
   // ---------------------------------------------------------------- what is in view
-  const todayKey = () => props.today;
+  const todayKey = () => (now() === props.now ? props.today : dates.formatDateKey(now(), props.dateConfig));
   const shownDays = (): { first: string; last: string } => {
     const reported = visible();
     if (reported && view() !== "list") return reported;
@@ -406,11 +391,29 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     return shownItems().filter((item) => itemInRange(item, span, props.dateConfig)).length;
   };
   /**
-   * The statement of the row: the next timed entry of today in the chosen calendars, read at the page's time. A count of
+   * The statement of the row: the next timed entry of today in the chosen calendars, when the visible day has a complete answer. A count of
    * the days in view tells nothing to act on, so the row has none (review 26.11., "say it once").
    */
-  const nextToday = () => nextTodayItem(shownItems(), props.now, todayKey(), props.dateConfig);
+  const nextToday = () => nextTodayItem(shownItems(), now(), todayKey(), props.dateConfig);
+  // A compact month snapshot explicitly carries the server's next appointment. Its guarantee ends when
+  // the selection changes, the day changes or that appointment starts.
+  const initialSelection = selection();
+  const pinnedNext = omitted()?.[props.today] ? nextToday()?.start : undefined;
   const lead = () => {
+    const today = todayKey();
+    if (
+      today < shownDays().first ||
+      today > shownDays().last ||
+      !selection().length ||
+      catalogFailed() ||
+      (omitted()?.[today] &&
+        (selection() !== initialSelection || today !== props.today || !pinnedNext || pinnedNext !== nextToday()?.start)) ||
+      !selection().every((key) => reads().get(key)?.state === "ok") ||
+      status()?.kind === "failed" ||
+      Date.parse(range().from) > Date.parse(now()) ||
+      Date.parse(range().to) < dates.endOfDay(now(), props.dateConfig).getTime()
+    )
+      return "";
     const next = nextToday();
     return next
       ? // The entry itself stands in the calendar; the row says only when it starts, so its title is not said twice.
@@ -503,13 +506,6 @@ export default function CloudCalendar(props: CloudCalendarProps) {
           }
           end={
             <>
-              <Button
-                variant="ghost"
-                icon="search"
-                // On the phone the shell's bar holds the one search, so this one gives way there.
-                label={overview.search}
-                onClick={() => void openGlobalSearch({ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" } })}
-              />
               <Show when={!catalogFailed() && sources().some((source) => source.calendars.length > 0)}>
                 <Menu icon="calendar" items={chooserMenu()}>
                   {t.calendarsChip({ count: selection().length })}
