@@ -1,6 +1,7 @@
 import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
 import { AnchoredPopover, Button, formatFileViewSize, IconButton, IconButtonLink, Skeleton, useLocale } from "@k2b/ui";
+import { Button as PanelButton } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, on, Show, untrack } from "solid-js";
 import type { AssistantChatContextSnapshot } from "../chat-context";
 import { type ChatSidebarState, createReadingFreeze } from "./AssistantChatSidebar";
@@ -385,11 +386,6 @@ export function AssistantChatContextPlaces(props: {
       (snapshot.results.length === 0 && snapshot.sourceCount === 0 && snapshot.fileCount === 0 && !snapshot.wakeups?.items.length)
     );
   };
-  /** What the v2 page's phone button counts, as the panel's folded button does: results, files and alarms. */
-  const contextCount = () => {
-    const snapshot = props.state.snapshot();
-    return snapshot ? snapshot.results.length + snapshot.fileCount + (snapshot.wakeups?.items.length ?? 0) : 0;
-  };
   createEffect(on(() => props.chatId, host.close, { defer: true }));
   const freeze = createReadingFreeze();
   /** In the popover, every action leaves the box: it closes first. */
@@ -447,17 +443,7 @@ export function AssistantChatContextPlaces(props: {
                 </p>
               )}
             </Show>
-            <button
-              type="button"
-              class="gv-phead__panel"
-              aria-label={label()}
-              aria-haspopup="dialog"
-              title={label()}
-              onClick={() => props.onSheet()}
-            >
-              <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
-              <em>{contextCount()}</em>
-            </button>
+            <PanelButton icon="layout-sidebar-right" label={label()} onClick={() => props.onSheet()} />
           </div>
         )}
       </Show>

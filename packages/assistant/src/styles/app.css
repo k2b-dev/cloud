@@ -58,7 +58,7 @@
 }
 
 .k2b-ui .assistant-chat-layout .k2b-chat-timeline__viewport:focus-visible {
-  outline: none;
+  --k2b-focus-ring: var(--k2-ai, var(--k2b-ai-accent));
 }
 
 /* The floating stack over the field of Gustav's chat, in named layers: "Waiting for you" lies on the timeline's free end,

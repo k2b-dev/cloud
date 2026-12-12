@@ -76,7 +76,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
   test("a chat with nothing to show has no tab, so no panel", () => {
     const model = build({});
     expect(model.tabs).toEqual([]);
-    expect(model.count).toBe(0);
+    expect(model).not.toHaveProperty("count");
   });
 
   test("a tab shows only with content, in the mockup's order, Files and Alarms and Sources with their count", () => {
@@ -93,8 +93,8 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
       ["Wecker", 1],
       ["Quellen", 3],
     ]);
-    // The folded panel counts results, files and alarms, as the mockup's button does.
-    expect(model.count).toBe(3);
+    // The sections can overlap. Only the individual tabs have a count.
+    expect(model).not.toHaveProperty("count");
   });
 
   test("Now groups the results by their turn, then the person's own files, the next alarms and the Project", () => {
@@ -195,14 +195,17 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     expect(model.alarms.map((row) => row.meta)).toEqual(["Wecker · wiederholt sich", missed.meta]);
   });
 
-  test("Now and Files stay bounded and say how many more the overview holds", () => {
+  test("Now and Files stay bounded and offer the overview only for additional entries", () => {
     const many = Array.from({ length: 120 }, (_, index) => file(`/f${index}.pdf`, "assistant", "2026-11-26T09:00:00.000Z"));
     const results = Array.from({ length: 14 }, (_, index) => result(`r${index}`, `t${index}`, "2026-11-26T09:00:00.000Z"));
     const model = build({ files: many, fileCount: 300, results });
     expect(model.files.tiles).toHaveLength(PANEL_FILE_TILES);
-    expect(model.files.more).toBe(300 - PANEL_FILE_TILES);
+    expect(model.files.more).toBe(true);
     expect(model.live.groups.flatMap((group) => (group.key.startsWith("turn:") ? group.rows : []))).toHaveLength(PANEL_LIVE_RESULTS);
-    expect(model.live.more).toBe(14 - PANEL_LIVE_RESULTS);
+    expect(model.live.more).toBe(true);
+    const files = many.slice(0, PANEL_FILE_TILES);
+    expect(build({ files, fileCount: 60 }).files.more).toBe(false);
+    expect(build({ files, fileCount: 61 }).files.more).toBe(true);
   });
 
   test("Sources split into Cloud items and the web; Gustav's own results never count as a source", () => {

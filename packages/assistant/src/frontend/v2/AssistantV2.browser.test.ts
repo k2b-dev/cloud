@@ -1228,7 +1228,7 @@ describe("Assistant on v2", () => {
           // On the phone no panel names the alarm, so its row above the field stays.
           await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
           const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
-          expect(await open.textContent()).toBe("4");
+          expect(await open.textContent()).not.toMatch(/\d/);
           await open.click();
           const sheet = page.locator(".gv-sheet");
           await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
@@ -1257,6 +1257,51 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+  test("chat details link to the selected chat's files and disambiguate duplicate names", async () => {
+    const { page, context } = await open(wide, "/app/assistant");
+    try {
+      await page.route("**/preview", (route) =>
+        route.fulfill({
+          json: { model: null, files: ["/a/Plan.pdf", "/b/Plan.pdf", "/c/Liste.pdf", "/1", "/2", "/3"].map((path) => ({ path })) },
+        }),
+      );
+      await openChatMenu(page);
+      await page.getByRole("menuitem", { name: "Chatdetails" }).click();
+      const dialog = page.getByRole("dialog");
+      const first = dialog.getByRole("link", { name: "/a/Plan.pdf", exact: true });
+      const href = new URL((await first.getAttribute("href"))!, page.url());
+      expect(href.searchParams.get("conversation")).toBe(FIXTURE_OPEN_ID);
+      expect(href.searchParams.get("artifact")).toBe("/a/Plan.pdf");
+      expect(await dialog.getByText("/c/Liste.pdf").count()).toBe(0);
+      const all = dialog.getByRole("link", { name: "Alle Dateien" });
+      expect(new URL((await all.getAttribute("href"))!, page.url()).searchParams.get("artifact")).toBe("/");
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+  test("keyboard focus on chat history remains visible inside the viewport", async () => {
+    const { page, context } = await open(wide, "/app/assistant");
+    try {
+      await page.keyboard.press("Tab");
+      const history = page.locator(".k2b-chat-timeline__viewport").first();
+      await history.focus();
+      const ring = await history.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          style: style.outlineStyle,
+          width: parseFloat(style.outlineWidth),
+          offset: parseFloat(style.outlineOffset),
+          color: style.outlineColor,
+        };
+      });
+      expect(ring.style).toBe("solid");
+      expect(ring.width).toBeGreaterThan(0);
+      expect(ring.offset).toBeLessThan(0);
+      expect(ring.color).toBe("rgb(142, 27, 111)");
+    } finally {
+      await context.close();
+    }
+  }, 60000);
   test("1440: the side panel keeps the width the person left it at, folds away and comes back, and remembers both", async () => {
     const { context, page, errors, unanswered } = await open(wide, "/app/assistant", {
       results: true,
@@ -1283,10 +1328,10 @@ describe("Assistant on v2", () => {
           element.querySelector('[role="separator"]')?.getAttribute("aria-valuenow") === String(element.getBoundingClientRect().width)
         );
       });
-      // Hide folds it into a button at the chat's top end, which counts what it holds; Ctrl+Alt+B brings it back.
+      // Hide folds it into a button at the chat's top end. Ctrl+Alt+B brings it back.
       await panel.getByRole("button", { name: "Seitenpanel ausblenden (Strg+Alt+B)" }).click();
       const show = page.getByRole("button", { name: "Seitenpanel einblenden (Strg+Alt+B)" });
-      expect(await show.textContent()).toBe("4");
+      expect(await show.textContent()).not.toMatch(/\d/);
       // Folded away, the panel names no alarm: the row above the field says it again.
       await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
       const cookie = async () => (await storedCookie(page, "assistant_chat_panel"))?.value;

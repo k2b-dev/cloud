@@ -102,7 +102,7 @@ const germanText: Record<string, string> = {
   "Could not load chat details.": "Chatdetails konnten nicht geladen werden.",
   "Loading details…": "Details werden geladen…",
   "Not used yet": "Noch nicht verwendet",
-  "More resources in the chat.": "Weitere Ressourcen findest du im Chat.",
+  "All files": "Alle Dateien",
   "No apps or files yet.": "Noch keine Apps oder Dateien.",
   Ready: "Bereit",
   "Voice inputs": "Spracheingaben",

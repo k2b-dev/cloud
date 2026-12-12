@@ -76,63 +76,12 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.gv-phead__panel {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  margin-left: auto;
-  flex: none;
-  border: 1px solid var(--k2-edge);
-  border-radius: 8px;
-  background: var(--k2-surface);
-  color: var(--k2-n600);
-  font-size: 17px;
-  cursor: pointer;
-}
-.gv-phead__panel em {
-  position: absolute;
-  top: 2px;
-  right: 0;
-  font-style: normal;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  color: var(--k2-n600);
-}
-
-/* ── folded away: the button that brings the panel back (.edgebtn) ── */
 .gv-edgebtn {
   position: absolute;
   top: 10px;
   right: 10px;
   z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  min-width: 32px;
-  padding: 0 7px;
-  border: 1px solid var(--k2-edge);
-  border-radius: 8px;
-  background: var(--k2-surface);
-  color: var(--k2-n600);
-  font: 500 12px var(--k2-font);
-  cursor: pointer;
-}
-.gv-edgebtn .ti {
-  font-size: 17px;
-}
-.gv-edgebtn em {
-  font-style: normal;
-  font-weight: 400;
-  color: var(--k2-n500);
-  font-variant-numeric: tabular-nums;
-}
-.gv-edgebtn:hover {
-  color: var(--k2-n950);
-  border-color: var(--k2-n300);
+  pointer-events: auto;
 }
 
 /* ── the panel (.pnl): a column behind a line, its grip on the inner edge ── */
@@ -183,9 +132,8 @@
   text-decoration: none;
   cursor: pointer;
 }
-:is(.gv-pnl, .gv-sheet, .gv-phead, .gv-edgebtn) :focus-visible,
-:is(.gv-phead__panel, .gv-edgebtn):focus-visible {
-  outline: 2px solid var(--k2-blue);
+:is(.gv-pnl, .gv-sheet, .gv-phead, .gv-edgebtn) :focus-visible {
+  outline: 2px solid var(--k2-ai);
   outline-offset: 2px;
 }
 
@@ -209,21 +157,9 @@
   color: var(--k2-n500);
   font-variant-numeric: tabular-nums;
 }
-:is(.gv-pnl, .gv-sheet) .gv-x {
-  display: grid;
-  place-items: center;
-  align-self: flex-end;
-  width: 30px;
-  height: 30px;
-  margin: 0 0 7px auto;
-  flex: none;
-  border-radius: 8px;
-  color: var(--k2-n500);
-  font-size: 17px;
-}
-:is(.gv-pnl, .gv-sheet) .gv-x:hover {
-  background: var(--k2-n100);
-  color: var(--k2-n950);
+:is(.gv-pnl, .gv-sheet) .gv-ptabs > [data-k2-part="Button"] {
+  margin-inline-start: auto;
+  align-self: center;
 }
 /* "New · n" while the person reads: over the body's top end, always there, so nothing moves */
 .gv-pnl .gv-col,
@@ -238,7 +174,7 @@
   height: 22px;
   padding: 0 8px;
   border-radius: var(--k2-r-round);
-  background: var(--k2-app, var(--k2-blue));
+  background: var(--k2-app, var(--k2-ai));
   color: var(--k2-white);
   font: var(--k2-t-meta);
   font-weight: 600;
@@ -276,12 +212,7 @@
   line-height: 16px;
   color: var(--k2-n500);
 }
-:is(.gv-pnl, .gv-sheet) .gv-more {
-  margin-top: 8px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-app-text, var(--k2-n950));
-}
+
 
 /* rows (taste.css .rows/.r; in the panel: two lines, 44 px, the whole row takes the pointer) */
 :is(.gv-pnl, .gv-sheet) .gv-rows {
@@ -413,7 +344,8 @@
   gap: 8px;
 }
 :is(.gv-pnl, .gv-sheet) .gv-r__act {
-  display: none;
+  display: grid;
+  opacity: 0;
   place-items: center;
   width: 28px;
   height: 28px;
@@ -424,15 +356,15 @@
 }
 :is(.gv-pnl, .gv-sheet) .gv-r:hover .gv-r__act,
 :is(.gv-pnl, .gv-sheet) .gv-r:focus-within .gv-r__act {
-  display: grid;
+  opacity: 1;
 }
 :is(.gv-pnl, .gv-sheet) .gv-r__act:hover {
   background: var(--k2-n100);
   color: var(--k2-n950);
 }
-@media (hover: none) {
+@media (hover: none), (any-pointer: coarse) {
   :is(.gv-pnl, .gv-sheet) .gv-r__act {
-    display: grid;
+    opacity: 1;
   }
 }
 /* a row or a page that just came glows once (.fresh) */
@@ -444,7 +376,7 @@
 }
 @keyframes gv-glow {
   from {
-    background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 10%, var(--k2-surface));
+    background: color-mix(in srgb, var(--k2-app, var(--k2-ai)) 10%, var(--k2-surface));
   }
   to {
     background: transparent;
@@ -458,7 +390,7 @@
 
 /* mark (taste.css .mark.m28): the thing's sign on its colour; a file takes its kind's, everything else Gustav's */
 :is(.gv-pnl, .gv-sheet) .gv-mark {
-  --gv-tone: var(--gv-c, var(--k2-app, var(--k2-blue)));
+  --gv-tone: var(--gv-c, var(--k2-app, var(--k2-ai)));
   display: grid;
   place-items: center;
   width: 28px;
@@ -483,32 +415,6 @@
 }
 :is(.gv-pnl, .gv-sheet) :is([data-kind="script"], [data-kind="other"]) {
   --gv-c: #71717a;
-}
-
-/* small button (taste.css .btn.sm) */
-:is(.gv-pnl, .gv-sheet) .gv-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 9px;
-  flex: none;
-  border: 1px solid var(--k2-line-control);
-  border-radius: 7px;
-  background: var(--k2-surface);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--k2-n950);
-  white-space: nowrap;
-}
-:is(.gv-pnl, .gv-sheet) .gv-btn > .ti {
-  font-size: 14px;
-  color: var(--k2-n600);
-}
-:is(.gv-pnl, .gv-sheet) .gv-btn:hover {
-  background: var(--k2-n50);
 }
 
 /* files as pages (.grid, .tile): a sketch of a page until thumbnails exist; an image or a sheet shows its sign */
@@ -648,36 +554,7 @@
 }
 .gv-pnl .gv-rz:focus-visible::after,
 .gv-pnl .gv-rz[data-dragging]::after {
-  background: var(--k2-app, var(--k2-blue));
-}
-
-/* files dragged over the panel (.drop) */
-.gv-pnl .gv-drop {
-  position: absolute;
-  inset: 8px;
-  z-index: 6;
-  display: grid;
-  place-items: center;
-  border: 1.5px dashed color-mix(in srgb, var(--k2-app, var(--k2-blue)) 55%, var(--k2-surface));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 5%, var(--k2-surface));
-  text-align: center;
-  pointer-events: none;
-}
-.gv-pnl .gv-drop .ti {
-  font-size: 26px;
-  color: var(--k2-app-text, var(--k2-n950));
-}
-.gv-pnl .gv-drop b {
-  display: block;
-  margin-top: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--k2-n950);
-}
-.gv-pnl .gv-drop span {
-  font-size: 12.5px;
-  color: var(--k2-n600);
+  background: var(--k2-app, var(--k2-ai));
 }
 
 /* the phone's sheet (.sheet): 86 % of the screen, the same tabs and bodies, 16 px edges; the tab row starts under the

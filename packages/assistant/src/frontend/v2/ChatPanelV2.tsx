@@ -1,6 +1,7 @@
 import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
-import { formatFileViewSize, useLocale } from "@k2b/ui";
+import { FileDropTarget, formatFileViewSize, useLocale } from "@k2b/ui";
+import { Button } from "@k2b/ui/v2";
 import {
   type Accessor,
   createEffect,
@@ -217,9 +218,7 @@ export function ChatPanelContent(props: {
             return value.kind === "text" ? (
               <span class="gv-r__end">{value.text}</span>
             ) : (
-              <button type="button" class="gv-btn gv-sm" onClick={() => props.actions.onCatchUp(value.id)}>
-                {value.label}
-              </button>
+              <Button onClick={() => props.actions.onCatchUp(value.id)}>{value.label}</Button>
             );
           }}
         </Show>
@@ -240,27 +239,21 @@ export function ChatPanelContent(props: {
         )}
       </Show>
       <div class="gv-inline__bar">
-        <button
-          type="button"
-          class="gv-btn gv-sm"
-          onClick={() => props.actions.onOpen({ kind: "file", path: unfolded.file.path, title: unfolded.row.title })}
-        >
-          <i class="ti ti-maximize" aria-hidden="true" />
+        <Button icon="maximize" onClick={() => props.actions.onOpen({ kind: "file", path: unfolded.file.path, title: unfolded.row.title })}>
           {t().openLarge}
-        </button>
-        <a class="gv-btn gv-sm" href={props.panel.downloadHref(unfolded.file.path) ?? "#"} download={unfolded.file.name}>
-          <i class="ti ti-download" aria-hidden="true" />
+        </Button>
+        <Button icon="download" href={props.panel.downloadHref(unfolded.file.path) ?? "#"} download={unfolded.file.name}>
           {t().download}
-        </a>
+        </Button>
       </div>
     </li>
   );
 
-  const More = (more: { count: number; onClick: () => void }) => (
-    <Show when={more.count > 0}>
-      <button type="button" class="gv-more" onClick={() => more.onClick()}>
-        {t().allOf({ count: more.count })}
-      </button>
+  const More = (more: { show: boolean; label: string; onClick: () => void }) => (
+    <Show when={more.show}>
+      <Button variant="text" onClick={more.onClick}>
+        {more.label}
+      </Button>
     </Show>
   );
 
@@ -285,7 +278,7 @@ export function ChatPanelContent(props: {
           </section>
         )}
       </For>
-      <More count={live.shown.live.more} onClick={() => props.actions.onOpenAll()} />
+      <More label={t().allResults} show={live.shown.live.more} onClick={() => props.actions.onOpenAll()} />
     </>
   );
 
@@ -294,10 +287,9 @@ export function ChatPanelContent(props: {
       <Show when={props.onAddFiles}>
         {(add) => (
           <div class="gv-toolbar">
-            <button type="button" class="gv-btn gv-sm" aria-label={t().addFiles} onClick={() => add()()}>
-              <i class="ti ti-paperclip" aria-hidden="true" />
+            <Button icon="paperclip" label={t().addFiles} onClick={() => add()()}>
               {t().add}
-            </button>
+            </Button>
             <Show when={props.place === "desk"}>
               <span class="gv-hint">{t().orDrop}</span>
             </Show>
@@ -345,7 +337,7 @@ export function ChatPanelContent(props: {
           )}
         </For>
       </ul>
-      <More count={files.shown.files.more} onClick={() => props.actions.onOpenAll()} />
+      <More label={t().allFiles} show={files.shown.files.more} onClick={() => props.actions.onOpenAll()} />
       <Show when={files.shown.files.working}>
         {(working) => (
           <section class="gv-working">
@@ -357,7 +349,6 @@ export function ChatPanelContent(props: {
                   <em>{working().count}</em>
                 </h3>
               </summary>
-              <p class="gv-hint">{t().workingHint}</p>
               <ul class="gv-rows">
                 <For each={working().rows}>{(row) => <Row row={row} />}</For>
               </ul>
@@ -374,9 +365,6 @@ export function ChatPanelContent(props: {
 
   const Alarms = (alarms: { shown: ChatPanelModel }) => (
     <>
-      <div class="gv-toolbar">
-        <span class="gv-hint">{t().alarmsHint}</span>
-      </div>
       <ul class="gv-rows">
         <For each={alarms.shown.alarms}>{(row) => <Row row={row} />}</For>
       </ul>
@@ -400,7 +388,7 @@ export function ChatPanelContent(props: {
           </section>
         )}
       </For>
-      <More count={sources.shown.sources.more} onClick={() => props.actions.onOpenSources()} />
+      <More label={t().allSources} show={sources.shown.sources.more} onClick={() => props.actions.onOpenSources()} />
     </>
   );
 
@@ -569,46 +557,14 @@ export function ChatPanelV2(props: {
     document.addEventListener("keydown", shortcut);
     onCleanup(() => document.removeEventListener("keydown", shortcut));
   });
-  // Files dragged over the panel: it shows where they go; the drop hands them to the next message.
-  const [dragging, setDragging] = createSignal(false);
-  let depth = 0;
-  const carriesFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes("Files"));
-  const drop = props.onDropFiles
-    ? {
-        onDragEnter: (event: DragEvent) => {
-          if (!carriesFiles(event)) return;
-          event.preventDefault();
-          if (depth++ === 0) setDragging(true);
-        },
-        onDragOver: (event: DragEvent) => {
-          if (carriesFiles(event)) event.preventDefault();
-        },
-        onDragLeave: () => {
-          if (--depth <= 0) {
-            depth = 0;
-            setDragging(false);
-          }
-        },
-        onDrop: (event: DragEvent) => {
-          if (!carriesFiles(event)) return;
-          event.preventDefault();
-          depth = 0;
-          setDragging(false);
-          const files = [...(event.dataTransfer?.files ?? [])];
-          if (files.length) props.onDropFiles?.(files);
-        },
-      }
-    : {};
-
   return (
     <Show when={has()}>
       <Show
         when={!collapsed()}
         fallback={
-          <button type="button" class="gv-edgebtn" aria-label={t().show} title={t().show} onClick={toggle}>
-            <i class="ti ti-layout-sidebar-right-expand" aria-hidden="true" />
-            <em>{panel.model()?.count}</em>
-          </button>
+          <div class="gv-edgebtn">
+            <Button icon="layout-sidebar-right-expand" label={t().show} onClick={toggle} />
+          </div>
         }
       >
         <aside
@@ -620,7 +576,6 @@ export function ChatPanelV2(props: {
           style={{ width: `${shownWidth()}px` }}
           onAnimationEnd={() => setArrive(false)}
           {...freeze.handlers}
-          {...drop}
         >
           {/* The grip makes it a focusable separator with its value; a double click puts the width back, as Enter does. */}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the grip's spread gives it role="separator" and tabindex */}
@@ -638,21 +593,11 @@ export function ChatPanelV2(props: {
               actions={props.actions}
               place="desk"
               onAddFiles={props.onAddFiles}
-              end={
-                <button type="button" class="gv-x" aria-label={t().hide} title={t().hide} onClick={toggle}>
-                  <i class="ti ti-layout-sidebar-right-collapse" aria-hidden="true" />
-                </button>
-              }
+              end={<Button variant="ghost" icon="layout-sidebar-right-collapse" label={t().hide} onClick={toggle} />}
             />
           </div>
-          <Show when={dragging()}>
-            <div class="gv-drop" aria-hidden="true">
-              <div>
-                <i class="ti ti-cloud-upload" />
-                <b>{t().drop}</b>
-                <span>{t().dropHint}</span>
-              </div>
-            </div>
+          <Show when={props.onDropFiles}>
+            {(drop) => <FileDropTarget for={aside} label={t().drop} onDrop={(files) => drop()(files)} />}
           </Show>
         </aside>
       </Show>
