@@ -1,19 +1,32 @@
-import { useLocale } from "@k2b/ui";
-import { createSignal, For, Show } from "solid-js";
+import { IconButton, useLocale } from "@k2b/ui";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 import type { AssistantQueueEntry, AssistantQueueProps } from "../AssistantQueue";
 import { queueMessages } from "../queue-messages";
 
+// the sign of an entry someone or something else queued; one's own entries carry none
+const ORIGIN_ICON: Record<AssistantQueueEntry["origin"]["kind"], string> = {
+  person: "ti ti-user",
+  automation: "ti ti-feat-code",
+  wakeup: "ti ti-alarm",
+  chat: "ti ti-sparkles",
+};
+
 /**
  * Queued messages on the v2 page, as the approved mockup v2-assistant-panel-tabs v24 draws them (`.queue`): a box
- * between the plan and the field. Its head names the next message and sends it with "Jetzt senden"; "Alle n zeigen"
- * opens every entry with "Entfernen" and "Jetzt senden" (and "Bearbeiten" for one's own), then "Der Reihe nach."
+ * between the plan and the field. Its head is built like the plan's above it: one button with the sign, "Vorgemerkt",
+ * the count in grey, the next message while it is closed, and the chevron. Open, every entry is a row of one grid and
+ * one line (Valentin, review of v4): the words on the field's text edge, cut with an ellipsis and whole in their title,
+ * then a fixed column of three plain symbols, a pencil for one's own ("Bearbeiten"), an x ("Entfernen") and an arrow
+ * ("Jetzt senden"); a row that is not one's own keeps the pencil's place empty and shows its origin as a small sign
+ * before the words (a wake-up's alarm clock), named for screen readers and in its title. A failed entry stays one
+ * line: its arrow turns into the retry symbol in the error colour, and the failure is in that symbol's name and tooltip.
  * Styles: `styles/composer.port.css` (`.gq-*`).
  */
 export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "layout" | "end">) {
   const locale = useLocale();
   const t = () => queueMessages.resolve([locale()]).t;
   const [open, setOpen] = createSignal(false);
-  const listId = `gq-${Math.random().toString(36).slice(2, 10)}`;
+  const listId = createUniqueId();
   const stateOf = (entry: AssistantQueueEntry) =>
     props.sendingId === entry.id || entry.state === "sending"
       ? "sending"
@@ -30,66 +43,100 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
   };
   const failure = (entry: AssistantQueueEntry) =>
     stateOf(entry) !== "failed" ? null : entry.retrying ? t().dispatchRetrying : entry.error ? t().dispatchFailed : t().notSent;
-
-  const Send = (send: { entry: AssistantQueueEntry }) => (
-    <Show
-      when={stateOf(send.entry) !== "sending"}
-      fallback={
-        <span class="gq-busy" role="status">
-          <i class="ti ti-loader-2 k2b-spin" aria-hidden="true" />
-          {t().sending}
-        </span>
-      }
-    >
-      <button type="button" class="gq-btn" disabled={locked()} onClick={() => props.onSendNow(send.entry)}>
-        <i class="ti ti-send" aria-hidden="true" />
-        {stateOf(send.entry) === "failed" ? t().retrySendNow : t().sendNow}
-      </button>
-    </Show>
-  );
+  // the retry symbol says why it is there: "Nicht gesendet. Erneut senden"
+  const retryLabel = (words: string) => `${/[.!?]$/.test(words) ? words : `${words}.`} ${t().retrySendNow}`;
+  // A row's plain symbol in its fixed place: named by its deed and then by its message, so the rows' buttons are told
+  // apart. The box is drawn in the chat's Canvas, so it uses the shared v1 control rather than importing v2 here.
+  const Deed = (deed: {
+    slot: "edit" | "remove" | "send";
+    icon: string;
+    label: string;
+    about: string;
+    busy?: boolean;
+    onClick: () => void;
+  }) => {
+    const self = createUniqueId();
+    return (
+      <IconButton
+        id={self}
+        class={`gq-deed gq-deed--${deed.slot}`}
+        size="sm"
+        label={deed.label}
+        aria-labelledby={`${self} ${deed.about}`}
+        loading={deed.busy}
+        disabled={locked()}
+        onClick={() => deed.onClick()}
+      >
+        <i class={`ti ti-${deed.icon}`} aria-hidden="true" />
+      </IconButton>
+    );
+  };
 
   return (
     <Show when={props.entries[0]}>
       {(next) => (
-        <section class="gq" aria-label={t().queuedMessages}>
-          <div class="gq-head">
-            <i class="ti ti-clock-hour-4" aria-hidden="true" />
-            <span class="gq-label">
-              {t().queued}
-              <Show when={open()}>{` · ${props.entries.length}`}</Show>
+        <section class="gq" aria-label={t().queuedMessages} data-open={open() ? "" : undefined}>
+          <button
+            type="button"
+            class="gq-head"
+            aria-expanded={open()}
+            aria-controls={open() ? listId : undefined}
+            onClick={() => setOpen(!open())}
+          >
+            <span class="gq-head__start">
+              <i class="ti ti-clock-hour-4" aria-hidden="true" />
+              <span class="gq-label">{t().queued}</span>
+              <span class="gq-count">{props.entries.length}</span>
+              <Show when={!open() && failure(next())}>
+                {(words) => (
+                  <i class="ti ti-alert-circle gq-sign" data-bad="" title={words()}>
+                    <span class="sr-only">{words()}</span>
+                  </i>
+                )}
+              </Show>
+              <span class="gq-text" aria-hidden={open() ? "true" : undefined}>
+                {open() ? "" : next().text}
+              </span>
             </span>
-            <span class="gq-text">{open() ? "" : next().text}</span>
-            {/* Always there, also for one entry: the list is the way to remove or edit it. */}
-            <button type="button" class="gq-btn gq-ghost" aria-expanded={open()} aria-controls={listId} onClick={() => setOpen(!open())}>
-              {open() ? t().showLess : props.entries.length > 1 ? t().showAllCount({ count: props.entries.length }) : t().showAllShort}
-            </button>
-            <Send entry={next()} />
-          </div>
-          <Show when={!open() && failure(next())}>{(words) => <p class="gq-bad">{words()}</p>}</Show>
+            <i class={open() ? "ti ti-chevron-up" : "ti ti-chevron-down"} aria-hidden="true" />
+          </button>
           <Show when={open()}>
             <div class="gq-list" id={listId}>
               <For each={props.entries}>
-                {(entry) => (
-                  <div class="gq-item" data-state={stateOf(entry)}>
-                    <div class="gq-item__text">
-                      <span>{entry.text}</span>
-                      <Show when={failure(entry) ?? origin(entry)}>
-                        {(line) => <small data-bad={failure(entry) ? "" : undefined}>{line()}</small>}
+                {(entry) => {
+                  // each symbol is named by its deed and then by its message, so the rows' buttons are told apart
+                  const about = createUniqueId();
+                  const failed = () => stateOf(entry) === "failed";
+                  return (
+                    <div class="gq-item" data-state={stateOf(entry)}>
+                      <div class="gq-item__text">
+                        <Show when={origin(entry)}>
+                          {(words) => (
+                            <i class={`${ORIGIN_ICON[entry.origin.kind]} gq-sign`} title={words()}>
+                              <span class="sr-only">{words()}</span>
+                            </i>
+                          )}
+                        </Show>
+                        <span id={about} title={entry.text}>
+                          {entry.text}
+                        </span>
+                      </div>
+                      <Show when={entry.authorIsViewer}>
+                        <Deed slot="edit" icon="pencil" label={t().edit} about={about} onClick={() => props.onEdit(entry)} />
                       </Show>
+                      <Deed slot="remove" icon="x" label={t().remove} about={about} onClick={() => props.onRemove(entry)} />
+                      <Deed
+                        slot="send"
+                        icon={failed() ? "refresh" : "arrow-up"}
+                        label={failed() ? retryLabel(failure(entry) ?? t().notSent) : t().sendNow}
+                        about={about}
+                        busy={stateOf(entry) === "sending"}
+                        onClick={() => props.onSendNow(entry)}
+                      />
                     </div>
-                    <Show when={entry.authorIsViewer}>
-                      <button type="button" class="gq-btn gq-ghost" disabled={locked()} onClick={() => props.onEdit(entry)}>
-                        {t().edit}
-                      </button>
-                    </Show>
-                    <button type="button" class="gq-btn gq-ghost" disabled={locked()} onClick={() => props.onRemove(entry)}>
-                      {t().remove}
-                    </button>
-                    <Send entry={entry} />
-                  </div>
-                )}
+                  );
+                }}
               </For>
-              <p class="gq-order">{t().order}</p>
             </div>
           </Show>
         </section>

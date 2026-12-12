@@ -606,9 +606,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [composerAttachments, setComposerAttachments] = createSignal<Record<string, AiComposerAttachment[]>>({});
   const queuedMessages = query.create({
     source: () => chat.activeConversationId(),
-    load: (conversationId, { abortSignal }) =>
-      conversationId ? assistantApi.loadQueuedMessages(conversationId, abortSignal) : Promise.resolve([]),
+    load: async (conversationId, { abortSignal }) => ({
+      conversationId,
+      messages: conversationId ? await assistantApi.loadQueuedMessages(conversationId, abortSignal) : [],
+    }),
   });
+  // A refresh keeps the last good rows, but those of another chat never belong to this field.
+  const currentQueue = () => {
+    const snapshot = queuedMessages.data();
+    return snapshot && snapshot.conversationId === chat.activeConversationId() ? snapshot.messages : undefined;
+  };
+  const queueUnavailable = () => Boolean(chat.activeConversationId() && (queuedMessages.error() || !currentQueue()));
   /** "Send now" of one entry runs; the queue locks its other buttons meanwhile. */
   const [queueSendingId, setQueueSendingId] = createSignal<string | null>(null);
   /** Entries whose "Send now" was not sent on this device; their send sign reads "Send again". */
@@ -1775,7 +1783,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   /** The active chat's queued messages, in the order the server received them. */
   const queueEntries = createMemo((): AssistantQueueEntry[] =>
     chat.activeConversationId()
-      ? (queuedMessages.data() ?? []).map((message) => ({
+      ? (currentQueue() ?? []).map((message) => ({
           ...message,
           // The person's own words and attachments; a quote is no word of theirs and stays out of the line. An entry an
           // automation or another chat wrote shows the server's text: its instruction, without the data it brought.
@@ -1818,7 +1826,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           if (accepted && chat.conversation()?.id === conversationId) local.baseRevision = chat.conversation()!.draft.revision;
           if (!accepted && chat.draftSaveFailure(conversationId) === "conflict") local.conflict = true;
           // Acceptance is durable even if refreshing the visible queue fails.
-          void queuedMessages.refresh().catch(() => chat.setError(t().chatActionFailed));
+          void queuedMessages.refresh();
           return accepted;
         } finally {
           local.saving = false;
@@ -1832,16 +1840,34 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   /** What the queue, loaded on first use, needs from the chat; its actions live in that module. */
   const queueHost: AssistantQueueHost = {
     conversationId: chat.activeConversationId,
-    content: (id) => queuedMessages.data()?.find((message) => message.id === id)?.content,
+    content: (id) => currentQueue()?.find((message) => message.id === id)?.content,
     reload: () => queuedMessages.refresh(),
     hasDraft: (id) => composerDraft(id).trim().length > 0 || composerAttachmentsFor(id).length > 0 || quotesFor(id).length > 0,
-    putIntoField: (id, content) => {
+    generation: (id) => session(id).editGeneration,
+    putIntoField: (id, content, preserve) => {
       const restored = aiComposerDraft(content);
-      setComposerAttachmentsFor(id, restored.attachments);
-      setComposerDrafts((current) => ({ ...current, [id]: restored.text }));
-      setMentionsFor(id, restored.mentions);
-      setQuotesFor(id, restored.quotes);
-      setComposerFocusToken((token) => token + 1);
+      // Removal already succeeded. Keep newer work in front, with its inline references at their original offsets.
+      const current = preserve ? composerDraft(id) : "";
+      const prefix = current && restored.text ? current + "\n\n" : current;
+      batch(() => {
+        setComposerAttachmentsFor(id, preserve ? [...composerAttachmentsFor(id), ...restored.attachments] : restored.attachments);
+        setComposerDrafts((drafts) => ({ ...drafts, [id]: prefix + restored.text }));
+        setMentionsFor(
+          id,
+          preserve
+            ? [
+                ...mentionsFor(id),
+                ...restored.mentions.map((mention) => ({
+                  ...mention,
+                  start: mention.start + prefix.length,
+                  end: mention.end + prefix.length,
+                })),
+              ]
+            : restored.mentions,
+        );
+        setQuotesFor(id, preserve ? [...quotesFor(id), ...restored.quotes] : restored.quotes);
+        if (chat.activeConversationId() === id) setComposerFocusToken((token) => token + 1);
+      });
     },
     fail: chat.setError,
     sendingId: queueSendingId,
@@ -2822,6 +2848,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
               <Show when={v2Tabs() && !projectComposer() && queueEntries().length > 0}>
                 <QueuePart layout="box" />
               </Show>
+              <Show when={!projectComposer() && chat.activeConversationId() && queuedMessages.error()}>
+                <NoticeCard role="status" tone="warning" title={t().queueUnavailable}>
+                  <Button size="sm" variant="secondary" onClick={() => void queuedMessages.refresh()}>
+                    {t().codeViewRetry}
+                  </Button>
+                </NoticeCard>
+              </Show>
               <Show when={quotesFor(sessionKey()).length}>
                 <ChatComposerQuotes
                   quotes={quotesFor(sessionKey()).map((quote, index) => ({
@@ -3033,7 +3066,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           // Only an explicit request focuses the field (a new or opened chat, a starter); a page load leaves it at rest.
           focusToken={projectComposer() || composerFocusToken() === 0 ? undefined : composerFocusToken()}
           suggestion={nextMessage()}
-          submitDisabled={aiModelBlocksSending(modelState(), selectedModelRequest())}
+          submitDisabled={
+            aiModelBlocksSending(modelState(), selectedModelRequest()) || (!projectComposer() && (queueUnavailable() || queueBusy()))
+          }
           runningSubmitIntent="queue"
           placeholder={
             props.status.enabled && props.models.length === 0
@@ -3052,9 +3087,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           onSubmit={(input) =>
             composerProps.projectId
               ? sendProjectMessage(composerProps.projectId, aiComposerSendInput(input))
-              : input.intent === "queue" || (input.intent === "send" && Boolean(queuedMessages.data()?.length))
-                ? queueMessage(withQuotes(sessionKey(), aiComposerSendInput(input)))
-                : send(withQuotes(sessionKey(), aiComposerSendInput(input)))
+              : queueUnavailable() || queueBusy()
+                ? Promise.resolve(false)
+                : input.intent === "queue" || (input.intent === "send" && Boolean(currentQueue()?.length))
+                  ? queueMessage(withQuotes(sessionKey(), aiComposerSendInput(input)))
+                  : send(withQuotes(sessionKey(), aiComposerSendInput(input)))
           }
           onStop={
             !projectComposer() && chat.activeTurn()
@@ -3884,7 +3921,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     conversations,
     activeConversationId: chat.activeConversationId,
     archiveBlocker,
-    queuedMessageCount: (conversation) => (conversation.id === chat.activeConversationId() ? confirmedCount(queuedMessages) : undefined),
+    queuedMessageCount: (conversation) =>
+      conversation.id === chat.activeConversationId() ? confirmedCount({ ...queuedMessages, data: currentQueue }) : undefined,
     openConversation: openAndFocusConversation,
     onUpdated: updateConversation,
     onArchived: archiveConversation,

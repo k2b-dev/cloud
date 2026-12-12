@@ -1391,19 +1391,185 @@ describe("Assistant on v2", () => {
         expect(await page.locator(".k2b-chat-tasks").getAttribute("data-paused")).toBeNull();
         await settled(page);
         await shoot(page, `${view.name}-chat-busy`);
-        // "Alle 2 zeigen" opens every waiting message with its ways out, in order.
-        await queue.getByRole("button", { name: "Alle 2 zeigen" }).click();
+        // One grid, one step (Valentin on v3: rhythm and structure): the head is a row like the others, as high as the
+        // plan's head (34 px, 44 px on the phone), and keeps its height when it opens, so nothing below moves.
+        const step = view.width > 480 ? 34 : 44;
+        const side = view.width > 480 ? 28 : 44;
+        const head = queue.locator(".gq-head");
+        expect(await head.getAttribute("aria-expanded")).toBe("false");
+        expect(await queue.locator(".gq-count").textContent()).toBe("2");
+        expect(Math.round((await head.boundingBox())!.height)).toBe(step);
+        await head.click();
+        await settled(page);
+        expect(await head.getAttribute("aria-expanded")).toBe("true");
+        expect(Math.round((await head.boundingBox())!.height)).toBe(step);
+        const list = await queue.locator(".gq-list").boundingBox();
+        const box = await queue.boundingBox();
+        expect(list!.width).toBeGreaterThan(box!.width * 0.9);
         expect(await queue.locator(".gq-item__text > span").allTextContents()).toEqual([
           "Und schick mir die Summe je Kostenstelle als Tabelle.",
           "Belege der Woche zählen",
         ]);
+        // Every entry's deeds are plain symbols named by their deed (Valentin, review of v2): a pencil for one's own,
+        // an x and an arrow; the head has no deed of its own, and no text button is left.
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
-        // The head keeps sending the next one, as in the mockup; every entry has its own.
-        expect(await queue.locator(".gq-list").getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
-        expect(await queue.locator(".gq-item__text > small").allTextContents()).toEqual(["Wecker „Belege der Woche zählen“"]);
+        expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        expect(await queue.locator(".gq-head .gq-deed").count()).toBe(0);
+        const grid = await page.evaluate(() => {
+          const element = document.querySelector<HTMLElement>(".gq")!;
+          const frame = element.getBoundingClientRect();
+          const field = document.querySelector<HTMLElement>(".assistant-chat-composer__column textarea")!;
+          const center = (rect: DOMRect) => rect.left + rect.width / 2;
+          const items = [...element.querySelectorAll<HTMLElement>(".gq-item")];
+          const chevron = element.querySelector(".gq-head > .ti")!.getBoundingClientRect();
+          const styles = new Set(
+            [...element.querySelectorAll<HTMLElement>(".gq-label, .gq-count, .gq-text, .gq-item__text > span")].map((text) => {
+              const style = getComputedStyle(text);
+              return `${style.fontSize} ${style.fontWeight}`;
+            }),
+          );
+          return {
+            fieldEdge: Math.round(field.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(field).paddingLeft)),
+            headEdge: Math.round(element.querySelector(".gq-head__start > .ti")!.getBoundingClientRect().left),
+            chevron: Math.round(center(chevron)),
+            plan: [
+              Math.round(document.querySelector(".k2b-chat-tasks__title")!.getBoundingClientRect().left),
+              Math.round(center(document.querySelector(".k2b-chat-tasks__header > .ti")!.getBoundingClientRect())),
+            ],
+            styles: [...styles],
+            lines: [element.querySelector(".gq-list")!, ...items].map((part) => getComputedStyle(part).borderTopWidth),
+            rows: items.map((item) => {
+              const text = item.querySelector<HTMLElement>(".gq-item__text > span")!;
+              const words = text.getBoundingClientRect();
+              const start = item.querySelector(".gq-item__text")!.firstElementChild!.getBoundingClientRect();
+              return {
+                edge: Math.round(start.left),
+                height: Math.round(item.getBoundingClientRect().height),
+                lines: Math.round(words.height / 18),
+                wrap: getComputedStyle(text).whiteSpace,
+                title: text.title,
+                symbols: [...item.querySelectorAll<HTMLElement>(":scope > .gq-deed")].map((button) => {
+                  const rect = button.getBoundingClientRect();
+                  return {
+                    icon: button.querySelector(".ti")?.className.match(/\bti-([\w-]+)/)?.[1] ?? "",
+                    glyph: getComputedStyle(button.querySelector(".ti")!).fontSize,
+                    variant: button.getAttribute("data-variant"),
+                    words: button.textContent?.trim() ?? "",
+                    center: Math.round(center(rect)),
+                    // the symbol's middle on the middle of the line of words
+                    middle: Math.round(rect.top + rect.height / 2 - (words.top + words.height / 2)),
+                    side: [Math.round(rect.width), Math.round(rect.height)],
+                    radius: getComputedStyle(button).borderTopRightRadius,
+                    end: Math.round(frame.right - 1 - rect.right),
+                    bottom: Math.round(frame.bottom - 1 - rect.bottom),
+                  };
+                }),
+              };
+            }),
+          };
+        });
+        // every row starts on the field's text edge, under the head's sign (with its words or its origin's sign)
+        expect(grid.rows.map((row) => row.edge)).toEqual([grid.fieldEdge, grid.fieldEdge]);
+        expect(grid.headEdge).toBe(grid.fieldEdge);
+        // every row is exactly one step and one line of words (Valentin on v4); no line inside the box
+        expect(grid.rows.map((row) => [row.height, row.lines, row.wrap])).toEqual(grid.rows.map(() => [step, 1, "nowrap"]));
+        expect(grid.lines.every((width) => width === "0px")).toBe(true);
+        // the symbols' column is fixed: the arrow stands under the head's chevron, the x above the x, the pencil only
+        // in one's own row; each is the same size and centred on its row's first line
+        const [own, other] = grid.rows;
+        expect(own!.symbols.map((symbol) => symbol.icon)).toEqual(["pencil", "x", "arrow-up"]);
+        expect(other!.symbols.map((symbol) => symbol.icon)).toEqual(["x", "arrow-up"]);
+        expect(own!.symbols.slice(1).map((symbol) => symbol.center)).toEqual(other!.symbols.map((symbol) => symbol.center));
+        expect(Math.abs(own!.symbols[2]!.center - grid.chevron)).toBeLessThanOrEqual(1);
+        const symbols = grid.rows.flatMap((row) => row.symbols);
+        expect(symbols.every((symbol) => symbol.variant === "ghost" && symbol.words === "")).toBe(true);
+        expect(symbols.every((symbol) => symbol.side[0] === side && symbol.side[1] === side && symbol.glyph === "16px")).toBe(true);
+        expect(symbols.every((symbol) => Math.abs(symbol.middle) <= 1)).toBe(true);
+        // the last symbol keeps 4 px to the box's edges, so its 8 px corner is concentric with the box's 12 px
+        const last = other!.symbols.at(-1)!;
+        expect([last.end, last.bottom, last.radius]).toEqual([4, 4, "8px"]);
+        // the plan above keeps the same grid: its words on the same edge, its chevron over the same column
+        expect(grid.plan[0]).toBe(grid.fieldEdge);
+        expect(Math.abs(grid.plan[1]! - grid.chevron)).toBeLessThanOrEqual(1);
+        // two type styles in the whole queue; every message keeps its words whole in its title
+        expect(grid.styles.length).toBeLessThanOrEqual(2);
+        expect(grid.rows.map((row) => row.title)).toEqual([
+          "Und schick mir die Summe je Kostenstelle als Tabelle.",
+          "Belege der Woche zählen",
+        ]);
+        // an alarm's entry has no second line: a small alarm clock before its words names where it came from
+        const sign = queue.locator(".gq-item").nth(1).locator(".gq-sign");
+        expect(await sign.getAttribute("class")).toContain("ti-alarm");
+        expect(await sign.getAttribute("title")).toBe("Wecker „Belege der Woche zählen“");
+        expect(await sign.textContent()).toBe("Wecker „Belege der Woche zählen“");
+        expect(await queue.locator(".gq-item").first().locator(".gq-sign").count()).toBe(0);
+        expect(await queue.locator(".gq-item small").count()).toBe(0);
         expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
-        await queue.getByText("Der Reihe nach.").waitFor();
+        // The order speaks for itself: no closing line under the list.
+        expect(await queue.getByText("Der Reihe nach.").count()).toBe(0);
+        // A symbol shows its name under the pointer, and the rows' buttons are told apart by their message.
+        const send = queue.getByRole("button", { name: "Jetzt senden" }).first();
+        expect(await send.getAttribute("aria-label")).toBe("Jetzt senden");
+        await send.hover();
+        await page.locator(":popover-open").filter({ hasText: "Jetzt senden" }).waitFor();
+        await page.mouse.move(0, 0);
+        expect(
+          await send.evaluate((button) =>
+            (button.getAttribute("aria-labelledby") ?? "")
+              .split(" ")
+              .map((id) => document.getElementById(id)?.textContent || document.getElementById(id)?.getAttribute("aria-label"))
+              .join(" "),
+          ),
+        ).toBe("Jetzt senden Und schick mir die Summe je Kostenstelle als Tabelle.");
         await shoot(page, `${view.name}-chat-busy-queue`);
+        // A failed message and a long one stay one line too (Valentin on v4). Closed, the head shows the failure as a
+        // red sign before the next message; open, the failed row's retry symbol is red and names the failure, and the
+        // long message ends in an ellipsis with its words whole in its title.
+        const long =
+          "Bitte prüfe danach alle offenen Rechnungen vom November gegen die Angebote und schreib mir zu jeder Abweichung einen kurzen Satz mit dem Betrag.";
+        const [mine, alarm] = FIXTURE_QUEUE;
+        await page.route("**/queue", (route) =>
+          route.fulfill({
+            json: [
+              { ...mine!, state: "failed", error: "dispatch_failed" },
+              { ...mine!, id: "5b0c1c52-4a0f-4f3e-9a51-6f1d2c3b4a11", text: long, content: [{ type: "text", text: long }] },
+              alarm!,
+            ],
+          }),
+        );
+        await page.reload();
+        await queue.locator(".gq-count").getByText("3", { exact: true }).waitFor();
+        const reason = "Start fehlgeschlagen. Bitte erneut versuchen oder entfernen.";
+        expect(await head.getAttribute("aria-expanded")).toBe("false");
+        expect(await head.locator(".gq-sign[data-bad]").getAttribute("title")).toBe(reason);
+        expect(Math.round((await queue.boundingBox())!.height)).toBe(step + 2);
+        await head.click();
+        await settled(page);
+        const retry = queue.getByRole("button", { name: `${reason} Erneut senden` });
+        expect(await retry.getAttribute("aria-label")).toBe(`${reason} Erneut senden`);
+        expect(await retry.locator(".ti").getAttribute("class")).toContain("ti-refresh");
+        const hard = await page.evaluate(() => {
+          const element = document.querySelector<HTMLElement>(".gq")!;
+          const bad = getComputedStyle(element).getPropertyValue("--k2-bad").trim();
+          const probe = document.createElement("i");
+          probe.style.color = bad;
+          element.append(probe);
+          const red = getComputedStyle(probe).color;
+          probe.remove();
+          return {
+            heights: [...element.querySelectorAll(".gq-item")].map((item) => Math.round(item.getBoundingClientRect().height)),
+            red: [red, getComputedStyle(element.querySelector(".gq-item[data-state=failed] > .gq-deed--send")!).color],
+            long: [...element.querySelectorAll<HTMLElement>(".gq-item__text > span")].map((text) => ({
+              cut: text.scrollWidth > text.clientWidth,
+              title: text.title,
+            }))[1],
+          };
+        });
+        expect(hard.heights).toEqual([step, step, step]);
+        expect(hard.red[1]).toBe(hard.red[0]);
+        expect(hard.long).toEqual({ cut: true, title: long });
+        await settled(page);
+        await shoot(page, `${view.name}-chat-busy-queue-failed`);
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
@@ -3346,6 +3512,29 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("a failed queue read keeps the draft and blocks submission until retry", async () => {
+    const { page, context } = await open(wide, "/app/assistant", { busy: true });
+    try {
+      await page.route("**/queue", (route) => route.fulfill({ status: 503, json: { message: "offline" } }));
+      await page.reload();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" }).first();
+      await retry.waitFor();
+      const field = page.locator(".assistant-chat-composer textarea").first();
+      await field.fill("Entwurf");
+      await field.press("Enter");
+      expect(await field.inputValue()).toContain("Entwurf");
+      await page.unroute("**/queue");
+      await retry.click();
+      await page.locator(".gq").waitFor();
+      await page.route("**/Yes001/queue", (route) => route.fulfill({ status: 503, json: { message: "offline" } }));
+      await page.locator('[data-k2-part="Nav"] a[href$="conversation=Yes001"]').first().click();
+      await retry.waitFor();
+      expect(await page.locator(".gq").count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
 
   test("a message goes out from the composer in the v2 pane", async () => {
     const { context, page, errors, sent, posted } = await open(wide, "/app/assistant");
