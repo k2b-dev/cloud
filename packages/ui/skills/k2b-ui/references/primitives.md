@@ -92,7 +92,8 @@ The working surface of an app: one per screen.
   `width`. `detailEmpty.hero` stands above its sentence: a picture of the
   place as a whole, such as a `Heat` with a line that sums it up.
 - Narrow window: where the sidebar at its default does not fit beside every column
-  at its minimum, it becomes a drawer with a button at the start of the head.
+  at its `preferredWidth` (its minimum by default), it becomes a drawer with a button at the start of the head,
+  or its rail with `collapsible={navRail}`.
 - Phone (< 1024 px): a standalone workspace with a sidebar shows its menu
   button beside the location and views in one 44 px head. It opens the
   sidebar in the existing navigation sheet; Escape, a swipe or picking an
@@ -170,6 +171,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   beside an open record stands at 340 at 1024.
   `width={{ fixed }}` keeps one width without a grip, for a page to read
   rather than to arrange (a visitor page, a wall screen).
+- `preferredWidth={1126}`: the main column's preferred room in px. The sidebar folds before the column gets less;
+  with the sidebar folded, the column may be narrower. It does not raise `width.min`, the drag limit. For example,
+  `<Pane width={{ min: 640, default: 1126 }} preferredWidth={1126}>` keeps a table's comfortable width while letting
+  the person drag it down to 640 px. Omit it to reserve only the minimum. A detail's room stays in `Workspace.detail`.
 - `detail`: the reader beside a list. What is open belongs in the address:
   render the detail only while the address names an entry. On the phone
   the detail is the page, and the title in its head is never cut: beside the
