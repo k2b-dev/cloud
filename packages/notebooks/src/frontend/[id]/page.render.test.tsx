@@ -1018,10 +1018,12 @@ for (const mode of ["write", "book", "graph", "graph&from=readonly"] as const)
     expect(shell.panel.context.scope.id).not.toBe(notebook.id);
   });
 
-// Write and Read-only have no head row: the note's tool pill holds the views, the Details toggle and the note's menu
+// The note head and the tool pill are both present before the editor loads. The pill holds the views, the Details toggle and the note's menu
 // from the server's first frame, and the phone's round button stands beside it (cloud-dev/notebooks-editor-pill v1).
 test.each(["write", "readonly"] as const)("%s: the note's pill holds the views and the Details toggle", async (mode) => {
   const html = await renderNotebookWithNotes({}, mode);
+  const actions = await select(html, '[data-k2-part="Bar"] button');
+  expect(actions.map((button) => button.text.trim())).toContain("Ansicht");
   const views = await select(html, ".nb-pill .nb-seg a");
   expect(views.map((view) => view.text.trim())).toEqual(["Bearbeiten", "Lesen", "Buch"]);
   expect(views.map((view) => view.attributes["aria-current"])).toEqual(

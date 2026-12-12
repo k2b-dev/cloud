@@ -38,7 +38,7 @@ export function NoteCoverBand(props: { notebookId: string; cover: { kind: string
  * rest, so a pointer over the title moves nothing; on a phone the offers live in the note's sheet. Readers see the look
  * without any offer.
  */
-export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boolean; me: string }) {
+export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boolean; unavailable?: boolean; me: string }) {
   const locale = useLocale();
   const t = () => noteLookMessages.resolve([locale()]).t;
   const symbol = () => parseNoteIcon(props.store.look().icon);
@@ -89,6 +89,7 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
       <div
         ref={root}
         class="nb-look"
+        inert={props.unavailable}
         data-cover={cover() ? "" : undefined}
         data-symbol={symbol() ? "" : undefined}
         onMouseDown={(event) => event.stopPropagation()}

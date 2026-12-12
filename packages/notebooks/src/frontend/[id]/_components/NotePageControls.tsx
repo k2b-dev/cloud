@@ -40,6 +40,7 @@ const useViews = (props: NotePageProps) => {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const book = () => bookMessages.resolve([locale()]).t;
+  const unavailable = (view: View) => (view === "write" && props.toolsUnavailable ? t().editorLoadFailed : undefined);
   const shown = (view: View) => (view === "write" && props.mode === "edit") || (view === "readonly" && props.mode === "read");
   const views = () => [
     ...(props.canEdit ? [{ view: "write" as const, label: t().openAsEdit, icon: "pencil" }] : []),
@@ -49,9 +50,9 @@ const useViews = (props: NotePageProps) => {
   // Another view goes through the editor's leave guard, as a link click does, so unsent text is never dropped. The
   // view already shown keeps the page, the editor and its unsent text as they are.
   const open = (view: View) => {
-    if (!shown(view)) void navigateToNotebookNote(buildNoteUrl(props.notebookId, props.noteId(), view));
+    if (!shown(view) && !unavailable(view)) void navigateToNotebookNote(buildNoteUrl(props.notebookId, props.noteId(), view));
   };
-  return { t, views, shown, open, href: (view: View) => buildNoteUrl(props.notebookId, props.noteId(), view) };
+  return { t, views, shown, open, unavailable, href: (view: View) => buildNoteUrl(props.notebookId, props.noteId(), view) };
 };
 
 const toggleDetails = () => window.dispatchEvent(new CustomEvent(DETAIL_PANEL_TOGGLE_EVENT));
@@ -90,9 +91,14 @@ export function NotePagePill(props: NotePageProps) {
         <For each={views.views()}>
           {(entry) => (
             <a
-              href={views.href(entry.view)}
+              href={views.unavailable(entry.view) ? undefined : views.href(entry.view)}
+              role={views.unavailable(entry.view) ? "link" : undefined}
+              tabIndex={views.unavailable(entry.view) ? 0 : undefined}
+              aria-disabled={views.unavailable(entry.view) ? "true" : undefined}
+              aria-label={entry.label}
+              aria-description={views.unavailable(entry.view)}
               aria-current={views.shown(entry.view) ? "page" : undefined}
-              title={entry.label}
+              title={views.unavailable(entry.view) ?? entry.label}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
                 event.preventDefault();
@@ -118,7 +124,7 @@ export function NotePagePill(props: NotePageProps) {
         </button>
       </Show>
       <NoteViewMenu
-        mode={props.toolsUnavailable ? "read" : props.mode}
+        mode={props.mode}
         fullWidth={props.fullWidth}
         initialRich={props.initialRich}
         compact
@@ -148,12 +154,15 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   const items = (): DropdownItem[] => [
     {
       sectionLabel: t().view,
-      layout: "row",
+      // Let the reason for the disabled choice use a whole line, even on a narrow phone.
+      layout: props.toolsUnavailable ? undefined : "row",
       items: views.views().map((entry) => ({
         choice: "radio" as const,
         label: entry.label,
         icon: `ti ti-${entry.icon}`,
         checked: views.shown(entry.view),
+        disabled: !!views.unavailable(entry.view),
+        description: views.unavailable(entry.view),
         action: () => views.open(entry.view),
       })),
     },
@@ -240,7 +249,7 @@ export default function NotePillRow(props: NotePageProps) {
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
       <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain k2-floatbar-dock" data-mode={props.mode}>
-        <Show when={props.mode === "edit" && !props.toolsUnavailable}>
+        <Show when={props.mode === "edit"}>
           {/* The editor's writing tools as the server draws them, asleep: the same signs in the same places, so the pill
               shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}
           <span class="nb-pill-tools-room" aria-hidden="true">

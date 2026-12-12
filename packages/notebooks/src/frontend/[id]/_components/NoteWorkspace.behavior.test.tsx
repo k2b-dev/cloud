@@ -17,6 +17,7 @@ for (const mode of ["read", "edit"] as const)
     const ctx = notesContext(sampleNotes());
     const noteId = "N00000";
     const text = "A readable preview";
+    const title = "Tourenplanung KW 48";
     let dispose: (() => void) | undefined;
     try {
       dispose = render(
@@ -33,7 +34,7 @@ for (const mode of ["read", "edit"] as const)
               preview: { text, me: ctx.userId, historyIncomplete: false, annotations: null, mode: "rich" },
               editor: {
                 noteId,
-                noteTitle: "Test",
+                noteTitle: title,
                 notebookId: ctx.notebook.id,
                 notebookName: ctx.notebook.name,
                 noteLockedAt: null,
@@ -45,10 +46,11 @@ for (const mode of ["read", "edit"] as const)
                 initialRichMode: "rich",
                 initialPanelOpen: false,
                 canWrite: true,
+                readOnly: mode === "read",
                 initialHref: "/app/notebooks/Lager1/notes/N00000",
                 initialDetail: {
                   noteId,
-                  noteTitle: "Test",
+                  noteTitle: title,
                   contentMd: text,
                   noteAuthors: { createdBy: null, lastEditedBy: null },
                   createdAt: NOTES_NOW,
@@ -72,13 +74,44 @@ for (const mode of ["read", "edit"] as const)
       await Promise.resolve();
       await Promise.resolve();
       expect(dom.root.textContent).toContain(text);
-      expect(dom.root.textContent).toContain("The editor could not load.");
-      expect(dom.root.querySelectorAll(".nb-pill .nb-seg a")).toHaveLength(3);
-      expect(dom.root.querySelector(".nb-fab button")).not.toBeNull();
+      const error = "The editor could not load.";
+      const notice = dom.root.querySelector('.notebook-note-preview__content > [role="alert"]');
+      expect(notice?.textContent).toContain(error);
+      expect(notice?.nextElementSibling?.textContent).toBe(text);
+      expect(notice?.querySelector("i,svg")).toBeNull();
+      const head = Array.from(dom.root.querySelectorAll('[data-k2-part="Bar"]')).find((bar) =>
+        Array.from(bar.querySelectorAll("button")).some((button) => button.textContent?.trim() === "View"),
+      );
+      expect(head?.textContent).toContain(title);
+      expect(head?.textContent).toContain("Last updated");
+      const [edit, read, book] = dom.root.querySelectorAll<HTMLAnchorElement>(".nb-pill .nb-seg a");
+      expect(edit?.getAttribute("aria-disabled")).toBe("true");
+      expect(edit?.getAttribute("aria-description")).toBe(error);
+      expect(edit?.hasAttribute("href")).toBe(false);
+      expect(edit?.hasAttribute("aria-current")).toBe(false);
+      expect(read?.getAttribute("aria-current")).toBe("page");
+      expect(book?.getAttribute("href")).toContain("book");
+      expect(dom.root.querySelector('.nb-pill button[aria-label="More actions"]')).not.toBeNull();
+      expect(dom.root.querySelector(".nb-fab-btn")).not.toBeNull();
+      const [phoneEdit, phoneRead, phoneBook] = dom.root.querySelectorAll<HTMLButtonElement>('.nb-fab [role="menuitemradio"]');
+      expect(phoneEdit?.disabled).toBe(true);
+      expect(phoneEdit?.textContent).toContain(error);
+      expect(phoneRead?.getAttribute("aria-checked")).toBe("true");
+      expect(phoneBook?.disabled).toBe(false);
       expect(dom.root.querySelector(".nb-pill-tools-room")).toBeNull();
       expect(dom.document.body.textContent).not.toContain("Part of this page could not load");
-      dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Failed"] button')!.click();
+      const retry = notice!.querySelector("button")!;
+      expect(retry.textContent).toBe("Retry");
+      retry.click();
+      retry.click();
       expect(load).toHaveBeenCalledTimes(2);
+      expect(retry.getAttribute("aria-busy")).toBe("true");
+      expect(read?.getAttribute("aria-current")).toBe("page");
+      expect(head?.isConnected).toBe(true);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(retry.isConnected).toBe(true);
+      expect(retry.getAttribute("aria-busy")).not.toBe("true");
     } finally {
       dispose?.();
       load.mockRestore();
