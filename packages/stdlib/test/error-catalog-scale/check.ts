@@ -16,7 +16,7 @@ const calls = Array.from({ length: 256 }, (_, i) => {
   return `const call${i} = (): Result => fail(err.badInput({ key: ${keys[i % 64]}${params} }));`;
 });
 const source = `
-import { err, fail, type Result } from "@k2b/stdlib";
+import { type ErrorCatalog, err, fail, type Result, type ServiceError } from "@k2b/stdlib";
 
 type Key = ${keys.join(" | ")};
 type Params = { [K in Key]: K extends \`limit.\${string}\` ? { max: number } : undefined };
@@ -25,6 +25,10 @@ declare module "@k2b/stdlib" {
 }
 
 ${calls.join("\n")}
+
+// A key that is a union of catalog keys keeps the known error contract (no NoInfer in the result).
+declare const unionKey: ${keys[0]} | ${keys[2]};
+export const unionError: ServiceError & { status: ServiceError["status"]; key: keyof ErrorCatalog } = err.notFound({ key: unionKey });
 `;
 
 // Each run compiles in its own directory, so parallel runs never collide and an aborted run blocks no later one.
@@ -32,7 +36,9 @@ const run = mkdtempSync(join(import.meta.dir, "run-"));
 writeFileSync(join(run, "catalog.ts"), source);
 writeFileSync(join(run, "tsconfig.json"), JSON.stringify({ extends: "../../../tsconfig.json", include: ["catalog.ts"] }));
 try {
-  const diagnostics = await $`tsc -p ${run} --noEmit --extendedDiagnostics --checkers 1`.text();
+  const out = await $`tsc -p ${run} --noEmit --extendedDiagnostics --checkers 1`.nothrow().quiet();
+  const diagnostics = out.stdout.toString() + out.stderr.toString();
+  if (out.exitCode !== 0) throw new Error(`The catalog calls do not type-check.\n${diagnostics}`);
   const count = Number(/^Instantiations:\s+(\d+)$/m.exec(diagnostics)?.[1]);
   if (!(count <= budget)) throw new Error(`Expected at most ${budget} instantiations for ${size} keys.\n${diagnostics}`);
   console.log(diagnostics);
