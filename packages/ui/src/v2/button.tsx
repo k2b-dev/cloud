@@ -80,7 +80,7 @@ type ButtonBase = {
   /** The button leads further, to a page with more: a chevron to the right after the label. */
   forward?: boolean;
   /**
-   * A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or
+   * A `ghost` or `text` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or
    * "Hinzufügen" after a field's chips: its words stand on the text edge, as the value's text does, and its surface
    * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
    */

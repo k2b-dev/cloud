@@ -5713,7 +5713,7 @@
      focus or jump scrolls it (inline-focus-ring.browser.test). */
   clip-path: inset(-4px);
 }
-/* a ghost button that starts a value (`flush`) reaches past the start edge: 8 px with its surface, 11 px with its focus
+/* a ghost or text button that starts a value (`flush`) reaches past the start edge: 8 px with its surface, 11 px with its focus
    ring; every line it stands in lets it through, also a line around a line */
 .k2-ui .k2-inline:has(.k2-btn[data-flush]) {
   clip-path: inset(-4px -4px -4px -11px);
@@ -6923,12 +6923,12 @@
   background: transparent;
   color: var(--k2-muted);
 }
-/* A ghost button with words that starts a value (`flush`): its words stand on the text edge, as the value's text does,
+/* A ghost or text button with words that starts a value (`flush`): its words stand on the text edge, as the value's text does,
    and its surface reaches 8 px past them on both sides (1 px border and 7 px padding). 8 px is the gap of a line of
    chips, so after a chip on the same line it covers nothing, and after a wrap it starts on the edge. A small button
    (in a bar, a row or `Facts`, below) takes the same 7 px through `--k2-btn-inset`; a button directly in a column
    stands on the column's text edge (`--k2-btn-edge`). */
-.k2-ui .k2-btn[data-variant="ghost"][data-flush]:not([data-icon-only]) {
+.k2-ui .k2-btn:is([data-variant="ghost"], [data-variant="text"])[data-flush]:not([data-icon-only]) {
   --k2-btn-inset: 7px;
   padding-inline: 7px;
   margin-inline-start: calc(var(--k2-btn-edge, 0px) - 8px);

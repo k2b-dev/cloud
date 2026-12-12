@@ -99,10 +99,13 @@ const measure = () => {
       covers: round(besideChip.right - beside.box.left),
       reached: beside.reached,
     },
+    text: ltr(flush("#text"), edge),
+    rtlText: rtl(flush("#rtl-text"), rtlEdge),
     alone: ltr(flush("#alone"), edge),
     nested: ltr(flush("#nested"), edge),
     facts: ltr(flush("#facts"), factsEdge),
     column: ltr(parts(document.querySelector<HTMLElement>(".k2-scroll > .k2-btn[data-flush]")!), columnEdge),
+    textColumn: ltr(parts(document.querySelector<HTMLElement>('.k2-scroll > .k2-btn[data-variant="text"]')!), columnEdge),
     rtlAlone: rtl(flush("#rtl-alone"), rtlEdge),
     rtlNested: rtl(flush("#rtl-nested"), rtlEdge),
   };
@@ -111,7 +114,7 @@ const measure = () => {
 const onEdge = { words: 0, before: 8, after: 8, reached: true };
 
 for (const width of [1440, 390])
-  test(`${width} px: a ghost button that starts a value has its words on the text edge and its surface 8 px past them`, async () => {
+  test(`${width} px: a ghost or text button that starts a value has its words on the text edge and its surface 8 px past them`, async () => {
     const phone = width < 1024;
     const context = await browser.newContext({ viewport: { width, height: 1000 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
@@ -127,10 +130,13 @@ for (const width of [1440, 390])
       expect(await page.evaluate(measure)).toEqual({
         wrapped: { ownLine: true, ...onEdge },
         beside: { sameLine: true, gap: 8, covers: 0, reached: true },
+        text: onEdge,
+        rtlText: onEdge,
         alone: onEdge,
         nested: onEdge,
         facts: onEdge,
         column: onEdge,
+        textColumn: onEdge,
         rtlAlone: onEdge,
         rtlNested: onEdge,
       });
