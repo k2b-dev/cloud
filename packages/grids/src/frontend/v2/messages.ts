@@ -144,7 +144,7 @@ export const v2Messages = i18n.define({
       clearFailingDetail: "The old value stays in the backup.",
       backup: ({ base, version }: { base: string; version: number }) =>
         `Before the change, Grids makes the backup “${base}, before version ${version}”. It is kept until the next change that removes data.`,
-      checkAgain: "The fields changed during the check. Preview them again.",
+      checkAgain: "Preview the changed fields again before saving.",
       valuesRemoved: "All its stored values will be removed.",
       columnName: "Column name",
       up: "Move up",
@@ -355,7 +355,7 @@ export const v2Messages = i18n.define({
       clearFailingDetail: "Der alte Wert bleibt in der Sicherung.",
       backup: ({ base, version }: { base: string; version: number }) =>
         `Vorher legt Grids die Sicherung „${base}, vor Version ${version}“ an. Sie bleibt bis zur nächsten Änderung, die Daten entfernt.`,
-      checkAgain: "Die Felder haben sich während der Prüfung geändert. Öffne die Vorschau erneut.",
+      checkAgain: "Öffne die Vorschau für die geänderten Felder erneut.",
       valuesRemoved: "Alle gespeicherten Werte dieses Felds werden gelöscht.",
       columnName: "Spaltenname",
       up: "Nach oben",
