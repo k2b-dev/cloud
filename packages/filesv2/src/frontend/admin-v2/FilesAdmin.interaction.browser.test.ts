@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
 
 // The deeds of the Files administration with its islands running: what each sends, and what it asks first. The
 // pictures of every state are FilesAdmin.browser.test.ts.
@@ -108,7 +108,7 @@ const openVersions = async (page: Page, width: number) => {
       .click();
   } else {
     const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
-    await versions.locator("xpath=ancestor::tr").hover();
+    await hoverInPlace(versions.locator("xpath=ancestor::tr"));
     await versions.click();
   }
 };
