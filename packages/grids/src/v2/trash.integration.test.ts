@@ -15,7 +15,8 @@ import { applySchema } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
-import { type BaseCaller, basePermission, basePermissions, grantBaseAccess } from "./access";
+import { type BaseCaller, basePermissions, grantBaseAccess, requireBase } from "./access";
+import { testCaller, testIdentity } from "./access.test-fixture";
 import {
   cleanBaseBackups,
   createBase,
@@ -52,6 +53,7 @@ import {
   restoreRecord,
   updateRecord,
 } from "./records";
+import { addTable, renameTable } from "./tables";
 import { installPurgeGuard } from "./trash-contracts";
 
 const trashTest = testFor("database", "valkey", "rsql");
@@ -82,7 +84,7 @@ const person = (name: string): BaseCaller => {
     managesGroupIds: [],
     ipa: null,
   };
-  return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } };
+  return testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } });
 };
 
 describe("Grids v2 trash services", () => {
@@ -184,8 +186,8 @@ describe("Grids v2 trash services", () => {
     const original = must(await createRecord(id, "entries", { title: "Needle" }, manager)).record;
     const record = String(original.id);
     if (manager.actor.kind !== "user") throw new Error("fixture");
-    const delegated: BaseCaller = {
-      ...manager,
+    const delegated: BaseCaller = testIdentity({
+      accessSubject: manager.accessSubject,
       actor: {
         kind: "service_account",
         serviceAccount: ServiceAccountSchema.parse({
@@ -203,9 +205,13 @@ describe("Grids v2 trash services", () => {
         delegatedUser: manager.actor.user,
         scopes: ["grids:write"],
       },
-    };
+    });
     expect(status(await deleteRecord(id, "entries", record, { revision: 0 }, reader))).toBe(403);
     expect(status(await getTrashedRecord(id, "entries", record, outsider))).toBe(404);
+    expect(status(await recordHistory(id, "entries", record, { order: "newest", after: 1 }, outsider))).toBe(404);
+    expect(status(await listTrashedRecords(id, "entries", { after: "invalid" }, outsider))).toBe(404);
+    expect(status(await addTable(id, { version: 2, name: " " }, outsider))).toBe(404);
+    expect(status(await renameTable(id, "entries", { version: 2, name: " " }, reader))).toBe(403);
     const meter = await meterSql();
     try {
       expect(
@@ -225,14 +231,14 @@ describe("Grids v2 trash services", () => {
       expect(
         (
           await meter.during(async () => {
-            must(await getTrashedRecord(id, "entries", record, reader));
+            must(await getTrashedRecord(id, "entries", record, testCaller(reader)));
           })
         ).length,
       ).toBe(2);
       expect(
         (
           await meter.during(async () => {
-            must(await listTrashedRecords(id, "entries", {}, reader));
+            must(await listTrashedRecords(id, "entries", {}, testCaller(reader)));
           })
         ).length,
       ).toBe(2);
@@ -302,11 +308,11 @@ describe("Grids v2 trash services", () => {
     const before = await host.copies(id);
     must(await deleteBase(id, manager));
     const deleted = must(await getTrashedBase(id, reader));
-    expect(await basePermission(id, manager)).toBe("none");
+    expect(await requireBase(id, testCaller(manager), "read")).toBeNull();
     expect(await basePermissions(id, [manager, reader])).toEqual(["none", "none"]);
     for (const answer of [
       await getBase(id, manager),
-      await openBase(id, manager, "read"),
+      await openBase(id, testCaller(manager), "read"),
       await updateBase(id, { name: "Hidden" }, manager),
       await restoreBackup(id, { version: 2, before: 2 }, manager),
     ])
@@ -1054,10 +1060,10 @@ describe("Grids v2 trash services", () => {
       createdBy: null,
       createdAt: "2026-12-03T12:00:00Z",
     });
-    const bound: BaseCaller = {
+    const bound: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:read"] },
       accessSubject: { type: "service_account", serviceAccountId: accountId },
-    };
+    });
     must(
       await grantBaseAccess({
         baseId: id,
@@ -1071,15 +1077,18 @@ describe("Grids v2 trash services", () => {
     expect(status(await listTrashedBases(bound))).toBe(403);
     expect(
       status(
-        await getTrashedBase(id, {
-          ...bound,
-          actor: {
-            kind: "service_account",
-            serviceAccount: { ...account, resourceId: testUuid() },
-            delegatedUser: null,
-            scopes: ["grids:read"],
-          },
-        }),
+        await getTrashedBase(
+          id,
+          testCaller({
+            accessSubject: bound.accessSubject,
+            actor: {
+              kind: "service_account",
+              serviceAccount: { ...account, resourceId: testUuid() },
+              delegatedUser: null,
+              scopes: ["grids:read"],
+            },
+          }),
+        ),
       ),
     ).toBe(404);
     const all = must(await listTrashedBases(manager));
@@ -1092,7 +1101,7 @@ describe("Grids v2 trash services", () => {
     const remaining = next.entries[0]!.base.id;
     if (reader.accessSubject.type !== "user") throw new Error("fixture");
     await sql`UPDATE auth.access SET permission='none' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${remaining}::uuid) AND user_id=${reader.accessSubject.userId}::uuid`;
-    expect(status(await getTrashedBase(remaining, reader))).toBe(404);
+    expect(status(await getTrashedBase(remaining, testCaller(reader)))).toBe(404);
     expect(must(await listTrashedBases(reader)).entries.some((entry) => entry.base.id === remaining)).toBe(false);
     const meter = await meterSql();
     try {

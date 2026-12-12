@@ -20,6 +20,7 @@ import type { Table, TableRules } from "../engine/model";
 import { STORED_TABLE_FIELDS_MAX, TABLE_FIELDS_MAX } from "../engine/schema";
 import { applySchema, schemaVersions } from "../engine/schema-change";
 import { type BaseCaller, grantBaseAccess } from "./access";
+import { testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { createRecord, getRecord, updateRecord } from "./records";
 import { fieldsOfTable } from "./schema-map";
@@ -53,7 +54,7 @@ const person = (name: string): BaseCaller => {
     managesGroupIds: [],
     ipa: null,
   };
-  return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } };
+  return testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } });
 };
 const entries: Table = {
   name: "entries",

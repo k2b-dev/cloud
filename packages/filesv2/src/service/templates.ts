@@ -1,13 +1,14 @@
 import { sql } from "@k2b/cloud";
 import {
-  type AccessSubject,
+  authorizedId,
   buildAccessPrincipalCondition,
   createAccess,
   deleteAccess,
   getAccess,
-  getEffectivePermission,
+  grantRule,
   hasPermission,
   lockAccessMutationAuthority,
+  type PermissionContext,
   type PermissionLevel,
   type Principal,
   type RequestActor,
@@ -76,11 +77,16 @@ const access = {
     );
   },
 };
-async function requireUse(actor: RequestActor, subject: AccessSubject, id: string) {
-  await user(actor);
-  const rows = await sql<{ id: string }[]>`SELECT access_id AS id FROM filesv2.template_access WHERE template_id=${id}::uuid`;
-  const permission = await getEffectivePermission({ accessIds: rows.map((row) => row.id), subject });
-  if (!hasPermission(permission, "read")) throw new FilesError("forbidden", 403);
+const template = grantRule({
+  name: "filesv2.template",
+  accessIds: (id) => sql`SELECT access_id FROM filesv2.template_access WHERE template_id=${id}::uuid`,
+});
+type TemplateCall = UserFilesCall & { permissions: PermissionContext };
+async function requireUse(call: TemplateCall, id: string) {
+  await user(call.actor);
+  const grant = await call.permissions.require(template, id, "read");
+  if (!grant.ok) throw new FilesError("forbidden", 403);
+  return grant.data;
 }
 async function get(id: string) {
   const [row] = await sql<Row[]>`SELECT ${fields()} FROM filesv2.templates WHERE id=${id}::uuid`;
@@ -201,12 +207,8 @@ export function createTemplateService(files = filesService) {
           : view(row);
       return { items: rows.slice(0, 50).map(item), next: rows.length > 50 ? rows[49]!.id : null };
     },
-    async get(call: UserFilesCall, id: string, administrative = false) {
-      const actor = call.actor;
-      const subject = call.accessSubject;
-      if (administrative) await admin(actor);
-      else await requireUse(actor, subject, id);
-      return get(id);
+    async get(call: TemplateCall, id: string) {
+      return get(authorizedId(await requireUse(call, id), template, "read"));
     },
     async upload(call: UserFilesCall, input: { name: string; description: string; filename: string; content: string }) {
       return createTemplate(call, input, "upload");
@@ -348,13 +350,11 @@ export function createTemplateService(files = filesService) {
       });
       return { deleted: true };
     },
-    async use(call: UserFilesCall, id: string, input: { baseId: string; path: string }) {
-      const actor = call.actor;
-      const subject = call.accessSubject;
-      await requireUse(actor, subject, id);
-      const [row] = await sql<{ bytes: Uint8Array<ArrayBuffer> }[]>`SELECT bytes FROM filesv2.templates WHERE id=${id}::uuid`;
+    async use(call: TemplateCall, id: string, input: { baseId: string; path: string }) {
+      const templateId = authorizedId(await requireUse(call, id), template, "read");
+      const [row] = await sql<{ bytes: Uint8Array<ArrayBuffer> }[]>`SELECT bytes FROM filesv2.templates WHERE id=${templateId}::uuid`;
       if (!row) throw new FilesError("not_found", 404);
-      return files.createFromBytes(call, { ...input, templateId: id }, new Uint8Array(row.bytes));
+      return files.createFromBytes(call, { ...input, templateId }, new Uint8Array(row.bytes));
     },
   };
 }

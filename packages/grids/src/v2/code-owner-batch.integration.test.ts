@@ -4,7 +4,8 @@ import { ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
-import { type BaseCaller, basePermission, basePrincipalCondition, lookupManagedV2Bases, managedV2Bases } from "./access";
+import { type BaseCaller, basePrincipalCondition, lookupManagedV2Bases, managedV2Bases, requireBase } from "./access";
+import { testCaller } from "./access.test-fixture";
 
 suiteFor("database")("Grids Code owner management batch", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -79,10 +80,10 @@ suiteFor("database")("Grids Code owner management batch", () => {
       >`INSERT INTO auth.access(service_account_id,permission) VALUES(${accountId}::uuid,'admin') RETURNING id`;
       await sql`INSERT INTO grids.base_access(base_id,access_id) VALUES(${id}::uuid,${grant!.id}::uuid)`;
     }
-    const bound: BaseCaller = {
+    const bound: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:admin"] },
       accessSubject: { type: "service_account", serviceAccountId: accountId },
-    };
+    });
     expect((await lookupManagedV2Bases("Werkstatt", bound)).map((row) => row.id)).toEqual([first]);
     expect(await lookupManagedV2Bases(second, bound)).toEqual([]);
     if (bound.actor.kind !== "service_account") throw new Error("Expected the fixture service account");
@@ -131,6 +132,12 @@ suiteFor("database")("Grids Code owner management batch", () => {
         expect((await managedV2Bases(ids, caller)).map((row) => row.id).sort()).toEqual([...ids].sort());
       });
       expect(statements).toHaveLength(1);
+      const request = testCaller(caller);
+      const checks = await meter.during(async () => {
+        expect((await requireBase(ids[0]!, request, "read"))?.id).toBe(ids[0]!);
+        expect((await requireBase(ids[0]!, request, "admin"))?.id).toBe(ids[0]!);
+      });
+      expect(checks).toHaveLength(1);
     } finally {
       await meter.close();
     }
@@ -145,12 +152,12 @@ suiteFor("database")("Grids Code owner management batch", () => {
       expect(text).toContain("base_access_pkey");
       console.info("Grids Code owner batch EXPLAIN", text);
     });
-    expect(await basePermission(ids[0]!, caller)).toBe("admin");
+    expect((await requireBase(ids[0]!, testCaller(caller), "read"))?.permission ?? "none").toBe("admin");
     await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${ids[0]!}::uuid)`;
-    expect(await basePermission(ids[0]!, caller)).toBe("write");
+    expect((await requireBase(ids[0]!, testCaller(caller), "read"))?.permission ?? "none").toBe("write");
     expect(await managedV2Bases([ids[0]!], caller)).toEqual([]);
     await sql`UPDATE grids.bases SET deleted_at=now() WHERE id=${ids[1]!}::uuid`;
-    expect(await basePermission(ids[1]!, caller)).toBe("none");
+    expect((await requireBase(ids[1]!, testCaller(caller), "read"))?.permission ?? "none").toBe("none");
     expect(await managedV2Bases([ids[1]!, crypto.randomUUID()], caller)).toEqual([]);
     const other = { ...caller, accessSubject: { type: "user" as const, userId: crypto.randomUUID() } };
     expect(await managedV2Bases(ids, other)).toEqual([]);

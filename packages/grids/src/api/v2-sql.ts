@@ -12,6 +12,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { baseCaller } from "../v2/access";
 import { GRIDS_RSQL_BUDGETS } from "../v2/platform-store";
 import { getQuerySettings } from "../v2/query-settings";
 import {
@@ -97,7 +98,7 @@ const errors = {
   503: jsonResponse(ErrorResponseSchema, "The base or the query capacity is busy right now"),
 };
 
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 
 /**
  * A run answers only at its end: the request stays open through the wait for the query capacity, the check and the

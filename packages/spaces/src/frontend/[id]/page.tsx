@@ -1,6 +1,7 @@
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { appAccessAuthority } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
+import { spaceRequest, spaceRule } from "@/permissions";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
 import { spacesService } from "../../service";
@@ -27,7 +28,9 @@ export default ssr<AuthContext>(async (c) => {
   if (legacy) return c.redirect(legacy);
   const user = expectUserBackedActor(c);
   const mailAvailable = isMailInvitationIntegrationAvailable(appAccessAuthority(c));
+  const request = spaceRequest(c);
   const statePromise = loadSpacesWorkspaceState({
+    request,
     user,
     mailIntegrationAvailable: mailAvailable,
     mailRequest: {
@@ -45,9 +48,13 @@ export default ssr<AuthContext>(async (c) => {
     dateConfig,
   });
   // The existing assignee directory requires write permission; read-only users do not receive it.
-  const peoplePromise = statePromise.then((state) =>
-    state.kind === "ok" && state.canWrite ? spacesService.item.listAssignableUsers({ spaceId, search: "", limit: 20 }) : [],
-  );
+  const peoplePromise = statePromise.then(async (state) => {
+    if (state.kind !== "ok") return [];
+    const access = await request.permissions.require(spaceRule, spaceId, "write");
+    return access.ok
+      ? spacesService.item.listAssignableUsers({ spaceId: authorizedId(access.data, spaceRule, "write"), search: "", limit: 20 })
+      : [];
+  });
   // Only people who can edit see the estimate field; whether the assistant can suggest one is known before it renders.
   const estimatePromise = statePromise.then((state) =>
     state.kind === "ok" && state.canWrite ? isEstimateSuggestionAvailable(c.get("accessSubject")) : false,

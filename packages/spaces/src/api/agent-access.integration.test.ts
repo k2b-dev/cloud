@@ -103,6 +103,17 @@ suite("Spaces REST access for standalone agents", () => {
       // Scopes cap the grant: a read-only token reads but cannot write.
       const readOnly = await apiAs(agent, ["read"]);
       expect((await readOnly(`/items/${item!.short_id}`)).status).toBe(200);
+      const destination = await grant(other.id, agent.id, "write");
+      const [target] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name, rank, is_done)
+        VALUES (${newShortId()}, ${other.id}::uuid, 'Destination', 1024, false) RETURNING id`;
+      await sql`INSERT INTO spaces.wormholes (short_id, source_space_id, target_column_id, color, rank)
+        VALUES (${newShortId()}, ${granted.id}::uuid, ${target!.id}::uuid, '#6366f1', 1024)`;
+      const wormholes = `/${granted.short_id}/wormholes`;
+      expect(await (await call(wormholes)).json()).toHaveLength(1);
+      const limited = await readOnly(wormholes);
+      expect(limited.status).toBe(200);
+      expect(await limited.json()).toEqual([]);
+      await sql`DELETE FROM auth.access WHERE id = ${destination}::uuid`;
       expect((await readOnly(`${itemPath}/comments`, { method: "POST", body: { content: "Denied" } })).status).toBe(403);
       expect((await readOnly(`${itemPath}/claim`, { method: "POST", body: { claimId: crypto.randomUUID() } })).status).toBe(403);
       expect((await (await apiAs(agent, ["openid"]))("/")).status).toBe(403);

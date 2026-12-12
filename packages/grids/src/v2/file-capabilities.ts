@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { type CapabilityExecutionContext, CapabilityFileMetadataSchema, type CapabilityStream } from "@k2b/cloud/contracts";
-import { hasPermission } from "@k2b/cloud/server";
 import { err, fail, isServiceError, ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
 import { PAGE_MAX } from "../engine/page";
 import { gridsActionReview } from "../integrity-review";
-import { basePermission } from "./access";
+import { baseCaller, requireBase } from "./access";
 import { openEngine } from "./bases";
 import { cleanFileName, maxFileBytes, readUpload, storeUploadedFile, type V2File } from "./files";
 import { actorIdOf } from "./people";
@@ -26,7 +25,7 @@ const Input = z.strictObject({
 const File = z.strictObject({ ref: z.string(), name: z.string(), type: z.string(), size: z.number().int().nonnegative() });
 const Data = z.strictObject({ uploadId: z.uuid(), file: File.nullable() });
 type Input = z.infer<typeof Input>;
-type Directory = { generation: number; object: string | null };
+type Directory = { id: string; generation: number; object: string | null };
 type Upload = {
   id: string;
   request_hash: string;
@@ -43,28 +42,38 @@ type Upload = {
 };
 // Matches the platform stream expiry and the existing file claim's working day.
 const KEEP_MS = 24 * 3600_000;
-const callerOf = (context: CapabilityExecutionContext) => ({ actor: context.actor, accessSubject: context.accessSubject });
+const callerOf = (context: CapabilityExecutionContext) => baseCaller(context.authority);
 const changed = () => ({ code: "FILE_UPLOAD_CHANGED", message: "The base or its fields changed; prepare a new upload.", status: 409 });
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const receipt = (upload: Upload) => ({ data: { uploadId: upload.id, file: upload.file } });
 
 /** Base lock precedes upload lock. No connection or row lock is held while receiving bytes. */
-async function withBase<T>(context: CapabilityExecutionContext, run: (tx: SQL, base: Directory) => Promise<T>): Promise<T> {
+async function withBase<T>(
+  context: CapabilityExecutionContext,
+  run: (tx: SQL, base: Directory, upload?: Upload) => Promise<T>,
+  uploadId?: string,
+): Promise<T> {
   context.signal.throwIfAborted();
   const id = context.target?.id;
   if (!id || !z.uuid().safeParse(id).success) throw err.notFound("Base");
   return sql.begin(async (tx) => {
-    const [base] = await tx<Directory[]>`SELECT generation, object FROM grids.bases
+    const [base] = await tx<Directory[]>`SELECT id, generation, object FROM grids.bases
       WHERE id=${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
-    const permission = await basePermission(id, callerOf(context), tx);
-    if (!base || permission === "none") throw err.notFound("Base");
-    if (!hasPermission(permission, "write")) throw err.forbidden("This needs Write.");
-    return run(tx, base);
+    if (!base) throw err.notFound("Base");
+    const [upload] = uploadId
+      ? await tx<Upload[]>`SELECT * FROM grids.file_uploads
+      WHERE id=${uploadId}::uuid AND base_id=${base.id}::uuid
+        AND actor_id=${actorIdOf(context.actor)} AND subject=${JSON.stringify(context.accessSubject)}::text::jsonb FOR UPDATE`
+      : [];
+    const grant = await requireBase(base.id, callerOf(context), "write", tx);
+    if (!grant) throw err.notFound("Base");
+    if (!grant.id) throw err.forbidden("This needs Write.");
+    return run(tx, { ...base, id: grant.id }, upload);
   });
 }
 
-async function engine(context: CapabilityExecutionContext, directory: Directory, input: { table: string; field: string }) {
-  const opened = await openEngine(context.target!.id, directory.object ?? context.target!.id);
+async function engine(directory: Directory, input: { table: string; field: string }) {
+  const opened = await openEngine(directory.id, directory.object ?? directory.id);
   if (!opened.ok) throw opened.error;
   const table = opened.data.schema.tables.find((entry) => entry.name === input.table);
   if (!table?.fields.some((field) => field.name === input.field && field.type === "file")) throw err.notFound("File field");
@@ -78,38 +87,46 @@ async function sizeLimit(size: number) {
 }
 
 async function withUpload<T>(
-  stream: CapabilityStream,
+  uploadId: string,
   context: CapabilityExecutionContext,
   run: (upload: Upload, tx: SQL, directory: Directory) => Promise<T>,
 ): Promise<T> {
-  if (!z.uuid().safeParse(stream.id).success) throw err.notFound("File upload");
-  return withBase(context, async (tx, directory) => {
-    const [upload] = await tx<Upload[]>`SELECT * FROM grids.file_uploads
-      WHERE id=${stream.id}::uuid AND base_id=${context.target!.id}::uuid
-        AND actor_id=${actorIdOf(context.actor)} AND subject=${JSON.stringify(context.accessSubject)}::text::jsonb FOR UPDATE`;
-    if (!upload) throw err.notFound("File upload");
-    if (upload.expires_at.getTime() <= Date.now())
-      throw { code: "FILE_UPLOAD_EXPIRED", message: "File upload expired; prepare a new upload.", status: 410 };
-    if (upload.generation !== directory.generation) throw changed();
-    context.signal.throwIfAborted();
-    return run(upload, tx, directory);
-  });
+  if (!z.uuid().safeParse(uploadId).success) throw err.notFound("File upload");
+  return withBase(
+    context,
+    async (tx, directory, upload) => {
+      if (!upload) throw err.notFound("File upload");
+      if (upload.expires_at.getTime() <= Date.now())
+        throw { code: "FILE_UPLOAD_EXPIRED", message: "File upload expired; prepare a new upload.", status: 410 };
+      if (upload.generation !== directory.generation) throw changed();
+      context.signal.throwIfAborted();
+      return run(upload, tx, directory);
+    },
+    uploadId,
+  );
 }
 
 async function prepare(input: Input, context: CapabilityExecutionContext) {
-  if (!context.idempotencyKey) return fail(err.badInput("An idempotency key is required"));
+  context = { ...context, target: context.target && { ...context.target } };
   try {
-    await sizeLimit(input.file.size);
-    const name = cleanFileName(input.file.name ?? "file");
-    if (!name) return fail(err.badInput("A file needs a name."));
     return ok(
       await withBase(context, async (tx, directory) => {
-        const { base } = await engine(context, directory, input);
-        const operation = digest(["file.upload", context.target, actorIdOf(context.actor), context.accessSubject, context.idempotencyKey]);
+        if (!context.idempotencyKey) throw err.badInput("An idempotency key is required");
+        await sizeLimit(input.file.size);
+        const name = cleanFileName(input.file.name ?? "file");
+        if (!name) throw err.badInput("A file needs a name.");
+        const { base } = await engine(directory, input);
+        const operation = digest([
+          "file.upload",
+          { ...context.target, id: directory.id },
+          actorIdOf(context.actor),
+          context.accessSubject,
+          context.idempotencyKey,
+        ]);
         const request = digest([input.table, input.field, input.file]);
         await tx`INSERT INTO grids.file_uploads
         (base_id,operation_key,request_hash,actor_id,subject,generation,schema_version,table_name,field_name,name,media_type,size_bytes,expires_at)
-        VALUES (${context.target!.id}::uuid,${operation},${request},${actorIdOf(context.actor)},${JSON.stringify(context.accessSubject)}::text::jsonb,
+        VALUES (${directory.id}::uuid,${operation},${request},${actorIdOf(context.actor)},${JSON.stringify(context.accessSubject)}::text::jsonb,
           ${directory.generation},${base.schema.version},${input.table},${input.field},${name},${input.file.mediaType},${input.file.size},
           now()+${KEEP_MS}*interval '1 millisecond') ON CONFLICT(operation_key) DO NOTHING`;
         const [upload] = await tx<Upload[]>`SELECT * FROM grids.file_uploads WHERE operation_key=${operation} FOR UPDATE`;
@@ -144,8 +161,10 @@ const stream = {
   // The platform's exactStream independently enforces the prepared descriptor's declared length.
   maxBytes: Number.MAX_SAFE_INTEGER,
   async write(descriptor: CapabilityStream, body: ReadableStream<Uint8Array>, context: CapabilityExecutionContext) {
+    context = { ...context, target: context.target && { ...context.target } };
     try {
-      const upload = await withUpload(descriptor, context, async (current) => current);
+      const uploadId = descriptor.id;
+      const upload = await withUpload(uploadId, context, async (current) => current);
       if (upload.file) {
         await body.cancel();
         return receipt(upload);
@@ -155,18 +174,18 @@ const stream = {
       const read = await readUpload(body, Math.min(limit, Number(upload.size_bytes)), context.signal);
       if (!read.ok) throw read.error.code === "FILE_TOO_LARGE" ? err.badInput("The file did not match its declared size.") : read.error;
       if (read.data.bytes.byteLength !== Number(upload.size_bytes)) throw err.badInput("The file did not match its declared size.");
-      const target = await withUpload(descriptor, context, async (current, _tx, directory) => {
+      const target = await withUpload(uploadId, context, async (current, _tx, directory) => {
         if (current.file) return { state: "completed", upload: current } as const;
         if (current.aborted) throw err.conflict("File upload was cancelled; prepare a new upload.");
         const maxBytes = Math.min(await sizeLimit(Number(current.size_bytes)), Number(current.size_bytes));
-        const { base } = await engine(context, directory, { table: current.table_name, field: current.field_name });
+        const { base } = await engine(directory, { table: current.table_name, field: current.field_name });
         if (base.schema.version !== current.schema_version) throw changed();
-        return { state: "open", upload: current, base, maxBytes } as const;
+        return { state: "open", upload: current, base, id: directory.id, maxBytes } as const;
       });
       if (target.state === "completed") return receipt(target.upload);
       // Storage and its retryable claim run without a Postgres transaction or base row lock.
       const saved = await storeUploadedFile(
-        context.target!.id,
+        target.id,
         target.base,
         {
           table: target.upload.table_name,
@@ -179,11 +198,11 @@ const stream = {
         },
         callerOf(context),
       );
-      return await withUpload(descriptor, context, async (current, tx, directory) => {
+      return await withUpload(uploadId, context, async (current, tx, directory) => {
         if (current.file) return receipt(current);
         if (current.aborted) throw err.conflict("File upload was cancelled; prepare a new upload.");
         await sizeLimit(Number(current.size_bytes));
-        const { base } = await engine(context, directory, { table: current.table_name, field: current.field_name });
+        const { base } = await engine(directory, { table: current.table_name, field: current.field_name });
         if (base.schema.version !== current.schema_version) throw changed();
         if (!saved.ok) throw saved.error;
         // A crash before this commit is safe: retry stores/deduplicates the same bytes and grants the normal claim.
@@ -197,13 +216,13 @@ const stream = {
     }
   },
   status: (descriptor: CapabilityStream, context: CapabilityExecutionContext) =>
-    withUpload(descriptor, context, async (upload) =>
+    withUpload(descriptor.id, context, async (upload) =>
       upload.file
         ? { state: "completed" as const, result: receipt(upload) }
         : { state: upload.aborted ? ("aborted" as const) : ("open" as const) },
     ),
   abort: (descriptor: CapabilityStream, context: CapabilityExecutionContext) =>
-    withUpload(descriptor, context, async (upload, tx) => {
+    withUpload(descriptor.id, context, async (upload, tx) => {
       if (!upload.file) await tx`UPDATE grids.file_uploads SET aborted=true WHERE id=${upload.id}::uuid`;
     }),
 };
@@ -225,12 +244,12 @@ export const v2FileActions = {
         return ok(
           await withBase(context, async (_tx, directory) => {
             await sizeLimit(input.file.size);
-            const { label } = await engine(context, directory, input);
+            const { label } = await engine(directory, input);
             return gridsActionReview(
               context,
               context.locale?.startsWith("de") ? `Datei für ${label} hochladen` : `Upload a file for ${label}`,
               input,
-              `v2:${context.target!.id}:${input.table}`,
+              `v2:${directory.id}:${input.table}`,
             );
           }),
         );
