@@ -150,7 +150,7 @@ export function createSidebarTree(options: {
    * Reads every open window again, after a change somewhere in the notebook or another sort order. The top level and
    * open branches keep their place; a window keeps as many rows as it showed.
    */
-  const refresh = async (fromStart = false) => {
+  const refresh = async (fromStart = false, extra?: { levels: SidebarLevel[]; receive: (windows: SidebarLevel[]) => void }) => {
     const refresh = ++refreshes;
     const open = [...levels().values()].filter((loaded) => loaded.parentId === null || expanded().has(loaded.parentId));
     const requests: LevelRequest[] = open.map((loaded) => ({
@@ -169,6 +169,13 @@ export function createSidebarTree(options: {
     const keys = requests.map((request) => levelKey(request.parentId));
     const issued = issue(keys);
     commit(issued);
+    // Book follows the end of folded chapters without opening them. Include those rows in the same round trip.
+    const extraParents = new Set<string | null>();
+    for (const window of extra?.levels ?? []) {
+      if (keys.includes(levelKey(window.parentId))) continue;
+      extraParents.add(window.parentId);
+      requests.push({ parentId: window.parentId, offset: window.offset, limit: 1 });
+    }
     // One request reads at most SIDEBAR_MAX_LEVELS windows; every open window is read again.
     const batches: LevelRequest[][] = [];
     for (let start = 0; start < requests.length; start += SIDEBAR_MAX_LEVELS)
@@ -180,10 +187,12 @@ export function createSidebarTree(options: {
     batch(() => {
       // Closed branches are dropped, so they load fresh when they open again; open ones keep what they show.
       setLevels((current) => new Map([...current].filter(([, loaded]) => loaded.parentId === null || expanded().has(loaded.parentId))));
+      const windows = answers.flatMap((answer) => answer.levels);
       apply(
-        answers.flatMap((answer) => answer.levels),
+        windows.filter((window) => !extraParents.has(window.parentId)),
         issued,
       );
+      extra?.receive(windows.filter((window) => extraParents.has(window.parentId)));
       setError(null);
     });
   };

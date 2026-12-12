@@ -76,7 +76,10 @@ export default function BookPage(props: BookPageProps) {
             html={props.html}
             fullWidth={props.fullWidth}
             initial={initial}
-            pager={{ selectedNoteId: props.selectedNoteId, pager: bookPager(props.navigation.levels, props.selectedNoteId) }}
+            pager={{
+              selectedNoteId: props.selectedNoteId,
+              pager: bookPager(props.navigation.levels, props.selectedNoteId, props.navigation.previousLevels),
+            }}
           />
         </Canvas>
       </Pane>

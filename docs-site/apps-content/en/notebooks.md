@@ -106,7 +106,8 @@ on the server with the page.
 
 At the end of each page, **Next** opens its first subpage or continues to
 the next page in the reading order. **Back** retraces that order,
-including the last subpage of the preceding chapter.
+including the last subpage of the preceding chapter. Both links work
+before the page scripts load.
 
 Page links, tag filters, search, and pagination update the Book content without
 reloading the whole page when JavaScript is available. Browser Back and Forward

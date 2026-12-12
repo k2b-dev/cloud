@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { bookPager } from "../lib/book-pager";
 import { migrate } from "../migrate";
 import { type InsertedFixtureNotebook, insertFixtureNotebook, removeFixtureNotebooks } from "./large-notebook.test-fixture";
 import { loadBookNavigation } from "./sidebar-tree";
@@ -77,4 +78,13 @@ postgresTest("Book's navigation of a 20,000-page notebook is a few windows, not 
   expect(navigation.total).toBe(20_000);
   expect(navigation.levels.reduce((sum, level) => sum + level.items.length, 0)).toBeLessThan(1000);
   expect(navigation.levels.some((level) => level.items.some((item) => item.id === notebook.page.shortId))).toBe(true);
+});
+
+postgresTest("Book supplies the last sub-page of the previous chapter without opening it", async () => {
+  const navigation = await loadBookNavigation({ notebookId, homepageId: null, locale: "de", selectedNoteId: ids.k10 });
+  const chapter = navigation.levels[0]!.items.find((row) => row.title === "Kapitel 10")!;
+  expect(navigation.expandedIds).toEqual([]);
+  expect(navigation.levels).toHaveLength(1);
+  expect(navigation.previousLevels[0]?.items).toHaveLength(1);
+  expect(bookPager(navigation.levels, chapter.id, navigation.previousLevels)?.previous?.title).toBe("Überblick");
 });

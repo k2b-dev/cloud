@@ -1,6 +1,6 @@
 import { AppWorkspace, Button, createNavigation, type NavigationItem, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { bookPager } from "../../../../lib/book-pager";
+import { batch, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
+import { bookPager, previousBookLevels } from "../../../../lib/book-pager";
 import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import type { SidebarLevel, SidebarTreeState } from "../../../../lib/sidebar-tree";
@@ -29,7 +29,7 @@ export type BookNavigatorProps = {
   notebookIcon: string | null;
   selectedNoteId: string | null;
   /** The levels of the reading order on arrival: the way to the open page and its own sub-pages. */
-  navigation: SidebarTreeState;
+  navigation: SidebarTreeState & { previousLevels?: SidebarLevel[] };
   tags: { tag: string; count: number }[];
   /** The current Book address; Write keeps its query (sidebar filters) and only switches the mode. */
   currentHref: string;
@@ -138,51 +138,49 @@ export function useBookNavigator(props: BookNavigatorProps) {
   const [state, setState] = createSignal(props);
   // The reading order a level at a time, as the workspace sidebar loads it.
   const tree = createSidebarTree({ notebookId: () => props.notebookId, initial: props.navigation, sort: () => "title", book: true });
-  const [previousLevels, setPreviousLevels] = createSignal<SidebarLevel[]>([]);
+  const [previousLevels, setPreviousLevels] = createSignal<SidebarLevel[]>(props.navigation.previousLevels ?? []);
   const [previousFailed, setPreviousFailed] = createSignal(false);
   const [retry, setRetry] = createSignal(0);
   const retryNavigation = async () => {
     if (previousFailed()) setRetry((n) => n + 1);
     else await tree.refresh().catch(() => undefined);
   };
-  // Only keep the extra windows for this page and this revision of the tree.
+  // Opening unrelated branches or preloading Next leaves the same request and its answer in place.
+  const needed = createMemo(() => {
+    const id = state().selectedNoteId;
+    let key = "";
+    bookPager(tree.levels(), id, previousLevels(), (parent, offset) => {
+      key = JSON.stringify([id, parent, offset]);
+    });
+    return key;
+  });
   createEffect(() => {
     retry();
-    const id = state().selectedNoteId;
-    const levels = tree.levels();
-    setPreviousLevels([]);
+    const key = needed();
+    const id = untrack(state).selectedNoteId;
+    const levels = untrack(tree.levels);
     setPreviousFailed(false);
+    if (!key) return;
     let stale = false;
     onCleanup(() => {
       stale = true;
     });
-    const read = async () => {
-      const extra: SidebarLevel[] = [];
-      // Match the server's maximum ancestor walk (tree-levels). At most two reads per level, first and last.
-      for (let step = 0; step < 2 * 256; step++) {
-        const requests: { parentId: string | null; offset: number }[] = [];
-        bookPager([...extra, ...levels], id, (parentId, offset) => requests.push({ parentId, offset }));
-        const missing = requests[0];
-        if (!missing) {
-          setPreviousLevels(extra);
-          return;
-        }
-        const page = await tree.readPage(missing.parentId, missing.offset);
-        if (stale) return;
-        const current = levels.find((level) => level.parentId === page.parentId);
-        if (current && current.offset === page.offset + 1 && current.items[0]?.id === id) {
-          extra.unshift({ ...page, items: [...page.items, ...current.items] });
-        } else extra.unshift(page);
-      }
-      setPreviousFailed(true);
-    };
-    void read().catch(() => {
-      if (!stale) setPreviousFailed(true);
-    });
+    void previousBookLevels(levels, id, tree.readPage, () => stale)
+      .then((extra) => {
+        if (!stale) setPreviousLevels(extra);
+      })
+      .catch(() => {
+        if (!stale) setPreviousFailed(true);
+      });
   });
+  let lastPlace: BookPagerDetail | undefined;
   const sendPlace = () => {
     const selectedNoteId = state().selectedNoteId;
-    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager([...previousLevels(), ...tree.levels()], selectedNoteId) };
+    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager(tree.levels(), selectedNoteId, previousLevels()) };
+    if (needed() && detail.pager && lastPlace?.selectedNoteId === selectedNoteId) {
+      detail.pager.previous = lastPlace.pager?.previous ?? null;
+    }
+    lastPlace = detail;
     window.dispatchEvent(new CustomEvent<BookPagerDetail>(BOOK_PAGER_EVENT, { detail }));
   };
   // A page load also unfolds the open note, so its sub-notes stay reachable before or without JavaScript.
@@ -192,7 +190,10 @@ export function useBookNavigator(props: BookNavigatorProps) {
     const update = (event: Event) => {
       const next = (event as CustomEvent<BookMetadata>).detail;
       const opened = next.selectedNoteId !== state().selectedNoteId;
-      setState({ ...props, ...next, currentHref: next.href });
+      batch(() => {
+        if (opened) setPreviousLevels([]);
+        setState({ ...props, ...next, currentHref: next.href });
+      });
       if (opened && next.selectedNoteId) void tree.reveal(next.selectedNoteId).catch(() => undefined);
     };
     // A change in the notebook reads the open levels again; the article refreshes on its own.
@@ -200,7 +201,15 @@ export function useBookNavigator(props: BookNavigatorProps) {
       const detail = (raw as CustomEvent<WorkspaceEventDetail>).detail;
       if (detail.event.notebookId !== props.notebookId) return;
       if (detail.event.type === "note.comments.changed" || detail.event.type === "note.favorite.changed") return;
-      detail.cover(tree.refresh());
+      const current = previousLevels();
+      detail.cover(
+        tree.refresh(false, {
+          levels: current,
+          receive: (windows) => {
+            if (previousLevels() === current) setPreviousLevels(windows.filter((window) => window.items.length));
+          },
+        }),
+      );
     };
     window.addEventListener(BOOK_SNAPSHOT_EVENT, update);
     window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
