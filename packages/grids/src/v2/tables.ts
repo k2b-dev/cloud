@@ -194,7 +194,7 @@ const withRules = (schema: BaseSchema, table: string, rules: TableRules): Result
     : fail(err.notFound("Table"));
 
 /**
- * Preview against stored rows without writes; Manage is required just as for saving the schema. `signal`: the request
+ * Preview requires a manager with Write scope because opening a base can migrate or recover it. `signal`: the request
  * that asks; once it is gone (an editor that moved on to the next draft), no further scan runs.
  */
 export const previewRules = async (
@@ -204,7 +204,7 @@ export const previewRules = async (
   caller: BaseCaller,
   signal?: AbortSignal,
 ): Promise<Result<SchemaPreview>> => {
-  const admitted = await requireBase(baseId, caller, "read", undefined, rulePreview);
+  const admitted = await requireBase(baseId, caller, "write", undefined, rulePreview);
   if (!admitted?.id)
     return (await requireBase(baseId, caller, "read")) ? fail(err.forbidden("This needs Manage.")) : fail(err.notFound("Base"));
   const opened = await openEngine(admitted.id);

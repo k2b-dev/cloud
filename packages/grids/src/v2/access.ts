@@ -89,7 +89,7 @@ const activeBase = grantRule({
   accessIds: (id) => sql`SELECT ba.access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id
     WHERE ba.base_id = ${id}::uuid AND b.deleted_at IS NULL`,
 });
-// Preview reads stored rows under a manager's grant, without authorizing a schema change.
+// Only managers can preview rules. Saving a schema change still requires Admin scope.
 export const rulePreview = grantRule({
   name: "grids.base.rule-preview",
   binding,
