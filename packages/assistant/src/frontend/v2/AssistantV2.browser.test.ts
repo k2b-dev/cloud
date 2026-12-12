@@ -1081,6 +1081,26 @@ const layoutProblems = async (page: Page): Promise<string[]> => {
 };
 
 /** Waits for something the test's routes saw; the test's own timeout bounds it. */
+/** The memory switches' rows: where each switch and its row's "…" stand against the row and the switch's name. */
+const memorySwitchRows = (page: Page) =>
+  page.locator(".gs-switches > .gs-r").evaluateAll((rows) =>
+    rows.map((row) => {
+      const field = row.querySelector(".k2-field")!;
+      const label = field.querySelector(".k2-field-label")!.getBoundingClientRect();
+      const toggle = field.querySelector('[data-k2-part="Check"]')!.getBoundingClientRect();
+      const menu = [...row.querySelectorAll("button")].find((button) => !field.contains(button))?.getBoundingClientRect();
+      const middle = (box: DOMRect) => Math.round(box.top + box.height / 2);
+      return {
+        rowRight: Math.round(row.getBoundingClientRect().right),
+        switchRight: Math.round(toggle.right),
+        switchMiddle: middle(toggle),
+        labelMiddle: middle(label),
+        menuLeft: menu ? Math.round(menu.left) : null,
+        menuMiddle: menu ? middle(menu) : null,
+      };
+    }),
+  );
+
 const until = async (seen: () => boolean) => {
   while (!seen()) await Bun.sleep(100);
 };
@@ -3828,6 +3848,12 @@ describe("Assistant on v2", () => {
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
         expect(await use.isChecked()).toBe(true);
+        // Both switches end in one line at the row's end, right before the learning row's "…" (no 300 px value column).
+        const [useRow, learnRow] = await memorySwitchRows(page);
+        expect(useRow!.switchRight).toBe(learnRow!.switchRight);
+        expect(learnRow!.menuLeft! - learnRow!.switchRight).toBeGreaterThanOrEqual(0);
+        expect(learnRow!.menuLeft! - learnRow!.switchRight).toBeLessThanOrEqual(24);
+        expect(useRow!.rowRight - useRow!.switchRight).toBeLessThanOrEqual(60);
         await pane
           .locator('[data-k2-part="Check"]')
           .filter({ has: page.getByRole("switch", { name: "In Gustav-Chats verwenden" }) })
@@ -3884,6 +3910,12 @@ describe("Assistant on v2", () => {
           .first()
           .evaluate((section) => getComputedStyle(section).gridTemplateColumns.split(" ").length);
         expect(columns).toBe(1);
+        // The memory switches and the learning row's "…" stand at their name's height, not on a line of their own.
+        if (name === "prefs")
+          for (const row of await memorySwitchRows(page)) {
+            expect(Math.abs(row.switchMiddle - row.labelMiddle)).toBeLessThanOrEqual(2);
+            if (row.menuMiddle !== null) expect(Math.abs(row.menuMiddle - row.labelMiddle)).toBeLessThanOrEqual(2);
+          }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
