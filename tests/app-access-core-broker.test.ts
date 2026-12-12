@@ -15,6 +15,8 @@ import { appAccess } from "../packages/cloud/src/contracts/app-access";
 import { defineCapabilities } from "../packages/cloud/src/contracts/capabilities";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../packages/cloud/src/contracts/registry";
 import { sql } from "../packages/cloud/src/runtime/clients";
+import * as platform from "../packages/cloud/src/runtime/connections";
+import { connectionFixture } from "../packages/cloud/src/runtime/connections.test-fixture";
 import { requireAppAccess } from "../packages/cloud/src/server/middleware/app-access";
 import { type AuthContext, auth, type RequestAuthority } from "../packages/cloud/src/server/middleware/auth";
 import { canUseApp } from "../packages/cloud/src/services/app-access";
@@ -29,7 +31,6 @@ import { session } from "../packages/cloud/src/services/session";
 import { buildProjectedUser } from "../packages/cloud/src/services/session/user";
 import * as settings from "../packages/cloud/src/services/settings";
 import { app as core } from "../packages/core/src/config";
-import { stubConnections } from "../scripts/fixtures/platform";
 import { useUnitClients } from "../scripts/fixtures/unit-clients";
 
 useUnitClients();
@@ -273,7 +274,7 @@ test("app-prefixed write survives the stable 307 and reaches the real owner rout
   const redirect = await router.request("/_cloud/app-access/inventory", init);
   expect(redirect.status).toBe(307);
   expect(redirect.headers.get("location")).toBe("/api/inventory/_cloud/access/inventory");
-  spies.push(stubConnections({ appId: managed.id }));
+  spies.push(spyOn(platform, "connections").mockReturnValue({ ...connectionFixture(), appId: managed.id }));
   const response = await owner.request(redirect.headers.get("location")!, init);
   expect(response.status).toBe(200);
   expect(changes[0]?.authority).toMatchObject({ credentialKind: "api_key", scopes: ["inventory:write"] });
