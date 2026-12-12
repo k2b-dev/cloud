@@ -2,7 +2,7 @@
    (gustav.css `.dlg`, `.dtool`, `.grp2`; taste.css `.tabs`, `.rows`, `.r`, `.mark`, `.badge`). Values map to @k2b/ui v2
    tokens where one exists; the rest keep the mockup's number: tabs 24 px apart with a 2 px line, the tool row's 12 px,
    day heads of 12 px with 14/4 px around, rows of 44 px with a 28 px mark. The dialog's frame, foot and focus are v2's
-   `Dialog`; v2's dialog is 480 px wide where the mockup's is 720 (k2b-ui gap, reported). Scope: `.gc`. */
+   `Dialog`. Scope: `.gc`. */
 
 .gc {
   padding: 4px 20px 8px;
@@ -29,7 +29,7 @@
   cursor: pointer;
 }
 .gc :focus-visible {
-  outline: 2px solid var(--k2-blue);
+  outline: 2px solid var(--k2-ai);
   outline-offset: 2px;
   border-radius: var(--k2-r-mark);
 }
@@ -42,6 +42,7 @@
 }
 .gc-tabs > button {
   display: inline-flex;
+  min-width: 0;
   gap: 6px;
   align-items: center;
   padding: 0 0 10px;
@@ -54,9 +55,11 @@
 }
 .gc-tabs > button[aria-current="page"] {
   color: var(--k2-n950);
-  border-color: var(--k2-app, var(--k2-blue));
+  border-color: var(--k2-app, var(--k2-ai));
 }
 .gc-tabs em {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-style: normal;
   font-weight: 400;
   color: var(--k2-n500);
@@ -67,34 +70,27 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--k2-line);
+  padding: 20px 0 12px;
 }
+/* the search keeps v2's field height and focus, as the project menu beside it keeps its control height */
 .gc-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   flex: 1;
   min-width: 0;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  background: var(--k2-surface);
-  color: var(--k2-n400);
 }
-.gc-search:focus-within {
-  border-color: var(--k2-blue);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 16%, transparent);
+.gc-tool > :not(.gc-search) {
+  max-width: 50%;
 }
-.gc-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: none;
-  font: var(--k2-t-row);
-  color: var(--k2-n950);
+@media (max-width: 600px) {
+  .gc-tool {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .gc-tool > .gc-search {
+    width: 100%;
+  }
+  .gc-tool > :not(.gc-search) {
+    max-width: 100%;
+  }
 }
 
 /* ── days and rows (gustav.css .grp2; taste.css .rows/.r/.mark) ── */
@@ -140,8 +136,8 @@
   background: var(--k2-n100);
 }
 .gc-mark[data-project] {
-  color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 88%, var(--k2-ink-mix));
-  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 13%, var(--k2-surface));
+  color: color-mix(in srgb, var(--k2-app, var(--k2-ai)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--k2-app, var(--k2-ai)) 13%, var(--k2-surface));
 }
 .gc-main {
   display: flex;
@@ -220,8 +216,8 @@
   height: 12px;
   flex: none;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--k2-app, var(--k2-blue)) 30%, var(--k2-surface));
-  border-top-color: var(--k2-app, var(--k2-blue));
+  border: 2px solid color-mix(in srgb, var(--k2-app, var(--k2-ai)) 30%, var(--k2-surface));
+  border-top-color: var(--k2-app, var(--k2-ai));
   animation: gc-spin 0.9s linear infinite;
 }
 @keyframes gc-spin {

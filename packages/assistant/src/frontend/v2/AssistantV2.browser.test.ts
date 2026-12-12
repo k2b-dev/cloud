@@ -3727,6 +3727,28 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  test("All chats retries the failed second page without losing the first", async () => {
+    const { page, context } = await open(wide, "/app/assistant", { state: "huge" });
+    try {
+      let attempts = 0;
+      await page.route("**/conversations/page?*", (route) => {
+        if (new URL(route.request().url()).searchParams.get("page") === "2" && ++attempts === 1)
+          return route.fulfill({ status: 503, json: { message: "offline" } });
+        return route.fallback();
+      });
+      await page.locator('[data-k2-part="Nav"]').getByText("Weitere Chats …", { exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Alle Chats" });
+      const retry = dialog.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(await dialog.locator(".gc-r").count()).toBeGreaterThan(0);
+      await retry.click();
+      await until(() => attempts === 2);
+      await retry.waitFor({ state: "detached" });
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
   test("All chats holds a thousand chats in one list: scrolling asks for the next pages, and the rendered rows stay bounded", async () => {
     const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant", { state: "huge" });
     try {
@@ -3784,7 +3806,22 @@ describe("Assistant on v2", () => {
         expect(await dialog.locator(".gc-r").count()).toBeGreaterThan(4);
         expect(await dialog.locator(".gc-day").count()).toBeGreaterThan(0);
         expect(await dialog.getByRole("button", { name: "Weiter" }).count()).toBe(0);
+        // The views stand left, 24 px apart, as before: tabs, not a stretched segment.
+        const tabs = await views.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect()));
+        expect(Math.round(tabs[0]!.left - (await views.evaluate((nav) => nav.getBoundingClientRect().left)))).toBe(0);
+        expect([Math.round(tabs[1]!.left - tabs[0]!.right), Math.round(tabs[2]!.left - tabs[1]!.right)]).toEqual([24, 24]);
         // The search narrows the page as the server does.
+        // The search and the project menu beside it stand in one control height, the platform's.
+        const toolHeights = () =>
+          dialog.locator(".gc-tool").evaluate((tool) => {
+            const search = tool.querySelector('.gc-search [data-k2-part="Input"]')!;
+            const menu = [...tool.children].find((child) => !child.classList.contains("gc-search"))!;
+            const trigger = menu.matches("button") ? menu : menu.querySelector("button")!;
+            const height = (control: Element) => Math.round(control.getBoundingClientRect().height);
+            return [height(search), height(trigger)] as const;
+          });
+        const [wideSearch, wideMenu] = await toolHeights();
+        expect(wideSearch).toBe(wideMenu);
         await dialog.getByRole("searchbox").fill("Rechnung");
         await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
@@ -3804,6 +3841,13 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().click();
         await until(() => posted.some((entry) => entry.path.endsWith("/restore")));
         expect(posted.some((entry) => entry.path.endsWith("/restore"))).toBe(true);
+        // Below 1024 px v2's fields grow to the finger's height; the search grows with them (no height of its own), and
+        // the project menu, stacked under it on the phone, keeps the platform's button height.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await settled(page);
+        const [phoneSearch, phoneMenu] = await toolHeights();
+        expect(phoneSearch).toBeGreaterThan(wideSearch);
+        expect(phoneSearch).toBeGreaterThanOrEqual(phoneMenu);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
