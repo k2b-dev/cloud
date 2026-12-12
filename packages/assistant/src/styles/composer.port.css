@@ -111,7 +111,8 @@
   font-size: 12.5px;
 }
 .gq-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
   padding: 7px 8px 7px 12px;
@@ -133,37 +134,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gq-btn {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: 7px;
-  background: var(--k2-surface);
-  color: var(--k2-n950);
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
+.gq .gq-head > [data-k2-part="Disclosure"] {
+  display: contents;
 }
-.gq-btn:hover:not(:disabled) {
-  background: var(--k2-n50);
+.gq .gq-head > [data-k2-part="Disclosure"] > button {
+  min-height: 36px;
+  padding: 0 4px;
+  font-size: 13px;
 }
-.gq-btn:disabled {
-  opacity: 0.55;
+.gq .gq-head > [data-k2-part="Disclosure"] > div {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  padding: 0;
 }
-.gq-ghost {
-  border-color: transparent;
-  background: transparent;
-}
-.gq-busy {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--k2-n500);
-  white-space: nowrap;
+.gq-head > button {
+  grid-column: 5;
+  grid-row: 1;
 }
 .gq-bad {
   margin: 0;
@@ -212,18 +198,29 @@
 /* a narrow box (the phone): the next message takes its own line under the head, so it is never cut to a letter */
 @container (max-width: 480px) {
   .gq-head {
-    flex-wrap: wrap;
-    row-gap: 2px;
+    grid-template-columns: auto 1fr auto auto;
+    gap: 4px;
+  }
+  .gq-head > button {
+    grid-column: 4;
+  }
+  .gq .gq-head > [data-k2-part="Disclosure"] > div {
+    grid-row: 3;
   }
   .gq-head > .gq-text {
-    order: 9;
-    flex-basis: 100%;
+    grid-column: 1 / -1;
+    grid-row: 2;
     padding-inline-start: 23px;
   }
   .gq-head > .gq-text:empty {
     display: none;
   }
-  .gq-head > .gq-label + .gq-text + .gq-btn {
-    margin-inline-start: auto;
+  .gq-item {
+    flex-wrap: wrap;
+    gap: 2px;
+    padding-block: 4px;
+  }
+  .gq-item__text {
+    flex-basis: 100%;
   }
 }

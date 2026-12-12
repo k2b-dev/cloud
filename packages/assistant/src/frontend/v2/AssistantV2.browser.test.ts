@@ -1393,6 +1393,9 @@ describe("Assistant on v2", () => {
         await shoot(page, `${view.name}-chat-busy`);
         // "Alle 2 zeigen" opens every waiting message with its ways out, in order.
         await queue.getByRole("button", { name: "Alle 2 zeigen" }).click();
+        const list = await queue.locator(".gq-list").boundingBox();
+        const box = await queue.boundingBox();
+        expect(list!.width).toBeGreaterThan(box!.width * 0.9);
         expect(await queue.locator(".gq-item__text > span").allTextContents()).toEqual([
           "Und schick mir die Summe je Kostenstelle als Tabelle.",
           "Belege der Woche zählen",
@@ -3344,6 +3347,29 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("a failed queue read keeps the draft and blocks submission until retry", async () => {
+    const { page, context } = await open(wide, "/app/assistant", { busy: true });
+    try {
+      await page.route("**/queue", (route) => route.fulfill({ status: 503, json: { message: "offline" } }));
+      await page.reload();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" }).first();
+      await retry.waitFor();
+      const field = page.locator(".assistant-chat-composer textarea").first();
+      await field.fill("Entwurf");
+      await field.press("Enter");
+      expect(await field.inputValue()).toContain("Entwurf");
+      await page.unroute("**/queue");
+      await retry.click();
+      await page.locator(".gq").waitFor();
+      await page.route("**/Yes001/queue", (route) => route.fulfill({ status: 503, json: { message: "offline" } }));
+      await page.locator('[data-k2-part="Nav"] a[href$="conversation=Yes001"]').first().click();
+      await retry.waitFor();
+      expect(await page.locator(".gq").count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
 
   test("a message goes out from the composer in the v2 pane", async () => {
     const { context, page, errors, sent, posted } = await open(wide, "/app/assistant");
