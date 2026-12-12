@@ -1,4 +1,4 @@
-import type { BaseSummary, BasesResult, DirectoryResult, EditorInfo, FileEntry, SearchResult } from "../../contracts";
+import type { BaseSummary, BasesResult, DirectoryResult, EditorInfo, FileEntry, FileVersion, SearchResult } from "../../contracts";
 import type { StartNews } from "../start/start-model";
 import type { FolderListState } from "./folder-query";
 
@@ -57,10 +57,29 @@ export type FilesFolderProps = {
   /** What the address asked of the list: its kind filter, search and order (`folderQuery`). */
   state: FolderListState;
   layout: FolderLayout;
+  /**
+   * The file open beside its folder (image 02, `file` in the address), as the server read it: the file with its listing
+   * facts where the folder's first page holds it, whether the person marked it, its versions (null when they could not
+   * be read, `off` where the storage keeps none) and what happened to it lately (null when that could not be read).
+   * `gone` when the file is not there or may not be read. null without an open file.
+   */
+  file:
+    | { path: string; gone: true }
+    | {
+        path: string;
+        gone: false;
+        entry: FileEntry;
+        favorite: boolean;
+        versions: FileVersion[] | "off" | null;
+        history: StartNews[] | null;
+      }
+    | null;
   /** The server's time and zone, so the server and the browser show the same days and times. */
   now: string;
   timeZone: string;
 };
+/** Lines of a file's history its detail shows; the whole history is a page of Activity. */
+export const FILE_HISTORY_SHOWN = 5;
 
 /**
  * Levels of a folder's way down whose folders the server reads for the sidebar's tree, one listing each; below them a

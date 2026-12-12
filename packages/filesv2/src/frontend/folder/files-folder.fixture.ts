@@ -64,6 +64,7 @@ const props = (layout: FolderLayout, patch: Partial<FilesFolderProps> = {}): Fil
   search: null,
   refused: null,
   open: [],
+  file: null,
   news: others.slice(0, 4),
   readme: {
     entry: { ...entry("README.md", "2026-11-20T09:00:00Z", "mira", { size: 3_000 }), actions: { write: true, move: true, share: true } },

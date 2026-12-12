@@ -69,6 +69,8 @@ export default ssr<AuthContext>(async (c) => {
   if (requestedFolder && showsFolder(url.searchParams)) {
     const path = BrowseQuerySchema.shape.path.safeParse(url.searchParams.get("path") ?? undefined);
     if (!path.success) return ssr.error(c, 400);
+    const file = EntryQuerySchema.shape.path.optional().safeParse(url.searchParams.get("file") ?? undefined);
+    if (!file.success) return ssr.error(c, 400);
     const address = readFolderAddress(getLocale(c), url.searchParams);
     const folder = await loadFolder(requestCall(c), {
       baseId: requestedFolder,
@@ -77,6 +79,7 @@ export default ssr<AuthContext>(async (c) => {
       refused: address.refused,
       layout: url.searchParams.get("layout") ?? undefined,
       open: url.searchParams.getAll("open"),
+      file: file.data ?? null,
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
     }).catch(() => null);
@@ -88,7 +91,12 @@ export default ssr<AuthContext>(async (c) => {
           fullPage
           ui="v2"
           headTitle="page"
-          title={[{ title: t.files }, { title: folder.path.split("/").filter(Boolean).at(-1) ?? folder.base.name }]}
+          title={[
+            { title: t.files },
+            { title: folder.path.split("/").filter(Boolean).at(-1) ?? folder.base.name },
+            // the file open beside the folder names the tab
+            ...(folder.file && !folder.file.gone ? [{ title: folder.file.entry.name }] : []),
+          ]}
         >
           <FilesFolder {...folder} />
         </Layout>

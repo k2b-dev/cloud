@@ -7,6 +7,7 @@ import { previewRevision } from "../preview-client";
 import { startOfYesterday, toNewsList } from "../start/start-page";
 import {
   byPath,
+  FILE_HISTORY_SHOWN,
   type FilesFolderProps,
   FOLDER_LAYOUTS,
   type FolderLayout,
@@ -20,7 +21,7 @@ import type { FolderListState } from "./folder-query";
 
 type FolderService = Pick<
   typeof filesService,
-  "bases" | "listMany" | "search" | "activity" | "activeShareCount" | "preview" | "storagePeople"
+  "bases" | "listMany" | "search" | "activity" | "activeShareCount" | "preview" | "storagePeople" | "entry" | "versions"
 >;
 
 const treeKey = (baseId: string, path: string) => `${baseId}\u0000${path}`;
@@ -66,6 +67,29 @@ export function openLevels(folder: string, open: readonly string[]): string[] {
   return [...full];
 }
 
+/**
+ * The file open beside its folder: the file itself, its versions and what happened to it lately, each failing alone;
+ * a file that is not there or may not be read is `gone`, any other failure of the file itself too (its page offers the
+ * history, which knows where it went).
+ */
+async function readFile(
+  call: ReturnType<typeof requestCall>,
+  service: FolderService,
+  base: BaseSummary,
+  path: string,
+): Promise<NonNullable<FilesFolderProps["file"]>> {
+  const [read, versions, history] = await Promise.all([
+    service.entry(call, { baseId: base.id, path }).catch(() => null),
+    base.versioningEnabled ? service.versions(call, { baseId: base.id, path }).catch(() => null) : Promise.resolve("off" as const),
+    service
+      .activity(call, { baseId: base.id, path, scope: "item" })
+      .then((page) => toNewsList(page.items.filter((entry) => entry.state === "done")).slice(0, FILE_HISTORY_SHOWN))
+      .catch(() => null),
+  ]);
+  if (!read || read.entry.directory) return { path, gone: true };
+  return { path, gone: false, entry: read.entry, favorite: read.favorite ?? false, versions, history };
+}
+
 export async function loadFolder(
   call: ReturnType<typeof requestCall>,
   options: {
@@ -77,6 +101,8 @@ export async function loadFolder(
     refused?: string | null;
     /** The levels open in the tree, below the folder (`open` in the address). */
     open?: readonly string[];
+    /** The file open beside the folder (`file` in the address), a path in the storage. */
+    file?: string | null;
     now: string;
     timeZone: string;
   },
@@ -111,7 +137,8 @@ export async function loadFolder(
   };
   const folderRead = !q && sort.field !== "relevance";
   const sidebar = levels.slice(0, TREE_LEVELS);
-  const [lists, search, news, shareCount, people] = await Promise.all([
+  const fileRead = options.file ? readFile(call, service, base, options.file) : Promise.resolve(null);
+  const [lists, search, news, shareCount, people, file] = await Promise.all([
     service.listMany(call, [
       ...(folderRead ? [{ baseId: base.id, path: options.path, ...listing }] : []),
       // the parent's listing facts say how many links share the folder itself (the side column's access)
@@ -146,6 +173,7 @@ export async function loadFolder(
     service.activeShareCount(call).catch(() => null),
     // the faces of a group storage beside its folder fail alone
     service.storagePeople(call, base.id).catch(() => null),
+    fileRead,
   ]);
   const read = (result: PromiseSettledResult<DirectoryResult> | undefined) => (result?.status === "fulfilled" ? result.value : null);
   const own = folderRead ? lists[0] : undefined;
@@ -204,6 +232,11 @@ export async function loadFolder(
     people,
     readme,
     tree,
+    // the open file takes the listing facts of its row where the folder's first page holds it
+    file:
+      file && !file.gone
+        ? { ...file, entry: { ...file.entry, facts: directory?.items.find((item) => item.path === file.path)?.facts ?? file.entry.facts } }
+        : file,
     state: options.state,
     layout,
     now: options.now,

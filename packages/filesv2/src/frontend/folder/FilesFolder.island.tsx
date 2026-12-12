@@ -1,4 +1,4 @@
-import type { LinkNavigateEvent } from "@k2b/ssr/nav";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { startOfDay, text } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -27,6 +27,7 @@ import {
   Table,
   Text,
   Tiles,
+  useToast,
   Workspace,
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -37,7 +38,7 @@ import { useBrowserMessages } from "../browser-messages";
 import { apiFailure, FilesApiError } from "../file-preview";
 import { NewsRow } from "../start/news-row.port";
 import { type StartMessages, useStartMessages } from "../start/start-messages";
-import { activityUrl, editorUrl, filesUrl } from "../urls";
+import { activityUrl, editorUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
@@ -48,6 +49,7 @@ import { createFolderDeeds } from "./folder-deeds";
 import { type FolderMessages, useFolderMessages } from "./folder-messages";
 import { type FilesFolderProps, type FolderLayout, keptLevels, TREE_RESTART } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
+import { FileDetail, FileGone } from "./file-detail";
 import { createFolderUpload } from "./folder-upload";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -198,14 +200,15 @@ export default function FilesFolder(props: FilesFolderProps) {
   /** Where a hit lies: its folder's name, or the storage's at the top. */
   const place = (entry: FileEntry) => t().inFolder(parentOf(entry.path).split("/").at(-1) || label(props.base));
   /** A folder opens as this page, in the same layout; a file beside its folder (its detail is the old page). */
-  const openHref = (entry: FileEntry) =>
-    entry.directory ? folderHref(entry.path) : filesUrl(props.base.id, parentOf(entry.path), null, entry.path);
-  /**
-   * A folder swaps the page; a file's detail is the old page, which keeps another shell, so its link loads the document
-   * at once instead of a swap that would fetch it only to fall back.
-   */
-  const opens = (entry: FileEntry) =>
-    entry.directory ? { href: openHref(entry) } : { href: openHref(entry), onNavigate: (event: LinkNavigateEvent) => event.fallback() };
+  /** A file opens beside its folder (image 02), in the same layout, order and search; Close leads back without it. */
+  const fileHref = (path: string) => {
+    const address = new URL(href(props.state), "http://files.invalid");
+    address.searchParams.set("file", path);
+    return `${address.pathname}${address.search}`;
+  };
+  const openHref = (entry: FileEntry) => (entry.directory ? folderHref(entry.path) : fileHref(entry.path));
+  /** A folder and a file both swap the page: the folder's page shows the file beside it. */
+  const opens = (entry: FileEntry) => ({ href: openHref(entry) });
   const mark = (entry: FileEntry) => ({ ...entrySign(entry), image: pictureOf(props.base.id, entry, "small") });
   const meta = (entry: FileEntry) =>
     [
@@ -381,9 +384,28 @@ export default function FilesFolder(props: FilesFolderProps) {
     // what failed stays chosen, so it can be tried again; what worked leaves the selection with the list's reload
     { onChanged: reload, onFailed: (paths) => setChosen(paths) },
   );
+  /** The file open beside the folder, where the server found it. */
+  const openFile = () => (props.file && !props.file.gone ? props.file : null);
+  const toast = useToast();
+  /** Marks the open file as a favorite, or no longer; false when that failed (the star turns back). */
+  const favorite = async (entry: FileEntry, marked: boolean) => {
+    try {
+      const response = await apiClient.bases[":baseId"].favorite.$post({
+        param: { baseId: props.base.id },
+        json: { path: entry.path, favorite: marked },
+      });
+      if (!response.ok) await apiFailure(response, t().favoriteFailed(entry.name));
+      return true;
+    } catch (error) {
+      toast(error instanceof Error && error.message ? error.message : t().favoriteFailed(entry.name), { status: "bad" });
+      return false;
+    }
+  };
   const deeds = createFolderDeeds(
     () => ({ baseId: props.base.id }),
     (entry) => {
+      // the open file renamed, moved away or in the trash: its detail closes, the folder stays
+      if (entry.path === props.file?.path) return window.location.assign(href(props.state));
       const level = parentOf(entry.path);
       if (level !== props.path && children().has(level)) void loadChildren({ path: level }, new AbortController().signal);
       else void pages.refresh();
@@ -502,10 +524,13 @@ export default function FilesFolder(props: FilesFolderProps) {
         />
       }
       primary={create() ?? createAction(props.bases, s().create)}
+      // the open file stands beside the list; without one the folder's side column does
+      detail={props.file ? 400 : undefined}
     >
       <Pane.Split>
         <Pane
           label={pathItems().at(-1)!.label}
+          width={props.file ? { min: 420, default: 740 } : undefined}
           head={
             <Bar
               start={<Path label={t().folders} items={pathItems()} />}
@@ -615,6 +640,7 @@ export default function FilesFolder(props: FilesFolderProps) {
                 paging={continuation}
                 virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
                 open={opens}
+                current={props.file?.path}
                 menu={(entry) => deeds.menu(entry, openHref(entry))}
                 select={{ selected: chosen(), onChange: setChosen, all: a().allEntries, row: (entry) => entry.name }}
                 {...(layout() === "tree"
@@ -647,7 +673,28 @@ export default function FilesFolder(props: FilesFolderProps) {
             />
           </Show>
         </Pane>
-        <Show when={side()}>
+        <Show when={openFile()}>
+          {(found) => (
+            <FileDetail
+              base={props.base}
+              file={found()}
+              editor={props.editor}
+              folderHref={href(props.state)}
+              siblings={entries()}
+              holder={holder()}
+              time={time}
+              newsTime={newsTime}
+              menu={deeds.menu(found().entry, fileHref(found().path))}
+              actions={actions}
+              onFavorite={favorite}
+              onChanged={() => void refreshCurrentPath()}
+            />
+          )}
+        </Show>
+        <Show when={props.file?.gone ? props.file.path : null}>
+          {(path) => <FileGone base={props.base} path={path()} folderHref={href(props.state)} />}
+        </Show>
+        <Show when={side() && !props.file}>
           <Pane side label={t().about} width={{ min: 300, default: 384 }}>
             <FolderSide
               props={props}
