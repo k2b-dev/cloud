@@ -7,7 +7,7 @@ import {
   capabilityActionPolicy,
   type NormalizedCapabilityCall,
 } from "@k2b/cloud/contracts";
-import { isAppSessionActor, requirePermission } from "@k2b/cloud/server";
+import { authorizedId, isAppSessionActor } from "@k2b/cloud/server";
 import { audit, canRepairAppAccess } from "@k2b/cloud/services";
 import { cancelResourceEventSubscriptions } from "@k2b/cloud/services/app-events";
 import {
@@ -31,7 +31,7 @@ import { CODE_INLINE_JSON_BYTES, type Code, type CodeVersion, CodeVersionSchema 
 import { requireCodeEventAccess } from "./event-access";
 import { CODE_EVENT_CONSUMER, syncCodeEventSubscriptions } from "./event-subscriptions";
 import { persistCodeOutput } from "./output";
-import type { CodeResourceContext } from "./permissions";
+import { type CodeResourceContext, codeEdit, codeRun, requireCodeEdit } from "./permissions";
 import { readCodePolicyGroups, readCodePolicySnapshot, replaceCodePolicyCoverage, requireCodePolicyAdmin } from "./policy";
 import { codeOperationPolicyRow } from "./policy-contracts";
 import { effective } from "./policy-effective";
@@ -57,11 +57,11 @@ import {
   codeBundleHash,
   codeSourceHash,
   codeTextChunk,
-  createCodeVersion,
   findCode,
   lockCode,
   readCode,
   readCodeVersion,
+  saveCodeVersion,
 } from "./store";
 import { testCode } from "./testing";
 import { CodeVersionError, manifestFor, requireCodeVersionApproval, type Snapshot, versionSnapshot } from "./version-approval";
@@ -222,9 +222,10 @@ export async function reviewCodeVersionSubmission(
   raw: z.input<typeof codeVersionContracts.submit.input>,
   context: CodeResourceContext,
 ): Promise<CapabilityActionCallReview> {
-  const input = checkedSubmission(raw, context);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const { code } = await readCode(input.codeId, context);
+  const { codeId: id, ...proposal } = raw;
+  const codeId = authorizedId(await requireCodeEdit(id, context), codeEdit, "write");
+  const input = checkedSubmission({ ...proposal, codeId }, context);
+  const { code } = await readCode(codeId, context);
   await validateOperationRows(input.manifest, context, code.owner.kind);
   const comparison = input.baseVersionId ? await versionSnapshot(code.id, input.baseVersionId, sql) : null;
   const { t, locale } = messages(context);
@@ -306,7 +307,7 @@ async function expiredSubmission(codeId: string, versionId: string, db: SQL) {
 /** Reuse the checked immutable project as a new version and approval reference; never extend an old approval. */
 export async function requestCodeVersionApprovalAgain(input: { codeId: string; versionId: string }, context: CodeResourceContext) {
   const person = codePerson(context, true);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeEdit(input.codeId, context);
   const { code } = await readCode(input.codeId, context);
   const submission = await expiredSubmission(code.id, input.versionId, sql);
   const snapshot = await versionSnapshot(code.id, input.versionId, sql);
@@ -347,9 +348,10 @@ export async function submitCodeVersion(
   context: CodeResourceContext,
   options?: { retryExpired: true },
 ): Promise<CodeVersionSubmission> {
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const { codeId: id, ...proposal } = raw;
+  const codeId = authorizedId(await requireCodeEdit(id, context), codeEdit, "write");
   const startedAt = performance.now();
-  const input = checkedSubmission(raw, context);
+  const input = checkedSubmission({ ...proposal, codeId }, context);
   const author = codePerson(context, true);
   const { code: authorizedCode } = await readCode(input.codeId, context);
   await validateOperationRows(input.manifest, context, authorizedCode.owner.kind);
@@ -390,7 +392,7 @@ export async function submitCodeVersion(
       tx,
     );
     await validateCodeSecretBindings(code.id, input.manifest.secrets ?? [], tx);
-    const version = await createCodeVersion({ ...input, entry: input.manifest.entry }, context, tx);
+    const version = await saveCodeVersion(codeId, { ...input, entry: input.manifest.entry }, author.id, tx);
     const snapshot = await versionSnapshot(code.id, version.id, tx);
     const comparison = await baseline(code, tx);
     const binding = bindingFor(code.id, snapshot, comparison);
@@ -474,11 +476,11 @@ export async function submitCodeVersion(
 }
 /** Compare against the last approved or successfully activated version, including every row of every file. */
 export async function diffCodeVersion(input: z.infer<typeof codeVersionContracts.diff.input>, context: CodeResourceContext) {
-  requireCodeSourcePermission(context);
-  await readCode(input.codeId, context);
+  const codeId = authorizedId(await requireCodeSourcePermission(input.codeId, context), codeEdit, "read");
+  await readCode(codeId, context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-    const code = await findCode(input.codeId, tx);
+    const code = await findCode(codeId, tx);
     if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
     const version = await versionSnapshot(code.id, input.versionId, tx);
     const manifest = manifestFor(version);
@@ -505,12 +507,12 @@ export async function diffCodeVersion(input: z.infer<typeof codeVersionContracts
  * Assemble all chunks before rendering. Changed files use full replacement rows so immutable inputs always yield identical chunks.
  */
 export async function readCodeVersionDiff(input: z.infer<typeof codeVersionContracts.diffRead.input>, context: CodeResourceContext) {
-  requireCodeSourcePermission(context);
-  await readCode(input.codeId, context);
+  const codeId = authorizedId(await requireCodeSourcePermission(input.codeId, context), codeEdit, "read");
+  await readCode(codeId, context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-    const version = await versionSnapshot(input.codeId, input.versionId, tx);
-    const comparison = input.comparisonVersionId ? await versionSnapshot(input.codeId, input.comparisonVersionId, tx) : null;
+    const version = await versionSnapshot(codeId, input.versionId, tx);
+    const comparison = input.comparisonVersionId ? await versionSnapshot(codeId, input.comparisonVersionId, tx) : null;
     return {
       content: codeTextChunk(
         JSON.stringify(codeVersionDiff(comparison?.source_files ?? {}, version.source_files, "replacement")),
@@ -857,7 +859,7 @@ export async function revokeCodeVersion(raw: z.infer<typeof codeVersionContracts
 /** Withdrawal and decision acquire request then Code, like superseding submission. Neither can overtake the other. */
 export async function withdrawCodeVersion(input: { codeId: string; versionId: string }, context: CodeResourceContext) {
   const person = codePerson(context, true);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  await requireCodeEdit(input.codeId, context);
   await readCode(input.codeId, context);
   const approvalId = await sql.begin(async (tx) => {
     const [request] = await tx<{ id: string; status: string; unexpired: boolean }[]>`SELECT r.id,r.status,(r.expires_at>now()) AS unexpired
@@ -983,12 +985,13 @@ export async function codeVersionReadiness(
     return pendingCodeVersionReadiness(submission?.approval_id ?? null, db, context);
   }
 }
-function requireExecutionEditor(context: CodeResourceContext) {
+async function requireExecutionEditor(codeId: string, context: CodeResourceContext) {
   const person = codePerson(context, true);
   if (isAppSessionActor(context.authority.actor))
     throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
   if (person.roles.includes("admin") && canRepairAppAccess(context.authority)) requireCodePolicyAdmin(context, true);
-  if (!requirePermission(context.permissions, "code", "write").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const proof = await context.permissions.require(codeRun, codeId, "write");
+  if (!proof.ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return person;
 }
 /** Read-only pause/resume preview, naming the exact active version and its future execution effects. */
@@ -997,7 +1000,7 @@ export async function reviewCodeExecutionChange(
   paused: boolean,
   context: CodeResourceContext,
 ): Promise<CapabilityActionCallReview> {
-  requireExecutionEditor(context);
+  await requireExecutionEditor(codeId, context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     const code = await findCode(codeId, tx);
@@ -1045,10 +1048,11 @@ export async function reviewCodeExecutionChange(
 export function setCodePaused(codeId: string, paused: true, context: CodeResourceContext): Promise<{ state: "paused" }>;
 export function setCodePaused(codeId: string, paused: false, context: CodeResourceContext): Promise<{ state: "active" }>;
 export async function setCodePaused(codeId: string, paused: boolean, context: CodeResourceContext) {
-  const person = requireExecutionEditor(context);
+  const person = await requireExecutionEditor(codeId, context);
   let resumeVersionId: string | null = null;
   if (!paused) {
-    const { code } = await readCode(codeId, context);
+    const code = await findCode(codeId);
+    if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
     resumeVersionId = code.activeVersionId;
     if (resumeVersionId) await requireCodeEventAccess(code, resumeVersionId, context.signal);
   }
