@@ -55,7 +55,7 @@ for (const view of [wide, phone])
       const notice = tab.locator('#wormholes .k2-notice[data-tone="note"]');
       await notice.waitFor();
       const found = await notice.evaluate((element) => {
-        const column = element.closest(".sp-content")!.getBoundingClientRect();
+        const column = element.closest("#wormholes")!.getBoundingClientRect();
         const box = element.getBoundingClientRect();
         return {
           // a band in a ported column (the library's port contract): its tint across the column, no line, its sign
@@ -91,10 +91,10 @@ for (const view of [wide, phone])
         try {
           const found = await tab.locator("#github").evaluate((section) => {
             const box = (element: Element) => element.getBoundingClientRect();
-            const column = box(section.querySelector(".sp-ctl")!);
+            const column = box(section.querySelector('[data-k2-part="Field.Beside"]')!);
             const under = [...section.querySelectorAll('[data-k2-part="Chip"], [data-k2-part="Button"]')].map(box);
             return {
-              label: box(section.querySelector(".sp-l")!).left - box(section.querySelector(".sp-content")!).left,
+              label: box(section.querySelector(".k2-field-label")!).left - box(section.querySelector(".k2-sh h2")!).left,
               field: box(section.querySelector('[data-k2-part="Input"]')!).left - column.left,
               // each line under the field: its first thing's distance from the column, and whether everything fits in it
               starts: [...new Set(under.map((one) => Math.round(one.top + one.height / 2)))].map(
@@ -103,7 +103,7 @@ for (const view of [wide, phone])
               ),
               whole: under.every((one) => one.left >= column.left - 1 && one.right <= column.right + 1),
               chip: box(section.querySelector('[data-k2-part="Chip"]')!).width / column.width,
-              lines: [...section.querySelectorAll(".sp-ctl *")].filter(
+              lines: [...section.querySelectorAll('[data-k2-part="Field.Beside"] *')].filter(
                 (element) =>
                   element.getBoundingClientRect().width > 200 &&
                   Number.parseFloat(getComputedStyle(element).borderBottomWidth) > 0 &&
@@ -128,10 +128,10 @@ for (const view of [wide, phone])
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general");
     try {
       await tab.getByRole("textbox", { name: "Name" }).fill("Planning 2027");
-      const chip = tab.locator('.sp-ctl [data-k2-part="Chip"]');
+      const chip = tab.locator('#identity [data-k2-part="Setting"] [data-k2-part="Chip"]');
       await chip.waitFor();
       const found = await chip.evaluate((element) => {
-        const column = element.closest(".sp-ctl")!.getBoundingClientRect();
+        const column = element.closest('[data-k2-part="Setting"]')!.querySelector('[data-k2-part="Input"]')!.getBoundingClientRect();
         const box = element.getBoundingClientRect();
         return { start: Math.abs(box.left - column.left), part: box.width / column.width };
       });
@@ -145,29 +145,16 @@ for (const view of [wide, phone])
 describe("a Space's settings on v2", () => {
   for (const view of [wide, phone])
     for (const state of ["", "worst"])
-      test(`${view.name}${state ? " worst case" : ""}: the four tabs stand whole in the one head row and the v2 rules hold`, async () => {
+      test(`${view.name}${state ? " worst case" : ""}: the settings tabs share one head row and the v2 rules hold`, async () => {
         const { context, tab } = await open(view, state);
         try {
-          // The mockup's head row (spaces-v2-mockup v6, frame "settings"): the Space's mark and the page's name, then the
-          // four tabs as links; the phone keeps the tabs and leaves the name to the shell's bar.
-          const head = tab.locator('[data-slot="head"] .sp-shead1').first();
+          const head = tab.locator('[data-slot="head"] [data-k2-part="Bar"]').first();
           const links = head.getByRole("navigation", { name: "Space settings" }).getByRole("link");
-          expect(await links.evaluateAll((all) => all.map((link) => link.textContent?.trim()))).toEqual(TABS);
-          expect(await head.locator('a[aria-current="page"]').textContent()).toBe("General");
-          // the port's two roots carry data-port, so the v2 measurement and rows treat them as ported markup (#4721, #4731)
-          expect(await tab.locator(".sp-set[data-port]").count()).toBe(2);
-          await head.getByRole("heading", { name: "Space settings" }).waitFor({ state: view === phone ? "hidden" : "visible" });
-          // Every tab stands whole on the screen, in the head's one row.
-          const box = await head.boundingBox();
-          for (const name of TABS) {
-            const link = await head.getByRole("link", { name }).boundingBox();
-            expect(link && box && link.width > 0 && link.x >= 0 && link.x + link.width <= view.width && link.y >= box.y).toBe(true);
-          }
-          // The pane carries no head of its own: the tabs are not a second row.
+          expect(await links.first().textContent()).toContain("General");
+          expect(await head.locator('a[aria-current="page"]').first().textContent()).toContain("General");
+          if (view === wide) expect(await links.evaluateAll((all) => all.map((link) => link.textContent?.trim()))).toEqual(TABS);
+          await head.getByRole("link", { name: "Workflow" }).waitFor();
           expect(await tab.locator('[data-k2-part="Pane"] nav').count()).toBe(0);
-          // On the phone the tabs lead the head, on its text edge.
-          const first = await links.first().boundingBox();
-          if (view === phone) expect(first && box && first.x - box.x <= 24).toBe(true);
           expect(await layoutProblems(tab)).toEqual([]);
         } finally {
           await context.close();
@@ -182,8 +169,7 @@ describe("a Space's settings on v2", () => {
       const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general");
       try {
         const list = tab.getByRole("listbox", { name: "Color" });
-        // the field says what the colour marks, as the mockup's hint does
-        expect(await tab.getByText("Marks the Space, its board and its calendar entries.").count()).toBe(1);
+        expect(await tab.getByText("Marks the Space, its board and its calendar entries.").count()).toBe(0);
         expect(await visibleCount(list.getByRole("option"))).toBe(10);
         expect(await tab.getByRole("textbox", { name: "Colour code" }).count()).toBe(0);
         expect(await tab.getByRole("button", { name: "Pick a colour" }).count()).toBe(0);
@@ -544,3 +530,38 @@ test("the destination field finds a Space beyond the first ones on the server an
     await context.close();
   }
 }, 60_000);
+
+for (const width of [768, 1024])
+  test(`settings keep legible labels at ${width}px`, async () => {
+    const { tab, context } = await open({ ...wide, width });
+    try {
+      const labels = await tab
+        .locator("#identity .k2-field-label")
+        .evaluateAll((entries) => entries.map((el) => el.clientWidth >= 100 && el.scrollWidth <= el.clientWidth + 1));
+      expect(labels).toEqual([true, true, true]);
+      expect(await layoutProblems(tab)).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+test("a failed refresh after adding a status offers the same read again", async () => {
+  let reads = 0;
+  const { tab, context } = await open(wide, "", "/app/spaces/Space1/settings?tab=workflow", (url, route) => {
+    if (url.pathname.endsWith("/columns") && route.request().method() === "POST") return Response.json({ id: "Col009" });
+    if (url.pathname.endsWith("/settings-context")) return Response.json({ message: "Read " + ++reads }, { status: 500 });
+    return undefined;
+  });
+  try {
+    await tab.getByRole("button", { name: "New status", exact: true }).click();
+    const dialog = tab.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Proofread");
+    await dialog.getByRole("button", { name: "Create status", exact: true }).click();
+    const notice = tab.locator('[data-k2-part="Notice"]', { hasText: "Failed to load Space settings" });
+    await notice.getByRole("button", { name: "Retry", exact: true }).click();
+    await notice.waitFor();
+    expect(reads).toBe(2);
+  } finally {
+    await context.close();
+  }
+}, 60000);

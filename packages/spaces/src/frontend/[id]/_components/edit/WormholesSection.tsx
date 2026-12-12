@@ -285,11 +285,7 @@ export function WormholesSection(props: {
       title={m.destinations}
       description={m.destinationsDescription}
       count={wormholes().length}
-      action={
-        <Button icon="plus" disabled={!editable()} onClick={() => setEditingId("new")}>
-          {m.newWormholeAction}
-        </Button>
-      }
+      action={{ icon: "plus", disabled: !editable(), onClick: () => setEditingId("new"), label: m.newWormholeAction }}
     >
       <Show when={readFailed()}>
         {/* a read that failed is a band across the section's column */}
