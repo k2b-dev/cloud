@@ -163,6 +163,9 @@ describe("Files history in the workspace", () => {
     expect(pending("activity").input).toEqual({ query: { actor: "me" } });
     pending("activity").resolve(Response.json(page([])));
     await flush();
+    expect(main().textContent).not.toContain("No activity of yours yet");
+    pending("recent").resolve(Response.json([]));
+    await flush();
     expect(main().textContent).toContain("No activity of yours yet");
 
     // Back loads the earlier address and its filters return with it.

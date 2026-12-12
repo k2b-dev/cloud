@@ -42,7 +42,13 @@ export default function ExecutionDetails(props: { entry: ActivityEntry; timeZone
   ];
   return (
     <article class="mx-auto max-w-3xl space-y-6 break-words" data-print-region>
-      <PanelHeader as="h1" size="lg" title={t().title} subtitle={t().scope} />
+      <PanelHeader
+        as="h1"
+        size="lg"
+        title={plain(
+          sentence({ key: props.entry.id, kind: "single", lead: props.entry, entries: [props.entry] }, h(), env(), { context: "activity" }),
+        )}
+      />
       <DescriptionList
         layout="rows"
         items={[
@@ -51,21 +57,15 @@ export default function ExecutionDetails(props: { entry: ActivityEntry; timeZone
             term: t().via,
             description: viaLabel(props.entry, h(), env()) ?? (props.entry.via.startsWith("app:") ? h().anotherApp : t().unknownSource),
           },
-          {
-            term: t().action,
-            description: plain(
-              sentence({ key: props.entry.id, kind: "single", lead: props.entry, entries: [props.entry] }, h(), env(), {
-                context: "activity",
-              }),
-            ),
-          },
           { term: t().result, description: <StatusBadge tone={status()?.tone ?? "ok"} label={status()?.label ?? t().done} /> },
           { term: t().time, description: when(props.entry.time) },
         ]}
       />
       <ExecutionSide side={props.entry.before} title={t().before} />
       <ExecutionSide side={props.entry.after} title={t().after} />
-      <p class="text-sm text-secondary">{t().sourceUnavailable}</p>
+      <Show when={context()?.origin === "assistant"}>
+        <p class="text-sm text-secondary">{t().sourceUnavailable}</p>
+      </Show>
       <Show when={references().length > 0}>
         <Disclosure summary={t().references} surface="plain">
           <p class="mb-4 text-sm text-secondary">{t().referenceNote}</p>

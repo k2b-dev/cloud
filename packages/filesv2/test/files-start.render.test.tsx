@@ -12,7 +12,8 @@ await import("./solid-ssr-preload");
 const { default: FilesStart } = await import("../src/frontend/start/FilesStart.island");
 const { entrySign } = await import("../src/frontend/v2/entry-sign");
 const { FAVORITES_ROW } = await import("../src/frontend/start/start-model");
-const { loadStart, recentRows, startOfYesterday, toNews, toNewsList } = await import("../src/frontend/start/start-page");
+const { loadStart } = await import("../src/frontend/start/start-page");
+const { recentRows, startOfYesterday, toNews, toNewsList } = await import("../src/frontend/start/start-rows");
 const { leavesWorkspace, parseActivityFilters, showsStart, startRedirect } = await import("../src/frontend/urls");
 
 const base = (id: string, name: string, kind: BaseSummary["kind"] = "groups"): BaseSummary => ({
@@ -188,16 +189,21 @@ describe("Zuletzt, the start of Files", () => {
   });
 
   test("each part says when it is empty or could not be read; a storage area that failed says so", () => {
-    const html = render({ recent: null, news: null, issues: [{ area: "freeipa", code: "unavailable" }] });
-    expect(html).toContain("Noch keine Favoriten");
+    const html = render({ favorites: null, recent: null, news: null, issues: [{ area: "freeipa", code: "unavailable" }] });
+    expect(html).toContain("Favoriten ließen sich nicht laden.");
+    expect(html).not.toContain("Noch keine Favoriten");
     expect(html).toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
     expect(html).toContain("Was andere geändert haben, ließ sich nicht laden.");
     expect(html).toContain("Deine FreeIPA-Ablagen sind gerade nicht erreichbar und fehlen unten.");
-    expect(render({ news: [] })).toContain("Seit gestern hat niemand sonst etwas in deinen Ablagen geändert.");
+    const empty = render();
+    expect(empty).toContain("Noch keine Dateien geöffnet");
+    expect(empty).toContain('data-k2-part="FileDrop"');
+    expect(empty).not.toContain("Noch keine Favoriten");
+    expect(html).not.toContain('data-k2-part="FileDrop"');
   });
 
   test("the sidebar names the start current and lists the storages; Activity of everyone opens without 400", () => {
-    const html = render({ shareCount: 12 });
+    const html = render({ shareCount: 12, recent: [row("Projekte/a.pdf", "2026-12-02T10:00:00Z")] });
     // "Neu" leads to the person's own storage, the trash to the trash of every storage; the shares carry their count
     expect(html).toContain('href="/app/filesv2?base=b-home"');
     expect(html).toContain('href="/app/filesv2?view=trash"');
@@ -261,7 +267,7 @@ describe("Zuletzt, the start of Files", () => {
       service({ failMarks: true, bases: { items: [werkstatt], issues: [{ area: "freeipa", code: "unavailable" }], editor: null } }),
     );
     expect(failing?.recent).toBeNull();
-    expect(failing?.favorites).toEqual([]);
+    expect(failing?.favorites).toBeNull();
     expect(failing?.issues).toEqual([{ area: "freeipa", code: "unavailable" }]);
     expect((await loadStart(call, options, service({ failShares: true })))?.shareCount).toBeNull();
     expect(await loadStart(call, options, service({ bases: { items: [], issues: [], editor: null } }))).toBeNull();

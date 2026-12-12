@@ -38,13 +38,17 @@ day in your time zone, each row saying what you did last. Beside it, on a wide p
 yesterday; several uploads into one folder form one line with their pictures. The favorites
 row checks only its first tiles and one more, so its head shows their number only when all
 of them fit; **Show all** (`?favorites=all`) shows every favorite with the exact number.
-Each part fails on its own and says so. The old addresses of **All storage** and
+Retry a failed section without losing the other lists. On a phone, **New from
+others** opens activity for everyone. If you have no favorites or activity yet,
+you can upload directly to your personal storage. The old addresses of **All storage** and
 **Favorites** lead here. Links with `?base=…`, `/ref/…`, and CLI addresses such as
 `me:/…` behave as before.
 
 **Trash** (`?view=trash`) shows the trash of one storage location at a time: your own,
 or the one the address names (`&base=…`); **Storage** in its head switches to the trash of
-any other location you can reach. Each entry says where it was, who deleted it, and when,
+any other location you can reach. The switch appears only when there is another
+location. You can restore several entries independently. If more than one needs
+a new destination, Files asks for each in turn. Each entry says where it was, who deleted it, and when,
 and **Restore** puts it back where it was in one step. An entry whose deletion is not
 confirmed yet cannot be restored. Entries stay until an administrator empties the trash.
 
@@ -429,7 +433,9 @@ back, and links keep them; an invalid value answers `400` instead of showing
 another filter. From a storage location, Activity opens filtered to it. The
 server renders the first page with the same request the browser uses for
 later pages. An empty page with a next cursor offers older entries and claims
-no absence. A failed load keeps the filters beside **Try again**. **Today** starts
+no absence. A failed load keeps the filters beside **Try again**. If the list of
+recently opened files fails, you can retry it separately. The action and time
+filters show their chosen values. **Today** starts
 at midnight in your time zone, including on clock-change days.
 
 A search in Activity matches names and old paths. Its top result shows where

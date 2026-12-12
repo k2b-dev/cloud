@@ -94,6 +94,40 @@ describe("Files history components", () => {
     expect(dom.root.querySelectorAll(".filesv2-history-row")).toHaveLength(0);
   });
 
+  test("failed recent reads can be retried without reloading activity", async () => {
+    const { default: ActivityView } = await import("../src/frontend/ActivityView");
+    let attempts = 0;
+    let changes = 0;
+    const dom = await mount(() => (
+      <ActivityView
+        env={env}
+        filters={{ actor: "me" }}
+        onFiltersChange={() => {}}
+        bases={[]}
+        people={[]}
+        retentionDays={365}
+        load={async () => {
+          changes++;
+          return page([]);
+        }}
+        loadChain={async () => chain()}
+        opened={{
+          initial: null,
+          load: async () => {
+            if (!attempts++) throw new Error("offline");
+            return [];
+          },
+        }}
+      />
+    ));
+    await flush();
+    expect(dom.root.textContent).toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
+    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    await flush();
+    expect(attempts).toBe(2);
+    expect(changes).toBe(1);
+    expect(dom.root.textContent).not.toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
+  });
   test.each(["de", "en"])("POSIX-only overview shows one accurate unavailable notice in %s", async (locale) => {
     const { default: ActivityView } = await import("../src/frontend/ActivityView");
     const { FilesApiError } = await import("../src/frontend/file-preview");

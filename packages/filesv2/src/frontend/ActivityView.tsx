@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Dropdown, FilterChip, Placeholder, Skeleton, TextInput, useLocale } from "@k2b/ui";
+import { Button, FilterChip, IconButton, Placeholder, Skeleton, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, Show, Switch } from "solid-js";
 import type { ActivityBatchContext, ActivityChain, ActivityEntry, ActivityPage, HistoryAction } from "../activity-contracts";
 import type { MarkedEntry } from "../contracts";
@@ -20,6 +20,7 @@ import { type HistoryMessages, useHistoryMessages } from "./history-messages";
 import { type ActivityFilters, type ActivityRequest, type ActivityWhen, activityRequest } from "./history-requests";
 import { HistoryRow, HistoryRunRow, MoreFooter, OpenedRow, SkeletonRows } from "./history-rows";
 import MissingItemView from "./MissingItemView";
+import { useStartMessages } from "./start/start-messages";
 
 /* ------------------------------------------------------------------ activity view */
 
@@ -173,10 +174,11 @@ export default function ActivityView(props: ActivityViewProps) {
     initial: props.opened?.initial ? { source: "opened", data: props.opened.initial } : undefined,
     load: (_, { abortSignal }) => props.opened!.load(abortSignal),
   });
-  // A failed list of opened files leaves "Me" with the changes; they stay reachable in each file's details.
-  const opened = () => (mine() && !recent.error() ? (recent.data() ?? []) : []);
+  const start = useStartMessages();
+  const opened = () => (mine() ? (recent.data() ?? []) : []);
   // Scoped views name one place; opened files then belong to no filter and stay out.
   const narrowed = () => !!(props.filters.baseId || props.filters.action || props.filters.when || props.filters.q);
+  const waitingForRecent = () => mine() && !narrowed() && !!props.opened && (!!recent.error() || recent.loading());
   const groups = createMemo(() =>
     activityDays(rows(), narrowed() ? [] : opened(), { complete: !pages.hasMore(), locale: locale(), t: h(), env: props.env }),
   );
@@ -306,6 +308,7 @@ export default function ActivityView(props: ActivityViewProps) {
           </Show>
           <FilterChip
             label={h().filterWhat}
+            iconOnly={!props.filters.action}
             icon="ti ti-activity"
             showValue
             value={props.filters.action ? [props.filters.action] : []}
@@ -314,6 +317,7 @@ export default function ActivityView(props: ActivityViewProps) {
           />
           <FilterChip
             label={h().filterWhen}
+            iconOnly={!props.filters.when}
             icon="ti ti-calendar"
             showValue
             value={props.filters.when ? [props.filters.when] : []}
@@ -329,7 +333,7 @@ export default function ActivityView(props: ActivityViewProps) {
               },
             ]}
           />
-          <Show when={filtered()}>
+          <Show when={filtered() && (groups().length > 0 || props.filters.q || pages.hasMore() || pages.error())}>
             <Button size="sm" variant="text" class="filesv2-history-link" onClick={resetFilters}>
               {h().reset}
             </Button>
@@ -339,17 +343,9 @@ export default function ActivityView(props: ActivityViewProps) {
           <Show
             when={props.headActions}
             fallback={
-              <Dropdown.Root
-                items={[
-                  { label: h().refreshActivity, icon: "ti ti-refresh", disabled: pages.loading(), action: () => void pages.refresh() },
-                  { label: h().resetFilters, icon: "ti ti-filter-off", disabled: !filtered(), action: resetFilters },
-                ]}
-                align="end"
-              >
-                <Dropdown.Trigger iconOnly label={h().activityActions}>
-                  <i class="ti ti-dots" aria-hidden="true" />
-                </Dropdown.Trigger>
-              </Dropdown.Root>
+              <IconButton label={h().refreshActivity} variant="ghost" disabled={pages.loading()} onClick={() => void pages.refresh()}>
+                <i class="ti ti-refresh" aria-hidden="true" />
+              </IconButton>
             }
           >
             {props.headActions}
@@ -396,6 +392,19 @@ export default function ActivityView(props: ActivityViewProps) {
           }
         >
           <div class="filesv2-history-list filesv2-history-list--compact">
+            <Show when={waitingForRecent()}>
+              <Show when={recent.error()} fallback={<Placeholder state="loading" title={h().loading} />}>
+                <Placeholder
+                  state="error"
+                  title={start().recentFailed}
+                  action={
+                    <Button variant="secondary" onClick={() => void recent.refresh()}>
+                      {h().retry}
+                    </Button>
+                  }
+                />
+              </Show>
+            </Show>
             <Switch>
               <Match when={props.filters.baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error())}>
                 <HistoryUnavailable />
@@ -434,6 +443,7 @@ export default function ActivityView(props: ActivityViewProps) {
                   onMore={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}
                 />
               </Match>
+              <Match when={groups().length === 0 && waitingForRecent()}>{null}</Match>
               <Match when={groups().length === 0 && mine() && !narrowed()}>
                 {/* Nothing of their own yet: the way to everyone else's changes is one click. */}
                 <Placeholder

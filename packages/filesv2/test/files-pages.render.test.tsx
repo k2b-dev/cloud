@@ -73,7 +73,7 @@ describe("the trash and the shares on v2", () => {
   test("the trash says what was deleted, where it was, who deleted it and when, and puts it back in one click", () => {
     const html = de(FilesTrash, pages.trashStates.papierkorb!());
     expect(html).toContain("Papierkorb von Werkstatt");
-    expect(html).toContain("6 Einträge · bleiben, bis die Administration leert");
+    expect(html).toContain("6 Einträge");
     // where it was: every folder a link to it
     expect(html).toContain('href="/app/filesv2?base=werkstatt&amp;path=Projekte%2FK%C3%BCche+Lindqvist%2FAngebote"');
     expect(html).toContain("Jonas Kern");
@@ -83,7 +83,7 @@ describe("the trash and the shares on v2", () => {
     // a deletion not confirmed yet cannot be restored
     expect(html).toContain("Noch unbestätigt");
     expect(html).not.toContain('aria-label="Materialliste alt.xlsx wiederherstellen"');
-    expect(de(FilesTrash, pages.trashStates["papierkorb-leer"]!())).toContain("Der Papierkorb dieser Ablage ist leer.");
+    expect(de(FilesTrash, pages.trashStates["papierkorb-leer"]!())).toContain("Papierkorb ist leer");
   });
 
   test("the shares load the open link with its accesses of the last 30 days, and the list fails alone", async () => {

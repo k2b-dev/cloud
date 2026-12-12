@@ -21,7 +21,7 @@ export const trashEntries: TrashEntry[] = [
   trashed("t3", "Projekte/Küche Lindqvist/Materialliste alt.xlsx", "2026-12-01T08:50:00Z", "Sami Yilmaz", false, "pending"),
   trashed("t4", "Projekte/Treppe Winter/Skizze Variante B.png", "2026-11-28T10:00:00Z", "Mira Sommer"),
   trashed("t5", "Vorlagen/Angebot Entwurf 3.docx", "2026-11-24T10:00:00Z", "Ada Renz"),
-  trashed("t6", "Projekte/Küche Lindqvist/Rundgang alt.mp4", "2026-11-20T10:00:00Z", "Jonas Kern"),
+  { ...trashed("t6", "Rundgang alt.mp4", "2026-11-20T10:00:00Z", "Jonas Kern"), original: null },
 ];
 
 const trashProps = (patch: Partial<FilesTrashProps>): FilesTrashProps => ({
