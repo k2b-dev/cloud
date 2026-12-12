@@ -104,6 +104,10 @@ with navigation and tag filters, without an editor, detail panel, or discussion
 panel. Query blocks (`:::query`), tables of contents (`:::toc`), and charts (`:::chart`) are rendered
 on the server with the page.
 
+At the end of each page, **Next** opens its first subpage or continues to
+the next page in the reading order. **Back** retraces that order,
+including the last subpage of the preceding chapter.
+
 Page links, tag filters, search, and pagination update the Book content without
 reloading the whole page when JavaScript is available. Browser Back and Forward
 preserve the reading route. Saved changes refresh the current page, navigation,
