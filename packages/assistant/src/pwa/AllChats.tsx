@@ -54,6 +54,7 @@ export function AllChats(props: {
   );
   const [archivedCount, setArchivedCount] = createSignal(initial.archived ?? null);
   const [loadingMore, setLoadingMore] = createSignal(false);
+  const [failure, setFailure] = createSignal<"more" | "refresh">();
   let pageNumber = 1;
   let request: AbortController | undefined;
   // A new search starts a new generation: a page of the one before that arrives late is dropped.
@@ -67,9 +68,21 @@ export function AllChats(props: {
       .catch(() => undefined);
   };
 
+  // A live hint that arrives while the list is busy (a first page or a search on its way, the next page, a failed
+  // page) is kept, not dropped: the list reads again quietly once it is idle. A read that starts after the hint
+  // already holds its change.
+  let stale = false;
+  const settle = () => {
+    if (!stale || request || loadingMore() || failure() || state() !== "ready" || query().trim() !== searched()) return;
+    stale = false;
+    void load(searched(), true);
+  };
   const load = async (search: string, quiet = false) => {
+    stale = false;
     request?.abort();
     more?.abort();
+    setLoadingMore(false);
+    setFailure(undefined);
     generation += 1;
     const current = new AbortController();
     request = current;
@@ -90,14 +103,22 @@ export function AllChats(props: {
       setTotal(page.total);
       setState("ready");
     } catch {
-      if (!current.signal.aborted && !quiet) setState("failed");
+      if (current.signal.aborted) return;
+      if (quiet && chats().length) setFailure("refresh");
+      else setState("failed");
+    } finally {
+      if (request === current) {
+        request = undefined;
+        settle();
+      }
     }
   };
   const loadMore = async () => {
-    if (!hasNext() || loadingMore() || state() !== "ready" || !navigator.onLine) return;
+    if (request || !hasNext() || loadingMore() || state() !== "ready" || !navigator.onLine) return;
     const current = generation;
-    const request = new AbortController();
-    more = request;
+    const next = new AbortController();
+    more = next;
+    setFailure(undefined);
     setLoadingMore(true);
     try {
       const page = await assistantApi.listConversationsPage({
@@ -105,7 +126,7 @@ export function AllChats(props: {
         page: pageNumber + 1,
         perPage: ALL_CHATS_PAGE,
         archived: props.archived,
-        signal: request.signal,
+        signal: next.signal,
       });
       if (current !== generation) return;
       pageNumber += 1;
@@ -113,9 +134,12 @@ export function AllChats(props: {
       setChats((current) => [...current, ...page.items.filter((chat) => !known.has(chat.id))]);
       setHasNext(page.hasNext);
     } catch {
-      // The line at the end stays; scrolling there again tries once more.
+      if (current === generation && !next.signal.aborted) setFailure("more");
     } finally {
-      setLoadingMore(false);
+      if (current === generation) {
+        setLoadingMore(false);
+        settle();
+      }
     }
   };
 
@@ -137,7 +161,9 @@ export function AllChats(props: {
     on(
       () => props.revision,
       () => {
-        void load(searched(), true);
+        // A live hint never cancels a search, including the debounce before it starts: it waits until the list is idle.
+        stale = true;
+        settle();
         refreshArchived();
       },
       { defer: true },
@@ -153,9 +179,9 @@ export function AllChats(props: {
   const [end, setEnd] = createSignal<HTMLElement>();
   createEffect(() => {
     const element = end();
-    if (!element || !hasNext() || typeof IntersectionObserver === "undefined") return;
+    if (!element || failure() || !props.online || !hasNext() || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) void loadMore();
+      if (entry?.isIntersecting && !failure()) void loadMore();
     });
     observer.observe(element);
     onCleanup(() => observer.disconnect());
@@ -260,7 +286,19 @@ export function AllChats(props: {
               </>
             )}
           </For>
-          <Show when={hasNext()}>
+          <Show when={failure() && props.online}>
+            <div class="assistant-pwa-more" role="status">
+              {t().allFailed}{" "}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => (failure() === "more" ? void loadMore() : void load(query().trim(), true))}
+              >
+                {t().retry}
+              </Button>
+            </div>
+          </Show>
+          <Show when={hasNext() && (!failure() || !props.online)}>
             <p ref={setEnd} class="assistant-pwa-more">
               {props.online ? t().loadingOlder : t().olderOffline}
             </p>
