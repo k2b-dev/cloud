@@ -574,9 +574,16 @@ export default function RecordScreen(props: RecordScreenProps) {
     }
     return writing;
   };
+  let discarded = 0;
   const write = async () => {
+    const beforeUpload = discarded;
     if (uploads().size) await Promise.all(uploads().values());
-    if (failures().size) return false;
+    if (beforeUpload !== discarded) return false;
+    const failed = failures().keys().next().value;
+    if (failed) {
+      focusField(failed);
+      return false;
+    }
     const current = prepare();
     if (!current) return false;
     try {
@@ -1512,6 +1519,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               count: () => draft.changes() + uploads().size + failures().size,
               save,
               discard: () => {
+                discarded++;
                 setUploads(new Map());
                 setFailures(new Map());
                 setRefusal(undefined);

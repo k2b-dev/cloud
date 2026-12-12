@@ -756,6 +756,36 @@ describe("Datensatz", () => {
     }
   }, 60000);
 
+  test("discard on the phone cancels the footer save waiting for a file", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab } = await open(mia(own.ids), phone, own.engine, calls);
+    const gate = Promise.withResolvers<void>();
+    try {
+      await tab.route("**/files?**", async (route) => {
+        await gate.promise;
+        await route.fallback();
+      });
+      await tab.locator("#gv-f-bestellnummer").fill("BN-77");
+      const [chooser] = await Promise.all([tab.waitForEvent("filechooser"), tab.getByRole("button", { name: "Datei hinzufügen" }).click()]);
+      await Promise.all([
+        tab.waitForRequest("**/files?**"),
+        chooser.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") }),
+      ]);
+      const foot = tab.locator('[data-slot="foot"]');
+      await foot.getByRole("button", { name: "Speichern" }).click();
+      await foot.locator('[aria-busy="true"]').waitFor();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      gate.resolve();
+      await foot.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
+      expect(await bar(tab).count()).toBe(0);
+    } finally {
+      gate.resolve();
+      await context.close();
+    }
+  }, 60000);
+
   test("a file is stored at once, set by the save, and then downloads from its record", async () => {
     const own = await werkstattEngine();
     const calls: Calls = [];
@@ -809,6 +839,8 @@ describe("Datensatz", () => {
         await tab.locator("#gv-e-pdf").getByText("Die Datei ist größer, als diese Cloud annimmt.").waitFor();
         await field.getByRole("button", { name: "Erneut versuchen" }).waitFor();
         expect(await bar(tab).count()).toBe(1);
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await field.locator("button:focus").waitFor();
         // the picture shows the field with its sentence, also on the phone where it stands below the fold
         await tab.locator("#gv-e-pdf").scrollIntoViewIfNeeded();
         await settled(tab);
