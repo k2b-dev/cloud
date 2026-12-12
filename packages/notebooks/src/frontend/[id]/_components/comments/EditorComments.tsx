@@ -175,7 +175,7 @@ export const createEditorComments = (options: {
     const target = range.empty ? wordAt(text, range.head) : { from: range.from, to: range.to };
     if (!target || !ui.startDraft(target.from, target.to)) return false;
     // The passage is marked as the draft now; the selection would hide it.
-    view.dispatch({ selection: EditorSelection.cursor(target.to) });
+    view.dispatch({ selection: EditorSelection.cursor(Math.min(ui.draft()?.to ?? target.to, text.length)) });
     setSelection(null);
     return true;
   };

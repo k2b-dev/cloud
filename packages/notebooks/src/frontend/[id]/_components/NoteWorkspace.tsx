@@ -1,6 +1,7 @@
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Empty, Pane, Workspace } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Pane, Workspace } from "@k2b/ui/v2";
 import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AnnotationProjection } from "../../../lib/annotation-contracts";
@@ -57,8 +58,15 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
 
   // The editor loads after the first picture: the server and the first browser render both show the preview.
   const [Editor, setEditor] = createSignal<Component<NoteEditorProps>>();
+  const [failed, setFailed] = createSignal(false);
+  const loadEditor = async () => {
+    setFailed(false);
+    const module = await importOnDemand(() => import("./editor/NoteEditor"));
+    if (module) setEditor(() => module.default);
+    else setFailed(true);
+  };
   onMount(() => {
-    if (props.note) void import("./editor/NoteEditor").then((module) => setEditor(() => module.default));
+    if (props.note) void loadEditor();
     const onState = (event: Event) => setDetailsOpen((event as CustomEvent<{ isOpen: boolean }>).detail.isOpen);
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onState);
     onCleanup(() => {
@@ -142,7 +150,10 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         historyIncomplete={view().preview.historyIncomplete}
                         head={lookHead()}
                       />
-                      <Show when={props.mode === "read" || !Editor()}>
+                      <Show when={failed()}>
+                        <Failed text={t().editorLoadFailed} onRetry={() => void loadEditor()} />
+                      </Show>
+                      <Show when={!failed() && (props.mode === "read" || !Editor())}>
                         <NotePillRow {...page(view())} look={look.look} />
                       </Show>
                     </div>

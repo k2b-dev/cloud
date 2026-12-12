@@ -190,6 +190,10 @@ behavior**. The initial default for editors and admins is Write. An explicit
 view in the page URL overrides this default; read permission still forces
 Book. Locked notes open in Read-only instead of Write.
 
+On a phone, open the writing menu to switch between **Formatted** and
+**Markdown**. If the editor fails to load, the preview stays readable.
+Choose **Retry** to load the editor again.
+
 ## Use the note side panel
 
 In Write and Read-only, the panel header shows the last editor and edit time
@@ -202,10 +206,12 @@ The action row contains **Edit with AI** and **View**. View offers **Open as**
 **⋯** menu contains Copy content, Download as Markdown, Export as PDF,
 Version history, Show in graph, and Duplicate, subject to the note's permissions.
 
-Sections appear in this order: Comments, Tasks, Contents (from two headings),
-References, Attachments, Linked from, and Activity. Activity uses translated
-sentences and ends with who created the note. Hover or focus a timestamp for
-its exact date; use the versions link to open saved history.
+Use the outline to jump to a heading. Open **Comments** to see the full
+discussion or add a comment. If you switch notes within the editor, return
+to the original note and open the composer to continue its draft.
+
+Closing a passage comment on your phone keeps the draft. Open comments
+again to continue, or choose **Cancel** to discard it.
 
 ## Share a notebook with an integration or agent
 

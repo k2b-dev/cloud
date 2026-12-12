@@ -17,7 +17,7 @@ import { chooseFiles } from "@k2b/cloud/browser/files";
 import { fileIcons } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Dialog, Failed, FileDrop, Notice, Row, Section } from "@k2b/ui/v2";
+import { Button, Dialog, Failed, FileDrop, Loading, Notice, Row, Section, Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { openV2Dialog } from "../../../lib/open-v2-dialog";
@@ -128,18 +128,22 @@ const AttachmentPicker = (props: Props) => {
 
       <Show when={reconcileError()}>{(warning) => <Notice tone="warn">{warning()}</Notice>}</Show>
 
-      <Show when={list.error()}>{(error) => <Failed text={error().message} onRetry={() => void list.refresh()} />}</Show>
-
-      {/* Existing attachments: pick one to reuse it without a new upload. */}
-      <Show when={(list.data() ?? []).length > 0}>
-        <Section title={t().reuseExisting} level={3}>
-          <For each={list.data() ?? []}>
-            {(att) => (
-              <Row lines={[att.filename]} icon={fileIcon(att)} time={formatBytes(att.sizeBytes, locale())} onOpen={() => pick(att)} />
-            )}
-          </For>
-        </Section>
-      </Show>
+      <Section title={t().reuseExisting} level={3}>
+        <Show when={list.error()}>{(error) => <Failed text={error().message} onRetry={() => void list.refresh()} />}</Show>
+        <Show when={!list.data() && !list.error()}>
+          <Loading rows={3} />
+        </Show>
+        <Show when={list.data()?.length === 0 && !list.error()}>
+          <Text type="meta" muted>
+            {t().noAttachments}
+          </Text>
+        </Show>
+        <For each={list.data() ?? []}>
+          {(att) => (
+            <Row lines={[att.filename]} icon={fileIcon(att)} time={formatBytes(att.sizeBytes, locale())} onOpen={() => pick(att)} />
+          )}
+        </For>
+      </Section>
     </Dialog>
   );
 };
