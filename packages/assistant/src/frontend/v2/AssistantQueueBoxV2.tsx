@@ -1,12 +1,13 @@
 import { Button, Disclosure, useLocale } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 import type { AssistantQueueEntry, AssistantQueueProps } from "../AssistantQueue";
 import { queueMessages } from "../queue-messages";
 
 /**
  * Queued messages on the v2 page, as the approved mockup v2-assistant-panel-tabs v24 draws them (`.queue`): a box
- * between the plan and the field. Its head names the next message and sends it with "Jetzt senden"; "Alle n zeigen"
- * opens every entry with "Entfernen" and "Jetzt senden" (and "Bearbeiten" for one's own), then "Der Reihe nach."
+ * between the plan and the field. Its head names the next message; "Alle n zeigen" opens every entry with its deeds as
+ * plain symbols: a pencil for one's own ("Bearbeiten"), an x ("Entfernen") and an arrow ("Jetzt senden"). The head
+ * has no deed of its own and the list no closing line: the order speaks for itself (Valentin, review of v2).
  * Styles: `styles/composer.port.css` (`.gq-*`).
  */
 export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "layout" | "end">) {
@@ -30,18 +31,6 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
   const failure = (entry: AssistantQueueEntry) =>
     stateOf(entry) !== "failed" ? null : entry.retrying ? t().dispatchRetrying : entry.error ? t().dispatchFailed : t().notSent;
 
-  // Framed only in the head; inside the list rows the action stays quiet.
-  const Send = (send: { entry: AssistantQueueEntry; quiet?: boolean }) => (
-    <Button
-      variant={send.quiet ? "ghost" : undefined}
-      busy={stateOf(send.entry) === "sending"}
-      disabled={locked()}
-      onClick={() => props.onSendNow(send.entry)}
-    >
-      {stateOf(send.entry) === "failed" ? t().retrySendNow : t().sendNow}
-    </Button>
-  );
-
   return (
     <Show when={props.entries[0]}>
       {(next) => (
@@ -62,30 +51,51 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
             >
               <div class="gq-list">
                 <For each={props.entries}>
-                  {(entry) => (
-                    <div class="gq-item" data-state={stateOf(entry)}>
-                      <div class="gq-item__text">
-                        <span>{entry.text}</span>
-                        <Show when={failure(entry) ?? origin(entry)}>
-                          {(line) => <small data-bad={failure(entry) ? "" : undefined}>{line()}</small>}
+                  {(entry) => {
+                    // each symbol is named by its deed and then by its message, so the rows' buttons are told apart
+                    const about = createUniqueId();
+                    const failed = () => stateOf(entry) === "failed";
+                    return (
+                      <div class="gq-item" data-state={stateOf(entry)}>
+                        <div class="gq-item__text">
+                          <span id={about}>{entry.text}</span>
+                          <Show when={failure(entry) ?? origin(entry)}>
+                            {(line) => <small data-bad={failure(entry) ? "" : undefined}>{line()}</small>}
+                          </Show>
+                        </div>
+                        <Show when={entry.authorIsViewer}>
+                          <Button
+                            variant="ghost"
+                            icon="pencil"
+                            label={t().edit}
+                            about={about}
+                            disabled={locked()}
+                            onClick={() => props.onEdit(entry)}
+                          />
                         </Show>
+                        <Button
+                          variant="ghost"
+                          icon="x"
+                          label={t().remove}
+                          about={about}
+                          disabled={locked()}
+                          onClick={() => props.onRemove(entry)}
+                        />
+                        <Button
+                          variant="ghost"
+                          icon={failed() ? "refresh" : "arrow-up"}
+                          label={failed() ? t().retrySendNow : t().sendNow}
+                          about={about}
+                          busy={stateOf(entry) === "sending"}
+                          disabled={locked()}
+                          onClick={() => props.onSendNow(entry)}
+                        />
                       </div>
-                      <Show when={entry.authorIsViewer}>
-                        <Button variant="ghost" disabled={locked()} onClick={() => props.onEdit(entry)}>
-                          {t().edit}
-                        </Button>
-                      </Show>
-                      <Button variant="ghost" disabled={locked()} onClick={() => props.onRemove(entry)}>
-                        {t().remove}
-                      </Button>
-                      <Send entry={entry} quiet />
-                    </div>
-                  )}
+                    );
+                  }}
                 </For>
-                <p class="gq-order">{t().order}</p>
               </div>
             </Disclosure>
-            <Send entry={next()} />
           </div>
           <Show when={!open() && failure(next())}>{(words) => <p class="gq-bad">{words()}</p>}</Show>
         </section>

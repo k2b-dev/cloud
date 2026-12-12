@@ -1400,28 +1400,56 @@ describe("Assistant on v2", () => {
           "Und schick mir die Summe je Kostenstelle als Tabelle.",
           "Belege der Woche zählen",
         ]);
+        // Every entry's deeds are plain symbols named by their deed (Valentin, review of v2): a pencil for one's own,
+        // an x and an arrow; the head has no deed of its own, and no text button is left.
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
-        // The head keeps sending the next one, as in the mockup; every entry has its own.
-        expect(await queue.locator(".gq-list").getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
-        // One edge per column: the rows start at the head's icon and end at the head's button; in rows the actions
-        // stay quiet (ghost), only the head's "Jetzt senden" is framed.
+        expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        expect(await queue.locator(".gq-head > .k2-btn").count()).toBe(0);
+        // One edge per column: the rows start at the head's icon and end at the head's fold; the head is as low as its
+        // fold (36 px, 44 px on the phone) and its corners are concentric with the box's.
         const edges = await queue.evaluate((element) => {
           const head = element.querySelector(".gq-head")!;
           const icon = head.querySelector(":scope > .ti")!.getBoundingClientRect();
-          const sendButton = head.querySelector(":scope > .k2-btn")!;
-          const send = sendButton.getBoundingClientRect();
+          const fold = head.querySelector<HTMLElement>(".k2-disc-head")!;
           const items = [...element.querySelectorAll(".gq-item")];
           return {
             starts: items.map((item) => Math.round(item.querySelector(".gq-item__text")!.getBoundingClientRect().left - icon.left)),
-            ends: items.map((item) => Math.round(item.lastElementChild!.getBoundingClientRect().right - send.right)),
-            variants: items.map((item) => item.lastElementChild!.getAttribute("data-variant")),
-            head: sendButton.getAttribute("data-variant"),
+            ends: items.map((item) =>
+              Math.round(item.lastElementChild!.getBoundingClientRect().right - fold.getBoundingClientRect().right),
+            ),
+            symbols: items.map((item) =>
+              [...item.querySelectorAll(":scope > .k2-btn")].map((button) => ({
+                icon: button.querySelector('[data-k2-part="Icon"]')?.getAttribute("data-name") ?? "",
+                variant: button.getAttribute("data-variant"),
+                words: button.textContent?.trim() ?? "",
+                width: Math.round(button.getBoundingClientRect().width),
+                height: Math.round(button.getBoundingClientRect().height),
+              })),
+            ),
+            headHeight: Math.round(fold.getBoundingClientRect().height + 8),
+            foldRadius: getComputedStyle(fold).borderTopRightRadius,
+            boxRadius: getComputedStyle(element).borderTopRightRadius,
+            foldInset: Math.round(element.getBoundingClientRect().right - 1 - fold.getBoundingClientRect().right),
           };
         });
         expect(edges.starts).toEqual([0, 0]);
-        if (view.width > 480) expect(edges.ends).toEqual([0, 0]);
-        expect(edges.variants).toEqual(["ghost", "ghost"]);
-        expect(edges.head).not.toBe("ghost");
+        expect(edges.ends).toEqual([0, 0]);
+        const side = view.width > 480 ? 28 : 44;
+        expect(edges.symbols.map((row) => row.map((symbol) => symbol.icon))).toEqual([
+          ["pencil", "x", "arrow-up"],
+          ["x", "arrow-up"],
+        ]);
+        expect(edges.symbols.flat().every((symbol) => symbol.variant === "ghost" && symbol.words === "")).toBe(true);
+        expect(edges.symbols.flat().every((symbol) => symbol.width === side && symbol.height === side)).toBe(true);
+        expect(edges.headHeight).toBe(view.width > 480 ? 36 : 44);
+        expect(parseFloat(edges.boxRadius) - parseFloat(edges.foldRadius)).toBe(edges.foldInset);
+        // On the phone the head's fold takes a finger's 44 px too, though it looks 36 px.
+        if (view.width <= 480)
+          expect(
+            await queue
+              .locator(".k2-disc-head")
+              .evaluate((fold) => getComputedStyle(fold, "::after").content !== "none" && getComputedStyle(fold, "::after").inset),
+          ).toBe("-4px");
         // On the phone one's own message is never cut: it shows whole, wrapping to up to two lines.
         if (view.width <= 480)
           expect(
@@ -1437,7 +1465,19 @@ describe("Assistant on v2", () => {
           ).toBe(true);
         expect(await queue.locator(".gq-item__text > small").allTextContents()).toEqual(["Wecker „Belege der Woche zählen“"]);
         expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
-        await queue.getByText("Der Reihe nach.").waitFor();
+        // The order speaks for itself: no closing line under the list.
+        expect(await queue.getByText("Der Reihe nach.").count()).toBe(0);
+        // A symbol shows its name under the pointer, and the rows' buttons are told apart by their message.
+        const send = queue.getByRole("button", { name: "Jetzt senden" }).first();
+        expect(await send.getAttribute("title")).toBe("Jetzt senden");
+        expect(
+          await send.evaluate((button) =>
+            (button.getAttribute("aria-labelledby") ?? "")
+              .split(" ")
+              .map((id) => document.getElementById(id)?.textContent || document.getElementById(id)?.getAttribute("aria-label"))
+              .join(" "),
+          ),
+        ).toBe("Jetzt senden Und schick mir die Summe je Kostenstelle als Tabelle.");
         await shoot(page, `${view.name}-chat-busy-queue`);
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
