@@ -141,6 +141,12 @@ Several short values, such as domains or server addresses, as chips in one field
 
 <Props of="TagsInput" />
 
+### FileDrop
+
+Put a file picker directly in `Field`: its label focuses Choose files, its hint and error describe the action, and an error marks the drop surface. The control keeps the field’s inset. FileDrop’s own `hint` describes file limits inside the surface. The application receives files through `onFiles` and owns their upload; it does not gain a native form value from the Field name. A locked control takes no choice, drop or paste, and discards a pending custom choice. Its touch action stays quiet, with a full-height target.
+
+<Props of="FileDrop" />
+
 ### ImageInput
 
 One image with its preview, a button to choose or change it and one to remove it; a dropped or pasted file counts as chosen.
