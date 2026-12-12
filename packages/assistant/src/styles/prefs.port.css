@@ -64,7 +64,7 @@
   cursor: default;
 }
 .gs .gs-toggle:focus-visible {
-  outline: 2px solid var(--k2-blue);
+  outline: 2px solid var(--k2-ai);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -74,29 +74,20 @@
 }
 
 /* ── the memories: search, then rows with their sign and their deeds ── */
-.gs .gs-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  background: var(--k2-surface);
-  color: var(--k2-n400);
+.gs {
+  --k2-blue: var(--k2-ai);
+  --k2-blue-tint: var(--k2-ai-tint);
+  --k2-blue-ring: color-mix(in srgb, var(--k2-ai) 18%, transparent);
 }
-.gs .gs-search:focus-within {
-  border-color: var(--k2-blue);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 16%, transparent);
+/* Both switches align, including when only the learning row has a menu. */
+.gs .gs-switches {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
-.gs .gs-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: none;
-  font: var(--k2-t-row);
-  color: var(--k2-n950);
+.gs-switches > .gs-r {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 .gs .gs-mark {
   display: grid;
@@ -123,7 +114,7 @@
   text-decoration: underline;
 }
 .gs .gs-open:focus-visible {
-  outline: 2px solid var(--k2-blue);
+  outline: 2px solid var(--k2-ai);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -178,7 +169,7 @@
   overflow-wrap: anywhere;
 }
 .gs .gs-pre:focus-visible {
-  outline: 2px solid var(--k2-blue);
+  outline: 2px solid var(--k2-ai);
   outline-offset: 2px;
 }
 

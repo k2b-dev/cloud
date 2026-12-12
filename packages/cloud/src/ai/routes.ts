@@ -249,6 +249,7 @@ const AiUserPrefsInputSchema = z.object({
 });
 
 const MemoryListQuerySchema = z.object({
+  offset: z.coerce.number().int().nonnegative().optional(),
   q: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
 });
@@ -532,7 +533,10 @@ export const aiRoutes = (() => {
         const userId = aiPrefsUserId(ctx.actor);
         if (!userId) return respond(c, fail(err.forbidden("AI memories require a user context.")));
         const query = c.req.valid("query");
-        return respond(c, ok(await publicMemories(userId, await aiMemories.list({ userId, query: query.q, limit: query.limit }))));
+        return respond(
+          c,
+          ok(await publicMemories(userId, await aiMemories.list({ userId, query: query.q, limit: query.limit, offset: query.offset }))),
+        );
       })
       .get(
         "/memory-learning-runs",

@@ -507,7 +507,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       replace: options.replace,
     });
   };
-  const openPrefs = (tab: AssistantPrefsTab) => {
+  const openPrefs = (tab: AssistantPrefsTab, options?: { replace?: boolean }) => {
     const href = assistantPrefsHref(basePath, tab);
     if (mainView() === "prefs" && prefsTab() === tab && !prefsSkill()) return;
     navigationRequest++;
@@ -516,7 +516,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setPrefsSkill(null);
     setPrefsTab(tab);
     setMainView("prefs");
-    navigate(href, { scroll: "manual", viewTransition: false });
+    navigate(href, { scroll: "manual", viewTransition: false, replace: options?.replace });
   };
   const activeProject = () => {
     const projectId = projectView()?.projectId;

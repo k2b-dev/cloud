@@ -275,6 +275,7 @@ type Scene = {
   archived?: boolean;
   /** The chats at places could not be listed (null), until the test lets them come back. */
   placesFailed?: boolean;
+  prefsFailed?: boolean;
   /** The page's clock, when the scene's data has its own day (My apps & automations). */
   now?: string;
   /** The open chat delivered a result and holds files, so its context stands beside the timeline. */
@@ -612,7 +613,7 @@ const propsOf = (scene: Scene, url: URL) => {
     initialProjectSettings: url.searchParams.get("settings") === "1",
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
     initialPrefs:
-      url.searchParams.get("prefs") || url.searchParams.get("skill")
+      !scene.prefsFailed && (url.searchParams.get("prefs") || url.searchParams.get("skill"))
         ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } }
         : null,
     initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
@@ -3390,6 +3391,53 @@ describe("Assistant on v2", () => {
 
   // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
   // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
+  test("API access retries an unreadable status and replaces the address when disabled", async () => {
+    const { page, context } = await open(wide, "/app/assistant?prefs=api-access", { open: false, prefsFailed: true });
+    try {
+      let available = false;
+      await page.route("**/api/ai/status", (route) =>
+        available ? route.fulfill({ json: { openaiApi: { enabled: false }, options: [] } }) : route.fulfill({ status: 503, json: {} }),
+      );
+      await page.reload();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(new URL(page.url()).search).toBe("?prefs=api-access");
+      const length = await page.evaluate(() => history.length);
+      available = true;
+      await retry.click();
+      await page.waitForURL(/prefs=personalization$/);
+      await page.getByRole("heading", { name: "Über dich" }).waitFor();
+      expect(await page.evaluate(() => history.length)).toBe(length);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+  test("chat index retry reads status without requesting a new run", async () => {
+    const { page, context } = await open(wide, "/app/assistant");
+    try {
+      let reads = 0;
+      let writes = 0;
+      await page.route("**/enrichment", (route) =>
+        ++reads === 1
+          ? route.fulfill({ status: 503, json: {} })
+          : route.fulfill({ json: { status: { enrichedAt: FIXTURE_NOW, dirty: false, keywords: ["Montage"] }, runs: [] } }),
+      );
+      await page.route("**/reindex", (route) => {
+        writes++;
+        return route.fulfill({ json: {} });
+      });
+      await openChatMenu(page);
+      await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Status erneut laden" }).click();
+      await dialog.getByText("Montage", { exact: true }).waitFor();
+      expect(reads).toBe(2);
+      expect(writes).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
   test("a chat is renamed in its v2 settings from its row's menu, a failed save stays with its reason", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
@@ -3756,9 +3804,9 @@ describe("Assistant on v2", () => {
         expect(new URL(page.url()).search).toBe("?prefs=personalization");
         await settled(page);
         await shoot(page, `${view.name}-prefs`);
-        // Counts only where the mockup has one (Skills); three memories need no search, and the learning activity waits
+        // Three memories need no search, and the learning activity waits
         // behind the learning switch's ⋯.
-        await pane.getByRole("link", { name: "Skills 4" }).waitFor();
+        await pane.getByRole("link", { name: "Skills", exact: true }).waitFor();
         expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
         expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
         // Mockup screen 4 leads with "Über dich": a changed name brings Cloud's bar, and Speichern sends the field alone.
@@ -3779,18 +3827,21 @@ describe("Assistant on v2", () => {
         expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).textContent()).toContain("Kurz und direkt");
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
-        expect(await use.getAttribute("aria-checked")).toBe("true");
-        await use.click();
+        expect(await use.isChecked()).toBe(true);
+        await pane
+          .locator('[data-k2-part="Check"]')
+          .filter({ has: page.getByRole("switch", { name: "In Gustav-Chats verwenden" }) })
+          .click();
         const bar = pane.locator('[data-k2-part="UnsavedBar"]');
         await bar.waitFor();
         await shoot(page, `${view.name}-prefs-unsaved`);
         await bar.getByRole("button", { name: "Verwerfen" }).click();
         await bar.waitFor({ state: "detached" });
-        expect(await use.getAttribute("aria-checked")).toBe("true");
+        expect(await use.isChecked()).toBe(true);
         await pane.getByRole("link", { name: "Chat" }).click();
         await until(() => page.url().includes("?prefs=chat"));
         expect(new URL(page.url()).search).toBe("?prefs=chat");
-        await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
+        await pane.getByRole("switch", { name: "Nächste Nachricht vorschlagen" }).waitFor();
         // Every tab draws its parts on the page, none of them only a dialog could hold.
         for (const tab of ["Skills", "System-Prompt", "Freigaben", "API-Zugang", "Personalisierung"]) {
           await pane.getByRole("link", { name: tab }).click();

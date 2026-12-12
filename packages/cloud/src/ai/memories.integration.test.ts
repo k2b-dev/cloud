@@ -51,6 +51,8 @@ databaseSuite()("aiMemories (integration)", () => {
       expect((await aiMemories.list({ userId: firstUser })).map((memory) => memory.id)).toEqual([preference.id, fact.id]);
       expect((await aiMemories.list({ userId: firstUser, query: "German" })).map((memory) => memory.id)).toEqual([preference.id]);
       expect(await aiMemories.get(secondUser, fact.id)).toBeNull();
+      expect((await aiMemories.list({ userId: firstUser, limit: 1, offset: 1 })).map((row) => row.id)).toEqual([fact.id]);
+      expect(await aiMemories.list({ userId: firstUser, query: "German", limit: 1, offset: 1 })).toEqual([]);
 
       const updated = await aiMemories.update(firstUser, fact.id, { content: "Studies software engineering.", priority: "pinned" });
       expect(updated?.content).toBe("Studies software engineering.");
