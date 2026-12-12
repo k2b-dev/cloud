@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.19.3](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.19.2...npm-editor-v0.19.3) (2026-12-12)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.72.0 to 0.72.1
+
 ## [0.19.2](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.19.1...npm-editor-v0.19.2) (2026-12-12)
 
 

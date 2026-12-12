@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.84.1](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.84.0...npm-cloud-v0.84.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **ui:** remove extra lines below table groups and final rows ([#6298](https://github.com/k2b-dev/cloud/issues/6298)) ([5ce4448](https://github.com/k2b-dev/cloud/commit/5ce44480934ab1d1e1fc8efc4e1ba7f06b048d70))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.72.0 to 0.72.1
+    * @k2b/editor bumped from 0.19.2 to 0.19.3
+
 ## [0.84.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.83.0...npm-cloud-v0.84.0) (2026-12-12)
 
 
