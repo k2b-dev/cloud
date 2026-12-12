@@ -120,11 +120,11 @@ describe("a board from a page of groups", () => {
   test("colours an option's column by the option's own colour and leaves the others grey", () => {
     // Neu has no colour, "Alt" is no option any more, and the last column has no value
     expect(board.columns.map((column) => column.color)).toEqual([
-      "#71717a",
+      "var(--k2-n500)",
       optionColor("amber"),
       optionColor("emerald"),
-      "#71717a",
-      "#71717a",
+      "var(--k2-n500)",
+      "var(--k2-n500)",
     ]);
     expect(board.columns.map((column) => column.tone)).toEqual([undefined, "amber", "emerald", undefined, undefined]);
   });

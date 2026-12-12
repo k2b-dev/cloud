@@ -367,8 +367,8 @@ The primitives draw two lines. Do not add your own.
 - The clear line (`--k2-hairline`, n200) separates what must be told
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
-- The quiet line (`--k2-hairline-subtle`, n100, where your version of
-  `@k2b/ui` has it) separates every pair of rows of a list or table, including
+- The quiet line (`--k2-hairline-subtle`, a step lighter than the clear
+  line, where your version of `@k2b/ui` has it) separates every pair of rows of a list or table, including
   selected, current and tinted rows. Lists and tables, including grids, end
   without a line. No line separates a group heading from its first row.
 - No lines between the columns of a table, and never two lines at one
@@ -413,7 +413,7 @@ The primitives draw two lines. Do not add your own.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
   box (16 + 20 + 6 + 1 px). A small `Table` and its phone form draw their
   group heads the same way; the large table (`select`, `sticky`) keeps its
-  tinted 36 px band and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
+  36 px group row on the surface and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -450,7 +450,7 @@ A count is meta text, never a heading.
 ### 9. Dense, not busy
 
 - Head 56 px; a toolbar under it `--k2-h-bar` (40 px); a table's column head 36 px
-  (`--k2-h-columns`) on n50 with clear lines above and below.
+  (`--k2-h-columns`) on the surface, quiet meta words over one clear line.
 - Detail `Section`: no outer top padding, 8 px below; its head has a
   `--k2-h-status` minimum (52 px), 8 px top inset and no bottom inset,
   centred body type in 600. A long title grows the head. In `Pane side`,
@@ -572,6 +572,58 @@ Build it as a `Pane.Split` of a `Pane` and a `Pane side` inside the
 detail, after anything that spans both columns. A table without a detail
 gets a context column (`Pane side`) beside it on a large screen. Never a
 wider list, never an empty half.
+
+### 13. Calm surfaces: light lines, no grey bands
+
+The surface is white and calm; structure comes from type, one clear line
+and air, not from grey grounds. A screen that stacks grey bands (a grey
+column head, a grey hint row, boxed figure tiles) reads as an old admin
+page even when every value is right.
+
+- **No grey bands.** Column heads, group heads, a "next step" line and a
+  strip of stage counts stand on the surface. A column head is quiet meta
+  words (500 12px/16px, subtle) over the clear line; a group head keeps its
+  own type. Grey ground is only for
+  state and furniture: hover, pressed, the sidebar's ground, the track of
+  a segmented control, code.
+- **Colour sits on the sign, not on the words.** A state that is fine
+  shows its colour on its icon or dot at most; its words stay in text ink.
+  Only a warning or a failure colours its word (rule 7). A column where
+  every row says "ready" in green is noise: grey words, green tick.
+- **Secondary keys stay on the name's line.** An article number or a
+  code stands after the name in the row font, quiet (subtle), not on a
+  second line of its own (names still follow rule 4 and are never cut). A reason after a
+  state follows it as "· reason" in subtle type and gives way with "…".
+- **Value choices are a segmented control.** A day or a period is
+  `SegmentedControl`, never a row of coloured text links; switching views
+  or panels stays `Tabs`.
+- **Framed buttons are rare.** Beside the page's one primary, deeds are
+  `ghost` or `text`. A head never shows a row of framed (`secondary`)
+  buttons.
+- **Editable values look like values.** A category or owner that can be
+  changed in place is the plain value with a quiet selector sign; hover
+  gives it a ground. Underlines belong to references (content links),
+  not to pickers.
+- **A strip of stages, not boxes.** Pipeline counts stand in one row of
+  equal columns without frames or dividers: the state's sign and name, the
+  number (600 22px/26px, the one size outside the type steps, only here)
+  with one meta beside it, and a 2 px line under
+  each column. The active filter colours its line in the state's colour; a
+  stage at zero turns subtle.
+- **The next step is one line.** An amber dot, a bold "Now"/"Jetzt", one
+  sentence, one quiet text action with "→", and the due time at the end.
+  No band, no box.
+- **Money reads at a glance.** Amount columns are right-aligned tabular
+  figures; the column that matters (payout, total) is 600, a negative
+  amount keeps its minus sign in text ink (red only for a real problem,
+  rule 7), and the sum row stands under one clear
+  line without a ground.
+- **Air between sections, density in rows.** Sections keep 16 to 20 px
+  apart; the rows themselves stay compact.
+
+Check: take a screenshot and squint. If grey blocks are the first thing
+you see, a band is left; if coloured words fill a column, move the colour
+to the sign.
 
 ## Two reference screens, in words
 

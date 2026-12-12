@@ -58,6 +58,10 @@
 .k2-mdfield .k2-mdfield-bar :is(.k2-mdfield-group > .ti, .k2b-button .ti) {
   font-size: 14px;
 }
+/* The editor's bar takes the drawn bar's tone from v2, not the v1 button ink, so the signs keep their tone when it comes. */
+.k2-mdfield .k2-mdfield-bar .k2b-button:not([aria-pressed="true"], :hover, :disabled) {
+  color: var(--k2-text-2);
+}
 .k2-mdfield-note {
   display: flex;
   align-items: center;

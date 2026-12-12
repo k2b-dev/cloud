@@ -914,7 +914,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             else {
               expect(gap).toBe(12);
               expect(line).toEqual([9, 20, 1, step[1] - 20 + 12]);
-              expect(colour).toBe("rgb(161, 161, 170)");
+              expect(colour).toBe("rgb(158, 162, 170)");
             }
           }
         } finally {
