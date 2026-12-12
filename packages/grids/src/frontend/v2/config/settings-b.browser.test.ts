@@ -107,6 +107,7 @@ describe("the tab Darstellung", () => {
       const top = async () => (await tab.locator(".gs-sec h2").first().boundingBox())?.y;
       const before = await top();
       await name.fill("Teil");
+      expect(await bar(tab).count()).toBe(1);
       await bar(tab).waitFor();
       // the words stay, the bar says what is not saved, and nothing in the form moved for it
       expect(await name.inputValue()).toBe("Teil");

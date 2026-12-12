@@ -76,7 +76,7 @@
 /* ---------- the head: the table's identity, its facts and the tabs (.ohead) ---------- */
 .gv-ohead {
   background: var(--k2-app-tint);
-  padding: 18px 32px 0;
+  padding: 18px 24px 0;
   border-bottom: 1px solid var(--k2-line);
 }
 .gv-orow {
@@ -170,7 +170,13 @@
 }
 
 /* ---------- the list of fields beside the open field's editor (.tset, .flist) ---------- */
+.gv-cfg[data-open] {
+  min-height: var(--k2-sticky-room);
+  display: flex;
+  flex-direction: column;
+}
 .gv-tset {
+  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -178,7 +184,7 @@
   grid-template-columns: minmax(0, 1fr) 380px;
 }
 .gv-content {
-  padding: 16px 32px 88px;
+  padding: 16px 24px 88px;
   min-width: 0;
 }
 .gv-flist {
@@ -189,7 +195,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: var(--k2-h-row);
   border-top: 1px solid var(--k2-line-subtle);
   position: relative;
 }
@@ -198,13 +204,6 @@
 }
 .gv-r[data-on] {
   background: color-mix(in srgb, var(--k2-blue) 6%, var(--k2-surface));
-  border-radius: 8px;
-  border-top-color: transparent;
-  margin: 0 -10px;
-  padding: 0 10px;
-}
-.gv-r[data-on] + .gv-r {
-  border-top-color: transparent;
 }
 .gv-r[data-over] {
   box-shadow: inset 0 2px 0 var(--k2-blue);
@@ -384,8 +383,7 @@
 }
 .gv-subtbl td:first-child {
   padding-left: 0;
-  width: 20px;
-  color: var(--k2-n300);
+  color: var(--k2-text);
 }
 .gv-subtbl .gv-ty {
   color: var(--k2-n500);
@@ -465,10 +463,6 @@
   }
   .gv-r {
     padding: 0 16px;
-  }
-  .gv-r[data-on] {
-    margin: 0;
-    border-radius: 0;
   }
   .gv-grip {
     display: none;

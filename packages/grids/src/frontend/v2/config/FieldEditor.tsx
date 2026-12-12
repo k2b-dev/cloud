@@ -9,6 +9,7 @@ import FieldEditorView, { ChoiceColor, ChoiceColors, type EditorRow } from "./Fi
 
 export type FieldEditorProps = {
   field: Field;
+  fields: Field[];
   /** The other tables of the base, for a reference. */
   tables: string[];
   /** Stored rows the example of a formula column multiplies, by `<field>/<column>`. */
@@ -101,6 +102,15 @@ export default function FieldEditor(props: FieldEditorProps) {
     if (value) props.onChange(change(value));
   };
   // memos, so a change of a value leaves them still: `on` runs again on every signal its sources read
+  const sources = () =>
+    props.fields
+      .flatMap((f) =>
+        f.type === "list"
+          ? [{ name: f.name, columns: f.columns.filter((c) => c.type !== "text" && c.type !== "select").map((c) => c.name) }]
+          : [],
+      )
+      .filter((f) => f.columns.length);
+  const source = () => sources().find((f) => f.name === of("sum")()?.from);
   const fieldId = createMemo(() => field().id);
   const fieldType = createMemo(() => field().type);
   const rows = createMemo(
@@ -372,7 +382,34 @@ export default function FieldEditor(props: FieldEditorProps) {
             },
           ];
         case "sum":
-          return [name, { label: t().sumOf, control: `${of("sum")()?.from ?? ""} › ${of("sum")()?.of ?? ""}` }];
+          return [
+            name,
+            {
+              label: t().sumOf,
+              control: (
+                <Select
+                  label={t().sumOf}
+                  options={[...new Set([of("sum")()?.from, ...sources().map((s) => s.name)].filter((name): name is string => !!name))]}
+                  value={of("sum")()?.from ?? ""}
+                  onChange={(from) =>
+                    patch("sum", (value) => ({ ...value, from, of: sources().find((s) => s.name === from)?.columns[0] ?? "" }))
+                  }
+                />
+              ),
+            },
+            {
+              label: t().column,
+              control: (
+                <Select
+                  label={t().column}
+                  disabled={!source()}
+                  options={source()?.columns ?? [of("sum")()?.of ?? ""]}
+                  value={of("sum")()?.of ?? ""}
+                  onChange={(of) => patch("sum", (value) => ({ ...value, of }))}
+                />
+              ),
+            },
+          ];
         case "list":
           return [
             name,
@@ -405,9 +442,169 @@ export default function FieldEditor(props: FieldEditorProps) {
   const addColumn = () => {
     const value = list();
     if (!value) return;
-    const id = `spalte-${value.columns.length + 1}`;
+    let n = value.columns.length + 1;
+    while (value.columns.some((c) => c.id === `spalte-${n}`)) n++;
+    const id = `spalte-${n}`;
     props.onChange({ ...value, columns: [...value.columns, { id, name: t().newColumn, type: "text" }] });
     setOpenColumn(id);
+    queueMicrotask(() => document.querySelector<HTMLInputElement>("[data-column-name] input")?.select());
+  };
+  const reorder = (offset: number) => {
+    const value = list();
+    const current = column();
+    if (!value || !current) return;
+    const columns = [...value.columns];
+    const index = columns.indexOf(current);
+    columns.splice(index, 1);
+    if (offset) columns.splice(index + offset, 0, current);
+    props.onChange({ ...value, columns, search: columns.some((c) => c.id === value.search) ? value.search : undefined });
+    if (!offset) setOpenColumn(undefined);
+  };
+  const columnTypes = ["text", "integer", "decimal", "money", "select", "formula"] as const;
+  const retypeColumn = (type: string) => {
+    const current = column();
+    if (!current || current.type === type) return;
+    const base = { name: current.name, id: current.id, required: current.required };
+    switch (type) {
+      case "text":
+      case "integer":
+        setColumn({ ...base, type });
+        break;
+      case "money":
+        setColumn({ ...base, type, scale: 2, currency: "EUR" });
+        break;
+      case "decimal":
+        setColumn({ ...base, type, scale: 2 });
+        break;
+      case "select":
+        setColumn({ ...base, type, options: [] });
+        break;
+      case "formula":
+        setColumn({ ...base, type, required: false, expression: "", result: { type: "decimal", scale: 2 }, rounding: "half-up" });
+        break;
+    }
+  };
+  const columnKey = createMemo(() => [field().id, column()?.id, column()?.type].join(":"));
+  const columnRows = createMemo(
+    on(columnKey, (): EditorRow[] => {
+      const current = column();
+      if (!current) return [];
+      const read = () => column() ?? current;
+      const rows: EditorRow[] = [
+        {
+          label: t().columnName,
+          control: (
+            <div data-column-name="">
+              <Input label={t().columnName} value={read().name} onInput={(name) => setColumn({ ...read(), name })} />
+            </div>
+          ),
+        },
+        {
+          label: t().changeType,
+          control: (
+            <Select
+              label={t().changeType}
+              options={columnTypes.map((type) => ({ value: type, label: t().type(type) }))}
+              value={read().type}
+              onChange={retypeColumn}
+            />
+          ),
+        },
+      ];
+      if (current.type !== "formula")
+        rows.push({
+          label: "",
+          control: (
+            <Check label={t().requiredField} checked={read().required} onChange={(required) => setColumn({ ...read(), required })} />
+          ),
+        });
+      if (current.type === "text")
+        rows.push({
+          label: t().maxLength,
+          control: (
+            <Input
+              label={t().maxLength}
+              inputMode="numeric"
+              value={String(current.maxLength ?? "")}
+              onInput={(text) => {
+                const c = read();
+                if (c.type === "text") setColumn({ ...c, maxLength: text ? whole(text, c.maxLength ?? 0) : undefined });
+              }}
+            />
+          ),
+        });
+      if (current.type === "select")
+        rows.push({
+          label: t().choices,
+          control: (
+            <TagsInput
+              label={t().choices}
+              value={(() => {
+                const c = read();
+                return c.type === "select" ? c.options : [];
+              })()}
+              onChange={(options) => setColumn({ ...read(), type: "select", options: [...options] })}
+            />
+          ),
+        });
+      if (current.type === "decimal" || current.type === "money")
+        rows.push(
+          number(
+            t().digitsLabel,
+            () => {
+              const c = read();
+              return "scale" in c ? c.scale : 0;
+            },
+            (scale) => {
+              const c = read();
+              if ("scale" in c) setColumn({ ...c, scale });
+            },
+          ),
+        );
+      if (current.type === "decimal")
+        rows.push({
+          label: t().unit,
+          control: (
+            <Input
+              label={t().unit}
+              value={current.unit ?? ""}
+              onInput={(unit) => {
+                const c = read();
+                if (c.type === "decimal") setColumn({ ...c, unit });
+              }}
+            />
+          ),
+        });
+      if (current.type === "money")
+        rows.push({
+          label: t().currency,
+          control: (
+            <Select
+              label={t().currency}
+              options={CURRENCIES}
+              value={(() => {
+                const c = read();
+                return c.type === "money" ? c.currency : "";
+              })()}
+              onChange={(currency) => {
+                const c = read();
+                if (c.type === "money") setColumn({ ...c, currency });
+              }}
+            />
+          ),
+        });
+      return rows;
+    }),
+  );
+  const columnActions: EditorRow = {
+    label: "",
+    control: (
+      <>
+        <Button icon="arrow-up" label={t().up} disabled={list()?.columns[0] === column()} onClick={() => reorder(-1)} />
+        <Button icon="arrow-down" label={t().down} disabled={list()?.columns.at(-1) === column()} onClick={() => reorder(1)} />
+        <Button icon="trash" label={t().removeColumn} disabled={list()?.columns.length === 1} onClick={() => reorder(0)} />
+      </>
+    ),
   };
 
   // made once per open column, so its controls keep their focus; each reads the column as it is now (a memo of the
@@ -526,8 +723,14 @@ export default function FieldEditor(props: FieldEditorProps) {
           : undefined
       }
       column={(() => {
-        const entry = formula();
-        return entry ? { name: entry.name, rows: formulaRows(), examples: examples(entry) } : undefined;
+        const entry = column();
+        return entry
+          ? {
+              name: entry.name,
+              rows: [...columnRows(), ...formulaRows(), columnActions],
+              examples: entry.type === "formula" ? examples(entry) : [],
+            }
+          : undefined;
       })()}
     />
   );

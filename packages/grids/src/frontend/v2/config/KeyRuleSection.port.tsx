@@ -278,7 +278,6 @@ export default function KeyRuleSection(props: Props) {
                       </Show>
                     </div>
                     <div class="gr-end">
-                      <span class="gr-tiny">{t().allMeet(counted(props.config.records))}</span>
                       <Menu
                         label={t().ruleActions({ message: rule.message })}
                         items={[

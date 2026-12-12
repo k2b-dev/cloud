@@ -245,17 +245,19 @@ describe("fields screen store", () => {
       ],
     });
     expect(dryRunOf(failing, "kunden", retype)).toEqual({
-      kind: "convert",
-      convertible: 338,
-      empty: 3,
-      failing: 1,
-      samples: [{ id: "12", title: "#12", now: "zehn" }],
-      failingWord: "zehn",
+      destructive: true,
+      conversions: [{ field: "Rabatt", convertible: 338, empty: 3, failing: 1, samples: [{ id: "12", title: "#12", now: "zehn" }] }],
     });
     expect(dryRunOf(preview({ blocked: [{ table: "kunden", field: "rabatt", finalised: 205 }] }), "kunden", retype)).toEqual({
-      kind: "blocked",
-      finalised: 205,
+      destructive: true,
+      blocked: { field: "Rabatt", finalised: 205 },
+      conversions: [],
     });
-    expect(dryRunOf(preview({}), "kunden", [{ kind: "order" }])).toEqual({ kind: "none" });
+    expect(dryRunOf(preview({}), "kunden", [{ kind: "order" }])).toEqual({ destructive: true, conversions: [] });
+    const second = { ...failing.conversions[0]!, field: "anzahl" };
+    expect(
+      dryRunOf({ ...failing, conversions: [...failing.conversions, second] }, "kunden", retype).conversions.map((run) => run.field),
+    ).toEqual(["Rabatt", "anzahl"]);
+    expect(dryRunOf(preview({ destructive: false }), "kunden", [{ kind: "order" }]).destructive).toBe(false);
   });
 });

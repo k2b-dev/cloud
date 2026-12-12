@@ -22,6 +22,43 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
+test("edits made while checking invalidate the preview", async () => {
+  const check = Promise.withResolvers<void>();
+  const { context, tab } = await openV2(wide, "/app/grids/werkstatt/kunden/konfiguration?field=name&live=1", async (tab) => {
+    await tab.routeWebSocket("**/api/grids/live", () => {});
+    await tab.route("**/fields/preview", async (route) => {
+      await check.promise;
+      await route.fulfill({
+        json: {
+          issues: [],
+          preview: {
+            destructive: false,
+            blocked: [],
+            conversions: [],
+            references: [],
+            trashReferences: [],
+            violations: [],
+            duplicates: [],
+          },
+        },
+      });
+    });
+  });
+  try {
+    const name = tab.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill("Kundenname");
+    await Promise.all([tab.waitForRequest("**/fields/preview"), tab.getByRole("button", { name: "Vorschau" }).click()]);
+    await name.fill("Firma");
+    check.resolve();
+    await tab.getByText(v2Messages.resolve(["de"]).t.checkAgain, { exact: true }).waitFor();
+    expect(await tab.getByRole("dialog").count()).toBe(0);
+    expect(await name.inputValue()).toBe("Firma");
+  } finally {
+    check.resolve();
+    await context.close();
+  }
+}, 60000);
+
 test("storage refusals preserve the field draft and show the recovery action at desktop and phone widths", async () => {
   const config = TABLE_CONFIGS.kunden!;
   const stored: V2TableConfig = { ...config, recordName: config.recordName, finalised: null, baseSize: config.size, versions: [] };

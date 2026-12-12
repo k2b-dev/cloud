@@ -1,7 +1,7 @@
 /* cloud-dev/grids-v2-neu v20, part 4 C (p-set): the configuration tab "Regeln", ported from the mockup (taste.css
    `.sec`, `.shead`; neu.css `.rule`). Values map to @k2b/ui v2 tokens where one exists; kept mockup numbers: section
    head column 232 px, gap 48 px, section 1040 px wide at most, the editor's words 52 px. Only tokens are read; no v2
-   class is named. The settings rows are `.gs-row` (styles/grids-settings-b.port.css).
+   class is named.
    Scope: `.gr-*`, inside `.gv-cfg` in the Canvas of `frontend/v2/config/RulesScreen.tsx`. */
 
 /* one column: the tab has no preview beside it */
@@ -42,10 +42,6 @@
 .gr-body {
   min-width: 0;
 }
-.gr-body > .gs-row:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
 
 /* a check: its mark, its message and sentence, and at the end the answer and its menu */
 .gr-rule {
@@ -82,10 +78,6 @@
   flex: none;
   gap: 8px;
   align-items: center;
-}
-.gr-tiny {
-  font-size: 12px;
-  color: var(--k2-n500);
 }
 .gr-none {
   color: var(--k2-n500);

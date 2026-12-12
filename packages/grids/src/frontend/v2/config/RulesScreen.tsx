@@ -1,5 +1,19 @@
 import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, Canvas, Check, createDraft, Dialog, Field as FieldOf, Input, Menu, Pane, Select, UnsavedBar, useLocale } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  Check,
+  createDraft,
+  Dialog,
+  Field as FieldOf,
+  Input,
+  Menu,
+  Pane,
+  Select,
+  Setting,
+  UnsavedBar,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
 import type { TableRetention } from "../../../v2/retention-contracts";
@@ -38,7 +52,6 @@ import {
   VALUE_TEXT_MAX,
   valueProblem,
 } from "./rules-model";
-import SetRow from "./SetRow";
 import { configOnPhone } from "./wide-note";
 
 export type RulesScreenProps = {
@@ -493,8 +506,6 @@ export default function RulesScreen(props: RulesScreenProps) {
                                 </Show>
                               </div>
                               <div class="gr-end">
-                                {/* the base refuses a record that breaks a check: every stored record meets each of them */}
-                                <span class="gr-tiny">{t().allMeet(counted(props.config.records))}</span>
                                 <Menu
                                   label={t().ruleActions({ message: check.message })}
                                   items={[
@@ -667,7 +678,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                     <p class="gr-desc">{t().finaliseIntro}</p>
                   </div>
                   <div class="gr-body">
-                    <SetRow
+                    <Setting
                       label={t().allowFinalise}
                       hint={finaliseFixed() ? t().finaliseStays : sequences().length ? undefined : t().noSequence}
                     >
@@ -678,11 +689,11 @@ export default function RulesScreen(props: RulesScreenProps) {
                         disabled={finaliseFixed() || !sequences().length}
                         onChange={(on) => draft.set("finalise", on ? { sequenceField: sequences()[0]!.id, requires: [] } : null)}
                       />
-                    </SetRow>
+                    </Setting>
                     <Show when={finalise()}>
                       {(on) => (
                         <>
-                          <SetRow label={t().number} hint={finaliseFixed() ? t().numberStays : t().numberHint}>
+                          <Setting label={t().number} hint={finaliseFixed() ? t().numberStays : t().numberHint}>
                             <Select
                               label={t().number}
                               options={sequences().map((entry) => ({
@@ -697,8 +708,8 @@ export default function RulesScreen(props: RulesScreenProps) {
                             <Show when={props.nextNumber && on().sequenceField === props.rules.finalise?.sequenceField}>
                               <span class="gr-next">{t().nextNumber({ number: props.nextNumber ?? "" })}</span>
                             </Show>
-                          </SetRow>
-                          <SetRow label={t().requires}>
+                          </Setting>
+                          <Setting label={t().requires}>
                             <Select
                               multiple
                               label={t().requires}
@@ -707,8 +718,8 @@ export default function RulesScreen(props: RulesScreenProps) {
                               placeholder={t().pickField}
                               onChange={(requires) => draft.set("finalise", { ...on(), requires })}
                             />
-                          </SetRow>
-                          <SetRow label={t().reversal} hint={canReverse() ? t().reversalHint : t().noReversalField}>
+                          </Setting>
+                          <Setting label={t().reversal} hint={canReverse() ? t().reversalHint : t().noReversalField}>
                             <Select
                               multiple
                               label={t().reversal}
@@ -718,17 +729,17 @@ export default function RulesScreen(props: RulesScreenProps) {
                               disabled={!canReverse()}
                               onChange={(negate) => setReversal(negate)}
                             />
-                          </SetRow>
+                          </Setting>
                           <Show when={canReverse() && reversal()}>
                             {(turned) => (
-                              <SetRow label={t().reversalRows} hint={t().reversalRowsHint}>
+                              <Setting label={t().reversalRows} hint={t().reversalRowsHint}>
                                 <Select
                                   label={t().reversalRows}
                                   options={rowColumns()}
                                   value={`${turned().invert.list}:${turned().invert.column}`}
                                   onChange={(invert) => setReversal(turned().negate, invert)}
                                 />
-                              </SetRow>
+                              </Setting>
                             )}
                           </Show>
                         </>
