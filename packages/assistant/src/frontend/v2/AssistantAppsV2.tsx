@@ -27,7 +27,7 @@ type Tone = "ok" | "run" | "warn" | "bad" | undefined;
  * "Create" (in Gustav's plum) in one bar, then the person's own Code and the Code of places they manage, each row with its
  * mark, its schedule or place, its state and why it failed, when it last ran, its runs of 30 days and its pages. One
  * table at every width; the phone hides the head row and the columns after the first, and the first column then says
- * the state and the last run. Own Code: `createCodeOverview` with live runs as before; Code of places and the runs of
+ * the state, the last run, its failure reason and any page links. Own Code: `createCodeOverview` with live runs as before; Code of places and the runs of
  * every Code: Core's overview reads (`code-list-v4`). Styles: `@k2b/cloud` `styles/code-project.port.css` (`.cp`).
  */
 export default function AssistantAppsV2(
@@ -191,7 +191,7 @@ export default function AssistantAppsV2(
     loadMore: () => (o.page()?.nextCursor ? o.loadMore() : readManaged(managedLast()?.nextCursor ?? undefined)),
   };
   const createWords = () => (
-    <Button variant="primary" icon="sparkles" onClick={() => props.onCreateInChat()}>
+    <Button variant="ai" onClick={() => props.onCreateInChat()}>
       {t().codeCreate}
     </Button>
   );
@@ -237,37 +237,34 @@ export default function AssistantAppsV2(
                   </Show>
                 </span>
                 <span class="cp-sp" />
-                <span class="cp-hide-phone">{createWords()}</span>
-                <span class="cp-only-phone">
-                  <Button variant="primary" icon="sparkles" label={t().codeCreate} onClick={() => props.onCreateInChat()} />
-                </span>
+                {createWords()}
               </div>
-              <Show
-                when={o.page() !== undefined}
-                fallback={
-                  <p class="cp-none" role="status">
-                    {v2().appsLoading}
-                  </p>
-                }
-              >
-                <div class="cp-full">
-                  <table class="cp-t cp-clist" aria-rowcount={more() ? -1 : undefined}>
-                    <colgroup>
-                      <col class="cp-ci" />
-                      <col class="cp-cz" />
-                      <col class="cp-cl" />
-                      <col class="cp-cr" />
-                      <col class="cp-cs" />
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th scope="col">{v2().codeColumnInfo}</th>
-                        <th scope="col">{v2().codeColumnState}</th>
-                        <th scope="col">{v2().codeColumnLast}</th>
-                        <th scope="col">{v2().codeColumnRuns}</th>
-                        <th scope="col">{v2().codeColumnPages}</th>
-                      </tr>
-                    </thead>
+              <div class="cp-full">
+                <table class="cp-t cp-clist" aria-rowcount={more() ? -1 : undefined}>
+                  <colgroup>
+                    <col class="cp-ci" />
+                    <col class="cp-cz" />
+                    <col class="cp-cl" />
+                    <col class="cp-cr" />
+                    <col class="cp-cs" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col">{v2().codeColumnInfo}</th>
+                      <th scope="col">{v2().codeColumnState}</th>
+                      <th scope="col">{v2().codeColumnLast}</th>
+                      <th scope="col">{v2().codeColumnRuns}</th>
+                      <th scope="col">{v2().codeColumnPages}</th>
+                    </tr>
+                  </thead>
+                  <Show
+                    when={o.page() !== undefined}
+                    fallback={
+                      <tbody>
+                        <CodeRowsLoading />
+                      </tbody>
+                    }
+                  >
                     <VirtualTableBody
                       items={entries()}
                       rowKey={(entry) => entry.key}
@@ -300,7 +297,7 @@ export default function AssistantAppsV2(
                               state={ownState(own().item)}
                               last={last(own().item)}
                               stats={stats()[own().item.id]}
-                              pages={pages(own().item)}
+                              pages={() => pages(own().item)}
                               end={own().end}
                             />
                           );
@@ -320,7 +317,7 @@ export default function AssistantAppsV2(
                             stats={stats()[managed().row.id]}
                             waitingVersion={managed().row.waitingVersion}
                             linkedPages
-                            pages={
+                            pages={() =>
                               namedPages(managed().row).length || remainingPages(managed().row) ? (
                                 <>
                                   <For each={namedPages(managed().row)}>
@@ -397,9 +394,9 @@ export default function AssistantAppsV2(
                         </tr>
                       </Show>
                     </tbody>
-                  </table>
-                </div>
-              </Show>
+                  </Show>
+                </table>
+              </div>
             </Show>
           </Show>
         </div>
@@ -475,7 +472,7 @@ function CodeRow(props: {
   /** The last run: a date, or `words` that say there is none or it is unknown. */
   last: { text: string; words?: boolean };
   stats: CodeListStats | undefined;
-  pages: JSX.Element;
+  pages: () => JSX.Element;
   waitingVersion?: number | null;
   linkedPages?: boolean;
   /** The row before the next group draws that group's section line. */
@@ -510,6 +507,8 @@ function CodeRow(props: {
               {state()}
               <span class="cp-muted"> · {props.last.text}</span>
             </div>
+            <Show when={props.state.why}>{(why) => <div class="cp-l2 cp-ph cp-why cp-pages">{why()}</div>}</Show>
+            <Show when={props.linkedPages && props.pages()}>{(pages) => <div class="cp-l2 cp-ph cp-pages">{pages()}</div>}</Show>
           </div>
         </div>
       </td>
@@ -524,8 +523,8 @@ function CodeRow(props: {
         </Show>
       </td>
       <td class={props.linkedPages ? "cp-hp cp-pages" : "cp-hp cp-ell"}>
-        <Show when={props.pages} fallback={<span class="cp-muted">–</span>}>
-          {props.pages}
+        <Show when={props.pages()} fallback={<span class="cp-muted">–</span>}>
+          {(pages) => pages()}
         </Show>
       </td>
     </tr>

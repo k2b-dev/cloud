@@ -1,8 +1,8 @@
 import { getContext, onContextChange } from "@k2b/cloud/browser/panel";
 import { formatCodeMoment } from "@k2b/cloud/code/schedule";
-import { FeatCodeMark } from "@k2b/cloud/code/ui";
 import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import { Button, ButtonLink, Skeleton, useLocale } from "@k2b/ui";
+import { Button as ActionButton, Disclosure } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import {
   automationStatus,
@@ -188,10 +188,9 @@ export default function AssistantCodeBlock(props: {
   const actions = (label: string) => (
     <>
       <div class="assistant-code-block__actions">
-        <Button type="button" size="sm" variant="secondary" disabled={props.disabled} onClick={() => void edit()}>
-          <i class="ti ti-moustache" aria-hidden="true" />
+        <ActionButton variant="ai" disabled={props.disabled} onClick={() => void edit()}>
           {label}
-        </Button>
+        </ActionButton>
         <Show when={place().href}>
           {(href) => (
             <ButtonLink
@@ -217,22 +216,7 @@ export default function AssistantCodeBlock(props: {
   return (
     <Show when={(state().kind !== "none" && state().kind !== "pending") || empty()}>
       <section class="assistant-code-block" data-state={state().kind} aria-label={`${t().codeBlock} ${heading()}`.trim()}>
-        <button
-          type="button"
-          class="assistant-code-block__head"
-          aria-expanded={open()}
-          aria-label={open() ? t().codeHide : t().codeShow}
-          onClick={() => setOpen(!open())}
-        >
-          <FeatCodeMark variant="glyph" decorative />
-          <span class="font-medium text-primary">{t().codeBlock}</span>
-          <span class="min-w-0 truncate text-secondary">{heading()}</span>
-          <span class="assistant-code-block__summary text-sm text-secondary">
-            <Show when={!open()}>{summary()}</Show>
-            <i class={open() ? "ti ti-chevron-up" : "ti ti-chevron-down"} aria-hidden="true" />
-          </span>
-        </button>
-        <Show when={open()}>
+        <Disclosure title={[t().codeBlock, heading(), !open() && summary()].filter(Boolean).join(" ")} open={open()} onOpenChange={setOpen}>
           <Show when={state().kind === "loading"}>
             <div class="assistant-code-block__rows" role="status" aria-busy="true" aria-label={t().codeBlock}>
               <For each={[0, 1]}>
@@ -306,7 +290,7 @@ export default function AssistantCodeBlock(props: {
                     </Show>
                   )}
                 </For>
-                {actions(t().codeEditWithGustav)}
+                {actions(t().codeEdit)}
               </>
             )}
           </Show>
@@ -314,9 +298,9 @@ export default function AssistantCodeBlock(props: {
             <p class="assistant-code-block__note text-sm text-secondary">
               {place().name ? t().codeBlockEmpty({ name: place().name! }) : t().codeBlockEmptyHere}
             </p>
-            {actions(t().codeCreateWithGustav)}
+            {actions(t().codeCreate)}
           </Show>
-        </Show>
+        </Disclosure>
       </section>
     </Show>
   );

@@ -922,7 +922,7 @@ test("a place that can own Code but has none says so in the panel; other places 
   const panel = `https://cloud.example.test/app/assistant/panel?cloud_panel_context=${encodeURIComponent(JSON.stringify(context))}`;
   const html = await (await request(panel)).text();
   expect(html).toContain("info@example.test has no Code yet.");
-  expect(html).toContain("Create with Gustav");
+  expect(html).toMatch(/data-variant="ai"[^>]*>[\s\S]*?>Create</);
   catalog.mockRestore();
   spies.push(mailCatalog([]));
   expect(await (await request(panel)).text()).not.toContain("has no Code yet");

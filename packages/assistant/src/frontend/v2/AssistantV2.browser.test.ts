@@ -2058,9 +2058,9 @@ describe("Assistant on v2", () => {
         expect(await waiting.getAttribute("data-tone")).toBe("warn");
         expect(await pane.locator(".cp-l2.cp-desk").allTextContents()).not.toContain("Version 4 wartet auf Freigabe");
         const orders = pane.getByRole("link", { name: "Bestellungen", exact: true });
-        if (view !== phone) expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
+        expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
         if (view === wide) {
-          const pages = pane.locator(".cp-pages").first();
+          const pages = pane.locator(".cp-pages:visible").first();
           expect((await pages.textContent())?.trim()).toBe("Bestellungen, Archiv");
           expect(await pages.locator("a").evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(
             1,
@@ -2070,7 +2070,8 @@ describe("Assistant on v2", () => {
           // On the phone the shell's bar holds the one search; "Anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
           expect(await visibleSearchControls(page)).toHaveLength(1);
-          // The phone keeps the first cell: no runs of 30 days, state and last run under the name.
+          await pane.locator(".cp-why:visible", { hasText: "Mail hat das Senden abgelehnt" }).waitFor();
+          await pane.getByRole("button", { name: "Anlegen" }).waitFor();
           expect(await pane.locator(".cp-spark:visible").count()).toBe(0);
         } else {
           expect(await pane.locator("th:visible").allTextContents()).toEqual([

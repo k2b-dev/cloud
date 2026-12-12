@@ -867,17 +867,17 @@ describe("Gustav", () => {
       const block = h.page.locator("section.assistant-code-block");
       await block.getByText("Anfragen sortieren").waitFor();
       // The place's own name comes from its reader.
-      await block.getByText("von info@moebel-beispiel.de").waitFor();
+      await block.getByText("von info@moebel-beispiel.de", { exact: false }).waitFor();
       // One row per automation; pausing is the whole Code's state, so both say it.
       expect(await block.locator("li").count()).toBe(2);
       await block.getByText("Lieferungen eintragen").waitFor();
       expect(await block.getByText("Pausiert").count()).toBe(2);
-      expect(await block.getByRole("button", { name: "Mit Gustav bearbeiten" }).count()).toBe(1);
+      expect(await block.getByRole("button", { name: "Bearbeiten", exact: true }).count()).toBe(1);
       expect(await block.getByRole("link", { name: "info@moebel-beispiel.de öffnen" }).getAttribute("href")).toBe("/app/mail/m/info");
       // The server already listed this place's Code; the page does not ask Core again.
       expect(h.codeCalls.filter((call) => call === "core.code.list")).toEqual([]);
       await shot(h.page, "b-panel-code-von-light");
-      await block.getByRole("button", { name: "Code ausblenden" }).click();
+      await block.getByRole("button", { name: /^Code/, expanded: true }).click();
       await block.getByText("2 Automationen · Pausiert").waitFor();
       expect(await block.locator("li").count()).toBe(0);
       await shot(h.page, "b-panel-code-von-zu-light");
@@ -906,7 +906,7 @@ describe("Gustav", () => {
       expect(await rows.nth(0).textContent()).toContain("An");
       expect(await rows.nth(1).textContent()).toContain("Kein Zugriff auf Space Logistik im letzten Lauf");
       await shot(h.page, "b-panel-code-von-zugriff-fehlt-light");
-      await block.getByRole("button", { name: "Code ausblenden" }).click();
+      await block.getByRole("button", { name: /^Code/, expanded: true }).click();
       await block.getByText("2 Automationen · Zugriff fehlt").waitFor();
     } finally {
       await h.close();
@@ -1293,7 +1293,7 @@ describe("Gustav", () => {
     try {
       const block = h.page.locator("section.assistant-code-block");
       await block.getByText("info@moebel-beispiel.de hat noch keinen Code.").waitFor();
-      expect(await block.getByRole("button", { name: "Mit Gustav anlegen" }).count()).toBe(1);
+      expect(await block.getByRole("button", { name: "Anlegen", exact: true }).count()).toBe(1);
       await shot(h.page, "b-panel-code-von-leer-light");
     } finally {
       await h.close();
