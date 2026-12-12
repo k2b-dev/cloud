@@ -231,6 +231,10 @@
   border-radius: var(--k2-r-control);
   color: var(--k2-muted);
 }
+/* the symbols in the platform's icon size (16 px), as the head's and the plan's */
+.gq .gq-item > .gq-deed .ti {
+  font-size: 16px;
+}
 .gq .gq-item > .gq-deed--send {
   grid-column: 4;
 }

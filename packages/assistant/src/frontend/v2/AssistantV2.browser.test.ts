@@ -1452,6 +1452,7 @@ describe("Assistant on v2", () => {
                   const rect = button.getBoundingClientRect();
                   return {
                     icon: button.querySelector(".ti")?.className.match(/\bti-([\w-]+)/)?.[1] ?? "",
+                    glyph: getComputedStyle(button.querySelector(".ti")!).fontSize,
                     variant: button.getAttribute("data-variant"),
                     words: button.textContent?.trim() ?? "",
                     center: Math.round(center(rect)),
@@ -1482,7 +1483,7 @@ describe("Assistant on v2", () => {
         expect(Math.abs(own!.symbols[2]!.center - grid.chevron)).toBeLessThanOrEqual(1);
         const symbols = grid.rows.flatMap((row) => row.symbols);
         expect(symbols.every((symbol) => symbol.variant === "ghost" && symbol.words === "")).toBe(true);
-        expect(symbols.every((symbol) => symbol.side[0] === side && symbol.side[1] === side)).toBe(true);
+        expect(symbols.every((symbol) => symbol.side[0] === side && symbol.side[1] === side && symbol.glyph === "16px")).toBe(true);
         expect(symbols.every((symbol) => Math.abs(symbol.middle) <= 1)).toBe(true);
         // the last symbol keeps 4 px to the box's edges, so its 8 px corner is concentric with the box's 12 px
         const last = other!.symbols.at(-1)!;
