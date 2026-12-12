@@ -66,7 +66,7 @@ export type Board = {
 const fieldOf = (ctx: Pick<RecordsContext, "table">, name: string | null) =>
   name ? ctx.table.fields.find((f) => f.name === name) : undefined;
 const AMOUNT = new Set<Field["type"]>(["integer", "decimal", "money", "sum", "refsum"]);
-const NO_COLOR = "#71717a";
+const NO_COLOR = "var(--k2-n500)";
 const colorOf = (tone: CapabilityResourceColor | undefined) => (tone ? { color: optionColor(tone), tone } : { color: NO_COLOR });
 
 /**
