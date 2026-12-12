@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "bun:test";
-import type { Result, ServiceError, ServiceErrorCode } from "./index";
+import type { ErrorCatalog, Result, ServiceError, ServiceErrorCode } from "./index";
 import { err, fail, isServiceError, ok, okMany, paginate, tryCatch, unwrap } from "./result";
 
 // ==========================
@@ -112,6 +112,7 @@ describe("err helpers", () => {
   });
 
   it("preserves literal codes and statuses for both factory inputs", () => {
+    expectTypeOf<keyof ErrorCatalog>().toBeNever();
     const plain = err.notFound("Item");
     const keyed = err.notFound({ key: "common.itemMissing" });
     expectTypeOf(plain).toEqualTypeOf<{ code: "NOT_FOUND"; message: string; status: 404 }>();

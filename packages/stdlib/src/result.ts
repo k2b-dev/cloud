@@ -25,6 +25,9 @@ export type ServiceErrorCode =
   | "INTERNAL"
   | "UNAVAILABLE";
 
+/** Augment this interface in @k2b/stdlib to map error keys to their parameters. */
+export interface ErrorCatalog {}
+
 /**
  * Structured service error with an optional application catalog key and
  * parameters for localization.
@@ -108,7 +111,13 @@ export const fail = <E extends ServiceError>(error: E): Result<never, E> => ({
 // Error Helpers
 // ==========================
 
-type KeyedMessage<K extends string = string, P = ServiceError["params"]> = { key: K; params?: P; message?: string };
+type ErrorKey = keyof ErrorCatalog extends never ? string : keyof ErrorCatalog & string;
+type CatalogMessage<K> = K extends keyof ErrorCatalog
+  ? { key: K } & (ErrorCatalog[K] extends void ? { params?: never } : { params: ErrorCatalog[K] })
+  : never;
+type KeyedMessage<K extends string, P> = { key: K; message?: string } & (keyof ErrorCatalog extends never
+  ? { params?: P }
+  : CatalogMessage<K>);
 
 function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status"], D extends string | undefined = undefined>(
   code: C,
@@ -117,11 +126,11 @@ function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status
 ) {
   type Plain = { code: C; message: string; status: S };
 
-  function create<const K extends string, const P extends ServiceError["params"] = undefined>(
+  function create<const K extends ErrorKey, const P extends ServiceError["params"] = undefined>(
     input: KeyedMessage<K, P>,
   ): Plain & KeyedMessage<K, P>;
   function create(...args: D extends string ? [message?: string] : [message: string]): Plain;
-  function create(input: string | KeyedMessage | undefined = defaultMessage) {
+  function create(input: string | { key: string; params?: ServiceError["params"]; message?: string } | undefined = defaultMessage) {
     if (typeof input === "object") {
       const { key, params, message } = input;
       return { code, message: message ?? key, status, key, ...(params === undefined ? {} : { params }) };

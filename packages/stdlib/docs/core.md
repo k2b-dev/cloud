@@ -504,6 +504,28 @@ checking `error.key` narrows the parameter types. If you omit `params`, the erro
 has no `params` property. `unwrap()` copies the key and any parameters onto the
 thrown `Error`.
 
+To check keys and parameters at compile time, register your application's
+message types once in a TypeScript module.
+
+```ts
+import { err } from "@k2b/stdlib";
+
+type AppMessageArgs = {
+  "common.itemMissing": undefined;
+  "common.labelLength": { max: number };
+};
+
+declare module "@k2b/stdlib" {
+  interface ErrorCatalog extends AppMessageArgs {}
+}
+
+err.badInput({ key: "common.labelLength", params: { max: 100 } });
+```
+
+With a registered catalog, every object call must use a known key. Omit
+`params` for `undefined` or `void` entries. Other entries require the declared
+parameters. String calls work as before.
+
 Keep `error.message` for diagnostics. For display, look up `error.key` in the
 application catalog and supply `error.params`. For errors without a key, you can
 map `error.code` to a localized message.

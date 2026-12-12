@@ -1163,12 +1163,24 @@ It preserves the literal key and parameter types so you can narrow by `error.key
 It sets `message` to `message ?? key` and includes `params` only when supplied.
 The application translates the key. Even `notFound` uses the key without a suffix.
 
+Optionally register the application's key-to-parameter map in a TypeScript module.
+Object calls then require a known key and its declared parameters. Omit `params`
+for `undefined` or `void` entries. String calls are unchanged.
+
+```ts
+import { err } from "@k2b/stdlib";
+
+type AppMessageArgs = { "common.itemMissing": void; "common.labelLength": { max: number } };
+declare module "@k2b/stdlib" {
+  interface ErrorCatalog extends AppMessageArgs {}
+}
+err.badInput({ key: "common.labelLength", params: { max: 100 } });
+```
+
 ### Examples
 
 ```ts
 import { ok, fail, err, okMany, paginate, unwrap, tryCatch } from "@k2b/stdlib";
-
-fail(err.badInput({ key: "common.labelLength", params: { max: 100 } }));
 
 // Service function pattern
 async function getUser(id: string): Promise<Result<User>> {
