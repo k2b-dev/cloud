@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
+import type { SpaceItemTemplate } from "@/contracts";
 import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
 import type { Outgoing } from "./create";
 import type { QuickAddTarget } from "./QuickAdd";
@@ -64,7 +65,7 @@ afterEach(() => {
   calls.length = 0;
 });
 
-const mount = (options: { online?: boolean; spaces?: boolean } = {}) => {
+const mount = (options: { online?: boolean; spaces?: boolean; correction?: Outgoing; template?: SpaceItemTemplate } = {}) => {
   const { ui } = modules!;
   dom = createDomTestHarness();
   delegateEvents(["click", "input", "keydown"]);
@@ -79,6 +80,8 @@ const mount = (options: { online?: boolean; spaces?: boolean } = {}) => {
             userId: me.id,
             me,
             target: workshop,
+            correction: options.correction,
+            template: options.template,
             spaces: options.spaces
               ? [{ shortId: "Space1", name: "Workshop", color: "#4d7c0f", openCount: 2, canWrite: true, pinned: false }]
               : undefined,
@@ -199,7 +202,7 @@ else {
     expect(calls.every((call) => call.method === "POST" && call.path === "/api/spaces/Space1/items")).toBe(true);
   });
 
-  test("tasks not yet confirmed stay on the device with their request key; confirmed and refused ones leave", () => {
+  test("tasks not yet confirmed stay on the device with their request key; refusals stay editable and confirmed ones leave", () => {
     const { outbox } = modules!.create;
     const entry = (key: string, state: Outgoing["state"]): Outgoing => ({
       key,
@@ -213,9 +216,82 @@ else {
     expect(outbox.read(me.id).map((item) => [item.key, item.state, item.body.requestKey])).toEqual([
       ["a", "unconfirmed", "a"],
       ["b", "unconfirmed", "b"],
+      ["d", "refused", "d"],
     ]);
     outbox.write(me.id, []);
     expect(outbox.read(me.id)).toEqual([]);
+  });
+
+  test("a correction preserves fields and replaces the refused request key", () => {
+    const page = mount({
+      correction: {
+        key: "failed",
+        state: "refused",
+        spaceShortId: "Space1",
+        statusId: "Col002",
+        title: "Draft",
+        people: [me],
+        body: {
+          title: "Draft",
+          columnId: "Col002",
+          requestKey: "failed",
+          assigneeIds: [me.id],
+          deadline: "2026-10-15",
+          description: "Bring notes",
+          checklist: ["Check lights"],
+        },
+      },
+    });
+    expect(page.field.value).toBe("Draft");
+    page.type("Corrected");
+    page.key("Enter");
+    expect(page.sent[0]?.body).toMatchObject({
+      title: "Corrected",
+      columnId: "Col002",
+      assigneeIds: [me.id],
+      deadline: "2026-10-15",
+      description: "Bring notes",
+      checklist: ["Check lights"],
+    });
+    expect(page.sent[0]?.body.requestKey).not.toBe("failed");
+  });
+  test("a template only sends people shown in the picker", async () => {
+    const other = { ...me, id: "22222222-2222-4222-8222-222222222222", displayName: "Example Person" };
+    route = () =>
+      Response.json({
+        item: { assigneeIds: [other.id, "33333333-3333-4333-8333-333333333333"], assignCreator: true, checklist: [], tagIds: [] },
+      });
+    const page = mount({
+      template: {
+        id: "Tem001",
+        spaceId: "Space1",
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+        kind: "task",
+        name: "Setup",
+        title: "Setup",
+        icon: null,
+        description: null,
+        priority: null,
+        tags: [],
+        assignees: [other],
+        assignCreator: true,
+        checklist: [],
+        estimatedDurationMinutes: null,
+        location: null,
+        url: null,
+        allDay: false,
+        durationMinutes: null,
+        timeOfDay: null,
+        dateRule: { type: "none" },
+      },
+    });
+    for (let i = 0; i < 50 && !page.root.textContent?.includes("Example"); i++) await Promise.resolve();
+    expect(page.root.textContent).toContain("Example");
+    page.type("Set up");
+    page.key("Enter");
+    expect(page.sent[0]?.body.assigneeIds).toEqual([other.id, me.id]);
+    expect(page.sent[0]?.body.assignCreator).toBeUndefined();
   });
 
   test("an outgoing row shows saving, not confirmed with ↻, or the reason", () => {

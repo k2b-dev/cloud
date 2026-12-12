@@ -157,7 +157,8 @@ or copies its link.
   status starts folded; tap its name to show its tasks. Tap any status name to
   fold or unfold it.
 - A status shows its first 30 tasks, as a board column on the web does.
-  **Load more** adds the next ones in place.
+  **Load more** adds the next ones in place. If you reach the mobile list limit,
+  use the link to open the remaining tasks in Spaces on the web.
 - Each row shows the title and what applies: **Blocked** for a task with
   unfinished blockers, the deadline (red when overdue), the checklist
   progress, the tags, and the people assigned.
@@ -194,12 +195,13 @@ templates, and **Create template …**, which opens the Space on the web. In
   used on this device, and **Me** assigns it to you. When you change the Space,
   the status starts at that Space's first open status.
 - A template shows its name above the field and fills what it proposes, such as
-  the due date and the checklist.
+  the due date, checklist and assignees. You can remove or add people before sending.
 - Enter adds the task and keeps the field open for the next one.
 - The new task appears at once at the end of its status, with a spinner. If no
   answer comes, the row says **Not confirmed**, and **↻** sends the same
   request again; the server never adds the task twice. If the server refuses,
-  the row says why.
+  the row says why. Choose **Edit** to correct the task or **Discard** to remove it.
+  A refused task stays on this device for your account until you do either.
 - If a filter hides the new task, its row stays until you leave the list, and
   a notice offers **Open**.
 - Offline, adding is off and says why; your text stays. In a Space without an

@@ -349,7 +349,7 @@ export default function MyTasks(props: Props) {
   /** Matches without the tasks checked off here since. */
   const found = () => {
     const data = matches.data();
-    if (!data || data.term !== term()) return undefined;
+    if (search().trim() !== term() || matches.error() || !data || data.term !== term()) return undefined;
     return data.items.filter((item) => changes().get(item.shortId)?.done !== true);
   };
   const foundById = createMemo(() => new Map((found() ?? []).map((item) => [item.shortId, item])));
@@ -369,7 +369,15 @@ export default function MyTasks(props: Props) {
             }}
           />
           <p class="spaces-pwa-space__hits" role="status">
-            {found() ? t.hits({ count: found()!.length }) : matches.error() ? t.searchFailed : ""}
+            <Show
+              when={term() && search().trim() === term() && matches.error()}
+              fallback={found() ? t.hits({ count: found()!.length }) : search().trim() ? o.loadingWork : ""}
+            >
+              {t.searchFailed}{" "}
+              <Button size="sm" variant="secondary" onClick={() => void matches.refresh()}>
+                {t.retry}
+              </Button>
+            </Show>
           </p>
         </div>
         <Show when={found()?.length}>
@@ -415,7 +423,15 @@ export default function MyTasks(props: Props) {
           <ul class="spaces-pwa__list" aria-label={t.tasks} aria-busy={work.refreshing() || undefined}>
             <For each={rowIds()}>{(id) => rowView(() => itemsById().get(id)!)}</For>
           </ul>
-          <Show when={hidden()}>{(count) => <p class="spaces-pwa__more">{t.more({ count: count().toLocaleString(locale()) })}</p>}</Show>
+          <Show when={hidden()}>
+            {(count) => (
+              <p class="spaces-pwa__more">
+                <a href={`/app/spaces?view=${view()}`} target="_blank" rel="noopener">
+                  {t.more({ count: count().toLocaleString(locale()) })}
+                </a>
+              </p>
+            )}
+          </Show>
         </Show>
       </Show>
     </div>
