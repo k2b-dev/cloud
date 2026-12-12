@@ -379,9 +379,9 @@ suite("Mail draft move between mailboxes", () => {
     try {
       const count = async (draftId: string) => (await meter.during(async () => void value(await move(draftId)))).length;
       // Mailbox-wide write is checked for the lease and for both mailboxes; the last five wake the provider export.
-      expect(await count(plain)).toBe(43);
+      expect(await count(plain)).toBe(37);
       // One assessment per source mailbox, whatever the number of copied files: message, policy and outgoing reads.
-      expect(await count(copied)).toBe(48);
+      expect(await count(copied)).toBe(42);
     } finally {
       await meter.close();
     }

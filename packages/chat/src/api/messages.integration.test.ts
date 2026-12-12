@@ -1,6 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { app } from "../config";
@@ -76,11 +77,38 @@ suite("chat messages", () => {
         expect(result.ok).toBeTrue();
       });
       expect(statements).toHaveLength(23);
+      // Admission precedes rate limiting. The transaction reads the grants again after acquiring the lock.
       expect(statements.filter((statement) => statement.startsWith("SELECT s.position"))).toHaveLength(1);
+      expect(
+        statements.filter((statement) =>
+          statement.startsWith("SELECT c.*, grants.member, grants.discovery FROM chat.conversations c CROSS JOIN LATERAL"),
+        ),
+      ).toHaveLength(1);
       expect(statements.filter((statement) => statement.includes("FROM settings.entries"))).toEqual([]);
     } finally {
       await meter.close();
     }
+  });
+
+  test("a sender who loses Write while waiting for the row lock cannot append", async () => {
+    const owner = await f.person();
+    const writer = await f.person();
+    const chat = await f.fixture(owner, [{ person: writer, permission: "write" }]);
+    const [result] = await inLockOrder(
+      async (db) => {
+        await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
+        await db`UPDATE auth.access SET permission='read' WHERE id = ${chat.entries.get(writer.id)!}::uuid`;
+      },
+      [
+        async () =>
+          messages.send({
+            ...value(await resolveConversation({ ...writer.context, conversationId: chat.shortId })),
+            input: { clientId: "revoked", body: "No longer allowed" },
+          }),
+      ],
+    );
+    expect(result).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await sql`SELECT id FROM chat.messages WHERE conversation_id = ${chat.id}::uuid`).toHaveLength(0);
   });
 
   test("an admitted snapshot needs no spare connection or settings cache inside its transaction", async () => {

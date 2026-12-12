@@ -1,5 +1,5 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import type { ChatContext } from "./service/access";
 
@@ -28,6 +28,7 @@ export const chatRequestContext = <Env extends AuthContext>(c: Context<Env>): Ch
       : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
   const context: ChatRequestContext = {
     actor: c.get("actor"),
+    authority: auth.getAuthority(c),
     accessSubject,
     locale: getLocale(c),
     credentialScopes: c.get("credentialScopes"),

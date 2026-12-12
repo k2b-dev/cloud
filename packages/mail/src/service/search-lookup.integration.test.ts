@@ -7,6 +7,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { createMailbox } from "./mailboxes";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -32,7 +33,7 @@ suite("Mail looks up known mails with a fixed number of statements", () => {
     userIds.push(row.id);
     const user = await accounts.users.get({ id: row.id });
     if (!user) throw new Error("Missing lookup fixture user");
-    return {
+    return withAuthority({
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId: row.id },
       user,
@@ -40,7 +41,7 @@ suite("Mail looks up known mails with a fixed number of statements", () => {
       origin: "assistant",
       locale: "en",
       signal: new AbortController().signal,
-    };
+    });
   };
 
   beforeAll(async () => {

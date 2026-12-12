@@ -8,8 +8,8 @@ import {
   type ChatContext,
   type ConversationContext,
   conversationAccess,
+  conversationPermissions,
   messages,
-  readConversation,
   subjectPrincipal,
 } from "./access";
 import { prepareAttachmentContent } from "./attachment-content";
@@ -38,9 +38,9 @@ const upload = async (
     thread?: string;
   },
 ): Promise<Result<AttachmentView> | RateLimited | UploadError> => {
-  const admission = conversationAccess(input, "write");
+  const admission = await conversationAccess(input, "write");
   if (!admission.ok) return admission;
-  const allowed = await readConversation({ ...input, required: "write" });
+  const allowed = await admission.data.read(sql);
   if (!allowed.ok) return allowed;
   if (input.content.byteLength > MAX_ATTACHMENT_BYTES)
     return { ok: false, code: "ATTACHMENT_TOO_LARGE", status: 413, error: messages(input).attachmentTooLarge };
@@ -84,7 +84,8 @@ const upload = async (
   return sql.begin(async (db): Promise<Result<AttachmentView>> => {
     const [locked] = await db<{ id: string }[]>`SELECT id FROM chat.conversations WHERE id = ${allowed.data.id}::uuid FOR UPDATE`;
     if (!locked) return fail({ code: "NOT_FOUND", status: 404, message: messages(input).notFound });
-    const current = allowed;
+    const current = await admission.data.current(db);
+    if (!current.ok) return current;
     if (input.thread) {
       const thread = await findThread(db, current.data.id, input.thread, input);
       if (!thread) return threadNotFound(input);
@@ -110,20 +111,20 @@ const upload = async (
         action: "chat.attachment.upload",
         outcome: "allowed",
         actor: auditActor(input.actor),
-        target: { type: "chat_conversation", id: input.conversationId },
+        target: { type: "chat_conversation", id: admission.data.id },
         metadata: { attachmentId: row.short_id, uploaderType: subject.type, uploaderId: subject.id, requestId: input.requestId },
       },
       db,
     );
-    return ok(projectAttachment(row, input.conversationId));
+    return ok(projectAttachment(row, admission.data.id));
   });
 };
 
 const SLICE_BYTES = 256 * 1024;
 const download = async (input: Input & { attachmentId: string }) => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
-  const allowed = await readConversation({ ...input, required: "read" });
+  const allowed = await admission.data.read(sql);
   if (!allowed.ok) return allowed;
   const [row] = await sql<
     (AttachmentRow & {
@@ -152,6 +153,16 @@ const download = async (input: Input & { attachmentId: string }) => {
           controller.close();
           return;
         }
+        if (offset > 0) {
+          const fresh = await conversationAccess(
+            { ...input, conversationId: admission.data.id, permissions: conversationPermissions(input) },
+            "read",
+          );
+          if (!fresh.ok || (row.message_id !== null && !(await canReadThread(sql, input, row.thread_id)))) {
+            controller.error(new Error("Chat attachment is no longer available"));
+            return;
+          }
+        }
         const [part] = await sql<
           { content: Uint8Array }[]
         >`SELECT substring(content FROM ${offset + 1}::int FOR ${SLICE_BYTES}::int) AS content
@@ -168,16 +179,16 @@ const download = async (input: Input & { attachmentId: string }) => {
     },
     { highWaterMark: 0 },
   );
-  return ok({ attachment: projectAttachment(row, input.conversationId), stream });
+  return ok({ attachment: projectAttachment(row, admission.data.id), stream });
 };
 /**
  * Deletes an upload its uploader removed before sending, so it no longer counts toward their unsent files. Anything
  * else, a sent file or someone else's upload included, answers as already gone; nobody learns that it exists.
  */
 const discard = async (input: Input & { attachmentId: string }): Promise<Result<{ success: true }>> => {
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
-  const allowed = await readConversation({ ...input, required: "read" });
+  const allowed = await admission.data.read(sql);
   if (!allowed.ok) return allowed;
   const subject = subjectPrincipal(input.accessSubject);
   const deleted = await sql<{ short_id: string }[]>`DELETE FROM chat.attachments
@@ -189,7 +200,7 @@ const discard = async (input: Input & { attachmentId: string }): Promise<Result<
       action: "chat.attachment.discard",
       outcome: "allowed",
       actor: auditActor(input.actor),
-      target: { type: "chat_conversation", id: input.conversationId },
+      target: { type: "chat_conversation", id: admission.data.id },
       metadata: { attachmentId: input.attachmentId, requestId: input.requestId },
     });
   return ok({ success: true });

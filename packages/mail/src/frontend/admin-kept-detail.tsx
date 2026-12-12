@@ -1,7 +1,8 @@
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
 import { ssr } from "../config";
-import type { MailRequestContext } from "../service";
+import { requestContext } from "../request-context";
+
 import { localizeMailError } from "../service/error-messages";
 import { getKeptConversation } from "../service/kept-conversations";
 import { resolveMailboxPublicId, resolvePublicId } from "../service/public-resources";
@@ -13,11 +14,7 @@ import { mailKeptAdminMessages } from "./kept-admin-messages";
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = mailKeptAdminMessages.resolve([locale]);
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-  };
+  const context = requestContext(c);
   const mailboxPublicId = c.req.param("mailboxId") ?? "";
   const conversationPublicId = c.req.param("conversationId") ?? "";
   const mailboxId = await resolvePublicId("mailboxes", mailboxPublicId);

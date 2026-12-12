@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { resolvePermissionSet } from "@k2b/cloud/server";
 import { databaseSuite, testFor } from "../../../scripts/fixtures/test-infra";
 import { shortIdsFinalized } from "./lib/short-id";
 import { migrate } from "./migrate";
+import { venueTestPermissions } from "./permissions.test-fixture";
 
 const permissionsFor = async (venueId: string) => {
   const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(permission) VALUES ('admin') RETURNING id`;
   if (!grant) throw new Error("Missing fixture grant");
   await sql`INSERT INTO venue.venue_access(venue_id, access_id) VALUES (${venueId}::uuid, ${grant.id}::uuid)`;
-  return resolvePermissionSet({ accessSubject: null }, { venue: [grant.id] });
+  return venueTestPermissions("11111111-1111-4111-8111-111111111111");
 };
 
 const suite = databaseSuite();

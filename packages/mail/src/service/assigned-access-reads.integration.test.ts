@@ -14,6 +14,7 @@ import { app } from "../config";
 import { conversationViewSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { createMailNotificationService, type MailNotificationSendInput } from "../notifications";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess, updateMailboxAccess } from "./access";
 import { resolveMailAddress } from "./addresses";
 import { MAIL_ATTACHMENT_EXTRACTOR_VERSION } from "./attachment-extraction-contract";
@@ -250,14 +251,15 @@ suite("assigned-only Mail reads fail closed across services, HTTP and capabiliti
     });
   const base = () => `/mailboxes/${mailboxShortId}`;
   const paramsFor = (user: User, conversation: Conversation) => ({ context: contextFor(user), mailboxId, conversationId: conversation.id });
-  const capContext = (user: User): CapabilityExecutionContext => ({
-    ...contextFor(user),
-    user,
-    locale: "en",
-    requestId: `assigned-cap-${suffix}`,
-    origin: "assistant",
-    signal: AbortSignal.timeout(30_000),
-  });
+  const capContext = (user: User): CapabilityExecutionContext =>
+    withAuthority({
+      ...contextFor(user),
+      user,
+      locale: "en",
+      requestId: `assigned-cap-${suffix}`,
+      origin: "assistant",
+      signal: AbortSignal.timeout(30_000),
+    });
 
   beforeAll(async () => {
     owner = await createUser("owner");
