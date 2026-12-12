@@ -1400,6 +1400,7 @@ describe("Assistant on v2", () => {
         expect(await queue.locator(".gq-count").textContent()).toBe("2");
         expect(Math.round((await head.boundingBox())!.height)).toBe(step);
         await head.click();
+        await settled(page);
         expect(await head.getAttribute("aria-expanded")).toBe("true");
         expect(Math.round((await head.boundingBox())!.height)).toBe(step);
         const list = await queue.locator(".gq-list").boundingBox();
@@ -1413,7 +1414,7 @@ describe("Assistant on v2", () => {
         // an x and an arrow; the head has no deed of its own, and no text button is left.
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
         expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
-        expect(await queue.locator(".gq-head .k2-btn").count()).toBe(0);
+        expect(await queue.locator(".gq-head .gq-deed").count()).toBe(0);
         const grid = await page.evaluate(() => {
           const element = document.querySelector<HTMLElement>(".gq")!;
           const frame = element.getBoundingClientRect();
@@ -1447,10 +1448,10 @@ describe("Assistant on v2", () => {
                 lines: Math.round(words.height / 18),
                 wrap: getComputedStyle(text).whiteSpace,
                 title: text.title,
-                symbols: [...item.querySelectorAll<HTMLElement>(":scope > .k2-btn")].map((button) => {
+                symbols: [...item.querySelectorAll<HTMLElement>(":scope > .gq-deed")].map((button) => {
                   const rect = button.getBoundingClientRect();
                   return {
-                    icon: button.querySelector('[data-k2-part="Icon"]')?.getAttribute("data-name") ?? "",
+                    icon: button.querySelector(".ti")?.className.match(/\bti-([\w-]+)/)?.[1] ?? "",
                     variant: button.getAttribute("data-variant"),
                     words: button.textContent?.trim() ?? "",
                     center: Math.round(center(rect)),
@@ -1507,7 +1508,10 @@ describe("Assistant on v2", () => {
         expect(await queue.getByText("Der Reihe nach.").count()).toBe(0);
         // A symbol shows its name under the pointer, and the rows' buttons are told apart by their message.
         const send = queue.getByRole("button", { name: "Jetzt senden" }).first();
-        expect(await send.getAttribute("title")).toBe("Jetzt senden");
+        expect(await send.getAttribute("aria-label")).toBe("Jetzt senden");
+        await send.hover();
+        await page.locator(":popover-open").filter({ hasText: "Jetzt senden" }).waitFor();
+        await page.mouse.move(0, 0);
         expect(
           await send.evaluate((button) =>
             (button.getAttribute("aria-labelledby") ?? "")
@@ -1539,9 +1543,10 @@ describe("Assistant on v2", () => {
         expect(await head.locator(".gq-sign[data-bad]").getAttribute("title")).toBe(reason);
         expect(Math.round((await queue.boundingBox())!.height)).toBe(step + 2);
         await head.click();
+        await settled(page);
         const retry = queue.getByRole("button", { name: `${reason} Erneut senden` });
-        expect(await retry.getAttribute("title")).toBe(`${reason} Erneut senden`);
-        expect(await retry.locator('[data-k2-part="Icon"]').getAttribute("data-name")).toBe("refresh");
+        expect(await retry.getAttribute("aria-label")).toBe(`${reason} Erneut senden`);
+        expect(await retry.locator(".ti").getAttribute("class")).toContain("ti-refresh");
         const hard = await page.evaluate(() => {
           const element = document.querySelector<HTMLElement>(".gq")!;
           const bad = getComputedStyle(element).getPropertyValue("--k2-bad").trim();
@@ -1552,7 +1557,7 @@ describe("Assistant on v2", () => {
           probe.remove();
           return {
             heights: [...element.querySelectorAll(".gq-item")].map((item) => Math.round(item.getBoundingClientRect().height)),
-            red: [red, getComputedStyle(element.querySelector(".gq-item[data-state=failed] > .k2-btn:last-child")!).color],
+            red: [red, getComputedStyle(element.querySelector(".gq-item[data-state=failed] > .gq-deed--send")!).color],
             long: [...element.querySelectorAll<HTMLElement>(".gq-item__text > span")].map((text) => ({
               cut: text.scrollWidth > text.clientWidth,
               title: text.title,

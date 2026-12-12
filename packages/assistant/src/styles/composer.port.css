@@ -220,23 +220,29 @@
   white-space: nowrap;
 }
 /* the symbols' places are fixed: the arrow last, the x before it, one's own pencil before that */
-.gq .gq-item > .k2-btn[data-icon-only] {
+.gq .gq-item > .gq-deed.gq-deed {
   grid-row: 1;
   width: var(--gq-symbol);
+  min-width: var(--gq-symbol);
   height: var(--gq-symbol);
+  min-height: var(--gq-symbol);
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-muted);
 }
-/* a failed entry's retry symbol carries the failure */
-.gq .gq-item[data-state="failed"] > .k2-btn:nth-last-child(1) {
-  color: var(--k2-bad);
-}
-.gq .gq-item > .k2-btn:nth-last-child(1) {
+.gq .gq-item > .gq-deed--send {
   grid-column: 4;
 }
-.gq .gq-item > .k2-btn:nth-last-child(2) {
+.gq .gq-item > .gq-deed--remove {
   grid-column: 3;
 }
-.gq .gq-item > .k2-btn:nth-last-child(3) {
+.gq .gq-item > .gq-deed--edit {
   grid-column: 2;
+}
+/* a failed entry's retry symbol carries the failure */
+.gq .gq-item[data-state="failed"] > .gq-deed--send.gq-deed {
+  color: var(--k2-bad);
 }
 
 /* a narrow box (the phone): the same grid with a finger's step, every symbol and the head 44 px */
