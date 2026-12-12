@@ -106,10 +106,10 @@
 /* One grid for the head and every row (Valentin on v3: "klare Rhythmus und klare Struktur"). A row is one step high, the
    plan's head (34 px; 44 px on the phone), and its words start on the field's text edge (16 px) in 12.5/18. Its
    symbols stand in a fixed column of three places of 28 px (44 px on the phone), 2 px apart and 4 px from the box's
-   edge, so their 8 px corners are concentric with its 12 px; the head's chevron stands in the last place. The first
-   line of words is centred in the step, so words and symbols share one middle; a second line (the origin, a failure,
-   the rest of a long message) adds 18 px under it. Two type styles: 12.5 in 500 for "Vorgemerkt", 12.5 in 400 for the
-   rest; colour tells the rest apart. No line inside the box: the steps part the rows. */
+   edge, so their 8 px corners are concentric with its 12 px; the head's chevron stands in the last place. Every row
+   is exactly one step and one line (Valentin on v4): words and symbols share one middle, a long message ends in an
+   ellipsis, an origin or a failure is a sign, never a second line. Two type styles: 12.5 in 500 for "Vorgemerkt",
+   12.5 in 400 for the rest; colour tells the rest apart. No line inside the box: the steps part the rows. */
 * + .gq {
   margin-top: 8px;
 }
@@ -183,9 +183,14 @@
   justify-self: center;
   color: var(--k2-n400);
 }
-.gq-bad {
-  margin: calc((18px - var(--gq-step)) / 2) 0 0;
-  padding: 0 16px calc((var(--gq-step) - 18px) / 2);
+/* a small sign before the words: where an entry came from (a wake-up's alarm clock), or that the next one failed */
+.gq-sign {
+  flex: none;
+  font-size: 14px;
+  font-style: normal;
+  color: var(--k2-n500);
+}
+.gq-sign[data-bad] {
   color: var(--k2-bad);
 }
 /* the last row's last symbol keeps 4 px to the box's bottom edge too, whatever the step */
@@ -193,41 +198,36 @@
   padding-bottom: calc(4px - (var(--gq-step) - var(--gq-symbol)) / 2);
 }
 .gq-item {
-  align-items: start;
+  align-items: center;
+  height: var(--gq-step);
 }
 .gq-item__text {
   grid-column: 1;
   grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   margin-inline-end: 6px;
-  padding-block: calc((var(--gq-step) - 18px) / 2);
 }
-/* every message clamps the same way: two lines at most */
+/* every message is one line, cut with an ellipsis; its title and the pencil keep it whole */
 .gq-item__text > span {
-  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   color: var(--k2-n950);
-  overflow-wrap: anywhere;
-}
-.gq-item__text > small {
-  display: block;
-  overflow: hidden;
-  color: var(--k2-n500);
-  font-size: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.gq-item__text > small[data-bad] {
-  color: var(--k2-bad);
 }
 /* the symbols' places are fixed: the arrow last, the x before it, one's own pencil before that */
 .gq .gq-item > .k2-btn[data-icon-only] {
   grid-row: 1;
   width: var(--gq-symbol);
   height: var(--gq-symbol);
-  margin-top: calc((var(--gq-step) - var(--gq-symbol)) / 2);
+}
+/* a failed entry's retry symbol carries the failure */
+.gq .gq-item[data-state="failed"] > .k2-btn:nth-last-child(1) {
+  color: var(--k2-bad);
 }
 .gq .gq-item > .k2-btn:nth-last-child(1) {
   grid-column: 4;
@@ -242,8 +242,7 @@
 /* a narrow box (the phone): the same grid with a finger's step, every symbol and the head 44 px */
 @container (max-width: 480px) {
   .gq-head,
-  .gq-list,
-  .gq-bad {
+  .gq-list {
     --gq-step: 44px;
     --gq-symbol: 44px;
   }

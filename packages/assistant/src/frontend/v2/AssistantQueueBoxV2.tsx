@@ -3,13 +3,23 @@ import { createSignal, createUniqueId, For, Show } from "solid-js";
 import type { AssistantQueueEntry, AssistantQueueProps } from "../AssistantQueue";
 import { queueMessages } from "../queue-messages";
 
+// the sign of an entry someone or something else queued; one's own entries carry none
+const ORIGIN_ICON: Record<AssistantQueueEntry["origin"]["kind"], string> = {
+  person: "ti ti-user",
+  automation: "ti ti-feat-code",
+  wakeup: "ti ti-alarm",
+  chat: "ti ti-sparkles",
+};
+
 /**
  * Queued messages on the v2 page, as the approved mockup v2-assistant-panel-tabs v24 draws them (`.queue`): a box
  * between the plan and the field. Its head is built like the plan's above it: one button with the sign, "Vorgemerkt",
- * the count in grey, the next message while it is closed, and the chevron. Open, every entry is a row of one grid: the
- * words on the field's text edge, then a fixed column of three plain symbols, a pencil for one's own ("Bearbeiten"), an
- * x ("Entfernen") and an arrow ("Jetzt senden"); a row that is not one's own keeps the pencil's place empty, so every
- * symbol stands where the one above it stands (Valentin, review of v2 and v3).
+ * the count in grey, the next message while it is closed, and the chevron. Open, every entry is a row of one grid and
+ * one line (Valentin, review of v4): the words on the field's text edge, cut with an ellipsis and whole in their title,
+ * then a fixed column of three plain symbols, a pencil for one's own ("Bearbeiten"), an x ("Entfernen") and an arrow
+ * ("Jetzt senden"); a row that is not one's own keeps the pencil's place empty and shows its origin as a small sign
+ * before the words (a wake-up's alarm clock), named for screen readers and in its title. A failed entry stays one
+ * line: its arrow turns into the retry symbol in the error colour, and the failure is in that symbol's name and title.
  * Styles: `styles/composer.port.css` (`.gq-*`).
  */
 export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "layout" | "end">) {
@@ -33,6 +43,8 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
   };
   const failure = (entry: AssistantQueueEntry) =>
     stateOf(entry) !== "failed" ? null : entry.retrying ? t().dispatchRetrying : entry.error ? t().dispatchFailed : t().notSent;
+  // the retry symbol says why it is there: "Nicht gesendet. Erneut senden"
+  const retryLabel = (words: string) => `${/[.!?]$/.test(words) ? words : `${words}.`} ${t().retrySendNow}`;
 
   return (
     <Show when={props.entries[0]}>
@@ -49,13 +61,19 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
               <i class="ti ti-clock-hour-4" aria-hidden="true" />
               <span class="gq-label">{t().queued}</span>
               <span class="gq-count">{props.entries.length}</span>
+              <Show when={!open() && failure(next())}>
+                {(words) => (
+                  <i class="ti ti-alert-circle gq-sign" data-bad="" title={words()}>
+                    <span class="sr-only">{words()}</span>
+                  </i>
+                )}
+              </Show>
               <span class="gq-text" aria-hidden={open() ? "true" : undefined}>
                 {open() ? "" : next().text}
               </span>
             </span>
             <i class={open() ? "ti ti-chevron-up" : "ti ti-chevron-down"} aria-hidden="true" />
           </button>
-          <Show when={!open() && failure(next())}>{(words) => <p class="gq-bad">{words()}</p>}</Show>
           <Show when={open()}>
             <div class="gq-list" id={listId}>
               <For each={props.entries}>
@@ -66,10 +84,16 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
                   return (
                     <div class="gq-item" data-state={stateOf(entry)}>
                       <div class="gq-item__text">
-                        <span id={about}>{entry.text}</span>
-                        <Show when={failure(entry) ?? origin(entry)}>
-                          {(line) => <small data-bad={failure(entry) ? "" : undefined}>{line()}</small>}
+                        <Show when={origin(entry)}>
+                          {(words) => (
+                            <i class={`${ORIGIN_ICON[entry.origin.kind]} gq-sign`} title={words()}>
+                              <span class="sr-only">{words()}</span>
+                            </i>
+                          )}
                         </Show>
+                        <span id={about} title={entry.text}>
+                          {entry.text}
+                        </span>
                       </div>
                       <Show when={entry.authorIsViewer}>
                         <Button
@@ -92,7 +116,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
                       <Button
                         variant="ghost"
                         icon={failed() ? "refresh" : "arrow-up"}
-                        label={failed() ? t().retrySendNow : t().sendNow}
+                        label={failed() ? retryLabel(failure(entry) ?? t().notSent) : t().sendNow}
                         about={about}
                         busy={stateOf(entry) === "sending"}
                         disabled={locked()}
