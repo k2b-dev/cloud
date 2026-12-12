@@ -12,7 +12,7 @@
 
 .k2-ui {
   /* neutral scale */
-  /* a cool, muted neutral (Valentin 12.12.: lighter lines, quieter colours); the darkest ink is not black */
+  /* a cool, muted neutral: lighter lines, quieter colours; the darkest ink is not black */
   --k2-n50: #f8f9fb;
   --k2-n100: #f1f2f5;
   --k2-n200: #e9ebef;
