@@ -22,12 +22,14 @@ import {
   Prose,
   Row,
   Section,
+  SelectionBar,
+  type SelectionAction,
   Table,
   Text,
   Tiles,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
@@ -39,6 +41,8 @@ import { activityUrl, editorUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
+import { useFolderActionMessages } from "./folder-action-messages";
+import { createFolderActions, isPdf } from "./folder-actions";
 import { createFolderCreate } from "./folder-create";
 import { createFolderDeeds } from "./folder-deeds";
 import { type FolderMessages, useFolderMessages } from "./folder-messages";
@@ -62,6 +66,7 @@ const staleCursor = (error: unknown) => error instanceof FilesApiError && error.
  */
 export default function FilesFolder(props: FilesFolderProps) {
   const t = useFolderMessages();
+  const a = useFolderActionMessages();
   const s = useStartMessages();
   const b = useBrowserMessages();
   const locale = useLocale();
@@ -365,6 +370,17 @@ export default function FilesFolder(props: FilesFolderProps) {
   );
   // ── the deeds of a thing (image 05 right), its row's menu: what changes the folder loads the list again, or the open
   // level the thing lies in ──
+  /** What changed loads again: the list, and every open level of the tree. */
+  const reload = () => {
+    void pages.refresh();
+    for (const level of children().keys()) void loadChildren({ path: level }, new AbortController().signal);
+  };
+  // ── what a folder does with its things (images 04–08), from the selection's bar and a row's menu alike ──
+  const actions = createFolderActions(
+    () => ({ baseId: props.base.id, path: props.path, bases: props.bases, name: pathItems().at(-1)!.label }),
+    // what failed stays chosen, so it can be tried again; what worked leaves the selection with the list's reload
+    { onChanged: reload, onFailed: (paths) => setChosen(paths) },
+  );
   const deeds = createFolderDeeds(
     () => ({ baseId: props.base.id }),
     (entry) => {
@@ -372,7 +388,57 @@ export default function FilesFolder(props: FilesFolderProps) {
       if (level !== props.path && children().has(level)) void loadChildren({ path: level }, new AbortController().signal);
       else void pages.refresh();
     },
+    actions,
   );
+
+  // ── the selection (images 04, 04b, 04c): boxes in the rows and on the tiles, the floating bar at the list's foot.
+  // It holds the loaded things only (the server runs no deed on a whole folder), and leaves with the folder ──
+  const [chosen, setChosen] = createSignal<readonly string[]>([]);
+  /** Every thing the page knows: the list's pages and the open levels of the tree. */
+  const known = createMemo(() => {
+    const all = new Map<string, FileEntry>();
+    for (const entry of entries()) all.set(entry.path, entry);
+    for (const page of children().values()) for (const entry of page.items) all.set(entry.path, entry);
+    return all;
+  });
+  const chosenEntries = createMemo(() => chosen().flatMap((path) => known().get(path) ?? []));
+  // a thing that left the list (moved, in the trash, renamed) leaves the selection too
+  createEffect(
+    on(known, (all) => {
+      const kept = chosen().filter((path) => all.has(path));
+      if (kept.length !== chosen().length) setChosen(kept);
+    }),
+  );
+  const chosenSize = () => chosenEntries().reduce((sum, entry) => sum + (entry.directory ? 0 : entry.size), 0);
+  const selectionActions = (): SelectionAction[] => {
+    const items = chosenEntries();
+    const movable = items.every((entry) => entry.actions?.move !== false);
+    const shareable = items.every((entry) => entry.actions?.share !== false);
+    return [
+      ...(movable ? [{ label: a().move, icon: "folder-symlink", onClick: () => actions.moveTo(items) }] : []),
+      ...(shareable ? [{ label: a().share, icon: "share", onClick: () => actions.share(items) }] : []),
+      { label: a().download, icon: "download", onClick: () => void actions.download(items) },
+    ];
+  };
+  const selectionMore = () => {
+    const items = chosenEntries();
+    const pdfs = items.length > 0 && items.every(isPdf);
+    const movable = items.every((entry) => entry.actions?.move !== false);
+    return [
+      { label: a().copyTo, icon: "copy-plus", onClick: () => actions.copyTo(items) },
+      { label: a().zip, icon: "file-zip", onClick: () => void actions.zip(items) },
+      ...(pdfs
+        ? [
+            "separator" as const,
+            ...(items.length > 1 ? [{ label: a().merge, icon: "stack-2", onClick: () => void actions.merge(items) }] : []),
+            { label: a().extract, icon: "files", onClick: () => void actions.extract(items) },
+          ]
+        : []),
+      ...(movable
+        ? ["separator" as const, { label: a().trashIt, icon: "trash", danger: true, onClick: () => void actions.trash(items) }]
+        : []),
+    ];
+  };
   /** The person may create and upload here: a folder they may write in, not a search below it. */
   const uploads = () => Boolean(props.directory?.actions?.create) && !props.search && !props.missing;
   // The page's keys (image 05, the hints in "Neu"): U uploads files, Shift+N makes a folder. Not while a field, an editor,
@@ -517,10 +583,16 @@ export default function FilesFolder(props: FilesFolderProps) {
                     meta: props.search ? place(entry) : entry.directory ? time(entry.modified) : bytes(entry.size),
                     image: pictureOf(props.base.id, entry, "large"),
                     ...opens(entry),
+                    menu: deeds.menu(entry, openHref(entry)),
                     ...(entry.facts?.links ? { sign: { icon: "link", label: t().link } } : {}),
                   };
                 })}
                 // the tiles have no window of their own: the next page loads on the person's press, and says when it failed
+                select={{
+                  selected: chosen(),
+                  onChange: (key, selected) =>
+                    setChosen((all) => (selected ? [...all.filter((path) => path !== key), key] : all.filter((path) => path !== key))),
+                }}
                 more={
                   pages.hasMore()
                     ? {
@@ -544,6 +616,7 @@ export default function FilesFolder(props: FilesFolderProps) {
                 virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
                 open={opens}
                 menu={(entry) => deeds.menu(entry, openHref(entry))}
+                select={{ selected: chosen(), onChange: setChosen, all: a().allEntries, row: (entry) => entry.name }}
                 {...(layout() === "tree"
                   ? {
                       tree: {
@@ -564,6 +637,15 @@ export default function FilesFolder(props: FilesFolderProps) {
           </Switch>
           {uploading.targets(() => !uploads())}
           {uploading.tray()}
+          {/* last in the list's pane, also while nothing is chosen: its room stays at the list's end */}
+          <Show when={!nothing()}>
+            <SelectionBar
+              count={chosen().length}
+              actions={selectionActions()}
+              more={selectionMore()}
+              onClear={() => setChosen([])}
+            />
+          </Show>
         </Pane>
         <Show when={side()}>
           <Pane side label={t().about} width={{ min: 300, default: 384 }}>
@@ -581,6 +663,7 @@ export default function FilesFolder(props: FilesFolderProps) {
       </Pane.Split>
       {making.dialogs()}
       {deeds.dialogs()}
+      {actions.dialogs()}
     </Workspace>
   );
 }

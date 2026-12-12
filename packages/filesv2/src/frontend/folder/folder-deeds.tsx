@@ -11,6 +11,8 @@ import { useBrowserMessages } from "../browser-messages";
 import { apiFailure, contentLease, FilesApiError } from "../file-preview";
 import { useFilesMessages } from "../messages";
 import { activityUrl } from "../urls";
+import { useFolderActionMessages } from "./folder-action-messages";
+import type { FolderActions } from "./folder-actions";
 import { useFolderMessages } from "./folder-messages";
 
 /** The storage whose things the deeds act on. */
@@ -24,11 +26,17 @@ const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
  * trash (Delete). What changes the folder reloads its list, or the open level it lies in (`onChanged`); a failure says
  * so in a toast.
  */
-export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: FileEntry) => void) {
+export function createFolderDeeds(
+  place: () => DeedsPlace,
+  onChanged: (entry: FileEntry) => void,
+  /** The deeds the selection's bar shares with the row: share, move, copy, an upload inbox. */
+  actions?: Pick<FolderActions, "share" | "moveTo" | "copyTo" | "inbox">,
+) {
   const b = useBrowserMessages();
   const f = useFolderMessages();
   const t = useFilesMessages();
   const toast = useToast();
+  const a = useFolderActionMessages();
   const [renaming, setRenaming] = createSignal<FileEntry | null>(null);
 
   /** One file through its lease, a folder as a signed archive. */
@@ -123,15 +131,22 @@ export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: Fi
     const movable = entry.actions?.move !== false;
     const favorite = entry.facts?.favorite === true;
     const id = cloudId.available() ? ref(entry) : null;
+    const shareable = actions && entry.actions?.share !== false;
     return [
       { label: b().open, icon: entry.directory ? "folder-open" : "eye", href: open },
       { label: t().download, icon: "download", onClick: () => download(entry) },
+      ...(shareable ? [{ label: a().shareIt, icon: "share", onClick: () => actions.share([entry]) }] : []),
       favorite
         ? { label: f().unfavorite, icon: "star-off", onClick: () => mark(entry, false) }
         : { label: f().favorite, icon: "star", onClick: () => mark(entry, true) },
       "separator",
       ...(movable ? [{ label: b().rename, icon: "pencil", keys: "F2", key: "F2", onClick: () => setRenaming(entry) }] : []),
       { label: b().duplicate, icon: "copy", onClick: () => duplicate(entry) },
+      ...(actions && movable ? [{ label: a().moveTo, icon: "folder-symlink", onClick: () => actions.moveTo([entry]) }] : []),
+      ...(actions ? [{ label: a().copyTo, icon: "copy-plus", onClick: () => actions.copyTo([entry]) }] : []),
+      ...(shareable && entry.directory && entry.actions?.write !== false
+        ? [{ label: a().inboxIt, icon: "inbox", onClick: () => actions.inbox(entry) }]
+        : []),
       {
         label: f().history,
         icon: "history",
