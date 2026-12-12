@@ -378,6 +378,8 @@ export const Spark = (props: SparkProps) => {
 
 export type ChipProps = {
   children: JSX.Element;
+  /** The complete visible wording, as a redundant browser title hint. Essential explanations belong in visible text or a Popover. */
+  title?: string;
   /** A symbol before the word. With a `status` it takes the place of the state's dot, in the state's colour. */
   icon?: string;
 } & (
@@ -492,6 +494,7 @@ export const Chip = (props: ChipProps) => {
       type={props.onClick && props.href === undefined ? "button" : undefined}
       onClick={() => onClick()?.()}
       class="k2-chip"
+      title={props.title}
       data-k2-part="Chip"
       data-status={props.status}
       data-quiet={props.status && "quiet" in props && props.quiet ? "" : undefined}

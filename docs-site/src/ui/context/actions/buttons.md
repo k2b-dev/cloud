@@ -1,5 +1,13 @@
 # Buttons
 
+With `@k2b/ui/v2`, `Button keys={menuKeys("mod+s")}` shows the shared `Kbd`
+after its words. The page's keyboard platform and inherited locale decide
+the key names. It is a hint only: the application registers the shortcut.
+The hint hides on touch screens and icon-only buttons; a bar that folds the
+button carries the hint into its menu. An ordinary button loads no keycap
+formatting code. The shortcut is a separate accessible description, even with an explicit label. For a chip's full wording, use
+`Chip title` for redundant wording only: native titles are not reliably available on keyboard or touch. Put additional explanations in visible text or a `Popover`. The visible wording stays the chip's accessible name.
+
 `Button`, `ButtonLink`, `IconButton`, `IconButtonLink`, and `SplitButton` provide one semantic action hierarchy with consistent focus, sizing, and variants.
 
 ## Use Buttons
