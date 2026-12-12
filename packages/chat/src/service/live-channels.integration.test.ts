@@ -3,7 +3,8 @@ import { redis, sql } from "@k2b/cloud";
 import { ServiceAccountSchema } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
-import { createAccess, type Principal, type RequestActor } from "@k2b/cloud/server";
+import { createAccess, type Principal, type ServiceAccountRequestActor } from "@k2b/cloud/server";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
@@ -106,7 +107,7 @@ suite("Chat batched live authorization", () => {
       accessSubject: { type: "service_account", serviceAccountId: key.id },
       scopes,
     });
-    const delegatedActor: RequestActor = {
+    const delegatedActor: ServiceAccountRequestActor = {
       kind: "service_account",
       serviceAccount: delegated,
       delegatedUser: read.context.actor.kind === "user" ? read.context.actor.user : null,
@@ -118,6 +119,16 @@ suite("Chat batched live authorization", () => {
       accessSubject: { type: "user", userId: read.id, delegatedByServiceAccountId: delegated.id },
       scopes: [],
     };
+    const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: delegated.id, name: "Personal key", scopes: [] });
+    if (!token.ok) throw new Error(token.error.message);
+    const { credential } = token.data;
+    expect(credential.scopes).toEqual([]);
+    const personalViewer: LiveViewer = {
+      ...delegatedViewer,
+      id: `user:${read.id}:scopes=`,
+      actor: { ...delegatedActor, credentialId: credential.id, scopes: credential.scopes },
+      scopes: credential.scopes,
+    };
     // Exercise the shared binding and scope rules for bound credentials.
     const boundUser = (key: typeof ownKey, scopes: string[]): LiveViewer => ({
       ...viewer(read),
@@ -128,6 +139,7 @@ suite("Chat batched live authorization", () => {
     const viewers = [
       ...people.map(viewer),
       delegatedViewer,
+      personalViewer,
       keyViewer(standalone, ["read"]),
       keyViewer(ownKey, ["read"]),
       keyViewer(otherKey, ["read"]),
@@ -156,7 +168,7 @@ suite("Chat batched live authorization", () => {
       new Set(
         [owner, read, write, admin, grouped, nested]
           .map((p) => `user:${p.id}`)
-          .concat(delegatedViewer.id, boundUser(ownKey, ["read"]).id, keyViewer(standalone, ["read"]).id, keyViewer(ownKey, ["read"]).id),
+          .concat(personalViewer.id, boundUser(ownKey, ["read"]).id, keyViewer(standalone, ["read"]).id, keyViewer(ownKey, ["read"]).id),
       ),
     );
     const standalonePosition = viewers.findIndex(
@@ -176,7 +188,7 @@ suite("Chat batched live authorization", () => {
     }
     expect(await chatLiveChannels.conversation.authorize("c:absent", viewers)).toEqual(new Set());
     expect(await chatLiveChannels.conversation.keys({ conversation: "absent" })).toEqual(["c:absent"]);
-    expect(await chatLiveChannels.me.authorize(`p:${read.id}`, viewers)).toEqual(new Set([viewer(read).id, delegatedViewer.id]));
+    expect(await chatLiveChannels.me.authorize(`p:${read.id}`, viewers)).toEqual(new Set([viewer(read).id, personalViewer.id]));
     expect(await chatLiveChannels.me.keys({}, keyViewer(standalone, ["read"]))).toEqual([`p:service_account:${standalone.id}`]);
     const serviceReader = keyViewer(standalone, ["read"]);
     const serviceWithoutRead = keyViewer(standalone, ["openid"]);

@@ -332,7 +332,7 @@ suite("chat conversations, people, and directory groups", () => {
             { id: target, permission: "write" },
             ...(permission === "none" || identity === "group" || identity === "nested" ? [] : [{ id: caller, permission }]),
           ]);
-          // The delegated credential deliberately has read-only scopes: user grants still decide.
+          // Read scopes cap the delegated user’s inherited grants.
           if ((identity === "group" || identity === "nested") && permission !== "none") {
             const child = await group([caller]);
             const parent = identity === "nested" ? await group() : child;
@@ -340,7 +340,12 @@ suite("chat conversations, people, and directory groups", () => {
               await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent}::uuid, ${child}::uuid)`;
             await groupGrant(chat, parent, owner, permission);
           }
-          const headers = identity === "delegated" ? (await credential("user_delegated", caller)).headers : await cookie(caller);
+          const headers =
+            identity === "delegated" ? (await credential("user_delegated", caller, ["openid", "read"])).headers : await cookie(caller);
+          const effective = identity === "delegated" && permission !== "none" ? "read" : permission;
+          const scopeDenied = identity === "delegated" && ["create", "update", "add", "permission", "remove", "leave"].includes(operation);
+          const events = () => sql`SELECT count(*)::int AS count FROM audit.events WHERE target_id = ${chat.shortId}`;
+          const eventsBefore = scopeDenied ? await events() : null;
           const path = `/${chat.shortId}`;
           const response =
             operation === "create"
@@ -360,8 +365,9 @@ suite("chat conversations, people, and directory groups", () => {
                           : operation === "remove"
                             ? await request(headers, `${path}/members/${chat.entries.get(target)}`, "DELETE")
                             : await request(headers, `${path}/leave`, "POST", {});
-          const expected =
-            operation === "create"
+          const expected = scopeDenied
+            ? 403
+            : operation === "create"
               ? identity === "guest"
                 ? 400
                 : 201
@@ -369,9 +375,9 @@ suite("chat conversations, people, and directory groups", () => {
                 ? 200
                 : permission === "none"
                   ? 404
-                  : operation === "update" && permission === "read"
+                  : operation === "update" && effective === "read"
                     ? 403
-                    : ["add", "permission", "remove"].includes(operation) && permission !== "admin"
+                    : ["add", "permission", "remove"].includes(operation) && effective !== "admin"
                       ? 403
                       : operation === "leave" && (identity === "group" || identity === "nested")
                         ? 409
@@ -379,6 +385,7 @@ suite("chat conversations, people, and directory groups", () => {
                           ? 400
                           : 200;
           expect(response.status).toBe(expected);
+          if (scopeDenied) expect(await events()).toEqual(eventsBefore);
           if (expected === 400 && identity === "guest")
             expect((await response.clone().json()).message).toBe("Guests can add only people they already share a chat with.");
           if (expected === 409)
@@ -392,8 +399,8 @@ suite("chat conversations, people, and directory groups", () => {
           } else if (operation === "list") {
             const result = ConversationPageSchema.parse(await response.json());
             expect(result.items.some((item) => item.id === chat.shortId)).toBe(permission !== "none");
-          } else if (operation === "detail" && expected === 200 && permission !== "none") {
-            expect(ConversationSchema.parse(await response.json()).permission).toBe(permission);
+          } else if (operation === "detail" && expected === 200 && effective !== "none") {
+            expect(ConversationSchema.parse(await response.json()).permission).toBe(effective);
           } else if (operation === "members" && expected === 200) {
             const page = MemberPageSchema.parse(await response.json());
             if (identity === "group" || identity === "nested") expect(page.self).toBeNull();
@@ -402,7 +409,7 @@ suite("chat conversations, people, and directory groups", () => {
               if (!accessId || permission === "none") throw new Error("Expected a direct member");
               expect(page.self).toEqual({ accessId, permission, active: true });
             }
-          } else if (expected === 403 && ["add", "permission", "remove"].includes(operation)) {
+          } else if (!scopeDenied && expected === 403 && ["add", "permission", "remove"].includes(operation)) {
             const [event] = await sql<
               { outcome: string }[]
             >`SELECT outcome FROM audit.events WHERE target_id = ${chat.shortId} ORDER BY id DESC LIMIT 1`;
@@ -555,7 +562,7 @@ suite("chat conversations, people, and directory groups", () => {
     expect(distinct.id).not.toBe(chat.id);
     const anotherSubject = await create(await cookie(other), [], body);
     expect(anotherSubject.id).not.toBe(chat.id);
-    const delegated = await credential("user_delegated", owner);
+    const delegated = await credential("user_delegated", owner, ["openid", "read", "write"]);
     expect(CreateOutcomeSchema.parse(await (await request(delegated.headers, "", "POST", body)).json())).toMatchObject({
       outcome: "created",
       conversation: { id: chat.id },
@@ -604,7 +611,7 @@ suite("chat conversations, people, and directory groups", () => {
       expect(response.status).toBe(409);
       expect((await response.json()).message).toBe(message);
     }
-    const account = await credential("standalone");
+    const account = await credential("standalone", null, ["openid", "read", "write"]);
     const access = await createAccess({ principal: { type: "service_account", serviceAccountId: account.id }, permission: "read" });
     if (!access.ok) throw new Error(access.error.message);
     trackedAccessIds.push(access.data.id);
@@ -1016,7 +1023,7 @@ suite("chat conversations, people, and directory groups", () => {
 
   test("attributes delegated creations to the acting account while granting the person access", async () => {
     const owner = await user();
-    const delegated = await credential("user_delegated", owner);
+    const delegated = await credential("user_delegated", owner, ["openid", "read", "write"]);
     const chat = await create(delegated.headers, []);
     const [row] = await sql<
       { created_by_type: string; created_by_id: string; added_by_type: string; added_by_id: string; user_id: string }[]
@@ -1381,7 +1388,7 @@ suite("chat conversations, people, and directory groups", () => {
     expect(PeoplePageSchema.parse(await (await people(headers, `?search=${uid}`)).json()).items.map((person) => person.id)).toEqual([
       ids[1]!,
     ]);
-    for (const guestHeaders of [headers, (await credential("user_delegated", guest)).headers]) {
+    for (const guestHeaders of [headers, (await credential("user_delegated", guest, ["openid", "read", "admin"])).headers]) {
       for (const suffix of ["", `/${shared.shortId}/members`]) {
         for (const requested of [stranger, groupOnly]) {
           const denied = await request(guestHeaders, suffix, "POST", { members: [{ type: "user", userId: requested }] });
@@ -2226,7 +2233,7 @@ suite("chat conversations, people, and directory groups", () => {
     });
     const readKey = await credential("standalone");
     // All signed-in people are people: an independent machine does not even find the channel.
-    expect((await request(readKey.headers, `/${channel.id}/join`, "POST")).status).toBe(404);
+    expect((await request(readKey.headers, `/${channel.id}/join`, "POST")).status).toBe(403);
 
     const browse = ConversationPageSchema.parse(await (await discoveryRequest(readerHeaders, "?q=Atlas")).json());
     expect(browse.items.some((row) => row.id === channel.id && !row.member && row.permission === "read")).toBe(true);

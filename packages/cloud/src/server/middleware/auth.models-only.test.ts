@@ -6,6 +6,7 @@ import { aiRoutes } from "../../ai/routes";
 import meRoutes from "../../api/me";
 import { AI_INFERENCE_SCOPE } from "../../contracts/shared";
 import { redis } from "../../runtime/clients";
+import { stubConnections } from "../../runtime/connections.test-fixture";
 import { authenticateModelsOnlyCredential } from "../../services/identity/models-only-auth";
 import { authenticateWorkloadCredential } from "../../services/identity/workload-auth";
 import { type AuthenticatedServiceAccountCredential, serviceAccountCredentials } from "../../services/service-account-credentials";
@@ -66,6 +67,7 @@ describe("models-only credential boundary", () => {
     });
   }
   test("models-only keys fail before the real direct-user guards on personal-key mutation routes", async () => {
+    const connections = stubConnections();
     const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(authenticated);
     const readSettings = spyOn(settings, "get").mockResolvedValue(1000);
     const valkey = spyOn(redis, "send").mockResolvedValue([1, 0, "1"]);
@@ -87,6 +89,7 @@ describe("models-only credential boundary", () => {
       lookup.mockRestore();
       readSettings.mockRestore();
       valkey.mockRestore();
+      connections.mockRestore();
     }
   });
   test("the normal AI status response includes the operator switch", async () => {

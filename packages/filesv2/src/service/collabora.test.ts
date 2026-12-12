@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
+import { connections } from "@k2b/cloud";
 import { stubConnections } from "../../../../scripts/fixtures/platform";
 
 let connectionStub: ReturnType<typeof stubConnections>;
@@ -25,6 +27,7 @@ describe("editor tokens", () => {
     baseId: "cloud:users:u1",
     path: "Docs/report.odt",
     expiresAt: now + 60_000,
+    canWrite: true,
   };
   test("round-trips and rejects tampering, foreign signatures and expiry", () => {
     const token = signEditorToken(payload);
@@ -38,6 +41,15 @@ describe("editor tokens", () => {
     expect(verifyEditorToken(token, payload.expiresAt + 1)).toBeNull();
     expect(verifyEditorToken("", now)).toBeNull();
     expect(verifyEditorToken("a.b.c", now)).toBeNull();
+  });
+  test("a read-only maximum stays signed and older unbounded sessions must relaunch", () => {
+    const view = signEditorToken({ ...payload, canWrite: false });
+    expect(verifyEditorToken(view, now)?.canWrite).toBe(false);
+    const body = Buffer.from(JSON.stringify({ u: payload.userId, b: payload.baseId, p: payload.path, e: payload.expiresAt })).toString(
+      "base64url",
+    );
+    const signature = createHmac("sha256", connections().appSecret.current).update(`filesv2.editor:${body}`).digest("base64url");
+    expect(verifyEditorToken(`${body}.${signature}`, now)).toBeNull();
   });
   test("machine identity, credential and scope caps remain signed into the editor session", () => {
     const machine = {

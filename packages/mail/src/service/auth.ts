@@ -1,4 +1,4 @@
-import type { AccessSubject, PermissionLevel, RequestActor } from "@k2b/cloud/server";
+import { type AccessSubject, actorCredentialScopeCeiling, type PermissionLevel, type RequestActor } from "@k2b/cloud/server";
 import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
 import type { ActorRef } from "../contracts";
 
@@ -26,13 +26,6 @@ const PERMISSION_RANK: Record<PermissionLevel, number> = {
 const minPermission = (left: PermissionLevel, right: PermissionLevel): PermissionLevel =>
   PERMISSION_RANK[left] <= PERMISSION_RANK[right] ? left : right;
 
-export const permissionFromScopes = (scopes: readonly string[]): PermissionLevel => {
-  if (scopes.includes("admin") || scopes.includes("mail:admin") || scopes.includes("mail:*")) return "admin";
-  if (scopes.includes("write") || scopes.includes("mail:write")) return "write";
-  if (scopes.includes("read") || scopes.includes("mail:read")) return "read";
-  return "none";
-};
-
 export const userBackedActor = (context: MailRequestContext) =>
   context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser;
 
@@ -58,12 +51,7 @@ export const isResourceBoundToMailbox = (context: MailRequestContext, mailboxId:
 };
 
 export const capByCredentialScopes = (context: MailRequestContext, permission: PermissionLevel): PermissionLevel => {
-  // Only a user-delegated credential acts as its user: it is minted without
-  // scopes, so capping it would resolve every personal API key to "none".
-  // Every other service account (standalone, agent, resource-bound) is capped
-  // by its credential scopes, matching contacts, notebooks and spaces.
-  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind === "user_delegated") return permission;
-  return minPermission(permission, permissionFromScopes(context.actor.scopes));
+  return minPermission(permission, actorCredentialScopeCeiling(context.actor, MAIL_APP_ID));
 };
 
 export const durableCredentialSnapshot = (context: MailRequestContext): DurableCredentialSnapshot | null => {

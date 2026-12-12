@@ -15,7 +15,6 @@ const contextFor = (context: CapabilityExecutionContext): ChatContext => ({
   locale: context.locale,
   requestId: context.requestId,
   capabilityQuery: context.query,
-  credentialScopes: context.authority?.credentialKind === "session" ? undefined : context.authority?.scopes,
   caller: { authority: context.authority, signal: context.signal, locale: context.locale, requestId: context.requestId },
 });
 

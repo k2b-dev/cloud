@@ -1,5 +1,6 @@
 import { env } from "@k2b/cloud/config";
 import { type AuthContext, auth, getLocale, rateLimit, ratelimit } from "@k2b/cloud/server";
+import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
 import type { MinimalLayoutProps } from "@k2b/cloud/ssr";
 import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
@@ -213,6 +214,7 @@ export const publicAttachmentRoutes = new Hono<AuthContext>()
   .get("/attachments/:token", auth.requireRole("*"), ...attachmentDownloadPage)
   .post(
     "/attachments/:token",
+    oauthScopeByOperation,
     rateLimit({ keyBy: "ip", limitPerSecond: 1, windowSecs: 5 }),
     auth.requireRole("*"),
     ...attachmentUnlockPage,

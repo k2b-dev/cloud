@@ -11,6 +11,7 @@ import {
   respond,
   validator,
 } from "@k2b/cloud/server";
+import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
 import { audit, settingsService } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
@@ -351,7 +352,9 @@ const app = new Hono<AuthContext>()
   )
   .post(
     "/channels/preview",
+    oauthScopeByOperation,
     auth.requireRole("authenticated"),
+    auth.requireOAuthScope("write", "admin"),
     describeRoute({
       tags: ["Chat"],
       summary: "Count the discovery audience",

@@ -5,7 +5,7 @@ import { FilesError } from "./errors";
 
 /**
  * Editor tokens let Collabora call the WOPI routes on behalf of one user for one file. They carry no
- * rights: every WOPI call resolves the user and the current permissions again, so an instance that never
+ * grants: a signed write maximum bounds every WOPI call, which resolves the user and the current permissions again, so an instance that never
  * saw the editor start can answer, and revoked access ends the session at the next call.
  */
 const TokenPayloadSchema = z
@@ -14,6 +14,7 @@ const TokenPayloadSchema = z
     b: z.string().min(1),
     p: z.string().min(1),
     e: z.number().int(),
+    w: z.boolean(),
     m: z
       .object({
         scopes: z.array(z.string()).max(100),
@@ -30,6 +31,7 @@ export type EditorTokenPayload = {
   baseId: string;
   path: string;
   expiresAt: number;
+  canWrite: boolean;
   machine?: {
     scopes: string[];
     credentialId: string | null;
@@ -48,6 +50,7 @@ export function signEditorToken(payload: EditorTokenPayload): string {
       b: payload.baseId,
       p: payload.path,
       e: payload.expiresAt,
+      w: payload.canWrite,
       ...(payload.machine ? { m: payload.machine } : {}),
     }),
   );
@@ -62,7 +65,14 @@ export function verifyEditorToken(token: string, now = Date.now()): EditorTokenP
   try {
     const parsed = TokenPayloadSchema.parse(JSON.parse(Buffer.from(body, "base64url").toString()));
     if (parsed.e <= now) return null;
-    return { userId: parsed.u, baseId: parsed.b, path: parsed.p, expiresAt: parsed.e, ...(parsed.m ? { machine: parsed.m } : {}) };
+    return {
+      userId: parsed.u,
+      baseId: parsed.b,
+      path: parsed.p,
+      expiresAt: parsed.e,
+      canWrite: parsed.w,
+      ...(parsed.m ? { machine: parsed.m } : {}),
+    };
   } catch {
     return null;
   }

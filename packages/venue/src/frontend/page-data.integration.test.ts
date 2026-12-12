@@ -143,9 +143,10 @@ suiteFor("database", "valkey")("Venue page loads", () => {
     const load = () =>
       new Hono<AuthContext>()
         .use("*", async (c, next) => {
-          c.set("credentialKind", "session");
           c.set("actor", { kind: "user", user: member });
           c.set("accessSubject", { type: "user", userId: member.id });
+          c.set("credentialKind", "session");
+          c.set("credentialScopes", []);
           await next();
         })
         .get(pattern, async (c) => {

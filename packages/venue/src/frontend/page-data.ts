@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { auth, expectUserBackedActor, getLocale, ok } from "@k2b/cloud/server";
+import { auth, expectUserBackedActor, getLocale, hasCredentialScope, ok } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
@@ -36,12 +36,14 @@ export const OVERVIEW_SHIFT_DAYS = 14;
  */
 export const loadVenueOverview = async <T extends AuthContext>(c: Context<T>): Promise<PageData<VenueOverviewProps>> => {
   const actor = expectUserBackedActor(c);
+  const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
+  if (!scope.ok) return { kind: "error", status: scope.error.status };
   const now = new Date();
   const query = (c.req.query("q") ?? "").trim().slice(0, 200);
   const page = Math.max(1, Math.min(1000, Number.parseInt(c.req.query("page") ?? "", 10) || 1));
   const [found, shifts] = await Promise.all([
     // one more than a page says whether another page follows
-    venueService.venues.discover(actor, { query, limit: OVERVIEW_VENUES + 1, offset: (page - 1) * OVERVIEW_VENUES }),
+    venueService.venues.discover(scope.data, { query, limit: OVERVIEW_VENUES + 1, offset: (page - 1) * OVERVIEW_VENUES }),
     venueService.myUpcomingShifts(actor, now, { days: OVERVIEW_SHIFT_DAYS, limit: OVERVIEW_SHIFTS }),
   ]);
   const venues = found.slice(0, OVERVIEW_VENUES);
@@ -161,7 +163,9 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
   };
   const [internalDashboard, calendarUrl, accessEntries, publicPreview] = await Promise.all([
     venueService.dashboard(venue, resolvedPermissions.data.permissions, user, dashboardScope.options),
-    venueService.ical.getOrCreateToken(user.id).then(venueService.ical.url),
+    hasCredentialScope(auth.getAuthority(c), "venue", "write", "admin")
+      ? venueService.ical.getOrCreateToken(user.id).then(venueService.ical.url)
+      : Promise.resolve(""),
     venue.permission === "admin" ? venueService.access.list(venue.id, resolvedPermissions.data.permissions) : Promise.resolve(ok([])),
     resolved.initialView === "public" ? loadPreview() : Promise.resolve(null),
   ]);

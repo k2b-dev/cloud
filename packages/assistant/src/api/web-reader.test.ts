@@ -79,6 +79,7 @@ test("read-only POST resolves the person's chat before passing its internal ID a
   expect(read).toHaveBeenCalledWith({
     actor: identity.actor,
     conversationId: conversation.id,
+    recordProvenance: false,
     url: "https://example.com/page?exact=1",
     confirmed: true,
     signal: expect.any(AbortSignal),

@@ -506,6 +506,7 @@ suite("Files activity with real storage", () => {
       baseId: baseId(),
       path: created.entry.path,
       expiresAt: Number.MAX_SAFE_INTEGER,
+      canWrite: true,
     });
     for (const content of ["first save", "second save"])
       await editorService.editorSave(token, id, { read: async () => new Blob([content]), timestamp: null }, "office-request");

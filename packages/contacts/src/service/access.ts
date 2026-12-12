@@ -3,6 +3,7 @@ import { type AccessMember, hasRole, toAccessMember } from "@k2b/cloud/contracts
 import {
   type AccessEntry,
   type AccessSubject,
+  actorCredentialScopeCeiling,
   createAccess,
   ensureManagerRemains,
   getEffectivePermissions,
@@ -58,11 +59,12 @@ export const readableBookScope = (caller: {
   actor: RequestActor;
   accessSubject: AccessSubject;
 }): Result<{ boundBookId: string | null }> => {
+  if (!hasPermission(credentialPermission(caller.actor), "read")) return fail(err.forbidden("Access denied"));
   if (caller.accessSubject.type !== "service_account") return ok({ boundBookId: null });
   if (caller.actor.kind !== "service_account") return fail(err.forbidden("Access denied"));
-  const { serviceAccount: account, scopes } = caller.actor;
+  const { serviceAccount: account } = caller.actor;
   if (serviceAccountUsesOwnGrants(account.kind)) {
-    return account.id === caller.accessSubject.serviceAccountId && hasPermission(permissionFromScopes(scopes), "read")
+    return account.id === caller.accessSubject.serviceAccountId && hasPermission(credentialPermission(caller.actor), "read")
       ? ok({ boundBookId: null })
       : fail(err.forbidden("Access denied"));
   }
@@ -70,7 +72,7 @@ export const readableBookScope = (caller: {
     account.appId === CONTACTS_APP_ID &&
     account.resourceType === CONTACT_BOOK_RESOURCE_TYPE &&
     isUuid(account.resourceId ?? "") &&
-    hasPermission(permissionFromScopes(scopes), "read")
+    hasPermission(credentialPermission(caller.actor), "read")
     ? ok({ boundBookId: account.resourceId })
     : fail(err.forbidden("Access denied"));
 };
@@ -440,13 +442,6 @@ export const countBookAccess = async (bookId: string): Promise<number> => {
 
 const PERMISSION_RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 
-export const permissionFromScopes = (scopes: readonly string[]): PermissionLevel => {
-  if (scopes.includes("admin")) return "admin";
-  if (scopes.includes("write")) return "write";
-  if (scopes.includes("read")) return "read";
-  return "none";
-};
-
 export const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel =>
   PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b;
 
@@ -471,11 +466,9 @@ export const isContactsAdministrator = (actor: RequestActor): boolean => {
   return Boolean(user && hasRole(user, "admin"));
 };
 
-/** Only a user-delegated credential acts as its user; every other service account is capped by its scopes. */
+/** Credential scopes cap inherited grants as well as a service account’s own grants. */
 export const capByCredential = (actor: RequestActor, permission: PermissionLevel): PermissionLevel =>
-  actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"
-    ? minPermission(permission, permissionFromScopes(actor.scopes))
-    : permission;
+  minPermission(permission, actorCredentialScopeCeiling(actor, null));
 
 export const credentialPermission = (actor: RequestActor): PermissionLevel => capByCredential(actor, "admin");
 

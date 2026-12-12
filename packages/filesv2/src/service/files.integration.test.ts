@@ -2622,8 +2622,10 @@ suite("Files service and durable bindings", () => {
       status: 409,
     });
     directory("freeipa", "users/alice/Docs/notes.txt", 1001, 2001, "0640", false);
-    await expect(service.editor(testCall(actor), { baseId, path: "Docs/notes.txt" })).rejects.toMatchObject({ code: "editor_unsupported" });
-    const launch = await service.editor(testCall(actor), { baseId, path: "Docs/Minutes.odt" });
+    await expect(service.editor(testCall(actor), { baseId, path: "Docs/notes.txt", canWrite: true })).rejects.toMatchObject({
+      code: "editor_unsupported",
+    });
+    const launch = await service.editor(testCall(actor), { baseId, path: "Docs/Minutes.odt", canWrite: true });
     if (launch.kind === "markdown") throw new Error("Expected office editor");
     expect(launch.canWrite).toBe(true);
     expect(launch.action.startsWith("http://localhost:9980/browser/abc/cool.html?WOPISrc=")).toBe(true);
@@ -2651,7 +2653,7 @@ suite("Files service and durable bindings", () => {
     expect(nodes.get("freeipa:users/alice/Docs/Minutes.odt")).toMatchObject({ uid: 1001, gid: 2001, mode: "0600" });
     // Saving a group-writable file owned by someone else keeps that owner and mode.
     directory("freeipa", "users/alice/Docs/Minutes.odt", 999, 2001, "0664", false);
-    const shared = await service.editor(testCall(actor), { baseId, path: "Docs/Minutes.odt" });
+    const shared = await service.editor(testCall(actor), { baseId, path: "Docs/Minutes.odt", canWrite: true });
     if (shared.kind === "markdown") throw new Error("Expected office editor");
     expect(shared.canWrite).toBe(true);
     await service.editorSave(shared.token, fileId, { read: async () => new Blob(["group edit"]), timestamp: null });
@@ -2665,7 +2667,7 @@ suite("Files service and durable bindings", () => {
     await expect(service.editorFileInfo(launch.token, entryRefId(baseId, "Docs/notes.txt")!)).rejects.toMatchObject({ code: "forbidden" });
     // Rights are read at call time: a file that becomes group-readable only opens read-only and refuses saves.
     directory("freeipa", "users/alice/Docs/Minutes.odt", 999, 2001, "0640", false);
-    const readOnly = await service.editor(testCall(actor), { baseId, path: "Docs/Minutes.odt" });
+    const readOnly = await service.editor(testCall(actor), { baseId, path: "Docs/Minutes.odt", canWrite: true });
     if (readOnly.kind === "markdown") throw new Error("Expected office editor");
     expect(readOnly.canWrite).toBe(false);
     expect((await service.editorFileInfo(readOnly.token, fileId)).UserCanWrite).toBe(false);
@@ -3988,7 +3990,7 @@ suite("Files service and durable bindings", () => {
       documentFormat: "odf",
     };
     const baseId = (await service.bases(testCall(actor))).items[0]!.id;
-    const launch = await service.editor(testCall(actor), { baseId, path: "Minutes.odt" });
+    const launch = await service.editor(testCall(actor), { baseId, path: "Minutes.odt", canWrite: true });
     if (launch.kind === "markdown") throw new Error("Expected office editor");
     const fileId = decodeURIComponent(launch.action.split("WOPISrc=")[1]!).split("/").at(-1)!;
     return { actor, root, uid, gid, path, baseId, launch, fileId, key: `${root}:${path}` };
@@ -4135,7 +4137,7 @@ suite("Files service and durable bindings", () => {
     await service.adopt(testCall(actor), { area: "cloud", kind: "users", identityId: id(actor) });
     const baseId = (await service.bases(testCall(actor))).items[0]!.id;
     const node = directory("cloud", "users/markdown/notes.md", 0, 0, "0600", false);
-    const launch = await service.editor(testCall(actor), { baseId, path: "notes.md" });
+    const launch = await service.editor(testCall(actor), { baseId, path: "notes.md", canWrite: true });
     expect(launch.kind).toBe("markdown");
     expect(launch.canWrite).toBe(true);
     const key = crypto.randomUUID();
