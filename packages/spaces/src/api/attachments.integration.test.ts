@@ -4,7 +4,6 @@ import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
-import { spacesService } from "../service";
 import spacesApi from ".";
 
 const suite = databaseSuite();
@@ -106,7 +105,7 @@ suite("Spaces task attachment content", () => {
       expect(open.headers.get("content-range")).toBe(`bytes 0-${large.length - 1}/${large.length}`);
       expect(new Uint8Array(await open.arrayBuffer())).toEqual(large);
       // A player that stops reading after its first bytes cost one slice from the database, not the rest it asked for.
-      const stream = await spacesService.item.attachments.streamContent({ shortId: longTake.id, start: 0, endExclusive: large.length });
+      const stream = (await readLong("bytes=0-")).body;
       const reader = stream!.getReader();
       expect((await reader.read()).value?.byteLength).toBe(256 * 1024);
       await reader.cancel();
@@ -127,6 +126,11 @@ suite("Spaces task attachment content", () => {
       const html = await spacesApi.request(`${base}/${other.id}/content`, { headers: { authorization } });
       expect(html.headers.get("content-type")).toBe("application/octet-stream");
       expect(html.headers.get("content-disposition")).toStartWith("attachment;");
+
+      const paused = (await readLong("bytes=0-")).body!.getReader();
+      expect((await paused.read()).value?.byteLength).toBe(256 * 1024);
+      await sql`DELETE FROM spaces.space_access WHERE access_id = ${access!.id}::uuid`;
+      await expect(paused.read()).rejects.toThrow("Access denied");
     } finally {
       await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
       if (accountId) {

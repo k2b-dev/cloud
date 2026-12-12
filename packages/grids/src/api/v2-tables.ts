@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { STORED_TABLE_FIELDS_MAX, TableRulesSchema } from "../engine/schema";
+import { baseCaller } from "../v2/access";
 import {
   addTable,
   changeFields,
@@ -214,7 +215,7 @@ const v2TablesApi = new Hono<AuthContext>()
         await addTable(
           c.req.valid("param").id,
           { version: body.version, name: body.name, recordName: body.recordName ?? undefined },
-          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
+          baseCaller(auth.getAuthority(c)),
         ),
       );
     },
@@ -229,7 +230,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("param", TableParam),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(c, await tableConfig(id, table, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }));
+      return respond(c, await tableConfig(id, table, baseCaller(auth.getAuthority(c))));
     },
   )
   .patch(
@@ -243,10 +244,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", TableNameSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await renameTable(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await renameTable(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .delete(
@@ -260,10 +258,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("query", z.object({ version: z.coerce.number().int().min(0) })),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await removeTable(id, table, c.req.valid("query"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await removeTable(id, table, c.req.valid("query"), baseCaller(auth.getAuthority(c))));
     },
   )
   .post(
@@ -277,10 +272,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", FieldsChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await previewFields(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await previewFields(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .put(
@@ -294,10 +286,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", FieldsChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await changeFields(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await changeFields(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .get(
@@ -310,7 +299,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("param", TableParam),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(c, await tableRules(id, table, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }));
+      return respond(c, await tableRules(id, table, baseCaller(auth.getAuthority(c))));
     },
   )
   .post(
@@ -325,16 +314,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", RulesChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await previewRules(
-          id,
-          table,
-          c.req.valid("json"),
-          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-          c.req.raw.signal,
-        ),
-      );
+      return respond(c, await previewRules(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c)), c.req.raw.signal));
     },
   )
   .put(
@@ -348,10 +328,7 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", RulesChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await changeRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await changeRules(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .route("/:table/records", v2RecordsApi)

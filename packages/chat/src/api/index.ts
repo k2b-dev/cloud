@@ -1228,7 +1228,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
-      const management = conversationAccess(admission.data, "admin");
+      const management = await conversationAccess(admission.data, "admin");
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.add",
@@ -1256,7 +1256,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
-      const management = conversationAccess(admission.data, "admin");
+      const management = await conversationAccess(admission.data, "admin");
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.update",
@@ -1284,7 +1284,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
-      const management = conversationAccess(admission.data, "admin");
+      const management = await conversationAccess(admission.data, "admin");
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.remove",
@@ -1313,7 +1313,7 @@ const app = new Hono<AuthContext>()
       const admission = await resolveConversation({ ...context(c), conversationId: c.req.valid("param").conversation });
       if (!admission.ok) return respond(c, admission);
       const input = c.req.valid("json");
-      const management = conversationAccess(admission.data, input.successor ? "admin" : "read");
+      const management = await conversationAccess(admission.data, input.successor ? "admin" : "read");
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.leave",

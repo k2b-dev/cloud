@@ -1,8 +1,9 @@
-import { type AuthContext, getDateConfig } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { z } from "zod";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
+import { baseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { listExpiredRecords } from "../../../v2/retention-review";
 import { trashBasesScreenPage, trashRecordsPage } from "../../../v2/trash-views";
@@ -15,7 +16,7 @@ import { baseTrashView, recordTrashView } from "./model";
 import TrashScreen from "./TrashScreen.island";
 
 export const basesTrashPage = ssr<AuthContext>(async (c) => {
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const after = c.req.query("after");
   const page = await trashBasesScreenPage(caller, { after, limit: 100 });
   if (!page.ok && page.error.status !== 503) return ssr.error(c, page.error.status);
@@ -40,7 +41,7 @@ export const basesTrashPage = ssr<AuthContext>(async (c) => {
 });
 
 export const recordsTrashPage = ssr<AuthContext>(async (c) => {
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const after = c.req.query("after");
   const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const result = await trashRecordsPage(c.req.param("baseId") ?? "", { table: c.req.query("table"), after }, caller);
@@ -58,7 +59,7 @@ export const recordsTrashPage = ssr<AuthContext>(async (c) => {
 
 /** The trash's tab "Frist erreicht": one page of the base's review; a review that cannot be read now shows its retry. */
 export const expiredPage = ssr<AuthContext>(async (c) => {
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const after = c.req.query("after");
   const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const base = await getBase(c.req.param("baseId") ?? "", caller, { activity: false });

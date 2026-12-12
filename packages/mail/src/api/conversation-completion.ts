@@ -1,16 +1,10 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { jsonResponse, requiresAuth, v } from "@k2b/cloud/server";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { completeConversationsSchema, conversationCompletionResultSchema } from "../contracts";
-import { collaboration, type MailRequestContext } from "../service";
-import { internalMailboxId, type MailApiContext, mailboxParamSchema, respondPublic } from "./public-resource-boundary";
-
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-});
+import { collaboration } from "../service";
+import { internalMailboxId, type MailApiContext, mailboxParamSchema, requestContext, respondPublic } from "./public-resource-boundary";
 
 // Mounted before `conversations/:conversationId` can claim `completion` as an id.
 export default new Hono<MailApiContext>().post(

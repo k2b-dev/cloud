@@ -1,6 +1,6 @@
 import { lazySync, sql } from "@k2b/cloud";
-import type { MutationResult, PaginationParams, PermissionLevel } from "@k2b/cloud/contracts";
-import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS } from "@k2b/cloud/server";
+import type { MutationResult, PaginationParams } from "@k2b/cloud/contracts";
+import { authorizedId, REQUEST_IDLE_TIMEOUT_MAX_SECONDS } from "@k2b/cloud/server";
 import { escapeLikePattern, logger, get as settingsGet, toPgTextArray, toPgUuidArray, trace } from "@k2b/cloud/services";
 import {
   planTableAction,
@@ -19,7 +19,7 @@ import type { TransactionSQL } from "bun";
 import * as Y from "yjs";
 import { markNoteUpdated, publishNoteCreated } from "../app-events";
 import { coverOf, type NoteCover } from "../lib/note-appearance";
-import { mayDeleteOrLockNotes, NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
+import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "../lib/note-delete-permission";
 import {
   applyNoteEdits,
   NoteEditError,
@@ -39,6 +39,7 @@ import {
   type NoteTableActionResponse,
   type NoteTableIntent,
 } from "../lib/table-actions";
+import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import * as activity from "./activity";
 import { dataPropertiesForContent } from "./note-properties";
@@ -413,21 +414,29 @@ export const isLocked = async (params: { id: string }): Promise<boolean> => {
   return row != null && row.locked_at !== null;
 };
 
-/**
- * Lock a note permanently. Once locked, the note cannot be edited or restored.
- * `permission` is the caller's effective notebook permission; a notebook that
- * reserves deleting notes for its admins reserves locking for them too.
- */
-export const lock = async (params: {
-  id: string;
-  permission: PermissionLevel;
-}): Promise<MutationResult<Note> | { ok: false; error: string; status: 403; code: typeof NOTE_LOCK_ADMIN_ONLY }> => {
-  const { id } = params;
-  // Below write permission no rule allows locking; the admin-only reason would mislead.
-  if (!mayDeleteOrLockNotes(params.permission, "write")) return { ok: false, error: "Access denied", status: 403 };
+type NotePolicyRequest = { id: string; notebookId: string; permissions: NotebookPermissions };
 
+const currentNotePolicy = async (tx: TransactionSQL, permissions: NotebookPermissions, target: string) => {
+  const { rule } = permissions;
+  const context = permissions.forExecutor(tx);
+  const current = await context.require(rule, target, "write");
+  if (!current.ok) return null;
+  const notebookId = authorizedId(current.data, rule, "write");
+  const admin = await context.require(rule, notebookId, "admin");
+  return { notebookId, allowedRules: admin.ok ? [...NOTE_DELETE_PERMISSIONS] : ["write"] };
+};
+
+/** Permanent locking follows the notebook's deletion policy. */
+export const lock = async ({
+  id,
+  notebookId,
+  permissions,
+}: NotePolicyRequest): Promise<MutationResult<Note> | { ok: false; error: string; status: 403; code: typeof NOTE_LOCK_ADMIN_ONLY }> => {
+  const admitted = await permissions.context.require(permissions.rule, notebookId, "write");
+  if (!admitted.ok) return { ok: false, error: "Access denied", status: 403 };
+  const target = authorizedId(admitted.data, permissions.rule, "write");
   const existing = await get({ id });
-  if (!existing) {
+  if (!existing || existing.notebookId !== target) {
     return { ok: false, error: "Note not found", status: 404 };
   }
 
@@ -435,17 +444,18 @@ export const lock = async (params: {
     return { ok: false, error: "Note is already locked", status: 400 };
   }
 
-  const allowedRules = NOTE_DELETE_PERMISSIONS.filter((rule) => mayDeleteOrLockNotes(params.permission, rule));
   // The rule is checked in the same statement, so a concurrent settings change cannot slip a lock through.
   const row = await workspaceTransaction(async (tx) => {
+    const policy = await currentNotePolicy(tx, permissions, target);
+    if (!policy) return null;
     const [row] = await tx<DbNote[]>`
     UPDATE notebooks.notes n
     SET locked_at = now(), updated_at = now()
     FROM notebooks.notebooks nb
     WHERE n.id = ${id}::uuid
       AND n.locked_at IS NULL
-      AND nb.id = n.notebook_id
-      AND nb.note_delete_permission = ANY(${toPgTextArray(allowedRules)}::text[])
+      AND nb.id = n.notebook_id AND nb.id = ${policy.notebookId}::uuid
+      AND nb.note_delete_permission = ANY(${toPgTextArray(policy.allowedRules)}::text[])
     RETURNING n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
               n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at, n.icon, n.cover_kind, n.cover_value
   `;
@@ -456,9 +466,10 @@ export const lock = async (params: {
     return row;
   });
 
+  if (row === null) return { ok: false, error: "Access denied", status: 403 };
   if (!row) {
     const current = await get({ id });
-    if (!current) return { ok: false, error: "Note not found", status: 404 };
+    if (!current || current.notebookId !== target) return { ok: false, error: "Note not found", status: 404 };
     if (current.lockedAt) return { ok: false, error: "Note is already locked", status: 400 };
     return { ok: false, error: "Locking notes is reserved for admins in this notebook.", status: 403, code: NOTE_LOCK_ADMIN_ONLY };
   }
@@ -1064,33 +1075,31 @@ const checkIsDescendant = async (ancestorId: string, descendantId: string, tx: T
   return result?.is_descendant ?? false;
 };
 
-/**
- * Delete a note and all its children. `permission` is the caller's effective
- * notebook permission; a notebook can reserve deleting notes for its admins.
- */
-export const remove = async (params: { id: string; permission: PermissionLevel }): Promise<Result<void>> => {
-  // Below write permission no rule allows deleting; the admin-only reason would mislead.
-  if (!mayDeleteOrLockNotes(params.permission, "write")) return fail(err.forbidden());
-  const allowedRules = NOTE_DELETE_PERMISSIONS.filter((rule) => mayDeleteOrLockNotes(params.permission, rule));
-  const [target] = await sql<{ notebook_id: string }[]>`SELECT notebook_id FROM notebooks.notes WHERE id = ${params.id}::uuid`;
-  if (!target) return fail(err.notFound("Note"));
+/** Delete a note and its children inside the notebook admitted by the write proof. */
+export const remove = async ({ id, notebookId, permissions }: NotePolicyRequest): Promise<Result<void>> => {
+  const admitted = await permissions.context.require(permissions.rule, notebookId, "write");
+  if (!admitted.ok) return fail(err.forbidden());
+  const target = authorizedId(admitted.data, permissions.rule, "write");
   const deleted = await workspaceTransaction(async (tx) => {
-    await lockTree(tx, target.notebook_id);
+    await lockTree(tx, target);
+    const policy = await currentNotePolicy(tx, permissions, target);
+    if (!policy) return null;
     // The rule is checked in the same statement, so a concurrent settings change cannot slip a delete through.
     const [deleted] = await tx<{ id: string; notebook_id: string; short_id: string }[]>`
       DELETE FROM notebooks.notes n
       USING notebooks.notebooks nb
-      WHERE n.id = ${params.id}::uuid
-        AND nb.id = n.notebook_id
-        AND nb.note_delete_permission = ANY(${toPgTextArray(allowedRules)}::text[])
+      WHERE n.id = ${id}::uuid
+        AND nb.id = n.notebook_id AND nb.id = ${policy.notebookId}::uuid
+        AND nb.note_delete_permission = ANY(${toPgTextArray(policy.allowedRules)}::text[])
       RETURNING n.id, n.notebook_id, n.short_id
     `;
     if (deleted) await noteDeleted({ notebookId: deleted.notebook_id, noteId: deleted.id, shortId: deleted.short_id }, tx);
     return deleted;
   });
 
+  if (deleted === null) return fail(err.forbidden());
   if (!deleted) {
-    const [exists] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE id = ${params.id}::uuid`;
+    const [exists] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE id = ${id}::uuid AND notebook_id=${target}::uuid`;
     return exists
       ? fail({ code: NOTE_DELETE_ADMIN_ONLY, message: "Deleting notes is reserved for admins in this notebook.", status: 403 })
       : fail(err.notFound("Note"));
@@ -1585,11 +1594,15 @@ class NoteTableActionAbort extends Error {
   }
 }
 
-/** Permission is resolved by the authenticated route, including credential scope caps. */
-export const tableAction = async (params: {
+/** A replay may resume after the notebook grant has changed. */
+export const tableAction = async ({
+  notebookId,
+  permissions,
+  ...params
+}: {
   notebookId: string;
   noteId: string;
-  permission: PermissionLevel;
+  permissions: NotebookPermissions;
   intent: NoteTableIntent;
   focus?: TableFocusWitness;
   caret?: { row: number; column: number };
@@ -1599,13 +1612,17 @@ export const tableAction = async (params: {
   actor: { kind: "user" | "service_account"; id: string };
   signal?: AbortSignal;
 }): Promise<NoteTableActionResult> => {
-  if (params.permission !== "write" && params.permission !== "admin")
-    return tableActionFailure("table_action_access_denied", "Access denied", 403);
+  const { context, rule } = permissions;
+  const admitted = await context.require(rule, notebookId, "write");
+  if (!admitted.ok) return tableActionFailure("table_action_access_denied", "Access denied", 403);
 
-  const checkNote = async (): Promise<NoteTableActionFailure | null> => {
+  const checkNote = async (replay = false): Promise<NoteTableActionFailure | null> => {
     params.signal?.throwIfAborted();
+    const target = authorizedId(admitted.data, rule, "write");
+    if (replay && !(await permissions.forExecutor(sql).require(rule, target, "write")).ok)
+      return tableActionFailure("table_action_access_denied", "Access denied", 403);
     const note = await get({ id: params.noteId });
-    if (!note || note.notebookId !== params.notebookId) return tableActionFailure("table_action_note_not_found", "Note not found", 404);
+    if (!note || note.notebookId !== target) return tableActionFailure("table_action_note_not_found", "Note not found", 404);
     if (note.lockedAt) return tableActionFailure("table_action_locked", "Cannot modify locked note", 403);
     if (note.historyIncomplete)
       return tableActionFailure(
@@ -1632,7 +1649,7 @@ export const tableAction = async (params: {
         restoreRevision: params.restoreRevision,
         maxLength: NOTE_TABLE_ACTION_MAX_LENGTH,
         validate: async () => {
-          const blocked = await checkNote();
+          const blocked = await checkNote(true);
           if (blocked) throw new NoteTableActionAbort(blocked);
           const stored = await getYjsStateWithCursor({ noteId: params.noteId });
           if (!stored || stored.restoreRevision !== params.restoreRevision)
@@ -1654,7 +1671,7 @@ export const tableAction = async (params: {
         },
         async (current) => {
           // Replay may have waited while the note was locked, moved, or recovered.
-          const blocked = await checkNote();
+          const blocked = await checkNote(true);
           if (blocked) throw new NoteTableActionAbort(blocked);
           const stored = await getYjsStateWithCursor({ noteId: params.noteId });
           if (!stored) throw new NoteTableActionAbort(tableActionFailure("table_action_note_not_found", "Note not found", 404));

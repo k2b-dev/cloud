@@ -58,8 +58,11 @@ const action = chatCapabilities.actions["message.post"];
 const input = { conversation: "Chat01", body: "Today's summary" };
 beforeEach(async () => {
   spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["write", "none"]);
-  const permissions = await cloudServer.resolvePermissionSet(context, { member: [], discovery: [], provider: [] });
-  spyOn(entry, "resolveConversation").mockImplementation(async (input) => ({ ok: true, data: { ...input, kind: "chat", permissions } }));
+  const permissions = cloudServer.createPermissionContext(
+    { actor: context.actor, accessSubject: context.accessSubject, credentialKind: "invocation", scopes: [] },
+    { entry: { actor: context.actor, accessSubject: context.accessSubject } satisfies access.ChatContext },
+  );
+  spyOn(entry, "resolveConversation").mockImplementation(async (input) => ({ ok: true, data: { ...input, permissions } }));
 });
 afterEach(() => {
   mock.restore();

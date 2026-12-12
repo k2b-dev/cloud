@@ -5,6 +5,7 @@ import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { fictionalMap, fictionalRouteMap } from "../lib/map.test-fixture";
 import { migrate } from "../migrate";
+import { testPermissions } from "../permissions.test-fixture";
 import { loadBookBlockPreview, loadBookNote } from "./book";
 
 const databaseTest = testFor("database");
@@ -33,7 +34,7 @@ afterAll(async () => {
   await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
 }, 30_000);
 
-const params = () => ({ notebookId, notebookShortId, noteShortId, userId, locale: "en" });
+const params = (id = userId) => ({ notebookId, notebookShortId, noteShortId, userId: id, permissions: testPermissions(id), locale: "en" });
 describe("saved map documents use the Notebook read/write boundary", () => {
   databaseTest("stored maps and complete routes survive the authorized Book read without a provider call", async () => {
     const loaded = await loadBookNote(params());
@@ -62,7 +63,7 @@ describe("saved map documents use the Notebook read/write boundary", () => {
       },
     };
     try {
-      expect(await loadBookNote({ ...params(), userId: crypto.randomUUID(), geoCaller })).toBeNull();
+      expect(await loadBookNote({ ...params(crypto.randomUUID()), geoCaller })).toBeNull();
       expect(calls).toBe(0);
       const result = await loadBookNote({ ...params(), geoCaller });
       expect(calls).toBe(1);
@@ -76,7 +77,7 @@ describe("saved map documents use the Notebook read/write boundary", () => {
   databaseTest("readers preview saved maps, while draft maps require write permission", async () => {
     expect((await loadBookBlockPreview(params())).kind).toBe("ok");
     expect((await loadBookBlockPreview({ ...params(), markdown })).kind).toBe("denied");
-    expect(await loadBookNote({ ...params(), userId: crypto.randomUUID() })).toBeNull();
+    expect(await loadBookNote({ ...params(crypto.randomUUID()) })).toBeNull();
   });
   databaseTest("a foreign note ID is never admitted under the accessible notebook", async () => {
     expect(await loadBookNote({ ...params(), noteShortId: foreignNoteShortId })).toBeNull();

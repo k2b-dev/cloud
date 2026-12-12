@@ -422,7 +422,7 @@ suite("Mail multipart source to authorized reader", () => {
         const result = await getMessage({ context, mailboxId, messageId: fixture.id });
         expect(result.ok).toBe(true);
       });
-      expect(statements).toHaveLength(17);
+      expect(statements).toHaveLength(13);
       expect(statements.filter((statement) => /message_part_chunks|UPDATE mail.message_contents|WITH candidate/.test(statement))).toEqual(
         [],
       );
@@ -444,7 +444,7 @@ suite("Mail multipart source to authorized reader", () => {
     const meter = await meterSql();
     try {
       const statements = await meter.during(() => getMessage({ context, mailboxId, messageId: fixture.id }));
-      expect(statements).toHaveLength(17);
+      expect(statements).toHaveLength(13);
     } finally {
       await meter.close();
     }
