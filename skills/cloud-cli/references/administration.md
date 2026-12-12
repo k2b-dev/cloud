@@ -55,8 +55,7 @@ cld profile use <previous profile>
 - The agent MUST get the `admin` scope only for an action that the administrator authorized.
 - The agent MUST first note the selected profile, which `cld profile list` marks with `*`. `cld login` makes the new profile the selected profile.
 - The agent MUST use a profile name that `cld profile list` does not show.
-- The administrator approves in their own browser.
-- A new profile has no modules. The agent MUST install the `admin` module for it when `plugins list` shows it as missing.
+- The agent MUST verify the Cloud-served `admin` module of the profile before use. After a conflict or a failed install, it MUST stop and clean up. It MUST NOT remove a package plugin.
 - The agent MUST pass `--profile <name>` for the approved action and MUST keep the normal `--yes` confirmation.
 - After the action, also after a failure, the agent MUST run `cld logout --profile <name>` and then `cld profile use <previous profile>`.
 - `cld logout <name>` ignores the name and signs out the selected profile. The agent MUST NOT use that form.

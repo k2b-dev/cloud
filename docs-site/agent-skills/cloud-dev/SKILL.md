@@ -46,15 +46,15 @@ The exports come from `@k2b/cloud/server`.
 - **Service function**: an operation of a service MUST be a named function of its input and the permission context. Shape: `(input: { id: string; permissions: PermissionSet<"item"> }) => Promise<Result<Item>>`.
 - **Result value**: an expected failure MUST leave the service as a `Result` (`ok`, `fail`, `err`, `tryCatch`). Shape: `return item ? ok(item) : fail(err.notFound("Item"))`.
 - **Rollback**: a returned `fail()` commits the transaction. After a write inside a transaction, code MUST throw to roll back and MUST map the error to a `Result` outside the transaction.
-- **Exact-resource entry**: an entry that acts for one account on one resource MUST verify the authority and its resource binding, then MUST resolve once per request, run, or batch: `resolvePermissionSet({ accessSubject, ceiling }, { item: grantsOfThatId })`. A credential with scopes MUST set `ceiling`, because the default is `admin`. The entry MUST pass the set together with that ID and MUST NOT persist or cache it.
+- **Exact-resource entry**: an entry that acts for one account on one resource MUST verify the authority and the applicable binding, then MUST resolve once per request, run, or batch: `resolvePermissionSet({ accessSubject, ceiling }, { item: grantsOfThatId })`. A credential with scopes MUST set `ceiling`, because the default is `admin`. The entry MUST pass the set together with that ID and MUST NOT persist or cache it.
 - **Check in the service**: the service chooses the minimum of the operation: `read`, `write`, or `admin` to change grants. It MUST return a failed `requirePermission(permissions, "item", minimum)` before it reads or writes. The check uses no SQL.
 - **Stateless service module**: `src/service/index.ts` MUST export named functions and the facade object `<name>Service`. It MUST NOT define a class or a default export. Module scope MAY hold clients and bounded caches, never request state, sessions, jobs, locks, or domain records.
 - **Plain data**: data that crosses a boundary MUST be a validated plain value.
 
 ## 5. Application
 
-- An application MUST declare itself with `defineApp()`, serve requests with one Hono router, and register with `app.start()`.
-- An application MUST use `/app/<id>` for signed-in pages, `/api/<id>` for the HTTP API, `/admin/<id>` for administration, and `/public/<id>` for static files. An application with pages MUST set `basePath: "/app/<id>"`.
+- An application MUST declare itself with `defineApp()` and serve requests with one Hono router. `src/index.ts` MUST default-export the server that `await app.start(…)` returns, with any WebSocket handlers.
+- An application MUST use `/app/<id>` for signed-in pages, `/api/<id>` for the HTTP API, `/admin/<id>` for administration, and `/public/<id>` for static files. An application with pages, except Core, MUST set `basePath: "/app/<id>"`.
 - The declared `routes`, the Hono mounts, the browser client `baseUrl`, and the OpenAPI mount MUST name the same paths. A running process does not prove that a route is ready: the agent MUST request each prefix through the gateway.
 - An application SHOULD declare `access`. Cloud applies it before application code and in discovery.
 - An application acts for the calling account, or alone through an agent account or a resource API key that a setting stores.
@@ -67,7 +67,7 @@ The exports come from `@k2b/cloud/server`.
 - Every entry MUST reach domain data and domain effects only through the service.
 - A service MUST NOT depend on Hono, a request context, or HTTP parsing.
 - A service MUST NOT resolve grants, build a `PermissionSet` from a user ID, or accept one from client or queued input.
-- A list has no single resource. It MUST take the `accessSubject`, the ceiling, and the binding, and MUST apply the access predicate, search, filters, sorting, and pagination in SQL. Rows and counts MUST describe the same authorized collection. A system fan-out MUST filter its recipients in one batched query.
+- A list has no single resource. It MUST take the `accessSubject` and the applicable ceiling and binding, and MUST apply the access predicate, search, filters, sorting, and pagination in SQL. Rows and counts MUST describe the same authorized collection. A system fan-out MUST filter its recipients in one batched query.
 - A list order MUST end with a unique tie-breaker. A pagination cursor MUST always advance.
 - A grant change MUST lock the authority with `lockAccessMutationAuthority()` before the target, in one transaction, and MUST keep a manager with `ensureManagerRemains()`. A `false` lock and a failed manager check MUST roll the transaction back.
 - A service MUST map infrastructure exceptions with `tryCatch()` and an error mapper. It MUST log the private diagnostic separately.
@@ -97,7 +97,7 @@ HTTP API:
 - A handler MUST validate every request value with `v()` before it calls the service.
 - A handler MUST convert the `Result` with `respond()` or `respondMessage()`, not with `c.json()`. It MUST NOT define a separate response type.
 - An API MUST mount middleware before routes and MUST mount `rateLimit()`. OpenAPI metadata MUST match the mounts, policies, statuses, and bodies.
-- GET, HEAD, and OPTIONS handlers MUST be read-only. For an OAuth caller, every other method requires the scope `write` or `admin`. A concrete read-only POST route MAY put `auth.readOnly` first in its handlers and then accepts `read`.
+- GET, HEAD, and OPTIONS handlers MUST be read-only. For an OAuth caller, every other method requires the scope `write` or `admin`. A concrete read-only POST route MAY put `auth.readOnly` first in its handlers and then requires `read` or `admin` for OAuth.
 - A cookie-authenticated mutation or WebSocket upgrade MUST come from the public Cloud origin, including on `access.publicRoutes`. A route in `sessionlessRoutes` receives no Cloud session and MUST validate its own credentials.
 - A handler that answers `401` MUST do so before it changes anything. A client can send the request again after it renewed the session.
 - A route MUST address a resource by its one canonical public ID. The same ID MUST appear on every public surface.
@@ -120,7 +120,7 @@ Capability:
 ## 8. Identity and access
 
 - Code MUST use `actor` for identity, audit, and credential limits, and `accessSubject` for grants.
-- Credential scopes lower grants. They never create access.
+- Credential scopes only lower grants. A Code invocation takes its ceiling from its verified mandate and needs the grant of that exact account.
 - Durable background work that calls another application MUST store one revocable mandate per workload, never a session or a personal API key.
 - A call that the application itself pays, without a Cloud user, MUST declare `platformPermissions` and MUST use `appCaller()`. This grants no resource access.
 - A route for public visitors MUST limit requests with `rateLimit({ keyBy: "ip" })` and `clientIp(c)`.
@@ -134,7 +134,7 @@ Capability:
 - Queues, topics, schedules, and locks MUST use NATS JetStream through `@k2b/sync`. Caches and rate limits MUST use Valkey and MUST be bounded.
 - Code MUST import `sql`, `redis`, `lazySync`, and `storage` from `@k2b/cloud`, never `sql` or `redis` from `bun`. Documents and public images MUST use `storage`.
 - Code MUST check the permission before every storage operation, also before it presigns a URL.
-- A service that stores a content image MUST strip the metadata with `stripImageMetadata()` from `@k2b/cloud/services/image-metadata`. It leaves other formats unchanged. Only Files keeps originals.
+- A service that stores a content image MUST strip the metadata with `stripImageMetadata()` from `@k2b/cloud/services/image-metadata`. It strips JPEG, PNG, WebP, and GIF. Other formats, Files originals, and Mail attachments keep their bytes.
 - A schema migration MUST be short and repeatable, MUST run in lifecycle setup, and MUST NOT change platform-owned tables. A data-sized migration MUST run outside startup in bounded, resumable batches.
 - A write with related statements MUST run in one transaction. Every helper that takes part MUST receive the transaction.
 - Domain state MUST commit before any effect. An effect that has to survive a crash MUST be an outbox row in the same transaction (`createPgOutbox` from `@k2b/cloud/services/outbox`, `defineLive` from `@k2b/cloud/events`).

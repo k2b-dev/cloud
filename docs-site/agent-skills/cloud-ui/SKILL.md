@@ -38,7 +38,7 @@ description: >
 - The server MUST render the first picture: every table, list, record, and figure that the page shows when it opens.
 - The first paint MUST NOT show a loading state. The browser MUST NOT start the first load.
 - Three first loads in the browser MAY remain, each with a `client-only: <reason>` comment: data that exists only in the browser, a slow optional source, and a component that mounts on an interaction.
-- A page MUST use a layout from `@k2b/cloud/ssr`: `Layout` for a page with Cloud navigation, also an anonymous one, `AdminLayout` for administration, `MinimalLayout` for a surface that the application owns, `PanelLayout` for a panel, `PwaLayout` for a PWA. A page built with `@k2b/ui/v2` MUST set `ui="v2"`. `PwaLayout` has no such prop.
+- A page MUST use a layout from `@k2b/cloud/ssr`: `Layout` for a page with Cloud navigation, also an anonymous one, `AdminLayout` for administration, `MinimalLayout` for a surface that the application owns, `PanelLayout` for a panel, `PwaLayout` only for the `/pwa/` shell of Cloud. A page built with `@k2b/ui/v2` MUST set `ui="v2"` on the other four layouts.
 - A `Layout` page MUST pass its title as a breadcrumb array. `AdminLayout` takes a string title. `MinimalLayout` takes no title.
 - A page MUST NOT build a back button. An application-owned header MUST use `PageTrail` from `@k2b/cloud/ssr/islands`.
 - An anonymous page MUST use its own page prefix, not `/public/<id>`. A moved path MUST redirect with its parameters.
@@ -70,7 +70,7 @@ description: >
 - A `@k2b/ui/v2` screen MUST draw such a list with `VirtualList` for rows, `Table` with a `virtual` options object for tabular data, or `VirtualTableBody` for a ported table of its own. A paged list MUST pass the infinite query as the `paging` prop.
 - A list MUST NOT add a "load more" button.
 - The screen MUST pass projected, deduplicated rows with keys of stable identity, so that focus survives a refresh.
-- A `@k2b/ui` v1 screen MUST use `VirtualFeed` with its load callbacks.
+- A long v1 feed that loads at either end MUST use `VirtualFeed` with its load callbacks.
 - A list without paging and windowing MAY exist only when configuration bounds its size.
 - A v2 list MUST declare its filters, sorts, and groups with `defineListQuery` from `@k2b/ui/v2/list-query`. The service applies them (`cloud-dev`, section 6).
 

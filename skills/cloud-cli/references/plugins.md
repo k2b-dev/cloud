@@ -11,7 +11,7 @@
 
 ## Inspect
 
-`cld plugins list` shows, per profile, the application, installed version, available version, status, and source of each plugin.
+`cld plugins list` shows the status of each plugin per profile.
 
 | Status | Meaning |
 | --- | --- |

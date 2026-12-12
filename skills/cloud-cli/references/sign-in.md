@@ -2,7 +2,7 @@
 
 `cld login` signs in with the account of the Cloud user and stores a refreshable OAuth login in a profile.
 
-After a sign-in, `cld` offers to install the served plugins. The first time, it asks where to write this skill. `--yes` accepts both defaults. `--no-plugins` skips the plugin offer.
+After a sign-in, `cld` offers the served plugins and, the first time, asks where to write this skill. `--no-plugins` skips the offer.
 
 ## Sign-in forms
 
@@ -20,7 +20,7 @@ After a sign-in, `cld` offers to install the served plugins. The first time, it 
 
 ## Browser sign-in
 
-- `cld` offers to open the browser and receives the result on a loopback callback. `--no-open` only prints the URL.
+- `--no-open` prints the URL instead of opening the browser.
 - If the browser sign-in is older than ten minutes, Cloud asks for a new sign-in first.
 - If the code exchange fails with `invalid_grant`, the agent MUST run `cld login` again and MUST NOT retry the old code.
 - A password reset by link, or an administrator who signs the account out everywhere, ends the sign-in.
@@ -41,7 +41,6 @@ After a sign-in, `cld` offers to install the served plugins. The first time, it 
 ## Lifetime
 
 - `--ttl` works with every sign-in form and can only shorten a login. The Cloud caps it at its session length. A Cloud without this feature refuses `--ttl`.
-- `cld auth status` shows `Login expires` or `Login expired`.
 - A refresh never extends the end. After the end, a command fails before it sends a request and prints the `cld login` command to use.
 - `cld login --help` lists the duration formats and the default lifetimes.
 
@@ -64,13 +63,13 @@ cld login --server https://cloud.example --fd0 my-cloud-refresh --fd0-scope work
 - A new login and `cld logout` revoke the previous refresh grant.
 - `cld profile rm <name>` signs the profile out, deletes it with its installed plugins, and rewrites the module table of this skill.
 - `cld profile rm` refuses the current profile while other profiles exist.
-- `cld profile rm` asks for confirmation. Without a terminal, it requires `--yes`. The agent MUST pass `--yes` only when the Cloud user asked to remove that exact profile.
+- Without a terminal, `cld profile rm` requires `--yes`. The agent MUST pass `--yes` only when the Cloud user asked to remove that exact profile.
 - `--fd0` keeps the refresh token in fd0 instead of the configuration file.
 
 ## Agent profiles
 
 - An administrator creates an agent account with `cld admin agents create`; see [Administrator operations](administration.md). The destination profile holds the OAuth client ID and secret of the agent.
 - `cld` gets its access token through the client-credentials grant. No browser step and no refresh token exist.
-- `cld --profile <profile> auth status` reports `client-credentials` and the place of the secret (`config` or `fd0:<name>`). `profile show` masks the secret.
+- `cld --profile <profile> auth status` reports `client-credentials` and the place of the secret (`config` or `fd0:<name>`).
 - `logout` removes the credentials locally only. The administrator revokes the agent with `cld admin agents revoke` or rotates its secret with `cld admin agents rotate-secret`.
 - A rejected credential means that the agent was disabled or its secret was rotated. `cld` reports this and does not retry.
