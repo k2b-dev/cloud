@@ -89,6 +89,41 @@ describe("Mailbox settings dialog query lifecycle", () => {
     await settle();
   });
 
+  test("a failed next page leaves restored mailbox choices and retries the same cursor", async () => {
+    const dom = createDomTestHarness();
+    const requests: string[] = [];
+    const page = (name: string, nextCursor: string | null) => Response.json({ items: [{ id: name, name, deletedAt: now }], nextCursor });
+    const responses = [page("North", "next"), Response.json({ message: "Temporarily unavailable" }, { status: 503 }), page("South", null)];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL) => {
+        requests.push(String(input instanceof Request ? input.url : input));
+        return responses.shift()!;
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    const { dialogCore } = await import("@k2b/ui");
+    const { openDeletedMailboxesDialog } = await import("./DeletedMailboxesDialog");
+    const result = openDeletedMailboxesDialog();
+    const press = (label: string) =>
+      Array.from(dom.document.querySelectorAll("button"))
+        .find((el) => el.textContent?.includes(label))!
+        .click();
+    try {
+      await settle();
+      press("Load more");
+      await settle();
+      expect(dom.document.body.textContent).toContain("North");
+      expect(dom.document.body.textContent).toContain("Temporarily unavailable");
+      press("Retry");
+      await settle();
+      expect(dom.document.body.textContent).toContain("South");
+      expect(requests[2]).toBe(requests[1]);
+    } finally {
+      dialogCore.close();
+      await result;
+      dom.cleanup();
+    }
+  });
   test("renders settings after the settings context request completes", async () => {
     const dom = createDomTestHarness();
     globalThis.fetch = responseFetch(Response.json(context));

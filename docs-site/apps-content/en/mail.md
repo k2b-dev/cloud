@@ -547,6 +547,10 @@ the same draft and saves later edits normally.
 
 ## Write signatures and snippets
 
+Mail locks the editor while saving a signature, snippet, or email design.
+If someone else saved changes first, compare their version with yours.
+You can load their version or explicitly replace it with yours.
+
 The draft shows the chosen signature as a fixed block after your text, exactly
 as Mail inserts it at send (`POST /mailboxes/:id/compose-signature`). The
 signature button in the draft's tools switches it.

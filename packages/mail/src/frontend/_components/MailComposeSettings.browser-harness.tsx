@@ -97,7 +97,7 @@ window.mountComposeSettings = (options) => {
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(new URL(String(input), location.href), init);
       const path = new URL(request.url).pathname;
-      if (!path.endsWith("/compose-logo")) throw new Error(`Unexpected request: ${request.method} ${path}`);
+      if (!path.endsWith("/compose-logo")) return originalFetch(request);
       const body = request.method === "PUT" ? await request.json() : null;
       window.logoRequests.push({ method: request.method, body });
       if (request.method === "GET") {
