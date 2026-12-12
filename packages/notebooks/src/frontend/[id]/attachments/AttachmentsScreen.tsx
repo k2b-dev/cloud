@@ -37,7 +37,7 @@ import NotebookSidebarBody from "../_components/sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "../_components/sidebar/types";
 import { notebookWorkspaceMessages } from "../messages";
-import { withoutAttachment } from "./attachment-figures";
+import { ATTACHMENTS_PER_PAGE, withoutAttachment } from "./attachment-figures";
 import { attachmentsPageMessages } from "./messages";
 
 export type AttachmentsScreenProps = {
@@ -48,7 +48,6 @@ export type AttachmentsScreenProps = {
   figures: AttachmentFigures;
   search: string;
   page: number;
-  pages: number;
   /** The list's address without page and search, with the presentation mode it was opened in. */
   baseHref: string;
   graphBack: string;
@@ -93,6 +92,8 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
   const sidebar = useNotebookSidebar({ ctx: props.ctx, current: "attachments", graphBack: props.graphBack });
   const notebookId = () => props.ctx.notebook.id;
   const [items, setItems] = createSignal(props.attachments);
+  const total = () => props.total - (props.attachments.length - items().length);
+  const pages = () => Math.max(1, Math.ceil(total() / ATTACHMENTS_PER_PAGE));
   const href = (search: string, page = 1) => {
     const url = new URL(props.baseHref, "https://notebooks.invalid");
     if (search) url.searchParams.set("search", search);
@@ -144,6 +145,10 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
     onSuccess: (attachment) => {
       setItems((current) => current.filter((entry) => entry.id !== attachment.id));
       setFigures((current) => withoutAttachment(current, attachment, props.now, props.ctx.dateConfig.timeZone ?? "UTC"));
+      if (props.page > pages()) {
+        void navigateTo(href(props.search, pages()));
+        return;
+      }
       // the sidebar's attachments badge reads the notebook's count again
       void sidebar.refreshSnapshot();
     },
@@ -212,7 +217,7 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
                 loading={remove.status() === "pending" || remove.loading()}
                 lead={
                   props.search
-                    ? t().attachmentCount({ count: props.total })
+                    ? t().attachmentCount({ count: total() })
                     : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes, locale())}`
                 }
               />
@@ -254,15 +259,15 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
             </List>
           </Show>
           {/* The pages stay reachable also when this page shows none (a deletion, an old link). */}
-          <Show when={props.pages > 1}>
+          <Show when={pages() > 1}>
             <Bar
-              start={<Text type="meta">{t().pageOf({ page: props.page, pages: props.pages })}</Text>}
+              start={<Text type="meta">{t().pageOf({ page: props.page, pages: pages() })}</Text>}
               end={
                 <>
                   <Button icon="chevron-left" href={href(props.search, props.page - 1)} disabled={props.page <= 1}>
                     {t().previousPage}
                   </Button>
-                  <Button href={href(props.search, props.page + 1)} disabled={props.page >= props.pages} forward>
+                  <Button href={href(props.search, props.page + 1)} disabled={props.page >= pages()} forward>
                     {t().nextPage}
                   </Button>
                 </>

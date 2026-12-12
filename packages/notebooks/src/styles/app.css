@@ -89,12 +89,6 @@
 .notebook-sidebar-head > .k2b-sidebar-switcher {
   flex: 1 1 auto;
 }
-/* The list a chosen filter shows is headed by its name in the selected edge and fill. */
-.notebook-sidebar-filter {
-  color: var(--k2b-app-workspace-active);
-  background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface));
-  box-shadow: inset 0 0 0 var(--k2b-edge-width) color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-share), var(--k2b-surface));
-}
 .notebook-sidebar-filter {
   display: flex;
   min-width: 0;
@@ -110,12 +104,7 @@
 .notebook-sidebar-filter__label {
   min-width: 0;
   flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.notebook-sidebar-filter__label > small {
   color: var(--k2b-text-muted);
-  font-size: 0.6875rem;
   font-weight: 400;
 }
 /* The rows that load more notes of a level read as quieter than notes, in the same row height. */

@@ -29,6 +29,7 @@ export const notebooksPageMessages = i18n.define({
       descriptionTooLong: ({ max }: { max: number }) => `The description may have at most ${max} characters.`,
       cancel: "Cancel",
       template: "Template",
+      retry: "Retry",
       templatesLoadFailed: "The templates could not be loaded.",
     },
     de: {
@@ -56,6 +57,7 @@ export const notebooksPageMessages = i18n.define({
       descriptionTooLong: ({ max }) => `Die Beschreibung darf höchstens ${max} Zeichen haben.`,
       cancel: "Abbrechen",
       template: "Vorlage",
+      retry: "Erneut versuchen",
       templatesLoadFailed: "Die Vorlagen konnten nicht geladen werden.",
     },
   },

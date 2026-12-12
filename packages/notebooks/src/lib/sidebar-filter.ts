@@ -12,11 +12,15 @@ export type SidebarFilter =
 /** `folder` belonged to the removed Navigator; an old link with it opens the tree. */
 const FILTER_KEYS = new Set(["view", "tag", "folder"]);
 
-export const parseSidebarFilter = (params: URLSearchParams): SidebarFilter => {
-  const view = params.get("view");
+// All notes has its own view and tag. Its sidebar must never overwrite them.
+export const parseSidebarFilter = (params: URLSearchParams, notesList = false): SidebarFilter => {
+  const view = params.get(notesList ? "sidebarView" : "view");
   if (view === "favorites" || view === "recents") return { view };
   if (view === "tag") {
-    const tag = params.get("tag")?.trim().toLowerCase();
+    const tag = params
+      .get(notesList ? "sidebarTag" : "tag")
+      ?.trim()
+      .toLowerCase();
     if (tag) return { view, tag };
   }
   return {};
@@ -26,9 +30,9 @@ export const hasOnlySidebarFilterQuery = (params: URLSearchParams): boolean => [
 
 export const withSidebarFilter = (href: string, filter: SidebarFilter): string => {
   const [pathname, rawSearch = ""] = href.split("?", 2);
-  const search = searchParams.serialize(
-    { view: filter.view, tag: filter.view === "tag" ? filter.tag : undefined, folder: undefined },
-    new URLSearchParams(rawSearch),
-  );
+  const params = new URLSearchParams(rawSearch);
+  const search = pathname?.endsWith("/notes")
+    ? searchParams.serialize({ sidebarView: filter.view, sidebarTag: filter.tag }, params)
+    : searchParams.serialize({ view: filter.view, tag: filter.tag, folder: undefined }, params);
   return `${pathname}${search ? `?${search}` : ""}`;
 };

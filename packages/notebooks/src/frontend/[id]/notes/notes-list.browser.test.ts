@@ -202,9 +202,9 @@ describe("the notes list on v2", () => {
       expect(await head.getByRole("button", { name: "Neue Notiz" }).count()).toBe(0);
       const side = tab.locator(".notebook-sidebar-head");
       const search = side.getByRole("button", { name: "Notizen durchsuchen" });
-      const create = side.getByRole("button", { name: "Neue Notiz" });
+      const create = side.getByRole("button", { name: "Neue Notiz", exact: true });
       const [searchBox, createBox] = [await search.boundingBox(), await create.boundingBox()];
-      expect(Math.abs(searchBox!.y - createBox!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(searchBox!.y + searchBox!.height / 2 - createBox!.y - createBox!.height / 2)).toBeLessThanOrEqual(1);
       expect(searchBox!.x).toBeLessThan(createBox!.x);
       await tab.waitForFunction(() => document.querySelectorAll(".nb-notes .nb-tbl tr.nb-row").length === 1);
       expect(await titles(tab)).toEqual(["Messe Leipzig"]);
@@ -463,3 +463,61 @@ describe("the notes list under worst-case data", () => {
         }
       }, 60_000);
 });
+
+test("sidebar filters preserve the main list tag across reload", async () => {
+  const { context, tab } = await open(wide, PATH + "?tag=logistik");
+  try {
+    await tab.locator(".notebook-sidebar-views").getByRole("button", { name: "Zuletzt" }).click();
+    const params = new URL(tab.url()).searchParams;
+    expect(params.get("tag")).toBe("logistik");
+    expect(params.get("sidebarView")).toBe("recents");
+    await tab.reload();
+    await tab.locator(".nb-row").first().waitFor();
+    expect(await titles(tab)).toHaveLength(2);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+for (const width of [390, 680])
+  test(`at ${width}px the title, first tag and actions have their own targets`, async () => {
+    const { context, tab } = await open({ ...phone, width }, PATH + "?mode=readonly&view=favorites");
+    try {
+      await tab.route(origin + "/api/notebooks/Lager1/notes/*/favorite", (route) => route.fulfill({ json: { ok: true } }));
+      const row = tab.locator('.nb-plist [data-k2-part="Row"]').first();
+      const title = row.locator(".k2-row-l1");
+      expect((await title.boundingBox())!.width).toBeGreaterThan(150);
+      expect(await row.getByRole("link", { name: "Tourenplanung KW 48" }).getAttribute("href")).toContain("?mode=readonly");
+      const tag = row.getByRole("link", { name: "#logistik" });
+      await tag.click({ trial: true });
+      expect(await tag.getAttribute("href")).toContain("tag=logistik");
+      await row.getByRole("button").click();
+      await tab.getByText("Aus Favoriten entfernen", { exact: true }).last().click();
+      await tab.waitForFunction(() => document.querySelector(".k2-fbar-results")?.textContent === "4 Notizen");
+      expect(await titles(tab)).not.toContain("Tourenplanung KW 48");
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+test("deleting the final search match updates both the count and the way out", async () => {
+  const { context, tab } = await open(wide, PATH + "?q=Tourenplanung&tag=logistik");
+  try {
+    await tab.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: {
+            cursor: "1-0",
+            cover: (pending: Promise<void>) => pending.catch(() => undefined),
+            event: { type: "note.deleted", v: 1, notebookId: "Lager1", noteId: "N00000" },
+          },
+        }),
+      ),
+    );
+    await tab.getByText("Keine Notiz passt zur Suche.").waitFor();
+    expect(await tab.locator(".k2-fbar-results").textContent()).toBe("0 Notizen");
+    expect(await tab.getByRole("link", { name: "Suche leeren" }).getAttribute("href")).toBe(PATH + "?tag=logistik");
+  } finally {
+    await context.close();
+  }
+}, 60_000);

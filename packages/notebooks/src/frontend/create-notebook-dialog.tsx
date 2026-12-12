@@ -20,9 +20,9 @@ const isTemplate = (value: unknown): value is TemplateSummary =>
  * The built-in templates. A failed request and an answer that is no list of templates both read as none; the dialog
  * then says that the templates could not be loaded.
  */
-const loadTemplates = async (): Promise<TemplateSummary[]> => {
+const loadTemplates = async (signal: AbortSignal): Promise<TemplateSummary[]> => {
   const body: unknown = await apiClient.templates
-    .$get()
+    .$get({}, { init: { signal } })
     .then((response) => (response.ok ? response.json() : null))
     .catch(() => null);
   return Array.isArray(body) ? body.filter(isTemplate) : [];
@@ -34,8 +34,19 @@ const loadTemplates = async (): Promise<TemplateSummary[]> => {
  * that opened it goes (a soft navigation disposes the switcher).
  */
 export const openNewNotebookDialog = async (source: NewNotebookSource, locale: string, signal?: AbortSignal): Promise<void> => {
-  const templates = source.kind === "template" ? await loadTemplates() : [];
+  const [templates, setTemplates] = createSignal<TemplateSummary[]>([]);
+  const [loading, setLoading] = createSignal(false);
+  const controller = new AbortController();
+  const load = async () => {
+    if (loading()) return;
+    setLoading(true);
+    const result = await loadTemplates(controller.signal);
+    if (controller.signal.aborted) return;
+    setTemplates(result);
+    setLoading(false);
+  };
   if (signal?.aborted) return;
+  if (source.kind === "template") void load();
   const host = document.createElement("div");
   host.className = "k2-ui";
   host.style.display = "contents";
@@ -44,6 +55,7 @@ export const openNewNotebookDialog = async (source: NewNotebookSource, locale: s
   return new Promise((resolve) => {
     const close = () => {
       signal?.removeEventListener("abort", close);
+      controller.abort();
       setOpen(null);
       stop();
       host.remove();
@@ -54,7 +66,9 @@ export const openNewNotebookDialog = async (source: NewNotebookSource, locale: s
       () => (
         <LocaleProvider locale={locale}>
           <NewNotebookDialog
-            templates={templates}
+            templates={templates()}
+            loading={loading()}
+            retry={() => void load()}
             source={open()}
             onClose={close}
             onLeave={() => {

@@ -332,13 +332,13 @@ describe("Notebook page templates", () => {
     }
   });
 
-  test("New note opens a menu: Enter twice still makes a blank note, a template row makes a note from it", async () => {
+  test("New note takes one Enter in Write, while templates open from a separate button", async () => {
     const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
     try {
-      const trigger = page.getByRole("button", { name: "New note", exact: true });
+      const trigger = page.getByRole("button", { name: "New note from template", exact: true });
       const before = (await trigger.boundingBox())!;
       await trigger.click();
-      const menu = page.getByRole("menu", { name: "New note" });
+      const menu = page.getByRole("menu", { name: "New note from template" });
       await menu.waitFor();
       expect(await menu.getByRole("menuitem").allTextContents()).toEqual([
         "Blank note",
@@ -356,11 +356,8 @@ describe("Notebook page templates", () => {
       expect(requests.filter((entry) => entry.path === "notes").at(-1)?.body).toEqual({ templateId: "meeting-notes" });
 
       requests.length = 0;
-      await trigger.focus();
-      await page.keyboard.press("Enter");
-      await menu.waitFor();
-      expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Blank note");
-      await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => window.openedNotes[0])).toContain("?mode=write");
+      await page.getByRole("button", { name: "New note", exact: true }).press("Enter");
       await page.waitForFunction(() => window.openedNotes.length > 1);
       expect(requests.filter((entry) => entry.path === "notes").at(-1)?.body).toEqual({});
     } finally {
@@ -396,7 +393,7 @@ describe("Notebook page templates", () => {
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await dialog.waitFor({ state: "detached" });
 
-      await page.getByRole("button", { name: "New note", exact: true }).click();
+      await page.getByRole("button", { name: "New note from template", exact: true }).click();
       await page.getByRole("menuitem", { name: "Manage templates…" }).click();
       const settings = page.getByRole("region", { name: "Notebook settings" });
       await settings.getByText("Templates of this notebook").waitFor();

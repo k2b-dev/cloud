@@ -96,7 +96,7 @@ export function useNoteActions(
       return (await res.json()) as { id: string };
     },
     onSuccess: (data) => {
-      void navigateToNotebookNote(buildNoteUrl(notebookId, data.id), { selectInitialTitle: data.id });
+      void navigateToNotebookNote(buildNoteUrl(notebookId, data.id, "write"), { selectInitialTitle: data.id });
     },
     onError: (err) => toast.error(err.message),
   });

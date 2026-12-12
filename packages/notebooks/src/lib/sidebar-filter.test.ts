@@ -28,3 +28,12 @@ describe("sidebar filter in the address", () => {
     expect(hasOnlySidebarFilterQuery(new URLSearchParams("mode=versions"))).toBe(false);
   });
 });
+
+test("All notes keeps the main tag, view and sidebar in independent parameters", () => {
+  const base = "/app/notebooks/Book01/notes?tag=logistik&view=favorites&favorite=yes";
+  const href = withSidebarFilter(base, { view: "tag", tag: "team" });
+  const params = new URL(href, "https://example.test").searchParams;
+  expect(params.get("tag")).toBe("logistik");
+  expect(parseSidebarFilter(params, true)).toEqual({ view: "tag", tag: "team" });
+  expect(withSidebarFilter(href, {})).toBe(base);
+});

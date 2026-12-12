@@ -52,7 +52,7 @@ if (!isServer) {
       choose.mockResolvedValue({ value: "Book01", label: "Journal" });
       await openCommand("notebooks.note.compose");
       expect(created).toEqual(["Book01"]);
-      expect(navigated[0]).toContain("/Book01/notes/Note01");
+      expect(navigated[0]).toContain("/Book01/notes/Note01?mode=write");
       await openCommand("notebooks.note.compose", { notebookId: "Book02" });
       expect(choose).toHaveBeenCalledTimes(2);
       expect(created).toEqual(["Book01", "Book02"]);
@@ -82,7 +82,7 @@ if (!isServer) {
     try {
       await openCommand("notebooks.note.compose", { notebookId: "Book02" });
       expect(created).toEqual(["Book02"]);
-      expect(navigated[0]).toContain("/Book02/notes/Note01");
+      expect(navigated[0]).toContain("/Book02/notes/Note01?mode=write");
       await openCommand("notebooks.note.compose");
       expect(created).toEqual(["Book02", "Book01"]);
       expect(choose).not.toHaveBeenCalled();

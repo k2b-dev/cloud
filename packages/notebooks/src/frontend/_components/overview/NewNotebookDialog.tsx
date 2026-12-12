@@ -2,8 +2,8 @@ import { navigateTo } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Dialog, Field, Input, Notice, Select } from "@k2b/ui/v2";
-import { createEffect, createSignal, Show } from "solid-js";
+import { Button, Dialog, Field, Input, Loading, Notice, Select } from "@k2b/ui/v2";
+import { createEffect, createSignal, on, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { notebooksPageMessages } from "../../messages";
 
@@ -32,6 +32,8 @@ const reasonOf = async (response: Pick<Response, "json">, fallback: string) => {
  */
 export default function NewNotebookDialog(props: {
   templates: readonly TemplateSummary[];
+  loading?: boolean;
+  retry?: () => void;
   source: NewNotebookSource | null;
   onClose: () => void;
   onLeave: () => void;
@@ -48,21 +50,39 @@ export default function NewNotebookDialog(props: {
   const [descriptionError, setDescriptionError] = createSignal<string | undefined>();
   // whether the person wrote a name of their own: until then the name is the chosen template's
   let named = false;
+  const [blank, setBlank] = createSignal(false);
   // a new start opens on the template it was opened for, with its name ready to keep or change
+  createEffect(
+    on(
+      () => props.source,
+      (source) => {
+        setBlank(false);
+        if (!source) return;
+        const chosen = source.kind === "template" ? (source.templateId ?? props.templates[0]?.id ?? "") : "";
+        named = false;
+        setName(props.templates.find((candidate) => candidate.id === chosen)?.name ?? "");
+        setDescription("");
+        setFailed(null);
+        setNameError(undefined);
+        setDescriptionError(undefined);
+        setTemplateId(chosen);
+      },
+    ),
+  );
+  const fromTemplate = () => props.source?.kind === "template" && !blank();
   createEffect(() => {
-    const source = props.source;
-    if (!source) return;
-    const chosen = source.kind === "template" ? (source.templateId ?? props.templates[0]?.id ?? "") : "";
-    named = false;
-    setName(props.templates.find((candidate) => candidate.id === chosen)?.name ?? "");
-    setDescription("");
-    setFailed(null);
-    setNameError(undefined);
-    setDescriptionError(undefined);
-    setTemplateId(chosen);
+    const first = props.templates[0];
+    if (!fromTemplate() || templateId() || !first) return;
+    setTemplateId(first.id);
+    if (!named) setName(first.name);
   });
-  const fromTemplate = () => props.source?.kind === "template";
-  const template = () => props.templates.find((candidate) => candidate.id === templateId());
+  const template = () => (fromTemplate() ? props.templates.find((candidate) => candidate.id === templateId()) : undefined);
+  const blankAction = () => ({
+    label: t().blankNotebook,
+    onClick: () => {
+      setBlank(true);
+    },
+  });
   const close = () => {
     if (!busy()) props.onClose();
   };
@@ -145,15 +165,22 @@ export default function NewNotebookDialog(props: {
         <Show
           when={props.templates.length > 0}
           fallback={
-            <Notice tone="bad" icon="alert-circle">
-              {t().templatesLoadFailed}
-            </Notice>
+            <Show when={!props.loading} fallback={<Loading rows={2} lines={1} />}>
+              <Notice
+                tone="bad"
+                icon="alert-circle"
+                actions={props.retry ? [{ label: t().retry, onClick: props.retry }, blankAction()] : [blankAction()]}
+              >
+                {t().templatesLoadFailed}
+              </Notice>
+            </Show>
           }
         >
           <Field name="template" label={t().template} hint={template()?.description}>
             <Select
               options={props.templates.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
               value={templateId()}
+              disabled={busy()}
               onChange={(value) => {
                 // the request in flight makes the template it was sent for
                 if (busy()) return;
