@@ -200,8 +200,11 @@ if ((await archive.mutate(id)) === "success") announce("Archived");
 ```
 
 In a v2 island, bind the mutation to its button instead of keeping a busy flag:
-`<Button mutation={archive} action={() => archive.mutate(vars)}>` is busy while
-the call runs and reports its failure (see
+`<Button mutation={archive} failed={false} action={() => archive.mutate(vars)}>`
+is busy while the call runs. The `onError` hook above owns this mutation's
+failure toast, so `failed={false}` prevents a second report. Without an
+`onError` reporter, omit `failed` so the button reports the failure and offers
+retry (see
 [The one pattern for v2 islands](/en/docs/frontend/server-backed-island-state#the-one-pattern-for-v2-islands)).
 Where a local busy flag remains, release it in `finally` after awaiting the
 call, because a dropped call runs no hook. Errors thrown by abort hooks reject
