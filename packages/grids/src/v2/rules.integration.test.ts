@@ -436,7 +436,7 @@ describe("Grids v2 table rules", () => {
     }
   });
 
-  rulesTest("HTTP permits read-only OAuth previews for managers and validates rule trees", async () => {
+  rulesTest("HTTP requires Write for manager previews and Admin to change rules", async () => {
     const id = await base();
     const specification = await generateSpecs(router);
     expect(specification.paths?.["/api/grids/bases/{id}/tables/{table}/rules"]?.put?.responses?.["200"]).toBeDefined();
@@ -457,7 +457,7 @@ describe("Grids v2 table rules", () => {
     invalidateIdentityRuntimeConfig();
     try {
       await withAdminOAuth(
-        async ({ userId, readHeaders, writeHeaders }) => {
+        async ({ userId, readHeaders, writeHeaders, adminHeaders }) => {
           clearProcessApplicationId();
           bindProcessApplicationId("grids");
           // The field-reduction request below has an effective retention guard.
@@ -472,15 +472,17 @@ describe("Grids v2 table rules", () => {
               });
             const change = { version: 2, rules: positive };
             expect((await call("GET", "")).status).toBe(200);
-            expect((await call("POST", "/preview", change)).status).toBe(200);
+            expect((await call("POST", "/preview", change)).status).toBe(403);
+            expect((await call("POST", "/preview", change, writeHeaders)).status).toBe(200);
             expect((await call("PUT", "", change)).status).toBe(403);
             for (const rules of [
               { checks: [{ name: "sql", sql: "1=1", message: "Unsafe." }] },
               { checks: [{ name: "field", when: { op: "empty", ref: "missing" }, message: "Missing." }] },
               { checks: [{ name: "draft", when: { op: "draft" }, message: "Draft." }] },
             ])
-              expect((await call("POST", "/preview", { version: 2, rules })).status).toBe(400);
-            const saved = await call("PUT", "", change, writeHeaders);
+              expect((await call("POST", "/preview", { version: 2, rules }, writeHeaders)).status).toBe(400);
+            expect((await call("PUT", "", change, writeHeaders)).status).toBe(403);
+            const saved = await call("PUT", "", change, adminHeaders);
             expect(saved.status).toBe(200);
             expect(z.object({ schemaVersion: z.number() }).parse(await saved.json()).schemaVersion).toBe(3);
             const rejected = await router.request(`/api/grids/bases/${id}/tables/entries/records`, {
@@ -497,7 +499,7 @@ describe("Grids v2 table rules", () => {
             const fieldsRequest = (fields: unknown[], version: number) =>
               router.request(`/api/grids/bases/${id}/tables/entries/fields`, {
                 method: "PUT",
-                headers: { ...writeHeaders, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+                headers: { ...adminHeaders, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
                 body: JSON.stringify({ version, fields }),
               });
             const extras = Array.from({ length: STORED_TABLE_FIELDS_MAX - entries.fields.length }, (_, i) => ({
@@ -540,7 +542,7 @@ describe("Grids v2 table rules", () => {
               router.request(`/api/grids/bases/${uniqueBase}/tables/entries/${suffix}`, {
                 method,
                 headers: {
-                  ...(suffix === "rules/preview" ? readHeaders : writeHeaders),
+                  ...(method === "PUT" ? adminHeaders : writeHeaders),
                   "content-type": "application/json",
                   "x-forwarded-for": uniqueCallerAddress(),
                 },
@@ -582,7 +584,7 @@ describe("Grids v2 table rules", () => {
               router.request(`/api/grids/bases/${bookingBase}/tables/entries/${suffix}`, {
                 method,
                 headers: {
-                  ...(suffix === "rules/preview" ? readHeaders : writeHeaders),
+                  ...(method === "PUT" ? adminHeaders : writeHeaders),
                   "content-type": "application/json",
                   "x-forwarded-for": uniqueCallerAddress(),
                 },
