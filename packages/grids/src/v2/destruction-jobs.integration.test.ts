@@ -22,6 +22,7 @@ import { activeTableIdentity } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
+import { testCaller, testIdentity } from "./access.test-fixture";
 import { cleanBaseBackups, createBase, deleteBase, openBase, restoreBackup } from "./bases";
 import * as contentDestruction from "./content-destruction";
 import { reconcileCopyDestruction, reviewAuditImages, reviewRetainedCopies } from "./content-destruction";
@@ -65,7 +66,8 @@ const person = (name: string): User => ({
   managesGroupIds: [],
   ipa: null,
 });
-const callerOf = (user: User): BaseCaller => ({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
+const callerOf = (user: User): BaseCaller =>
+  testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } });
 const context = (signal = new AbortController().signal) => ({
   signal,
   heartbeat: async () => {},
@@ -76,6 +78,8 @@ const retentionApi = (caller: BaseCaller) =>
     .use("*", async (c, next) => {
       c.set("actor", caller.actor);
       c.set("accessSubject", caller.accessSubject);
+      c.set("credentialKind", caller.actor.kind === "user" ? "session" : "api_key");
+      c.set("credentialScopes", caller.actor.kind === "service_account" ? caller.actor.scopes : []);
       await next();
     })
     .route("/bases/:id/retention", api);
@@ -1450,10 +1454,10 @@ describe("Grids durable destruction jobs", () => {
     const f = await fixture(1);
     const account = await serviceAccounts.createUserDelegated({ name: "Fixture delegate", delegatedUserId: anna.id });
     if (!account.ok) throw new Error(account.error.message);
-    const delegated: BaseCaller = {
+    const delegated: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account.data, delegatedUser: anna, scopes: ["admin"] },
       accessSubject: { type: "user", userId: anna.id, delegatedByServiceAccountId: account.data.id },
-    };
+    });
     expect((await createDestruction(f.id, f.input, delegated)).ok).toBe(true);
     await sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${account.data.id}::uuid`;
     await runDestruction(f.input.id, 1, context());
@@ -1757,6 +1761,8 @@ describe("Grids durable destruction jobs", () => {
         .use("*", async (c, next) => {
           c.set("actor", caller.actor);
           c.set("accessSubject", caller.accessSubject);
+          c.set("credentialKind", caller.actor.kind === "user" ? "session" : "api_key");
+          c.set("credentialScopes", caller.actor.kind === "service_account" ? caller.actor.scopes : []);
           await next();
         })
         .route("/bases/:id/retention", api);

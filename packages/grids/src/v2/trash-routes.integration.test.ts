@@ -17,6 +17,7 @@ import { applySchema } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
+import { testCaller, testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, getTrashedBase, openEngine } from "./bases";
 import { PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, listTrashedRecords } from "./records";
@@ -46,10 +47,10 @@ describe("Grids v2 trash HTTP", () => {
     createdBy: null,
     createdAt: "2026-12-03T12:00:00Z",
   });
-  const caller: BaseCaller = {
+  const caller: BaseCaller = testIdentity({
     actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:admin"] },
     accessSubject: { type: "service_account", serviceAccountId: accountId },
-  };
+  });
   const tokens = new Map<string, string>();
   const ids: string[] = [];
   beforeAll(async () => {
@@ -328,18 +329,18 @@ describe("Grids v2 trash HTTP", () => {
     const meter = await meterSql();
     try {
       const statements = await meter.during(async () => {
-        const view = must(await trashRecordsPage(item.base, { table: "entries" }, caller));
+        const view = must(await trashRecordsPage(item.base, { table: "entries" }, testCaller(caller)));
         expect(view.page?.entries).toHaveLength(1);
         expect(view.table?.fields).toEqual([{ name: "title", type: "text" }]);
         expect(view.base.activity).toEqual([]);
         expect(view.base.tables[0]?.records).toBe(1);
       });
-      expect(statements).toHaveLength(6);
+      expect(statements).toHaveLength(5);
       expect(queries.some((query) => query.includes("FROM grids_audit"))).toBe(false);
       const denied = await trashRecordsPage(
         item.base,
         { table: "entries" },
-        { ...caller, actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: [] } },
+        testCaller({ ...caller, actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: [] } }),
       );
       expect(denied.ok).toBe(false);
     } finally {

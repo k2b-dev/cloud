@@ -100,6 +100,7 @@ suite("mailbox preferences per person", () => {
       .use(async (c, next) => {
         c.set("actor", context.actor as never);
         c.set("accessSubject", context.accessSubject as never);
+        c.set("credentialKind", "session");
         // The Cloud page frame needs the app registry; this page needs no other app.
         c.set("runtime" as never, { apps: [] } as never);
         await next();

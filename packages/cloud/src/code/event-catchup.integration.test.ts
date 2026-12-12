@@ -5,7 +5,7 @@ import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "
 import type { CodeContext } from "../../../core/src/code/access";
 import { readCodeEventCatchup, startCodeEventCatchup, startCodeEventCatchupRuntime } from "../../../core/src/code/event-catchup";
 import { syncCodeEventSubscriptions } from "../../../core/src/code/event-subscriptions";
-import { resolveCodePermissions } from "../../../core/src/code/permissions";
+import { createCodeResourceContext } from "../../../core/src/code/permissions";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { codeBundleHash, codeSourceHash, findCode } from "../../../core/src/code/store";
 import { migrate as migrateAppApproval } from "../../../core/src/migrate/core/app-approval";
@@ -236,33 +236,21 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
       };
       const first = await resolve("Msg456");
       expect(first.id).toBe(z.object({ receiptId: z.uuid() }).parse(first.data).receiptId);
-      await startCodeEventCatchup(
-        codeId,
-        { operationId: id(70), versionId, events: [first] },
-        await resolveCodePermissions(codeId, editor, "write"),
-      );
+      await startCodeEventCatchup(codeId, { operationId: id(70), versionId, events: [first] }, createCodeResourceContext(editor));
       stop = await startCodeEventCatchupRuntime();
       await waitUntil(
-        async () =>
-          (await readCodeEventCatchup(codeId, id(70), await resolveCodePermissions(codeId, editor, "write"))).operation.status ===
-          "completed",
+        async () => (await readCodeEventCatchup(codeId, id(70), createCodeResourceContext(editor))).operation.status === "completed",
       );
-      expect((await readCodeEventCatchup(codeId, id(70), await resolveCodePermissions(codeId, editor, "write"))).operation).toMatchObject({
+      expect((await readCodeEventCatchup(codeId, id(70), createCodeResourceContext(editor))).operation).toMatchObject({
         status: "completed",
         dispatched: 1,
       });
       expect(await runs()).toHaveLength(1);
-      await startCodeEventCatchup(
-        codeId,
-        { operationId: id(71), versionId, events: [first] },
-        await resolveCodePermissions(codeId, editor, "write"),
-      );
+      await startCodeEventCatchup(codeId, { operationId: id(71), versionId, events: [first] }, createCodeResourceContext(editor));
       await waitUntil(
-        async () =>
-          (await readCodeEventCatchup(codeId, id(71), await resolveCodePermissions(codeId, editor, "write"))).operation.status ===
-          "completed",
+        async () => (await readCodeEventCatchup(codeId, id(71), createCodeResourceContext(editor))).operation.status === "completed",
       );
-      expect((await readCodeEventCatchup(codeId, id(71), await resolveCodePermissions(codeId, editor, "write"))).operation).toMatchObject({
+      expect((await readCodeEventCatchup(codeId, id(71), createCodeResourceContext(editor))).operation).toMatchObject({
         status: "completed",
         dispatched: 1,
       });
@@ -270,24 +258,17 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
       await stop();
       stop = undefined;
       const second = await resolve("Msg457");
-      await startCodeEventCatchup(
-        codeId,
-        { operationId: id(72), versionId, events: [second] },
-        await resolveCodePermissions(codeId, editor, "write"),
-      );
+      await startCodeEventCatchup(codeId, { operationId: id(72), versionId, events: [second] }, createCodeResourceContext(editor));
       await sql`DELETE FROM auth.access WHERE id=${grant!.id}::uuid`;
       stop = await startCodeEventCatchupRuntime();
       await waitUntil(
-        async () =>
-          (await readCodeEventCatchup(codeId, id(72), await resolveCodePermissions(codeId, editor, "write"))).operation.failureCount > 0,
+        async () => (await readCodeEventCatchup(codeId, id(72), createCodeResourceContext(editor))).operation.failureCount > 0,
       );
-      expect((await readCodeEventCatchup(codeId, id(72), await resolveCodePermissions(codeId, editor, "write"))).operation).toMatchObject({
+      expect((await readCodeEventCatchup(codeId, id(72), createCodeResourceContext(editor))).operation).toMatchObject({
         dispatched: 0,
         lastError: "The handler's resource access is unavailable.",
       });
-      expect(
-        (await readCodeEventCatchup(codeId, id(72), await resolveCodePermissions(codeId, editor, "write"))).operation.failureCount,
-      ).toBeGreaterThan(0);
+      expect((await readCodeEventCatchup(codeId, id(72), createCodeResourceContext(editor))).operation.failureCount).toBeGreaterThan(0);
       expect(await runs()).toHaveLength(1);
       expect(await sql`SELECT * FROM events.app_events`).toHaveLength(0);
       expect(await sql`SELECT * FROM events.app_deliveries`).toHaveLength(0);

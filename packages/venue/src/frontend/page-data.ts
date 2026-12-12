@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, ok } from "@k2b/cloud/server";
+import { auth, expectUserBackedActor, getLocale, ok } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
@@ -110,7 +110,7 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
   if (!id) return { kind: "error", status: 404 };
   const url = new URL(c.req.raw.url);
   const user = expectUserBackedActor(c);
-  const scope = venueAccessScopeFor(c.get("actor"), c.get("accessSubject"));
+  const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
   if (!scope.ok) return { kind: "error", status: scope.error.status };
   const resolvedPermissions = await resolveVenuePermissions(id, scope.data);
   if (!resolvedPermissions.ok) return { kind: "error", status: resolvedPermissions.error.status };
@@ -212,7 +212,7 @@ export const loadVenueSettings = async <T extends AuthContext>(c: Context<T>): P
   if (requested !== undefined && (!tab || tab === "general"))
     return { kind: "redirect", to: `/app/venue/${encodeURIComponent(id)}/settings` };
   const user = expectUserBackedActor(c);
-  const scope = venueAccessScopeFor(c.get("actor"), c.get("accessSubject"));
+  const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
   if (!scope.ok) return { kind: "error", status: scope.error.status };
   const permissions = await resolveVenuePermissions(id, scope.data);
   if (!permissions.ok) return { kind: "error", status: permissions.error.status };

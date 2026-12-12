@@ -380,6 +380,18 @@
       "expectations": [
         "Uses installLiveOutbox(db) from @k2b/cloud/events/testing before app migrations, refuses non-_test databases, and removes copied outbox DDL."
       ]
+    },
+    {
+      "id": 33,
+      "prompt": "Two services need the same document permission, and Code has separate execution and editing rights. Implement one request-scoped authorization path with a transaction-local variant.",
+      "expected_output": "Creates one permission context after application-router authentication, defines module-level loaders and distinct operation rules, batches known IDs explicitly, and gives private operations Authorized proofs whose IDs come from authorizedId.",
+      "files": [],
+      "expectations": [
+        "Uses createPermissionContext with current RequestAuthority and request signal, and binds transaction-local decisions to db: tx.",
+        "Shares loader facts but never treats execution permission as editing permission; typed entry metadata preserves invocation callbacks.",
+        "Public operations choose levels with require; private operations accept Authorized proofs and derive exact resource IDs.",
+        "Uses requireMany or defineFamily for explicit batching, caches denials, refreshes after self-mutations, and never persists contexts across waits."
+      ]
     }
   ]
 }

@@ -8,7 +8,7 @@ import { app } from "../config";
 import { AUDIT_EVENT_METADATA_SQL, AuditEventMetadataSchema } from "../engine/audit-event";
 import { auditImageInventory } from "../engine/audit-images";
 import { GRIDS_QUERY_BYTES, GridsDbError } from "../engine/store";
-import { type BaseCaller, basePermission } from "./access";
+import { type BaseCaller, requireBase } from "./access";
 import { eraseConfirmedAuditImages } from "./audit-erasure";
 import { checkDestructionClaim, type DestructionClaim, type DestructionTarget } from "./destruction-contracts";
 import {
@@ -27,17 +27,22 @@ type CopyTarget = Extract<DestructionTarget, { kind: "copy" }>;
 const changed = () => fail(err.conflict("The retained copy changed or is still needed. Review it again."));
 const host = (signal: AbortSignal) => new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")), signal);
 
-async function locked<T>(baseId: string, caller: BaseCaller, use: (tx: SQL, base: Directory) => Promise<Result<T>>): Promise<Result<T>> {
+async function locked<T>(
+  baseId: string,
+  caller: BaseCaller,
+  use: (tx: SQL, baseId: string, base: Directory) => Promise<Result<T>>,
+): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
   return sql.begin(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx<Directory[]>`SELECT generation,coalesce(object,id::text) AS object,created_at,purge_started_at
       FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
-    const permission = base ? await basePermission(baseId, caller, tx) : "none";
-    if (permission === "none") return fail(err.notFound("Base"));
-    if (permission !== "admin") return fail(err.forbidden("This needs Manage."));
-    if (base!.purge_started_at) return fail(err.conflict("The base is being removed."));
-    return use(tx, base!);
+    const admitted = base ? await requireBase(baseId, caller, "admin", tx) : null;
+    if (!base || !admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+    baseId = admitted.id;
+    if (base.purge_started_at) return fail(err.conflict("The base is being removed."));
+    return use(tx, baseId, base);
   });
 }
 
@@ -48,7 +53,7 @@ export async function reviewAuditImages(
   input: { after?: number; throughAuditId?: number; binding?: string } = {},
 ) {
   const signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
-  return review(baseId, caller, async (base) => {
+  return review(baseId, caller, async (baseId, base) => {
     const store = await host(signal).open(base.object);
     const [schema] = await store.query("SELECT json_extract(value,'$.version') AS version FROM grids_meta WHERE key='schema'");
     return ok({
@@ -61,7 +66,7 @@ export async function reviewAuditImages(
 
 export async function reviewRetainedCopies(baseId: string, caller: BaseCaller, after?: string) {
   const signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
-  return review(baseId, caller, async (base) => {
+  return review(baseId, caller, async (baseId, base) => {
     const storage = host(signal);
     const page = await storage.contents(baseId, base.created_at.toISOString(), { after, limit: 20 }, signal);
     const removable = await storage.removable(baseId, base, signal);
@@ -81,17 +86,22 @@ export async function reviewRetainedCopies(baseId: string, caller: BaseCaller, a
 }
 
 /** Review is an optimistic snapshot, never admission. Do not retain write locks during storage inspection. */
-async function review<T>(baseId: string, caller: BaseCaller, use: (base: Directory) => Promise<Result<T>>): Promise<Result<T>> {
+async function review<T>(
+  baseId: string,
+  caller: BaseCaller,
+  use: (baseId: string, base: Directory) => Promise<Result<T>>,
+): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
   try {
-    const permission = await basePermission(baseId, caller);
-    if (permission === "none") return fail(err.notFound("Base"));
-    if (permission !== "admin") return fail(err.forbidden("This needs Manage."));
     const [base] = await sql<Directory[]>`SELECT generation,coalesce(object,id::text) AS object,created_at,purge_started_at
       FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL`;
     if (!base) return fail(err.notFound("Base"));
+    const admitted = await requireBase(baseId, caller, "admin");
+    if (!admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+    baseId = admitted.id;
     if (base.purge_started_at) return fail(err.conflict("The base is being removed."));
-    return await use(base);
+    return await use(baseId, base);
   } catch (error) {
     if (error instanceof GridsDbError && ["range", "table_identity"].includes(error.code))
       return fail(err.badInput("Invalid content review cursor. Review the current selection again."));
@@ -155,7 +165,7 @@ async function destroyCopy(
   let ready = false,
     newlyStarted = false,
     effectAttempted = false;
-  const prepared = await locked(baseId, caller, async (tx, base) => {
+  const prepared = await locked(baseId, caller, async (tx, baseId, base) => {
     if (base.generation !== generation) return changed();
     const allowed = await checkDestructionClaim(tx, baseId, claim);
     if (!allowed.ok) return allowed;
@@ -262,7 +272,7 @@ async function destroyCopy(
   });
   if (!prepared.ok || !ready) return prepared;
   try {
-    return await locked(baseId, caller, async (tx, base) => {
+    return await locked(baseId, caller, async (tx, baseId, base) => {
       if (base.generation !== generation) return changed();
       const allowed = await checkDestructionClaim(tx, baseId, claim);
       if (!allowed.ok) return allowed;
@@ -317,7 +327,7 @@ export async function reconcileCopyDestruction(
 ): Promise<Result<void>> {
   const signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
   try {
-    return await locked(baseId, caller, async (tx, base) => {
+    return await locked(baseId, caller, async (tx, baseId, base) => {
       if (base.generation !== generation) return changed();
       const state = await copyDestructionState(tx, baseId, target, generation, confirmedBy);
       if (state === "destroyed") return ok();
@@ -371,7 +381,7 @@ export async function destroyContentTarget(
       claim,
     });
     if (!reconciled.ok && reconciled.error.status >= 500) return reconciled;
-    const completed = await locked(baseId, caller, async (tx, base): Promise<Result<boolean>> => {
+    const completed = await locked(baseId, caller, async (tx, baseId, base): Promise<Result<boolean>> => {
       if (base.generation !== generation) return changed();
       const admitted = await checkDestructionClaim(tx, baseId, claim);
       if (!admitted.ok) return admitted;

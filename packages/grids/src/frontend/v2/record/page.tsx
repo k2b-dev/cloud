@@ -1,7 +1,8 @@
-import { type AuthContext, getDateConfig, getLocale, hasPermission } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
+import { baseCaller } from "../../../v2/access";
 import { gridsLive } from "../../../v2/live";
 import { recordView } from "../../../v2/record-views";
 import { frameBase } from "../bases/frame-base";
@@ -22,7 +23,7 @@ export const NEW_RECORD = "neu";
  */
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const id = c.req.param("recordId") ?? "";
   const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const liveCursor = await gridsLive.cursor();

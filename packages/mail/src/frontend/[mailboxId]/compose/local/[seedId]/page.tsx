@@ -3,14 +3,8 @@ import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { appAccessAuthority } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../../../config";
-import {
-  calendarInvitations,
-  composeTemplates,
-  type MailRequestContext,
-  mailboxAccess,
-  mailboxes,
-  senderIdentities,
-} from "../../../../../service";
+import { requestContext } from "../../../../../request-context";
+import { calendarInvitations, composeTemplates, mailboxAccess, mailboxes, senderIdentities } from "../../../../../service";
 import { requestContactDirectory } from "../../../../../service/contact-directory";
 import { mailDraftReturnHref } from "../../../../_components/mail-compose-route";
 import { readMailComposerPanesFromCookieHeader } from "../../../../_components/mail-composer-panes";
@@ -24,11 +18,7 @@ export default ssr<AuthContext>(async (c) => {
   const seedId = c.req.param("seedId") ?? "";
   const mailboxId = await resolveSsrMailboxId(mailboxShortId);
   if (!mailboxId) return ssr.error(c, 404);
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-  };
+  const context = requestContext(c);
   const currentUserEmail = (context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser)?.mail ?? null;
   const currentActor =
     context.actor.kind === "user"

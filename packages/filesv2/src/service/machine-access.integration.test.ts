@@ -583,6 +583,9 @@ suite("Files machine storage through actual API tokens", () => {
         await request(credential.token, `/templates/${template.id}/use`, "POST", { baseId: storage.baseId, path: "template.odt" }),
       );
       const templateGrant = await templateService.grant(call(), template.id, principal);
+      const scoped = await token(account.id, ["filesv2:read"]);
+      await data(await request(scoped.token, `/templates/${template.id}`));
+      await denied(await request(noScope.token, `/templates/${template.id}`));
       await data(
         await request(credential.token, `/templates/${template.id}/use`, "POST", { baseId: storage.baseId, path: "template.odt" }),
       );

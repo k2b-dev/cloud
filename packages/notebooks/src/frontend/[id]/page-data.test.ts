@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { CloudRuntime, PermissionLevel, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
+import * as server from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
 import { Hono } from "hono";
+import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
-import * as notebookStore from "../../service/notebooks";
+
 import * as noteStore from "../../service/notes";
 import { loadNotebookPageData } from "./page-data";
 import { mockNoteTree } from "./page-tree.test-fixture";
+
+useUnitClients();
 
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -79,10 +83,9 @@ function fixtures(permission: PermissionLevel, defaultPresentationMode: Presenta
   track(spyOn(cloudServices, "get")).mockResolvedValue("https://cloud.example.test");
   track(spyOn(notebooksService.notebook, "getByShortId")).mockResolvedValue(currentNotebook);
   track(spyOn(notebooksService.notebook, "get")).mockResolvedValue(currentNotebook);
-  track(spyOn(notebooksService.notebook.permission, "get")).mockResolvedValue(permission);
+  track(spyOn(server, "getEffectivePermissions")).mockResolvedValue([permission, permission]);
   track(spyOn(notebooksService.notebook.access, "memberPermission")).mockResolvedValue(permission);
   track(spyOn(notebooksService.note.outgoingLinks, "list")).mockResolvedValue([]);
-  track(spyOn(notebookStore, "canAccess")).mockResolvedValue(permission !== "none");
   track(spyOn(notebooksService.workspaceEvents, "latestCursor")).mockResolvedValue("1-0");
   for (const spy of mockNoteTree([{ ...currentNote, children: [] }])) track(spy);
   track(spyOn(notebooksService.note, "getByShortId")).mockResolvedValue(currentNote);
@@ -118,6 +121,8 @@ async function requestPageData(
   for (const route of ["/app/notebooks/:id", "/app/notebooks/:id/notes/:noteId"]) {
     app.get(route, async (c) => {
       c.set("actor", { kind: "user", user: actorUser });
+      c.set("accessSubject", { type: "user", userId: actorUser.id });
+      c.set("credentialKind", "session");
       result = await loadNotebookPageData(c);
       return c.body(null, 204);
     });
@@ -160,6 +165,8 @@ describe("notebook page presentation authorization", () => {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     app.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user });
+      c.set("accessSubject", { type: "user", userId: user.id });
+      c.set("credentialKind", "session");
       c.set("user", user);
       c.set("runtime", { apps: [] });
       await next();

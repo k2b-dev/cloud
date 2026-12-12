@@ -23,15 +23,7 @@ import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVers
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
 import { displayOf } from "../frontend/v2/views/view-model";
-import {
-  type BaseCaller,
-  basePermission,
-  basePermissionIncludingTrash,
-  basePrincipalCondition,
-  boundToOneBase,
-  listBaseAccess,
-  scopeCap,
-} from "./access";
+import { type BaseCaller, basePrincipalCondition, boundToOneBase, includingTrash, listBaseAccess, requireBase, scopeCap } from "./access";
 import {
   acknowledgeChanges,
   type ChangeBatch,
@@ -312,8 +304,10 @@ export const getBase = async (id: string, caller: BaseCaller, opts: { since?: st
     }[]
   >`SELECT id, name, icon, color, created_at, updated_at, generation, object FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL`;
   // Without read the base does not exist for the caller.
-  const permission = row ? await basePermission(id, caller) : "none";
-  if (!row || permission === "none") return fail(err.notFound("Base"));
+  const admitted = row ? await requireBase(row.id, caller, "read") : null;
+  if (!row || !admitted?.id) return fail(err.notFound("Base"));
+  const permission = admitted.permission;
+  id = admitted.id;
   let home: Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">;
   try {
     const placement = { generation: row.generation, object: row.object ?? id };
@@ -324,7 +318,7 @@ export const getBase = async (id: string, caller: BaseCaller, opts: { since?: st
     throw error;
   }
   return ok({
-    id: row.id,
+    id,
     name: row.name,
     icon: row.icon,
     color: row.color,
@@ -545,15 +539,16 @@ export const updateBase = async (
   caller: BaseCaller,
 ): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const name = input.name === undefined ? undefined : cleanName(input.name);
-  if (name && !name.ok) return name;
-  if (input.icon !== undefined && !isBaseIcon(input.icon)) return fail(err.badInput("An icon comes from Cloud's icon catalogue."));
-  if (input.color !== undefined && !BASE_COLORS.includes(input.color)) return fail(err.badInput("Unknown colour."));
   const changed = await sql.begin(async (tx): Promise<Result<void>> => {
     const [row] = await tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
-    const permission = row ? await basePermission(id, caller, tx) : "none";
-    if (!row || permission === "none") return fail(err.notFound("Base"));
-    if (!hasPermission(permission, "admin")) return fail(err.forbidden("Changing a base needs Manage."));
+    const admitted = row ? await requireBase(id, caller, "admin", tx) : null;
+    if (!row || !admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("Changing a base needs Manage."));
+    id = admitted.id;
+    const name = input.name === undefined ? undefined : cleanName(input.name);
+    if (name && !name.ok) return name;
+    if (input.icon !== undefined && !isBaseIcon(input.icon)) return fail(err.badInput("An icon comes from Cloud's icon catalogue."));
+    if (input.color !== undefined && !BASE_COLORS.includes(input.color)) return fail(err.badInput("Unknown colour."));
     await tx`UPDATE grids.bases SET
       name = coalesce(${name?.data ?? null}, name),
       icon = coalesce(${input.icon ?? null}, icon),
@@ -626,9 +621,10 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
       const [row] = await tx<
         { object: string | null }[]
       >`SELECT object FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
-      const permission = row ? await basePermission(id, caller, tx) : "none";
-      if (!row || permission === "none") return fail(err.notFound("Base"));
-      if (permission !== "admin") return fail(err.forbidden("Deleting a base needs Manage."));
+      const admitted = row ? await requireBase(id, caller, "admin", tx) : null;
+      if (!row || !admitted) return fail(err.notFound("Base"));
+      if (!admitted.id) return fail(err.forbidden("Deleting a base needs Manage."));
+      id = admitted.id;
       const deletionId = crypto.randomUUID();
       const store = await host.open(row.object ?? id);
       // The active directory lock also permits recovery from a previous, uncommitted restore/delete fence.
@@ -662,8 +658,8 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
 export const getTrashedBase = async (id: string, caller: BaseCaller): Promise<Result<TrashBase>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   const [row] = await sql<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NOT NULL`;
-  const permission = row ? await basePermissionIncludingTrash(id, caller) : "none";
-  return row && permission !== "none" ? ok(trashBase(row, permission)) : fail(err.notFound("Base"));
+  const access = row ? await requireBase(id, caller, "read", undefined, includingTrash) : null;
+  return row && access?.id ? ok(trashBase({ ...row, id: access.id }, access.permission)) : fail(err.notFound("Base"));
 };
 
 export const listTrashedBases = async (caller: BaseCaller, input: TrashPageInput = {}): Promise<Result<TrashPage<TrashBase>>> => {
@@ -695,9 +691,10 @@ export const restoreTrashedBase = async (id: string, input: { deletionId: string
   const result = await sql.begin(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
-    const permission = row ? await basePermissionIncludingTrash(id, caller, tx) : "none";
-    if (!row || permission === "none") return fail(err.notFound("Base"));
-    if (permission !== "admin") return fail(err.forbidden("Restoring a base needs Manage."));
+    const admitted = row ? await requireBase(id, caller, "admin", tx, includingTrash) : null;
+    if (!row || !admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("Restoring a base needs Manage."));
+    id = admitted.id;
     if (row.deletion_id !== input.deletionId) return fail(err.conflict("The trash entry changed. Reload and try again."));
     if (row.purge_started_at)
       return fail({
@@ -722,9 +719,10 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
   const prepared = await sql.begin(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
-    const permission = row ? await basePermissionIncludingTrash(id, caller, tx) : "none";
-    if (!row || permission === "none") return fail(err.notFound("Base"));
-    if (permission !== "admin") return fail(err.forbidden("Permanently deleting a base needs Manage."));
+    const admitted = row ? await requireBase(id, caller, "admin", tx, includingTrash) : null;
+    if (!row || !admitted) return fail(err.notFound("Base"));
+    if (!admitted.id) return fail(err.forbidden("Permanently deleting a base needs Manage."));
+    id = admitted.id;
     if (row.deletion_id !== input.deletionId) return fail(err.conflict("The trash entry changed. Reload and try again."));
     // Hold writers must reject purge_started_at under this same lock. A retry continues the committed intent.
     if (!row.purge_started_at) {
@@ -768,13 +766,13 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
  * A base's engine for a caller who holds at least `need`. Without Read the base does not exist for the caller;
  * with Read but less than `need`, the answer is forbidden.
  */
-export const openBase = async (id: string, caller: BaseCaller, need: PermissionLevel): Promise<Result<GridsBase>> => {
+export const openBase = async (id: string, caller: BaseCaller, need: Exclude<PermissionLevel, "none">): Promise<Result<GridsBase>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   // One statement: a base that does not exist has no grants, so it reads as not found like one the caller may not see.
-  const permission = await basePermission(id, caller);
-  if (permission === "none") return fail(err.notFound("Base"));
-  if (!hasPermission(permission, need)) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
-  return openEngine(id);
+  const admitted = await requireBase(id, caller, need);
+  if (!admitted) return fail(err.notFound("Base"));
+  if (!admitted.id) return fail(err.forbidden(need === "admin" ? "This needs Manage." : "This needs Write."));
+  return openEngine(admitted.id);
 };
 
 /** The schema service owns the base lock from this admission check through the backup and change. */
@@ -1053,9 +1051,10 @@ export const restoreBackup = async (
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
       const [row] = await tx<{ generation: number; object: string | null; created_at: Date }[]>`
         SELECT generation, object, created_at FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
-      const permission = row ? await basePermission(id, caller, tx) : "none";
-      if (!row || permission === "none") return fail(err.notFound("Base"));
-      if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const admitted = row ? await requireBase(id, caller, "admin", tx) : null;
+      if (!row || !admitted) return fail(err.notFound("Base"));
+      if (!admitted.id) return fail(err.forbidden("This needs Manage."));
+      id = admitted.id;
       const destruction = await checkDestructionRestore(id, tx);
       if (!destruction.ok) return destruction;
       const [purging] = await tx`SELECT 1 FROM grids.record_purges

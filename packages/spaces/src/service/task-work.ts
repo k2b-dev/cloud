@@ -1,9 +1,9 @@
 import { sql } from "@k2b/cloud";
-import type { AccessSubject } from "@k2b/cloud/server";
+import { authorizedId, createPermissionContext, type RequestAuthority } from "@k2b/cloud/server";
 import { itemEventState, publishItemUpdated } from "../app-events";
 import type { MutationResult } from "../contracts";
+import { spaceRule } from "../permissions";
 import { ClaimTaskSchema, type TaskWork, TaskWorkSchema, type WorkActor, WorkActorSchema, WorkTextSchema } from "../work-contracts";
-import { buildSpacePrincipalCondition } from "./access";
 import * as activity from "./activity";
 import { publishSpaceChange, spacesLive } from "./live";
 
@@ -96,35 +96,32 @@ export const change = async (params: {
   itemId: string;
   spaceId: string;
   actor: WorkActor;
-  subject: AccessSubject;
+  authority: RequestAuthority;
   force?: boolean;
   operation: "claim" | "release" | "progress";
   claimId?: string;
   content?: string;
 }): Promise<MutationResult<TaskWork>> => {
-  WorkActorSchema.parse(params.actor);
-  if (params.operation === "progress") {
-    const content = WorkTextSchema.safeParse(params.content);
-    if (!content.success) return { ok: false, error: content.error.issues[0]!.message, status: 400 };
-    params = { ...params, content: content.data };
-  } else if (!ClaimTaskSchema.safeParse({ claimId: params.claimId }).success) {
-    return { ok: false, error: "A valid claim ID is required", status: 400 };
-  }
+  params = { ...params };
   const result = await sql.begin(async (tx): Promise<MutationResult<TaskWork>> => {
-    const principal = buildSpacePrincipalCondition(params.subject);
-    const [grant] = await tx<{ allowed: boolean }[]>`SELECT EXISTS (
-      SELECT 1 FROM spaces.space_access sa JOIN auth.access a ON a.id = sa.access_id
-      WHERE sa.space_id = ${params.spaceId}::uuid AND ${principal}
-        AND a.permission IN ('write', 'admin')
-    ) AS allowed`;
-    if (!grant?.allowed) return { ok: false, error: "Access denied", status: 403 };
     // Same lock order as task completion/dependency edits.
     await tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-dependencies'), hashtext(${params.spaceId}))`;
-    const [item] = await tx<{ title: string; completed_at: Date | null; starts_at: Date | null; ends_at: Date | null }[]>`
-      SELECT title, completed_at, starts_at, ends_at FROM spaces.items
+    const [item] = await tx<{ space_id: string; title: string; completed_at: Date | null; starts_at: Date | null; ends_at: Date | null }[]>`
+      SELECT space_id, title, completed_at, starts_at, ends_at FROM spaces.items
       WHERE id = ${params.itemId}::uuid AND space_id = ${params.spaceId}::uuid FOR UPDATE
     `;
+    const grant = await createPermissionContext(params.authority, { db: tx }).require(spaceRule, item?.space_id ?? params.spaceId, "write");
+    if (!grant.ok) return { ok: false, error: "Access denied", status: 403 };
     if (!item) return { ok: false, error: "Task not found", status: 404 };
+    const spaceId = authorizedId(grant.data, spaceRule, "write");
+    WorkActorSchema.parse(params.actor);
+    if (params.operation === "progress") {
+      const content = WorkTextSchema.safeParse(params.content);
+      if (!content.success) return { ok: false, error: content.error.issues[0]!.message, status: 400 };
+      params = { ...params, content: content.data };
+    } else if (!ClaimTaskSchema.safeParse({ claimId: params.claimId }).success) {
+      return { ok: false, error: "A valid claim ID is required", status: 400 };
+    }
     if (item.starts_at || item.ends_at) return { ok: false, error: "Work tracking is only available for tasks", status: 400 };
     const work = await read(params.itemId, tx);
     let takenOver: WorkClaim | null = null;
@@ -183,14 +180,11 @@ export const change = async (params: {
       )`;
     }
     if (takenOver)
-      await recordTakeOver(
-        { spaceId: params.spaceId, itemId: params.itemId, itemTitle: item.title, actor: params.actor, claim: takenOver },
-        tx,
-      );
+      await recordTakeOver({ spaceId, itemId: params.itemId, itemTitle: item.title, actor: params.actor, claim: takenOver }, tx);
     else
       await activity.record(
         {
-          spaceId: params.spaceId,
+          spaceId,
           itemId: params.itemId,
           actor: params.actor,
           action: `task.${params.operation === "claim" ? "claimed" : params.operation === "release" ? "released" : "progress"}`,
@@ -199,7 +193,7 @@ export const change = async (params: {
         tx,
       );
     await publishItemUpdated(tx, params.itemId, eventBefore);
-    await publishSpaceChange(tx, { type: "item.updated", spaceId: params.spaceId, itemId: params.itemId });
+    await publishSpaceChange(tx, { type: "item.updated", spaceId, itemId: params.itemId });
     return { ok: true, data: work };
   });
   if (result.ok) spacesLive.wake();

@@ -23,7 +23,7 @@ export async function readCodeReview(
 ): Promise<CodeReview> {
   const input = CodeReviewInputSchema.parse(raw);
   codePerson(context);
-  requireCodeSourcePermission(context);
+  await requireCodeSourcePermission(input.codeId, context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     const [row] = await tx<

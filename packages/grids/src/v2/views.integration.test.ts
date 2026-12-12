@@ -13,6 +13,7 @@ import { resolveView, viewScreen } from "../frontend/v2/views/page";
 import { movedValues } from "../frontend/v2/views/view-records";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
+import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, getBase, openEngine } from "./bases";
 import { actorIdOf } from "./people";
 import { createRecord, updateRecord } from "./records";
@@ -43,7 +44,12 @@ const person = (id: string, name: string): { user: User; caller: BaseCaller } =>
     managesGroupIds: [],
     ipa: null,
   };
-  return { user, caller: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id }, locale: "de" } };
+  return {
+    user,
+    get caller() {
+      return { ...testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } }), locale: "de" };
+    },
+  };
 };
 
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
@@ -243,6 +249,8 @@ describe("Grids v2 views and display", () => {
       .use("*", async (c, next) => {
         c.set("actor", anna.caller.actor);
         c.set("accessSubject", anna.caller.accessSubject);
+        c.set("credentialKind", anna.caller.actor.kind === "user" ? "session" : "api_key");
+        c.set("credentialScopes", anna.caller.actor.kind === "service_account" ? anna.caller.actor.scopes : []);
         await next();
       })
       .get("/:baseId/:tableId", async (c) => {
@@ -419,6 +427,8 @@ describe("Grids v2 views and display", () => {
       .use("*", async (c, next) => {
         c.set("actor", anna.caller.actor);
         c.set("accessSubject", anna.caller.accessSubject);
+        c.set("credentialKind", anna.caller.actor.kind === "user" ? "session" : "api_key");
+        c.set("credentialScopes", anna.caller.actor.kind === "service_account" ? anna.caller.actor.scopes : []);
         await next();
       })
       .get("/:baseId/:tableId", async (c) => {
@@ -446,6 +456,8 @@ describe("Grids v2 views and display", () => {
       .use("*", async (c, next) => {
         c.set("actor", anna.caller.actor);
         c.set("accessSubject", anna.caller.accessSubject);
+        c.set("credentialKind", anna.caller.actor.kind === "user" ? "session" : "api_key");
+        c.set("credentialScopes", anna.caller.actor.kind === "service_account" ? anna.caller.actor.scopes : []);
         await next();
       })
       .get("/:baseId/:tableId", async (c) => {

@@ -10,6 +10,7 @@ import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
 import { grantBaseAccess } from "./access";
+import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { CHANGED_SHOWN, CHANGES_PAGE_MAX, recordChanges, recordView, tableView } from "./record-views";
 import { createRecord, updateRecord } from "./records";
@@ -40,7 +41,12 @@ const person = (id: string, name: string): { user: User; caller: BaseCaller } =>
     managesGroupIds: [],
     ipa: null,
   };
-  return { user, caller: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id }, locale: "de" } };
+  return {
+    user,
+    get caller() {
+      return { ...testCaller({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } }), locale: "de" };
+    },
+  };
 };
 
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {

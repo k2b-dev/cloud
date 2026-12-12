@@ -4,18 +4,18 @@ import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
+  authorizedId,
   buildAccessPrincipalCondition,
   type CodeAccountDisplayContext,
   createAccess,
+  createPermissionContext,
   deleteAccess,
   ensureManagerRemains,
-  getEffectivePermission,
   getEffectivePermissions,
-  getMemberPermission,
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
-  type RequestActor,
+  type RequestAuthority,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
@@ -31,6 +31,7 @@ import {
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { type NotebookMinimum, type NotebookPermissions, notebookGrant, notebookMember } from "../permissions";
 import { resolveNotebookApiKeyPermission } from "./api-key-permissions";
 import { invalidated, workspaceTransaction } from "./workspace-events";
 
@@ -61,18 +62,9 @@ export type NotebookApiKey = ServiceAccountCredential & {
 };
 
 /** Request callers are reauthorized after acquiring the resource lock. Omitted only by trusted initialization/key/adapter paths. */
-export type NotebookAccessCaller = {
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-  locale?: string;
-};
+export type NotebookAccessCaller = RequestAuthority & { locale?: string };
 
-const authorizeAccessMutation = async (
-  notebookId: string,
-  entries: AccessEntry[],
-  caller: NotebookAccessCaller | undefined,
-  db: SQL,
-): Promise<boolean> => {
+const authorizeAccessMutation = async (notebookId: string, caller: NotebookAccessCaller | undefined, db: SQL): Promise<boolean> => {
   if (!caller) return true;
   const user = caller.actor.kind === "user" ? caller.actor.user : caller.actor.delegatedUser;
   if (
@@ -81,17 +73,8 @@ const authorizeAccessMutation = async (
     (await accounts.users.hasInstallationAdminInTransaction(caller.actor.kind === "user" ? caller.actor : { kind: "user", user }, db))
   )
     return true;
-  const account = caller.actor.kind === "service_account" ? caller.actor.serviceAccount : null;
-  if (
-    account?.kind === "resource_bound" &&
-    (account.appId !== NOTEBOOKS_APP_ID || account.resourceType !== NOTEBOOK_RESOURCE_TYPE || account.resourceId !== notebookId)
-  )
-    return false;
-  let permission = await getEffectivePermission({ accessIds: entries.map((entry) => entry.id), subject: caller.accessSubject }, db);
-  if (caller.actor.kind === "service_account" && account?.kind !== "user_delegated") {
-    permission = resolveNotebookApiKeyPermission(permission, caller.actor.scopes);
-  }
-  return permission === "admin";
+  const admitted = await createPermissionContext(caller, { db }).require(notebookGrant, notebookId, "admin");
+  return admitted.ok && authorizedId(admitted.data, notebookGrant, "admin") === notebookId;
 };
 
 /**
@@ -344,7 +327,7 @@ const mutateNotebookAccess = async (params: {
     const [resource] = await tx`SELECT id FROM notebooks.notebooks WHERE id = ${params.notebookId}::uuid FOR UPDATE`;
     if (!resource) return fail(err.notFound("Notebook"));
     const before = (await readNotebookAccessPage({ notebookId: params.notebookId }, tx)).items;
-    if (!(await authorizeAccessMutation(params.notebookId, before, params.caller, tx))) return fail(err.forbidden("Access denied"));
+    if (!(await authorizeAccessMutation(params.notebookId, params.caller, tx))) return fail(err.forbidden("Access denied"));
     if (!before.some((entry) => entry.id === params.accessId)) return fail(err.notFound("Access entry for this notebook"));
     const permission = params.permission;
     const after =
@@ -382,41 +365,23 @@ export const updateNotebookAccess = (params: {
  */
 export const getNotebookPermission = async (params: {
   notebookId: string;
-  userId?: string | null;
-  serviceAccountId?: string | null;
+  permissions: NotebookPermissions;
+  requiredLevel?: NotebookMinimum;
 }): Promise<PermissionLevel> => {
-  const { notebookId } = params;
-
-  const accessRows = await sql<{ access_id: string }[]>`
-    SELECT access_id FROM notebooks.notebook_access
-    WHERE notebook_id = ${notebookId}::uuid
-  `;
-
-  const accessIds = accessRows.map((r) => r.access_id);
-
-  return getEffectivePermission({
-    accessIds,
-    subject: params.userId
-      ? { type: "user", userId: params.userId }
-      : params.serviceAccountId
-        ? { type: "service_account", serviceAccountId: params.serviceAccountId }
-        : null,
-  });
+  const { context, rule } = params.permissions;
+  const minimum = params.requiredLevel ?? "read";
+  const admitted = await context.require(rule, params.notebookId, minimum);
+  return admitted.ok ? context.level(rule, authorizedId(admitted.data, rule, minimum)) : "none";
 };
 
-/**
- * The permission a subject holds on a notebook as a member: through its own, group, or authenticated grants, never
- * through public access. It decides who may see who else has access.
- */
+/** Public access alone never reveals the notebook's members. */
 export const getNotebookMemberPermission = async (params: {
   notebookId: string;
-  subject: AccessSubject | null;
+  permissions: NotebookPermissions;
 }): Promise<PermissionLevel> => {
-  const accessRows = await sql<{ access_id: string }[]>`
-    SELECT access_id FROM notebooks.notebook_access
-    WHERE notebook_id = ${params.notebookId}::uuid
-  `;
-  return getMemberPermission({ accessIds: accessRows.map((row) => row.access_id), subject: params.subject });
+  const { context } = params.permissions;
+  const member = await context.require(notebookMember, params.notebookId, "read");
+  return member.ok ? context.level(notebookMember, authorizedId(member.data, notebookMember, "read")) : "none";
 };
 
 /**
@@ -435,7 +400,7 @@ export const grantNotebookAccess = async (params: {
     const [resource] = await tx`SELECT id FROM notebooks.notebooks WHERE id = ${notebookId}::uuid FOR UPDATE`;
     if (!resource) return fail(err.notFound("Notebook"));
     const before = (await readNotebookAccessPage({ notebookId }, tx)).items;
-    if (!(await authorizeAccessMutation(notebookId, before, params.caller, tx))) return fail(err.forbidden("Access denied"));
+    if (!(await authorizeAccessMutation(notebookId, params.caller, tx))) return fail(err.forbidden("Access denied"));
     const duplicate = before.some(({ principal: existing }) => {
       switch (principal.type) {
         case "user":

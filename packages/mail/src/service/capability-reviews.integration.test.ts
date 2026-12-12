@@ -11,6 +11,7 @@ import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
 import { mailCapabilities } from "../capabilities";
 import { draftEditableContentInputSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { draftReviewAudience, grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { actorRefFromRequest } from "./auth";
@@ -70,15 +71,16 @@ suite("Mail per-call reviews with real grants and draft state", () => {
   const conversations: Array<{ id: string; shortId: string }> = [];
   const grantIds: string[] = [];
 
-  const context = (locale = "de"): CapabilityExecutionContext => ({
-    ...owner,
-    user: owner.actor.kind === "user" ? owner.actor.user : null,
-    requestId: "mail-action-review-fixture",
-    origin: "assistant",
-    target: { type: "mail.mailbox", id: mailboxShortId },
-    locale,
-    signal: new AbortController().signal,
-  });
+  const context = (locale = "de"): CapabilityExecutionContext =>
+    withAuthority({
+      ...owner,
+      user: owner.actor.kind === "user" ? owner.actor.user : null,
+      requestId: "mail-action-review-fixture",
+      origin: "assistant",
+      target: { type: "mail.mailbox", id: mailboxShortId },
+      locale,
+      signal: new AbortController().signal,
+    });
   const createUser = async (name: string) => {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, mail, admin)
       VALUES (${`mail-review-${newShortId()}`}, 'local', 'user', ${name}, ${`${name}@internal.test`}, false) RETURNING id`;
@@ -676,12 +678,15 @@ suite("Mail per-call reviews with real grants and draft state", () => {
       const denied = await accounts.users.get({ id: memberId });
       if (!denied) throw new Error("Missing denied review actor");
       expect(
-        await action.review(input, {
-          ...context(),
-          actor: { kind: "user", user: denied },
-          user: denied,
-          accessSubject: { type: "user", userId: denied.id },
-        }),
+        await action.review(
+          input,
+          withAuthority({
+            ...context(),
+            actor: { kind: "user", user: denied },
+            user: denied,
+            accessSubject: { type: "user", userId: denied.id },
+          }),
+        ),
       ).toMatchObject({ ok: false });
     }, 30_000);
 
@@ -999,23 +1004,29 @@ suite("Mail per-call reviews with real grants and draft state", () => {
         undoSeconds: 20,
       };
       const review = unwrap(
-        await mailCapabilities.actions["draft.send"].review(input, {
-          ...context(),
-          ...standalone,
-          requestId: "standalone-review",
-          user: null,
-        }),
+        await mailCapabilities.actions["draft.send"].review(
+          input,
+          withAuthority({
+            ...context(),
+            ...standalone,
+            requestId: "standalone-review",
+            user: null,
+          }),
+        ),
       );
       if (standalone.actor.kind !== "service_account") throw new Error("Expected standalone actor");
       // A credential without Mail scopes cannot read the mailbox, so the review answers as for an unknown one.
       expect(
-        await mailCapabilities.actions["draft.send"].review(input, {
-          ...context(),
-          ...standalone,
-          requestId: "standalone-unscoped",
-          user: null,
-          actor: { ...standalone.actor, scopes: [] },
-        }),
+        await mailCapabilities.actions["draft.send"].review(
+          input,
+          withAuthority({
+            ...context(),
+            ...standalone,
+            requestId: "standalone-unscoped",
+            user: null,
+            actor: { ...standalone.actor, scopes: [] },
+          }),
+        ),
       ).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       expect(reviewText(review)).toContain("Signed by Mail review agent");
       expect(reviewText(review)).not.toContain("Signed by Owner");
@@ -1221,12 +1232,15 @@ suite("Mail per-call reviews with real grants and draft state", () => {
     if (!user) throw new Error("Missing user");
     expect(
       (
-        await mailCapabilities.queries["draft.send.check"].run(checkInput(), {
-          ...context(),
-          actor: { kind: "user", user },
-          accessSubject: { type: "user", userId: assignedId },
-          user,
-        })
+        await mailCapabilities.queries["draft.send.check"].run(
+          checkInput(),
+          withAuthority({
+            ...context(),
+            actor: { kind: "user", user },
+            accessSubject: { type: "user", userId: assignedId },
+            user,
+          }),
+        )
       ).ok,
     ).toBeFalse();
   }, 30_000);

@@ -369,8 +369,8 @@ The primitives draw two lines. Do not add your own.
   its detail, one section from the next, a frame.
 - The quiet line (`--k2-hairline-subtle`, n100, where your version of
   `@k2b/ui` has it) separates every pair of rows of a list or table, including
-  selected, current and tinted rows. The last list or plain table row draws
-  no bottom line; a grid table keeps its existing clear end line.
+  selected, current and tinted rows. Lists and tables, including grids, end
+  without a line. No line separates a group heading from its first row.
 - No lines between the columns of a table, and never two lines at one
   edge. When a table follows a head block, `StatusRow` or `FilterBar`
   directly, its column labels belong to that block: no line above them,

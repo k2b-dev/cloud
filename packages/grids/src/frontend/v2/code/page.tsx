@@ -1,7 +1,8 @@
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { Layout, type LoadCodePageOptions, loadCodePage } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
+import { baseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { readTemplateCode } from "../../../v2/templates/code";
 import { switcherOf } from "../bases/page";
@@ -35,7 +36,7 @@ export const baseCodePageOptions = (
  * account when a run was refused, so Rights can offer "Zugriff geben".
  */
 export const automationsPage = ssr<AuthContext>(async (c) => {
-  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const baseId = c.req.param("baseId") ?? "";
   const code = startBaseCode(c, baseId);
   const base = await getBase(baseId, caller, { activity: false });
@@ -46,7 +47,7 @@ export const automationsPage = ssr<AuthContext>(async (c) => {
   const templateCode =
     manages &&
     (page.state.kind === "none" || (page.state.kind === "ready" && !page.state.versionsFailed && page.state.versions.length === 0))
-      ? !!(await readTemplateCode(base.data.id, caller))
+      ? !!(await readTemplateCode(base.data.id, baseCaller(auth.getAuthority(c))))
       : false;
   return () => (
     <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, codeMessages.resolve([getLocale(c)]).t.codeOf({ base: base.data.name }))}>

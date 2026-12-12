@@ -3198,10 +3198,6 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-bar, .k2-notice, .k2-cells, .k2-facts-line, .k2-table-scroll) {
   border-block: 0;
 }
-/* a grid table in a section ends without its own line: the section's line closes it */
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll {
-  --k2-table-end: 0;
-}
 /* a notice that ends a section closes it: its tint meets the section's line */
 .k2-ui .k2-sec:has(> .k2-notice:last-child, > .k2-sec-body > .k2-notice:last-child) {
   padding-bottom: 0;
@@ -4231,8 +4227,10 @@
   vertical-align: top;
 }
 /* a group's head row is one short line in every table, as high as the column heads, its words in the middle; it never
-   takes the height of two-line rows */
+   takes the height of two-line rows. Keep the border's space in fixed-height bands without drawing a line between
+   a heading and its first row. */
 .k2-ui .k2-table tr[data-group] > td {
+  border-bottom-color: transparent;
   height: var(--k2-h-columns);
   padding-block: 0;
   vertical-align: middle;
@@ -4743,7 +4741,7 @@
   color: var(--k2-app-text);
   white-space: nowrap;
 }
-/* a list ends without a line, as a table does: what follows it brings its own; only a grid table keeps an end line */
+/* a list ends without a line, as a table does: what follows it brings its own */
 .k2-ui .k2-list > .k2-row:last-child {
   border-bottom: 0;
 }
@@ -4920,9 +4918,6 @@
 .k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td[data-select] {
   padding-block: 0;
   vertical-align: middle;
-}
-.k2-ui .k2-table[data-grid] tr:last-child td {
-  border-bottom: var(--k2-table-end, var(--k2-hairline));
 }
 /* two selectors, not `:is(th, td)`: a build for older browsers adds `:-webkit-any(th, td)`, which weighs a class in
    Chromium and so outranks `th[data-sticky]` below: the head's sticky cell then fell under the rows' sticky cells */
@@ -5277,6 +5272,7 @@
   display: none;
 }
 .k2-ui .k2-table-phone .k2-bar {
+  border-bottom-color: transparent;
   background: var(--k2-n50);
   height: var(--k2-h-columns);
 }
@@ -7364,7 +7360,7 @@
 .k2-ui .k2-seg-item > .k2-icon {
   font-size: 16px;
 }
-.k2-ui .k2-seg-item:hover {
+.k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
   color: var(--k2-text-2);
 }
 .k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
@@ -14773,12 +14769,6 @@
     > .k2-scroll
     > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
     border-bottom: 0;
-  }
-  /* a large table ends with a line of its own: it gives way through the one scroller, not through each of its cells */
-  /* (a table with a phone form ends with that form, which stays hidden while the large table still shows; the last
-     but phone forms: what follows in the pane is the app's, and an empty island there counts as nothing) */
-  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
-    --k2-table-end: 0;
   }
   /* Safe by default: every control of a head stays on the phone. Only the main action that the floating button
      repeats (`Button floats`) leaves the head there, see the host's search below. */
