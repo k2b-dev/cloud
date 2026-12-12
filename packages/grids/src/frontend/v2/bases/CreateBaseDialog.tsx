@@ -149,7 +149,6 @@ export default function CreateBaseDialog(props: {
   return (
     <Dialog
       title={t().newBase}
-      meta={phone() ? undefined : t().newBaseMeta}
       mark={mark()}
       open={props.open}
       onOpenChange={props.onOpenChange}
@@ -219,7 +218,7 @@ export default function CreateBaseDialog(props: {
             value={chosen()}
             onChange={setChosen}
             options={[
-              { value: BLANK, label: t().blankBase, meta: t().noTablesYet, mark: { icon: "plus" } },
+              { value: BLANK, label: t().blankBase, mark: { icon: "plus" } },
               ...props.templates.map((entry) => ({
                 value: entry.id,
                 label: entry.title,
@@ -253,13 +252,7 @@ export default function CreateBaseDialog(props: {
                 />
               </Show>
               <Show when={picked().examples.length}>
-                <Check
-                  switch
-                  label={t().withExamples}
-                  checked={examples()}
-                  onChange={setExamples}
-                  description={phone() ? counted(picked()) : t().examplesHint({ list: counted(picked()) })}
-                />
+                <Check switch label={t().withExamples} checked={examples()} onChange={setExamples} description={counted(picked())} />
               </Show>
             </>
           )}

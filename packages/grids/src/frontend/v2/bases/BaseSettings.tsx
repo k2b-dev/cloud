@@ -99,11 +99,20 @@ export default function BaseSettings(props: BaseSettingsProps) {
   };
 
   // Changes are collected in the dialog and saved together; the summary then reads what is stored.
+  const [accessFailure, setAccessFailure] = createSignal<string>();
+  const reloadAccess = async () => {
+    try {
+      setEntries(await basesApi.access(stored().id, words()));
+      setAccessFailure(undefined);
+    } catch (failure) {
+      setAccessFailure(failure instanceof Error ? failure.message : words().failed);
+    }
+  };
   const editAccess = async () => {
     const id = stored().id;
     const wrote = await editBaseAccess({ base: { id, name: name() }, entries: entries(), words: words() });
     // a failed read keeps the old summary and says so; the next opening starts from the stored list again
-    if (wrote) await basesApi.access(id, words()).then(setEntries, (failure: Error) => toast(failure.message, { status: "bad" }));
+    if (wrote) await reloadAccess();
   };
 
   return (
@@ -150,6 +159,13 @@ export default function BaseSettings(props: BaseSettingsProps) {
                 {t().changedElsewhere}
               </Notice>
             </Show>
+            <Show when={accessFailure()}>
+              {(failure) => (
+                <Notice tone="bad" actions={[{ label: t().retrySettings, onClick: () => void reloadAccess() }]}>
+                  {failure()}
+                </Notice>
+              )}
+            </Show>
             <BaseSettingsDrawing
               tab={props.tab}
               manages={manages()}
@@ -163,6 +179,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
               now={props.now}
               timeZone={props.timeZone}
               entries={entries()}
+              onRetryRetention={() => void reread()}
               onExport={() => setExporting(true)}
               onRemove={remove}
               onEditAccess={editAccess}

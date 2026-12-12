@@ -8,6 +8,7 @@ import type { Browser, BrowserContext, Page } from "playwright";
 import { type Crumb, renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { recordResizeObservers } from "../../../../ui/test/resize-observers";
+import { SWITCHER } from "./_fixtures/bases";
 
 /**
  * The Grids v2 screens in a real browser inside the real Cloud shell: the harness (v2.browser-harness.tsx) mounts the
@@ -179,6 +180,7 @@ export const openV2 = async (
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/grids/bases" && route.request().method() === "GET") return route.fulfill({ json: SWITCHER });
     if (url.pathname === "/app/grids" || url.pathname.startsWith("/app/grids/"))
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: await pageFor(`${url.pathname}${url.search}`, shell, marks) });
     const script = current.harness.scripts.get(url.pathname);

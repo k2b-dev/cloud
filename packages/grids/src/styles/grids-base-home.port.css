@@ -346,29 +346,6 @@
   color: var(--k2-muted);
 }
 
-/* ── an empty base: what a table is for, and the one way to make it ── */
-.bh-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 56px 24px 64px;
-}
-.bh-empty .bh-mark {
-  margin-bottom: 14px;
-}
-.bh-empty h2 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-  color: var(--k2-text);
-}
-.bh-empty p {
-  margin: 4px 0 16px;
-  max-width: 360px;
-  color: var(--k2-text-2);
-}
-
 /* ── under 1180 px (a pane of about 880): the last changes move under the tables, and the page scrolls as one ── */
 @container bh-home (max-width: 880px) {
   .bh {

@@ -34,7 +34,6 @@ export default function FirstStart(props: { templates: readonly TemplateSummary[
     <Workspace>
       <Pane label="Grids" center>
         <Text type="lead">{t().firstLine}</Text>
-        <Text>{t().firstHint}</Text>
         <Tiles
           variant="card"
           perRow={4}
@@ -44,7 +43,6 @@ export default function FirstStart(props: { templates: readonly TemplateSummary[
               // the empty base stays neutral, the templates carry their colours
               icon: "plus",
               title: t().blankBase,
-              meta: t().noTablesYet,
               preview: { icon: "plus" },
               onOpen: () => start(),
             },

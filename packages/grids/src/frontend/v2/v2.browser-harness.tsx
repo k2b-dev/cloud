@@ -141,7 +141,7 @@ const dispose = render(
           timeZone={FIXTURE_TIME_ZONE}
         />
       ) : base && tableId === "-" && area === "sql" ? (
-        <SqlConsole base={base} bases={SWITCHER} data={sqlData} />
+        <SqlConsole base={base} bases={params.has("read-switcher") ? [] : SWITCHER} data={sqlData} />
       ) : view && rulesTab ? (
         <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
       ) : view && area === undefined ? (
@@ -158,7 +158,7 @@ const dispose = render(
           members={4}
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
-          assistant={{ provider: "assistant", label: "Gustav" }}
+          assistant={params.has("no-assistant") ? undefined : { provider: "assistant", label: "Gustav" }}
           create={params.get("new") === "table"}
           newBase={newBaseAsked(query, templatesFixture)}
           importing={importing}

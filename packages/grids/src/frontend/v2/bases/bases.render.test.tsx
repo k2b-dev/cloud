@@ -92,10 +92,10 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).toContain("Base löschen");
     // what the server read stands in the first HTML, in the viewer's time zone
     expect(html).toContain("334 MB von 1 GB · Dateien 310 MB");
-    expect(html).toContain("Die ganze Base als SQLite-Datei.");
+    expect(html).toContain("SQLite-Datei");
     expect(html).toContain(">Exportieren<");
     expect(html).toContain("seit 27.11. von Anna Roth");
-    expect(html).toMatch(/aria-pressed="true"[^>]*aria-label="Orange"/);
+    expect(html).toMatch(/aria-label="Orange"[^>]*aria-selected="true"/);
   });
 
   test("storage and export use the request language for a reader too", () => {
@@ -111,7 +111,7 @@ describe("Grids v2 › bases on the server", () => {
       "en",
     );
     expect(html).toContain("334 MB of 1 GB · Files 310 MB");
-    expect(html).toContain("The whole base as a SQLite file.");
+    expect(html).toContain("SQLite file");
     expect(html).toContain(">Export<");
   });
 

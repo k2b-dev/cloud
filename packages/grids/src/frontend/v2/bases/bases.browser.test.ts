@@ -294,7 +294,7 @@ describe("Grids v2 › bases", () => {
     const { context, tab, errors } = await openV2(wide, EMPTY);
     try {
       const calls = await api(tab, () => ({ json: { id: "geraete", name: "Geräte", schemaVersion: 2 } }));
-      expect(await tab.getByRole("heading", { name: "Noch keine Tabelle" }).count()).toBe(1);
+      expect(await tab.getByText("Noch keine Tabelle", { exact: true }).count()).toBe(1);
       expect(await tab.getByText("0 Tabellen · 4 Mitglieder").count()).toBe(1);
       await tab.getByRole("button", { name: "Tabelle", exact: true }).click();
       const dialog = tab.getByRole("dialog", { name: "Neue Tabelle" });
@@ -372,10 +372,10 @@ describe("Grids v2 › bases", () => {
       const calls = await api(tab, (call) => ({ json: { ...WERKSTATT_BASE, ...(call.body as object) } }));
       const sign = tab.locator(".gv-ohead .gv-mark");
       const before = await sign.evaluate((element) => getComputedStyle(element).color);
-      const colours = tab.getByRole("group", { name: "Farbe" });
-      expect(await colours.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Orange");
-      await colours.getByRole("button", { name: "Rot" }).click();
-      expect(await colours.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Rot");
+      const colours = tab.locator('[data-k2-part="ColorInput"]');
+      expect(await colours.locator("[data-selected]").getAttribute("aria-label")).toBe("Orange");
+      await colours.locator('[aria-label="Rot"]').click();
+      expect(await colours.locator("[data-selected]").getAttribute("aria-label")).toBe("Rot");
       const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
       await bar.getByRole("button", { name: "Speichern" }).click();
       await bar.waitFor({ state: "detached" });
@@ -462,7 +462,7 @@ describe("Grids v2 › bases", () => {
         await tab.getByRole("option", { name: "Kunden" }).click();
         await dialog.getByRole("button", { name: "Sperre setzen" }).click();
         await dialog.waitFor({ state: "detached" });
-        const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+        const row = tab.locator('[data-k2-part="Setting"]').filter({ hasText: "Frist erreicht" });
         // the count follows the change, read once again with the summary
         await row.getByText("10 Entwürfe · 4 davon gesperrt").waitFor();
         expect(calls.map(({ method, path }) => ({ method, path }))).toEqual([
@@ -631,7 +631,7 @@ describe("Grids v2 › bases", () => {
                 },
         });
       });
-      const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+      const row = tab.locator('[data-k2-part="Setting"]').filter({ hasText: "Frist erreicht" });
       const holds = tab.locator(".bs-holds");
       await tab.getByRole("button", { name: "Sperre setzen" }).click();
       const set = tab.getByRole("dialog", { name: "Sperre setzen" });
@@ -704,8 +704,10 @@ describe("Grids v2 › bases", () => {
           ["Buchhaltung", "Gruppe", "Ansehen"],
           ["Alle angemeldeten Personen", "Ansehen"],
         ]);
-        expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat5", "Was die Stufen dürfen"]);
+        expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat"]);
+        await tab.getByRole("button", { name: "Was die Stufen dürfen" }).click();
         expect(await tab.locator(".bs").innerText()).toContain("Tabellen und Felder einrichten, Zugriff, Base löschen");
+        await settled(tab);
         // as the mockup: the rows stand flush with the section's column, small faces, the level in the row's ink
         const look = await list.evaluate((element) => {
           const column = element.parentElement!.getBoundingClientRect();
@@ -786,7 +788,7 @@ describe("Grids v2 › bases", () => {
         else {
           expect(await tab.getByRole("textbox", { name: "Name" }).isDisabled()).toBe(true);
           expect(await tab.getByText("Nur wer die Base verwaltet, kann sie umbenennen.").count()).toBe(1);
-          expect(await tab.getByRole("group", { name: "Farbe" }).getByRole("button", { name: "Rot" }).isDisabled()).toBe(true);
+          expect(await tab.locator('[data-k2-part="ColorInput"]').locator('[aria-label="Rot"]').isDisabled()).toBe(true);
           expect(await tab.getByRole("button", { name: "Weitere Symbole" }).count()).toBe(0);
           expect(await tab.getByRole("button", { name: "Sperre setzen" }).count()).toBe(0);
           expect(await tab.getByRole("button", { name: /^Aufheben/ }).count()).toBe(0);
@@ -840,6 +842,42 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("a nested switcher recovers its other bases after a failed read", async () => {
+    let fail = true;
+    const { tab, context } = await openV2(wide, HOME + "/-/sql?read-switcher", async (tab) => {
+      await tab.route("**/api/grids/bases?**", (route) =>
+        route.fulfill(fail ? { status: 503, json: {} } : { json: [WERKSTATT_BASE, EMPTY_BASE] }),
+      );
+    });
+    try {
+      await tab.getByText("Die anderen Bases ließen sich nicht laden.").waitFor();
+      fail = false;
+      await tab.getByRole("button", { name: "Bases erneut laden" }).click();
+      await tab.getByText("Die anderen Bases ließen sich nicht laden.").waitFor({ state: "detached" });
+      await tab.getByRole("button", { name: /^Base wechseln/ }).click();
+      expect(await tab.getByRole("menuitemradio").allInnerTexts()).toEqual(["Lager", "Werkstatt"]);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+  test("a page request opens the assistant once and a lone table action opens directly", async () => {
+    const { tab, context } = await openV2(wide, HOME + "?new=page", async (tab) => {
+      await tab.addInitScript(() =>
+        window.addEventListener("cloud.panel.request", () => {
+          document.documentElement.dataset.asked = "yes";
+        }),
+      );
+    });
+    try {
+      expect(await tab.locator("html").getAttribute("data-asked")).toBe("yes");
+      expect(new URL(tab.url()).searchParams.has("new")).toBe(false);
+      await tab.goto(origin + HOME + "?no-assistant");
+      await tab.getByRole("button", { name: "Tabelle", exact: true }).click();
+      await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 30000);
   test("the first start makes a base and opens it; the switcher makes one from any base", async () => {
     const { context, tab, errors } = await openV2(wide, "/app/grids");
     try {
