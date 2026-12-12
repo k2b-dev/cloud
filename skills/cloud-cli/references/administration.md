@@ -2,7 +2,6 @@
 
 - The agent MUST use the `cld login` profile of the selected administrator. The default `read write` scopes cover diagnostics and routine settings.
 - Cloud checks the administrator role on every request. Scopes never make a standalone OAuth client an administrator.
-- Resource permissions still apply. Diagnostics need no separate grant.
 - The agent MUST read `cld admin reference` before an administration command. `cld admin <command> --help` lists the flags.
 - `cld admin diagnose --json` is the first diagnostic.
 
@@ -46,6 +45,8 @@ Some actions need the `admin` scope, such as Sync recovery and application acces
 cld profile list
 cld login step-up-1 --server https://cloud.example --device --ttl 15m \
   --scope 'openid profile email offline_access read write admin'
+cld --profile step-up-1 plugins list
+cld --profile step-up-1 plugins install admin
 cld --profile step-up-1 admin sync --help
 cld logout --profile step-up-1
 cld profile use <previous profile>
@@ -54,7 +55,8 @@ cld profile use <previous profile>
 - The agent MUST get the `admin` scope only for an action that the administrator authorized.
 - The agent MUST first note the selected profile, which `cld profile list` marks with `*`. `cld login` makes the new profile the selected profile.
 - The agent MUST use a profile name that `cld profile list` does not show.
-- The agent MUST relay the printed URL and code. The administrator approves in their own browser. `--user` cannot issue `admin`.
+- The administrator approves in their own browser.
+- A new profile has no modules. The agent MUST install the `admin` module for it when `plugins list` shows it as missing.
 - The agent MUST pass `--profile <name>` for the approved action and MUST keep the normal `--yes` confirmation.
-- After the action, the agent MUST run `cld logout --profile <name>` and then `cld profile use <previous profile>`.
+- After the action, also after a failure, the agent MUST run `cld logout --profile <name>` and then `cld profile use <previous profile>`.
 - `cld logout <name>` ignores the name and signs out the selected profile. The agent MUST NOT use that form.

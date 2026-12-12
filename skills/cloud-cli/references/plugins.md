@@ -7,7 +7,6 @@
 | Served plugin: one CLI module that an application of the Cloud declares | The profile that installs it | `cld plugins install <name>` |
 | Package plugin: a local path, a `.tgz`, or `npm:<package>` | Every profile | `cld plugins install <source>` |
 
-- `cld` verifies the SHA-512 of every file and locks the installed version.
 - A plugin runs inside `cld`, unsandboxed, with the Cloud credentials of the Cloud user.
 
 ## Inspect
@@ -37,7 +36,6 @@
 ## References and permalinks
 
 - `cld <module> reference <file>` with an unknown file lists the available files.
-- The same files are in this skill under `references/<module>/<version>/`.
 - A `permalink` is an absolute `/open/<type>/~<encoded-id>` link on the server of the selected profile. The link needs the `~` prefix.
 - A permalink opens the resource for everyone who can read it. Core checks access when the link is followed.
 

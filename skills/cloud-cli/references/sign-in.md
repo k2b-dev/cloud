@@ -55,8 +55,8 @@ After a sign-in, `cld` offers to install the served plugins. The first time, it 
 
 ```bash
 cld profile use portal
-cld logout --profile portal
-cld profile rm portal
+cld logout --profile staging
+cld profile rm staging
 cld login --server https://cloud.example --fd0 my-cloud-refresh --fd0-scope work
 ```
 

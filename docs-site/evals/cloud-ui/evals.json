@@ -113,8 +113,8 @@
     },
     {
       "id": 10,
-      "prompt": "We port the audit screen of our Cloud application to @k2b/ui/v2. The screen has its own table markup with grouped header cells, and the server already returns all 8,000 entries of the selected day in one response. Scrolling stutters. Fix it and keep our table markup.",
-      "expected_output": "Keeps the application-owned table, draws only the rows in view with VirtualTableBody from @k2b/ui/v2, passes rows with stable keys, and adds neither paging nor a load-more button for a result that is already loaded.",
+      "prompt": "We port the audit export screen of our Cloud application to @k2b/ui/v2. The screen has its own table markup with grouped header cells. The API contract caps one export at 8,000 entries, and the server returns the whole export in one response. Scrolling stutters. Fix it and keep our table markup.",
+      "expected_output": "Keeps the application-owned table, draws only the rows in view with VirtualTableBody from @k2b/ui/v2, passes rows with stable keys, and adds neither paging nor a load-more button, because the contract bounds the result and the response already holds it.",
       "files": [],
       "expectations": [
         "The response treats a long list as a windowing case although every row is already loaded.",

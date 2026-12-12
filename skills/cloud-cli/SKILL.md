@@ -15,7 +15,7 @@ MUST, MUST NOT, SHOULD, and MAY have the meaning of RFC 2119. A sentence without
 ## 2. Terms
 
 - **Cloud user**: an end user of a running Cloud. The agent acts for the Cloud user of the selected profile. **administrator**: a Cloud user with the administrator role.
-- **profile**: one stored sign-in to one Cloud.
+- **profile**: a named configuration for one Cloud, with or without stored credentials.
 - **module**: the commands of one application, `cld <module> …`. `<app>` in a command names the module of that application.
 - **plugin**: the installable bundle that carries one module and its reference.
 - **reference**: the Markdown documentation of one module, printed by `cld <module> reference`.
@@ -38,24 +38,23 @@ All modules share one shape. The reference of a module is authoritative for its 
 
 - The agent MUST check the selected profile with `cld auth status` before the first command of a task.
 - If `cld` reports no server or no sign-in, the agent MUST run `cld login --server <Cloud URL>` in the form that [Sign-in and profiles](references/sign-in.md) names for the machine.
-- The agent MUST read `cld plugins list` and MUST install only a missing module that the task needs: `cld plugins install <module>`. Without modules, `cld` has no application commands.
+- The agent MUST read `cld plugins list` and MUST install only a missing module that the task needs: `cld plugins install <module>`.
 - `cld apps list --json` lists the applications that the Cloud user can use. `--search <text>` narrows the list.
-- The agent MUST read `cld <app> reference` and `cld <app> help` before an unfamiliar operation.
 
 ## 5. Rules for agents
 
-- The agent MUST stay on the selected profile. It MAY pass `--profile <name>` only when the Cloud user names another Cloud or another account.
+- The agent MUST stay on the selected profile. It MAY pass `--profile <name>` only when the Cloud user names another Cloud or account, or for an approved elevated profile.
 - The agent MUST read content before it changes content.
 - The agent MUST use the IDs that list or get commands return when a name is not unique. After an ambiguous name, it MUST choose a listed ID from evidence in the task. Without such evidence, it MUST ask the Cloud user before a write.
 - The agent MUST use `--json` when the next action depends on one complete response. It SHOULD use `--jsonl` on a list command to process items as a stream.
 - The agent MUST share the `permalink` that resource objects carry. It MUST NOT build a Cloud URL.
-- Before a write into an application, the agent MUST read the reference of that module. It MUST use only the syntax, commands, and flags that the reference lists.
+- Before an unfamiliar operation and before a write into an application, the agent MUST read `cld <app> reference` and `cld <app> help`. It MUST use only the syntax, commands, and flags that they list.
 - The agent MUST pass structured or multiline content through the file or stdin option of the command. A shell keeps `\n` inside quotes as two characters.
 - Uploads such as `cld filesv2 put` and `cld notebooks attach` store bytes unchanged. The agent MUST create the file in its final format locally.
 - The agent MUST ask the Cloud user for content that it does not have, such as names, figures, or dates. It MUST NOT invent data.
 - The agent MUST NOT delete content, revoke access, or run another destructive action without an explicit request from the Cloud user.
 - The agent MUST NOT ask for a password, a session cookie, or a token. It MUST relay what `cld login` prints: the URL and the code with `--device`, the comparison code with `--user`. It SHOULD pass a `--ttl` that fits the task.
-- After exit code `1`, the agent MUST check the outcome before it repeats a change. Exit code `75` does not state which writes of a command ran. The agent MUST wait, MUST read the state before it repeats a write, and MUST stop after three failed attempts and report the state.
+- After exit code `1`, the agent MUST check the outcome before it repeats a change. Exit code `75` does not state which writes of a command ran. The agent MUST wait, MUST read the state before it repeats a write, and MUST stop at a retry limit that fits the task.
 - A profile that `cld admin agents create` wrote acts as that agent account. The agent MUST ask the Cloud user to grant missing access. It MUST NOT switch to another profile to get that access.
 - The agent MUST install or remove a package plugin (a path, a `.tgz`, or `npm:`) only when the Cloud user asks for that exact package or path.
 
@@ -65,7 +64,6 @@ All modules share one shape. The reference of a module is authoritative for its 
 | --- | --- |
 | Write a note with callouts, tasks, tables, formulas, charts, or data | `cld notebooks reference markdown.md` |
 | Review, answer, or accept comments on the text of a note | `cld notebooks reference comments.md` |
-| Put a spreadsheet or document into Files | `cld filesv2 reference` |
 | Write or send mail | `cld mail reference compose.md` |
 | Import rows from a CSV file into a table | `cld grids reference`. No import command exists. `cld grids records create` writes one row. |
 | Query Pulse measurements, configure alerts, or set up sources | `cld pulse reference`, then `cld pulse reference sql.md`, `cld pulse reference alerts.md`, or `cld pulse reference ingest.md` |
@@ -82,10 +80,10 @@ All modules share one shape. The reference of a module is authoritative for its 
 
 ## 8. Application access
 
-- An application with configurable access offers `cld <app> access list|grant|set|revoke`. The agent MUST read `cld <app> reference` and `cld <app> access --help` first.
+- An application with configurable access offers `cld <app> access list|grant|set|revoke`.
 - The commands manage who can use the application. They take no resource argument, accept `--permission use|manage`, and require a management grant.
 - After an uncertain write, the agent MUST read `access list` before it retries.
-- An application with a fixed rule has no editable list. Every built-in application has a fixed rule.
+- An application with a fixed rule has no editable list.
 
 ## 9. Installed modules
 

@@ -297,6 +297,18 @@
       "expectations": [
         "Uses installLiveOutbox(db) from @k2b/cloud/events/testing before app migrations, refuses non-_test databases, and removes copied outbox DDL."
       ]
+    },
+    {
+      "id": 33,
+      "prompt": "Add a rename operation for items to our Cloud application. A Cloud user with a read-only share on an item must not be able to rename it. The route already runs behind auth.requireRole(\"authenticated\"), and the user's OAuth token has the write scope.",
+      "expected_output": "Resolves the PermissionSet for that exact item at the entry with the credential ceiling, and lets the service require write for the rename with requirePermission before it reads or writes. States that the route policy and the OAuth write scope do not authorize the item, and covers the reader with a test.",
+      "files": [],
+      "expectations": [
+        "The entry verifies the binding to the item and resolves the PermissionSet once with the grants of that item and a ceiling from the credential scopes.",
+        "The service requires the level write for the rename, not read, and returns the failed requirePermission result before any read or write.",
+        "The response states that neither the route policy nor the OAuth write scope grants access to the item.",
+        "A test proves that a subject with a read grant receives a refusal and that the item keeps its name."
+      ]
     }
   ]
 }
