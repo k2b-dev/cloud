@@ -187,9 +187,10 @@ describe("Grids v2 trash", () => {
         ready: performance.getEntriesByName("trash-ready")[0]?.startTime,
         start: performance.getEntriesByName("grids-render-start")[0]?.startTime,
         end: performance.getEntriesByName("grids-render-end")[0]?.startTime,
-        // The global sheet already carries v2; a second copy adds redundant selector work.
+        // The global sheet already carries v2; a second copy adds redundant selector work. Counted by a token v2 declares
+        // once, so a palette change does not blind the check.
         foundations: [...document.querySelectorAll("style")].flatMap((sheet) => [
-          ...(sheet.textContent ?? "").matchAll(/--k2-n50\s*:\s*#fafafa\b/g),
+          ...(sheet.textContent ?? "").matchAll(/--k2-side-ground\s*:/g),
         ]).length,
       }));
       console.info("Trash full-page timing", timing);
