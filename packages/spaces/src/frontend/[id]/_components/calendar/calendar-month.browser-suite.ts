@@ -692,19 +692,28 @@ describe(`Spaces month view in ${browserName}`, () => {
       try {
         // The Space opens its calendar next in the view it was left in (#1177): only a view that loaded counts.
         expect(await rememberedCalendarView(page)).toBe("month");
+        // The day on screen stays in the address throughout: on the phone the month grid that the compact month stands
+        // in for is hidden, and once reported its first loaded week, so the week opened two months early (#6321).
+        const day = new URL(page.url()).searchParams.get("cd");
+        expect(day).toBe("2026-10-09");
         await page
           .locator(".k2b-calendar-header")
           .getByRole("button", { name: /Month$/ })
           .click();
+        expect(new URL(page.url()).searchParams.get("cd")).toBe(day);
         await page.locator('[data-k2-part="Menu"]').getByText("Week", { exact: true }).click();
         // Whatever tells the reader, a toast or a dialog, is on screen before the picture.
         const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
         const toast = page.locator('[data-k2-part="Toast"]').filter({ hasText: "Could not refresh workspace view" });
         await toast.or(dialog).first().waitFor();
-        await shoot(page, `${name}-${view.width}-en-view-unavailable`);
         expect(await dialog.count()).toBe(0);
+        // The toast closes by itself after 5 s; the focus on its Try again holds it, as it holds it for a reader who
+        // goes there, so the steps below never race that timer (#6321: the phone's slower picture outlasted it).
+        await toast.getByRole("button", { name: "Try again", exact: true }).focus();
+        await shoot(page, `${name}-${view.width}-en-view-unavailable`);
         await toast.waitFor();
         expect(new URL(page.url()).searchParams.get("cv")).toBe("month");
+        expect(new URL(page.url()).searchParams.get("cd")).toBe(day);
         await page
           .locator(".k2b-calendar-header")
           .getByRole("button", { name: /Month$/ })
@@ -713,6 +722,7 @@ describe(`Spaces month view in ${browserName}`, () => {
         weekUnavailable = false;
         await toast.getByRole("button", { name: "Try again", exact: true }).click();
         await page.waitForURL(/cv=week/);
+        expect(new URL(page.url()).searchParams.get("cd")).toBe(day);
         await page.locator(".k2b-calendar-header").getByRole("button", { name: /Week$/ }).waitFor();
         await toast.waitFor({ state: "detached" });
         expect(await rememberedCalendarView(page)).toBe("week");

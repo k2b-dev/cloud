@@ -77,15 +77,11 @@
     background-color: var(--k2-canvas);
   }
 
-  /* the card's edge closes its content: the last line in each of its columns (a section's, a row's, a band's, a bar's,
-     a table's end) gives way, so no line doubles the edge and a shorter column ends without one */
+  /* the card's edge closes its content: the last line in each of its columns (a section's, a row's, a band's or
+     a bar's) gives way, so no line doubles the edge and a shorter column ends without one */
   .minimal-layout-main[data-measure] .k2-pane > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band, .k2-bar, .k2-cells):last-child,
   .minimal-layout-main[data-measure] .k2-pane > .k2-scroll > .k2-list:last-child > .k2-row:last-child {
     border-bottom: 0;
-  }
-
-  .minimal-layout-main[data-measure] .k2-pane > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
-    --k2-table-end: 0;
   }
 }
 

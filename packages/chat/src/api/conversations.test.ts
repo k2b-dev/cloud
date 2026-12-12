@@ -4,8 +4,10 @@ import { ServiceAccountCredentialSchema, ServiceAccountSchema, UserSchema } from
 import * as cloudServer from "@k2b/cloud/server";
 import * as platform from "@k2b/cloud/services";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { app } from "../config";
 import * as entry from "../conversation-entry";
 import { chatService } from "../service";
+import type { ChatContext } from "../service/access";
 import { ConversationSchema, ReadAllSchema } from "../service/contracts";
 import { chatLive } from "../service/live";
 import chatApi from ".";
@@ -74,13 +76,16 @@ const post = (path: string, body: unknown, locale = "en") =>
     body: JSON.stringify(body),
   });
 beforeEach(() => {
+  spyOn(app.settings, "get").mockResolvedValue(true);
   spyOn(cloudServer, "getEffectivePermissions").mockResolvedValue(["admin", "none"]);
   spyOn(entry, "resolveConversation").mockImplementation(async (input) => ({
     ok: true,
     data: {
       ...input,
-      kind: "chat",
-      permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [], provider: [] }),
+      permissions: cloudServer.createPermissionContext<ChatContext>(
+        { actor: input.actor, accessSubject: input.accessSubject, credentialKind: "invocation", scopes: [] },
+        { entry: input },
+      ),
     },
   }));
   spyOn(platform, "get").mockResolvedValue(60);
@@ -291,8 +296,10 @@ test("snapshot reads the cursor before history and tolerates invalid message lin
       ok: true,
       data: {
         ...input,
-        kind: "chat",
-        permissions: await cloudServer.resolvePermissionSet(input, { member: [], discovery: [], provider: [] }),
+        permissions: cloudServer.createPermissionContext<ChatContext>(
+          { actor: input.actor, accessSubject: input.accessSubject, credentialKind: "invocation", scopes: [] },
+          { entry: input },
+        ),
       },
     };
   });

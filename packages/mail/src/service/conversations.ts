@@ -1,12 +1,14 @@
 import { sql } from "@k2b/cloud";
+import { authorizedId } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { MergeConversationsInput, ReassignConversationMessageInput, SplitConversationInput } from "../contracts";
 import { MAIL_CONVERSATION_ASSIGNEE_LIMIT } from "../contracts";
 import { draftAdoptionMessages } from "../draft-adoption-messages";
 import { withShortIdDb } from "../lib/short-id";
+import { admitMailbox, mailboxRule } from "./access";
 import { actorRefFromRequest, type MailRequestContext } from "./auth";
-import { requireMailboxCollaborationPermission, writeConversationAssignees } from "./collaboration";
+import { writeConversationAssignees } from "./collaboration";
 import { keepCarriesOver, recordCarriedKeep } from "./conversation-keeps";
 import { mergeConversationReferencesInTransaction } from "./conversation-reference";
 import { discardConversationSummaries } from "./conversation-summary-lifecycle";
@@ -60,15 +62,17 @@ const actorIdentity = (context: MailRequestContext): ThreadActor => {
   throw new Error("Request actor cannot change conversation threading");
 };
 
-const lockMailbox = async (context: MailRequestContext, mailboxId: string, db: SqlClient): Promise<Result<void>> => {
+const lockMailbox = async (context: MailRequestContext, mailboxId: string, db: SqlClient) => {
   const [mailbox] = await db<{ id: string }[]>`
     SELECT id FROM mail.mailboxes
     WHERE id = ${mailboxId}::uuid AND deleted_at IS NULL
     FOR UPDATE
   `;
   if (!mailbox) return fail(err.notFound("Mailbox"));
-  const allowed = await requireMailboxCollaborationPermission(context, mailboxId, "write", db);
-  return allowed.ok ? ok() : allowed;
+  const allowed = await admitMailbox(context, mailbox.id, "write", db);
+  if (!allowed.ok) return allowed;
+  // Threading is local. The locked, live mailbox and its Write grant already satisfy actorRead.
+  return ok(allowed.data.proof);
 };
 
 const recomputeConversation = async (params: {
@@ -364,38 +368,41 @@ const insertThreadActivity = async (params: {
   return String(activity.id);
 };
 
-export const mergeConversations = async (params: {
+export const mergeConversations = async ({
+  input: { ...input },
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   targetConversationId: string;
   input: MergeConversationsInput;
 }): Promise<Result<MergeConversationsResult>> => {
-  if (params.targetConversationId === params.input.sourceConversationId) {
-    return fail(err.badInput("Source and target conversation must be different"));
-  }
   try {
     const events: Array<MailActivityChange> = [];
     const result = await sql.begin(async (tx): Promise<Result<MergeConversationsResult>> => {
       const allowed = await lockMailbox(params.context, params.mailboxId, tx);
       if (!allowed.ok) return allowed;
-      const conversationIds = [params.targetConversationId, params.input.sourceConversationId].sort();
+      const mailboxId = authorizedId(allowed.data, mailboxRule, "write");
+      if (params.targetConversationId === input.sourceConversationId)
+        return fail(err.badInput("Source and target conversation must be different"));
+      const conversationIds = [params.targetConversationId, input.sourceConversationId].sort();
       const rows = await tx<LockedConversation[]>`
         SELECT id, revision
         FROM mail.conversations
-        WHERE mailbox_id = ${params.mailboxId}::uuid
+        WHERE mailbox_id = ${mailboxId}::uuid
           AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(${conversationIds}::jsonb))
         ORDER BY id
         FOR UPDATE
       `;
       const byId = new Map(rows.map((row) => [row.id, row]));
       const target = byId.get(params.targetConversationId);
-      const source = byId.get(params.input.sourceConversationId);
+      const source = byId.get(input.sourceConversationId);
       if (!target) return fail(err.notFound("Target conversation"));
       if (!source) return fail(err.notFound("Source conversation"));
-      if (Number(target.revision) !== params.input.expectedTargetRevision) {
+      if (Number(target.revision) !== input.expectedTargetRevision) {
         return fail(err.conflict("Target conversation was changed by another collaborator"));
       }
-      if (Number(source.revision) !== params.input.expectedSourceRevision) {
+      if (Number(source.revision) !== input.expectedSourceRevision) {
         return fail(err.conflict("Source conversation was changed by another collaborator"));
       }
       const assignees = await tx<{ user_id: string; assigned_at: string }[]>`
@@ -407,119 +414,119 @@ export const mergeConversations = async (params: {
       const notificationsAvailable = await lockConversationNotificationDeliveries({ db: tx, conversationIds });
       if (!notificationsAvailable.ok) return notificationsAvailable;
 
-      const carriesKeep = await keepCarriesOver(tx, params.input.sourceConversationId, params.targetConversationId);
+      const carriesKeep = await keepCarriesOver(tx, source.id, target.id);
       const moved = await tx<{ message_id: string }[]>`
         UPDATE mail.conversation_messages
-        SET conversation_id = ${params.targetConversationId}::uuid, added_by = 'manual', status_covered = NULL, hydrated_revision = NULL, linked_xid = pg_current_xact_id(), link_seq = nextval('mail.conversation_link_seq')
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        SET conversation_id = ${target.id}::uuid, added_by = 'manual', status_covered = NULL, hydrated_revision = NULL, linked_xid = pg_current_xact_id(), link_seq = nextval('mail.conversation_link_seq')
+        WHERE conversation_id = ${source.id}::uuid
         RETURNING message_id
       `;
       if (moved.length === 0) return fail(err.badInput("Source conversation has no messages"));
       if (carriesKeep) {
         await recordCarriedKeep(tx, {
           context: params.context,
-          mailboxId: params.mailboxId,
-          conversationId: params.targetConversationId,
-          sourceConversationId: params.input.sourceConversationId,
+          mailboxId,
+          conversationId: target.id,
+          sourceConversationId: source.id,
         });
       }
 
       await writeConversationAssignees(tx, {
-        mailboxId: params.mailboxId,
-        conversationId: params.targetConversationId,
+        mailboxId,
+        conversationId: target.id,
         userIds: assignees.map((a) => a.user_id),
         assignedAt: new Map(assignees.map((a) => [a.user_id, a.assigned_at])),
       });
-      await writeConversationAssignees(tx, { mailboxId: params.mailboxId, conversationId: params.input.sourceConversationId, userIds: [] });
+      await writeConversationAssignees(tx, { mailboxId, conversationId: source.id, userIds: [] });
       await tx`
         UPDATE mail.conversation_comments
-        SET conversation_id = ${params.targetConversationId}::uuid
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        SET conversation_id = ${target.id}::uuid
+        WHERE conversation_id = ${source.id}::uuid
       `;
       const reminderMerge = await mergeConversationReminders({
         db: tx,
-        targetConversationId: params.targetConversationId,
-        sourceConversationId: params.input.sourceConversationId,
+        targetConversationId: target.id,
+        sourceConversationId: source.id,
       });
-      await refreshCoreNotificationTargets({ db: tx, conversationId: params.targetConversationId });
+      await refreshCoreNotificationTargets({ db: tx, conversationId: target.id });
       const movedLocalTags = await tx<{ tag_id: string }[]>`
         INSERT INTO mail.conversation_local_tags (
           mailbox_id, conversation_id, tag_id, assigned_by_actor_kind, assigned_by_actor_id, created_at
         )
         SELECT
           mailbox_id,
-          ${params.targetConversationId}::uuid,
+          ${target.id}::uuid,
           tag_id,
           assigned_by_actor_kind,
           assigned_by_actor_id,
           created_at
         FROM mail.conversation_local_tags
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        WHERE conversation_id = ${source.id}::uuid
         ON CONFLICT DO NOTHING
         RETURNING tag_id
       `;
       await tx`
         UPDATE mail.drafts
-        SET conversation_id = ${params.targetConversationId}::uuid
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        SET conversation_id = ${target.id}::uuid
+        WHERE conversation_id = ${source.id}::uuid
       `;
       await tx`
         UPDATE mail.automatic_reply_effects
-        SET conversation_id = ${params.targetConversationId}::uuid
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        SET conversation_id = ${target.id}::uuid
+        WHERE conversation_id = ${source.id}::uuid
       `;
       const referenceMerge = await mergeConversationReferencesInTransaction({
         db: tx,
-        mailboxId: params.mailboxId,
-        targetConversationId: params.targetConversationId,
-        sourceConversationId: params.input.sourceConversationId,
+        mailboxId,
+        targetConversationId: target.id,
+        sourceConversationId: source.id,
       });
       await tx`
         UPDATE mail.conversation_thread_overrides
         SET
-          conversation_id = ${params.targetConversationId}::uuid,
+          conversation_id = ${target.id}::uuid,
           reason = 'merge',
           revision = revision + 1,
           updated_at = now()
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        WHERE conversation_id = ${source.id}::uuid
       `;
       await tx`
         UPDATE mail.message_receipt_reports
-        SET conversation_id = ${params.targetConversationId}::uuid
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        SET conversation_id = ${target.id}::uuid
+        WHERE conversation_id = ${source.id}::uuid
       `;
       await tx`
         UPDATE mail.activity_events
-        SET conversation_id = ${params.targetConversationId}::uuid
-        WHERE conversation_id = ${params.input.sourceConversationId}::uuid
+        SET conversation_id = ${target.id}::uuid
+        WHERE conversation_id = ${source.id}::uuid
       `;
-      await discardConversationSummaries(tx, { mailboxId: params.mailboxId, conversationId: params.input.sourceConversationId });
-      await tx`DELETE FROM mail.conversations WHERE id = ${params.input.sourceConversationId}::uuid`;
+      await discardConversationSummaries(tx, { mailboxId, conversationId: source.id });
+      await tx`DELETE FROM mail.conversations WHERE id = ${source.id}::uuid`;
 
       const actor = actorIdentity(params.context);
       await pinConversationMessages({
         db: tx,
-        mailboxId: params.mailboxId,
-        conversationId: params.targetConversationId,
+        mailboxId,
+        conversationId: target.id,
         reason: "merge",
         actor,
       });
       const targetState = await recomputeConversation({
         db: tx,
-        conversationId: params.targetConversationId,
+        conversationId: target.id,
         incrementRevision: true,
         deriveCollaboration: false,
       });
       const activityId = await insertThreadActivity({
         db: tx,
-        mailboxId: params.mailboxId,
-        conversationId: params.targetConversationId,
+        mailboxId,
+        conversationId: target.id,
         context: params.context,
         action: "conversation.merged",
         metadata: {
-          sourceConversationId: params.input.sourceConversationId,
+          sourceConversationId: source.id,
           movedMessageCount: moved.length,
-          reason: params.input.reason ?? null,
+          reason: input.reason ?? null,
           targetRevision: targetState.revision,
           movedReminderCount: reminderMerge.moved,
           discardedReminderConflictCount: reminderMerge.discardedConflicts,
@@ -529,13 +536,13 @@ export const mergeConversations = async (params: {
         },
       });
       events.push({
-        mailboxId: params.mailboxId,
-        conversationId: params.targetConversationId,
+        mailboxId,
+        conversationId: target.id,
         reason: "threading",
-        targetId: params.input.sourceConversationId,
+        targetId: source.id,
         activityId,
       });
-      return ok({ target: targetState, removedConversationId: params.input.sourceConversationId, movedMessageCount: moved.length });
+      return ok({ target: targetState, removedConversationId: source.id, movedMessageCount: moved.length });
     });
     if (result.ok && events.length > 0) mailLive.wake();
     return result;
@@ -545,47 +552,50 @@ export const mergeConversations = async (params: {
     log.error("Failed to merge conversations", {
       mailboxId: params.mailboxId,
       targetConversationId: params.targetConversationId,
-      sourceConversationId: params.input.sourceConversationId,
+      sourceConversationId: input.sourceConversationId,
       error: error instanceof Error ? error.message : String(error),
     });
     return fail(err.internal("Failed to merge conversations"));
   }
 };
 
-export const reassignConversationMessage = async (params: {
+export const reassignConversationMessage = async ({
+  input: { ...input },
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   sourceConversationId: string;
   messageId: string;
   input: ReassignConversationMessageInput;
 }): Promise<Result<ReassignConversationMessageResult>> => {
-  if (params.sourceConversationId === params.input.targetConversationId) {
-    return fail(err.badInput("Source and target conversation must be different"));
-  }
   try {
     const events: Array<MailActivityChange> = [];
     const result = await sql.begin(async (tx): Promise<Result<ReassignConversationMessageResult>> => {
       const allowed = await lockMailbox(params.context, params.mailboxId, tx);
       if (!allowed.ok) return allowed;
+      const mailboxId = authorizedId(allowed.data, mailboxRule, "write");
 
-      const conversationIds = [params.sourceConversationId, params.input.targetConversationId].sort();
+      if (params.sourceConversationId === input.targetConversationId)
+        return fail(err.badInput("Source and target conversation must be different"));
+      const conversationIds = [params.sourceConversationId, input.targetConversationId].sort();
       const rows = await tx<LockedConversation[]>`
         SELECT id, revision
         FROM mail.conversations
-        WHERE mailbox_id = ${params.mailboxId}::uuid
+        WHERE mailbox_id = ${mailboxId}::uuid
           AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(${conversationIds}::jsonb))
         ORDER BY id
         FOR UPDATE
       `;
       const byId = new Map(rows.map((row) => [row.id, row]));
       const source = byId.get(params.sourceConversationId);
-      const target = byId.get(params.input.targetConversationId);
+      const target = byId.get(input.targetConversationId);
       if (!source) return fail(err.notFound("Source conversation"));
       if (!target) return fail(err.notFound("Target conversation"));
-      if (Number(source.revision) !== params.input.expectedSourceRevision) {
+      if (Number(source.revision) !== input.expectedSourceRevision) {
         return fail(err.conflict("Source conversation was changed by another collaborator"));
       }
-      if (Number(target.revision) !== params.input.expectedTargetRevision) {
+      if (Number(target.revision) !== input.expectedTargetRevision) {
         return fail(err.conflict("Target conversation was changed by another collaborator"));
       }
 
@@ -596,18 +606,18 @@ export const reassignConversationMessage = async (params: {
           COUNT(*)::int AS total,
           COUNT(*) FILTER (WHERE message_id = ${params.messageId}::uuid)::int AS selected
         FROM mail.conversation_messages
-        WHERE conversation_id = ${params.sourceConversationId}::uuid
+        WHERE conversation_id = ${source.id}::uuid
       `;
       if (!counts || counts.selected !== 1) return fail(err.notFound("Message in source conversation"));
       if (counts.total <= 1) {
         return fail(err.badInput("Move the whole conversation instead of removing its only message"));
       }
 
-      const carriesKeep = await keepCarriesOver(tx, params.sourceConversationId, params.input.targetConversationId);
+      const carriesKeep = await keepCarriesOver(tx, source.id, target.id);
       const moved = await tx<{ message_id: string }[]>`
         UPDATE mail.conversation_messages
-        SET conversation_id = ${params.input.targetConversationId}::uuid, added_by = 'manual', status_covered = NULL, hydrated_revision = NULL, linked_xid = pg_current_xact_id(), link_seq = nextval('mail.conversation_link_seq')
-        WHERE conversation_id = ${params.sourceConversationId}::uuid
+        SET conversation_id = ${target.id}::uuid, added_by = 'manual', status_covered = NULL, hydrated_revision = NULL, linked_xid = pg_current_xact_id(), link_seq = nextval('mail.conversation_link_seq')
+        WHERE conversation_id = ${source.id}::uuid
           AND message_id = ${params.messageId}::uuid
         RETURNING message_id
       `;
@@ -616,83 +626,83 @@ export const reassignConversationMessage = async (params: {
       if (carriesKeep) {
         await recordCarriedKeep(tx, {
           context: params.context,
-          mailboxId: params.mailboxId,
-          conversationId: params.input.targetConversationId,
-          sourceConversationId: params.sourceConversationId,
+          mailboxId,
+          conversationId: target.id,
+          sourceConversationId: source.id,
         });
       }
 
       const movedCommentCount = await moveMessageComments({
         db: tx,
-        sourceConversationId: params.sourceConversationId,
-        targetConversationId: params.input.targetConversationId,
+        sourceConversationId: source.id,
+        targetConversationId: target.id,
         messageIds: [params.messageId],
       });
       const actor = actorIdentity(params.context);
       await pinConversationMessages({
         db: tx,
-        mailboxId: params.mailboxId,
-        conversationId: params.sourceConversationId,
+        mailboxId,
+        conversationId: source.id,
         reason: "split",
         actor,
       });
       await pinConversationMessages({
         db: tx,
-        mailboxId: params.mailboxId,
-        conversationId: params.input.targetConversationId,
+        mailboxId,
+        conversationId: target.id,
         reason: "merge",
         actor,
       });
       const sourceState = await recomputeConversation({
         db: tx,
-        conversationId: params.sourceConversationId,
+        conversationId: source.id,
         incrementRevision: true,
         deriveCollaboration: false,
       });
       const targetState = await recomputeConversation({
         db: tx,
-        conversationId: params.input.targetConversationId,
+        conversationId: target.id,
         incrementRevision: true,
         deriveCollaboration: true,
       });
       const metadata = {
         messageId: params.messageId,
-        sourceConversationId: params.sourceConversationId,
-        targetConversationId: params.input.targetConversationId,
+        sourceConversationId: source.id,
+        targetConversationId: target.id,
         movedCommentCount,
-        reason: params.input.reason ?? null,
+        reason: input.reason ?? null,
         sourceRevision: sourceState.revision,
         targetRevision: targetState.revision,
       };
       const sourceActivityId = await insertThreadActivity({
         db: tx,
-        mailboxId: params.mailboxId,
-        conversationId: params.sourceConversationId,
+        mailboxId,
+        conversationId: source.id,
         context: params.context,
         action: "conversation.message_reassigned",
         metadata,
       });
       const targetActivityId = await insertThreadActivity({
         db: tx,
-        mailboxId: params.mailboxId,
-        conversationId: params.input.targetConversationId,
+        mailboxId,
+        conversationId: target.id,
         context: params.context,
         action: "conversation.message_reassigned",
         metadata,
       });
       events.push(
         {
-          mailboxId: params.mailboxId,
-          conversationId: params.sourceConversationId,
+          mailboxId,
+          conversationId: source.id,
           reason: "threading",
-          targetId: params.input.targetConversationId,
+          targetId: target.id,
           activityId: sourceActivityId,
         },
         {
-          mailboxId: params.mailboxId,
-          conversationId: params.input.targetConversationId,
+          mailboxId,
+          conversationId: target.id,
           reason: "threading",
-          targetId: params.sourceConversationId,
+          targetId: source.id,
           activityId: targetActivityId,
         },
       );
@@ -712,7 +722,7 @@ export const reassignConversationMessage = async (params: {
     log.error("Failed to reassign conversation message", {
       mailboxId: params.mailboxId,
       sourceConversationId: params.sourceConversationId,
-      targetConversationId: params.input.targetConversationId,
+      targetConversationId: input.targetConversationId,
       messageId: params.messageId,
       error: error instanceof Error ? error.message : String(error),
     });
@@ -720,25 +730,30 @@ export const reassignConversationMessage = async (params: {
   }
 };
 
-export const splitConversation = async (params: {
+export const splitConversation = async ({
+  input: { messageIds, ...input },
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   conversationId: string;
   input: SplitConversationInput;
 }): Promise<Result<SplitConversationResult>> => {
+  const selectedIds = [...messageIds];
   try {
     const events: Array<MailActivityChange> = [];
     const result = await sql.begin(async (tx): Promise<Result<SplitConversationResult>> => {
       const allowed = await lockMailbox(params.context, params.mailboxId, tx);
       if (!allowed.ok) return allowed;
+      const mailboxId = authorizedId(allowed.data, mailboxRule, "write");
       const [source] = await tx<LockedConversation[]>`
         SELECT id, revision
         FROM mail.conversations
-        WHERE id = ${params.conversationId}::uuid AND mailbox_id = ${params.mailboxId}::uuid
+        WHERE id = ${params.conversationId}::uuid AND mailbox_id = ${mailboxId}::uuid
         FOR UPDATE
       `;
       if (!source) return fail(err.notFound("Conversation"));
-      if (Number(source.revision) !== params.input.expectedRevision) {
+      if (Number(source.revision) !== input.expectedRevision) {
         return fail(err.conflict("Conversation was changed by another collaborator"));
       }
       const notificationsAvailable = await lockConversationNotificationDeliveries({
@@ -751,13 +766,13 @@ export const splitConversation = async (params: {
           COUNT(*)::int AS total,
           COUNT(*) FILTER (
             WHERE message_id IN (
-              SELECT value::uuid FROM jsonb_array_elements_text(${params.input.messageIds}::jsonb)
+              SELECT value::uuid FROM jsonb_array_elements_text(${selectedIds}::jsonb)
             )
           )::int AS selected
         FROM mail.conversation_messages
         WHERE conversation_id = ${params.conversationId}::uuid
       `;
-      if (!counts || counts.selected !== params.input.messageIds.length) {
+      if (!counts || counts.selected !== selectedIds.length) {
         return fail(err.badInput("Every selected message must belong to the source conversation"));
       }
       if (counts.selected >= counts.total) {
@@ -769,10 +784,10 @@ export const splitConversation = async (params: {
         "conversation",
         (db, shortId) => db<{ id: string }[]>`
         INSERT INTO mail.conversations (short_id, mailbox_id, latest_message_at)
-        SELECT ${shortId}, ${params.mailboxId}::uuid, MAX(message.internal_date)
+        SELECT ${shortId}, ${mailboxId}::uuid, MAX(message.internal_date)
         FROM mail.message_contents message
         WHERE message.id IN (
-          SELECT value::uuid FROM jsonb_array_elements_text(${params.input.messageIds}::jsonb)
+          SELECT value::uuid FROM jsonb_array_elements_text(${selectedIds}::jsonb)
         )
         RETURNING id
       `,
@@ -784,7 +799,7 @@ export const splitConversation = async (params: {
         SELECT principal_id AS user_id, assigned_at::text AS assigned_at FROM mail.conversation_assignees WHERE conversation_id = ${params.conversationId}::uuid ORDER BY assigned_at, principal_id
       `;
       await writeConversationAssignees(tx, {
-        mailboxId: params.mailboxId,
+        mailboxId: mailboxId,
         conversationId: created.id,
         userIds: assignees.map((a) => a.user_id),
         assignedAt: new Map(assignees.map((a) => [a.user_id, a.assigned_at])),
@@ -795,17 +810,17 @@ export const splitConversation = async (params: {
         SET conversation_id = ${created.id}::uuid, added_by = 'manual', status_covered = NULL, hydrated_revision = NULL, linked_xid = pg_current_xact_id(), link_seq = nextval('mail.conversation_link_seq')
         WHERE conversation_id = ${params.conversationId}::uuid
           AND message_id IN (
-            SELECT value::uuid FROM jsonb_array_elements_text(${params.input.messageIds}::jsonb)
+            SELECT value::uuid FROM jsonb_array_elements_text(${selectedIds}::jsonb)
           )
         RETURNING message_id
       `;
-      if (moved.length !== params.input.messageIds.length) {
+      if (moved.length !== selectedIds.length) {
         throw Object.assign(new Error("Conversation messages changed during split"), { code: SPLIT_MESSAGES_CHANGED });
       }
       if (carriesKeep) {
         await recordCarriedKeep(tx, {
           context: params.context,
-          mailboxId: params.mailboxId,
+          mailboxId: mailboxId,
           conversationId: created.id,
           sourceConversationId: params.conversationId,
         });
@@ -815,19 +830,19 @@ export const splitConversation = async (params: {
         db: tx,
         sourceConversationId: params.conversationId,
         targetConversationId: created.id,
-        messageIds: params.input.messageIds,
+        messageIds: selectedIds,
       });
       const actor = actorIdentity(params.context);
       await pinConversationMessages({
         db: tx,
-        mailboxId: params.mailboxId,
+        mailboxId: mailboxId,
         conversationId: params.conversationId,
         reason: "split",
         actor,
       });
       await pinConversationMessages({
         db: tx,
-        mailboxId: params.mailboxId,
+        mailboxId: mailboxId,
         conversationId: created.id,
         reason: "split",
         actor,
@@ -849,11 +864,11 @@ export const splitConversation = async (params: {
         createdConversationId: created.id,
         movedMessageCount: moved.length,
         movedCommentCount,
-        reason: params.input.reason ?? null,
+        reason: input.reason ?? null,
       };
       const sourceActivityId = await insertThreadActivity({
         db: tx,
-        mailboxId: params.mailboxId,
+        mailboxId: mailboxId,
         conversationId: params.conversationId,
         context: params.context,
         action: "conversation.split",
@@ -861,7 +876,7 @@ export const splitConversation = async (params: {
       });
       const createdActivityId = await insertThreadActivity({
         db: tx,
-        mailboxId: params.mailboxId,
+        mailboxId: mailboxId,
         conversationId: created.id,
         context: params.context,
         action: "conversation.created_by_split",
@@ -869,14 +884,14 @@ export const splitConversation = async (params: {
       });
       events.push(
         {
-          mailboxId: params.mailboxId,
+          mailboxId: mailboxId,
           conversationId: params.conversationId,
           reason: "threading",
           targetId: created.id,
           activityId: sourceActivityId,
         },
         {
-          mailboxId: params.mailboxId,
+          mailboxId: mailboxId,
           conversationId: created.id,
           reason: "threading",
           targetId: params.conversationId,

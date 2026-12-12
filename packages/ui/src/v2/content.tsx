@@ -2791,7 +2791,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return (
       `@container k2-pane (width < ${px}px) { ` +
       `.k2-ui .k2-scroll:has(> ${scroll}) > .k2-bar:where([data-status-row]), ` +
-      `.k2-ui .k2-slot:has(+ .k2-scroll > ${scroll}) > .k2-bar:last-child, ` +
+      `.k2-ui .k2-slot:has(+ .k2-scroll > ${scroll}) > :is(.k2-bar, .k2-fbar):last-child, ` +
       `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
       `.k2-ui ${scroll}:has(+ .k2-table-phone) { display: none; } ` +
       `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`

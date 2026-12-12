@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import * as cloudAccess from "@k2b/cloud/server";
 import { err, fail } from "@k2b/stdlib";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
+import { createBookContext } from "../permissions.test-fixture";
 import type { BookCaller } from ".";
 import { contactsService } from ".";
 
@@ -67,6 +68,11 @@ test("tag collection uses one readable-book lookup and never checks requested bo
 
 test("settings context authorizes once before loading access, keys, and tags", async () => {
   const bookId = "22222222-2222-4222-8222-222222222222";
+  if (caller.actor.kind !== "service_account") throw new Error("Expected fixture");
+  const manager = {
+    ...caller,
+    actor: { ...caller.actor, scopes: ["admin"], serviceAccount: { ...caller.actor.serviceAccount, kind: "standalone" as const } },
+  };
   const book = { id: bookId, name: "Settings", description: null, createdAt: null, updatedAt: null };
   const get = spyOn(books, "get").mockResolvedValue(book);
   const permission = spyOn(cloudAccess, "getEffectivePermissions").mockResolvedValue(["none"]);
@@ -75,7 +81,7 @@ test("settings context authorizes once before loading access, keys, and tags", a
   const listTags = spyOn(tags, "list").mockResolvedValue([]);
   expect(
     await contactsService.book.settingsContext({
-      permissions: await cloudAccess.resolvePermissionSet({ accessSubject: caller.accessSubject }, { book: [] }),
+      permissions: createBookContext(manager),
       ...caller,
       id: bookId,
     }),
@@ -86,7 +92,7 @@ test("settings context authorizes once before loading access, keys, and tags", a
   permission.mockResolvedValue(["admin"]);
   expect(
     await contactsService.book.settingsContext({
-      permissions: await cloudAccess.resolvePermissionSet({ accessSubject: caller.accessSubject }, { book: [] }),
+      permissions: createBookContext(manager),
       ...caller,
       id: bookId,
     }),

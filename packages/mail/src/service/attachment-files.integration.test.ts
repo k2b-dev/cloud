@@ -11,6 +11,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { MAX_DRAFT_ATTACHMENT_BYTES } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess, type MailboxAccess } from "./access";
 import { attachmentFileBackfillSteps, backfillAttachmentFiles, indexMessageAttachments } from "./attachment-file-index";
 import { attachmentFileQueries, listAttachmentFiles } from "./attachment-files";
@@ -88,14 +89,15 @@ suite("Mail attachments as a file-provider source", () => {
     requestIds.push(requestId);
     return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, requestId };
   };
-  const capabilityContext = (user: User, locale = "en"): CapabilityExecutionContext => ({
-    ...contextFor(user),
-    requestId: `mail-files-${user.uid}`,
-    user,
-    locale,
-    origin: "assistant",
-    signal: AbortSignal.timeout(30_000),
-  });
+  const capabilityContext = (user: User, locale = "en"): CapabilityExecutionContext =>
+    withAuthority({
+      ...contextFor(user),
+      requestId: `mail-files-${user.uid}`,
+      user,
+      locale,
+      origin: "assistant",
+      signal: AbortSignal.timeout(30_000),
+    });
 
   const createMailboxWithFolder = async (name: string, withAddress: boolean) => {
     const created = unwrap(await createMailbox(contextFor(owner), { name }));
@@ -499,11 +501,11 @@ suite("Mail attachments as a file-provider source", () => {
       for (const parent of [mailbox.shortId, `${mailbox.shortId}/2026`, march, aliceMarch]) {
         const small = await meter.during(() => list(reader, { parent, limit: 1 }));
         const large = await meter.during(() => list(reader, { parent, limit: 100 }));
-        // Resolve the mailbox, four grant reads (actor, mailbox, mailbox-wide and assigned grants), one folder query.
-        expect(small).toHaveLength(6);
-        expect(large).toHaveLength(6);
+        // Resolve the mailbox, check the actor, read both grants together, one folder query.
+        expect(small).toHaveLength(4);
+        expect(large).toHaveLength(4);
         // An assigned-only reader's folders take the same statements.
-        expect(await meter.during(() => list(assigned, { parent, limit: 100 }))).toHaveLength(6);
+        expect(await meter.during(() => list(assigned, { parent, limit: 100 }))).toHaveLength(4);
       }
     } finally {
       await meter.close();

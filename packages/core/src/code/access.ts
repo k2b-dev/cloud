@@ -11,14 +11,14 @@ import {
 import type { LiveViewer } from "@k2b/cloud/events";
 import {
   codeAccountPresenter,
-  getEffectivePermission,
+  createPermissionContext,
   getEffectivePermissions,
+  grantRule,
   type PermissionLevel,
   type RequestAuthority,
   userFromActor,
 } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
-import type { SQL } from "bun";
 import { z } from "zod";
 import type { Code, CodeOwner, CodePermission } from "./contracts";
 
@@ -131,6 +131,12 @@ export const codePerson = (context: CodeContext, write = false) => {
   return user;
 };
 
+const ownerApp = grantRule({
+  name: "core.code.ownerApp",
+  canonicalize: (id) => id || null,
+  accessIds: (id) => sql`SELECT access_id FROM auth.app_access WHERE app_id = ${id}`,
+});
+
 /** Resolve the resource's current title and permission through its canonical reader under this exact authority. */
 export const readCodeOwner = async (
   owner: CodeOwner,
@@ -143,16 +149,10 @@ export const readCodeOwner = async (
   if (owner.kind === "app") {
     const app = await getApp(owner.appId);
     if (!app) return null;
-    const entries =
-      app.access?.kind === "grants"
-        ? await sql<{ access_id: string }[]>`SELECT j.access_id FROM auth.app_access j JOIN auth.access a ON a.id=j.access_id
-        WHERE j.app_id=${app.id}`
-        : [];
-    const permission = await getEffectivePermission({
-      accessIds: entries.map((entry) => entry.access_id),
-      subject: context.authority.accessSubject,
-    });
-    return { title: app.name, admin: permission === "admin" };
+    const admin =
+      app.access?.kind === "grants" &&
+      (await createPermissionContext(context.authority, { signal: context.signal }).require(ownerApp, app.id, "admin")).ok;
+    return { title: app.name, admin };
   }
   const previous = context.ownerReaderAnswer;
   if (previous && previous.ref.type === owner.ref.type && previous.ref.id === owner.ref.id)

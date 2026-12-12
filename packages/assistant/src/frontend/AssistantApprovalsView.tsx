@@ -126,6 +126,8 @@ export function createWaitingPage(props: AssistantApprovalsViewProps) {
     versions().length === 0 &&
     secrets().length === 0 &&
     !automationsShow() &&
+    !paging().loading &&
+    !paging().failed &&
     !paging().cursor;
   const setElement = (value: HTMLElement | undefined) => {
     element = value;

@@ -188,8 +188,8 @@ export default function AssistantCodeBlock(props: {
   const actions = (label: string) => (
     <>
       <div class="assistant-code-block__actions">
-        <Button type="button" size="sm" variant="secondary" disabled={props.disabled} onClick={() => void edit()}>
-          <i class="ti ti-moustache" aria-hidden="true" />
+        <Button type="button" size="sm" variant="ai" disabled={props.disabled} onClick={() => void edit()}>
+          <i class="ti ti-sparkles" aria-hidden="true" />
           {label}
         </Button>
         <Show when={place().href}>
@@ -306,7 +306,7 @@ export default function AssistantCodeBlock(props: {
                     </Show>
                   )}
                 </For>
-                {actions(t().codeEditWithGustav)}
+                {actions(t().codeEdit)}
               </>
             )}
           </Show>
@@ -314,7 +314,7 @@ export default function AssistantCodeBlock(props: {
             <p class="assistant-code-block__note text-sm text-secondary">
               {place().name ? t().codeBlockEmpty({ name: place().name! }) : t().codeBlockEmptyHere}
             </p>
-            {actions(t().codeCreateWithGustav)}
+            {actions(t().codeCreate)}
           </Show>
         </Show>
       </section>

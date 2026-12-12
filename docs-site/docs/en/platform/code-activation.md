@@ -242,10 +242,11 @@ and grants no permissions.
 
 Core's `code/index.ts` exports `codeActivationContracts`, `CodeActivation`,
 `CodeActivationState`, `CodeActivationFailure`, `CodeActivationPreview` and
-their schemas. Core's CLI and UI entries resolve `CodeResourceContext` once
-before calling `activateCodeVersion`, `previewCodeActivation`,
-`readCodeActivation` or `cancelCodeActivation`.
-`processCodeActivation` is the trusted worker entry point;
+their schemas. Core's CLI and UI create a `CodeResourceContext` for each request.
+`activateCodeVersion`, `previewCodeActivation`, `readCodeActivation` and
+`cancelCodeActivation` each check their own rule for the requested Code ID.
+The worker `processCodeActivation` restores authority and checks access in a
+fresh context for each attempt.
 `cleanupCodeActivation` drains old version entries. Applications use the public
 [normal share contract](/en/docs/identity/authorization#code-with-access),
 without Code adapters or activation proofs.

@@ -1351,10 +1351,12 @@
   min-height: var(--k2-h-status);
 }
 /* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
-   the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only that bar
-   joins the table: a preceding FilterBar keeps its own line and wrapping height. */
+   the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only the last bar joins the
+   table. A filter before another bar or separate content keeps its line and wrapping height; the pane asks whether its
+   column starts with the table, as no `:has(+ …)` may ask a place (WebKit asks that on every insert, #5652). */
 .k2-ui .k2-scroll:has(> .k2-table-scroll) > .k2-bar:where([data-status-row]),
-.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child {
+.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child,
+.k2-ui :where(.k2-pane:has(> .k2-scroll > .k2-table-scroll:first-child)) > .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-fbar:last-child {
   border-bottom: 0;
 }
 /* A toolbar or status row that stands under a pane's head in a row of its own (a status that does not join the head's
@@ -3196,10 +3198,6 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-bar, .k2-notice, .k2-cells, .k2-facts-line, .k2-table-scroll) {
   border-block: 0;
 }
-/* a grid table in a section ends without its own line: the section's line closes it */
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll {
-  --k2-table-end: 0;
-}
 /* a notice that ends a section closes it: its tint meets the section's line */
 .k2-ui .k2-sec:has(> .k2-notice:last-child, > .k2-sec-body > .k2-notice:last-child) {
   padding-bottom: 0;
@@ -4229,8 +4227,10 @@
   vertical-align: top;
 }
 /* a group's head row is one short line in every table, as high as the column heads, its words in the middle; it never
-   takes the height of two-line rows */
+   takes the height of two-line rows. Keep the border's space in fixed-height bands without drawing a line between
+   a heading and its first row. */
 .k2-ui .k2-table tr[data-group] > td {
+  border-bottom-color: transparent;
   height: var(--k2-h-columns);
   padding-block: 0;
   vertical-align: middle;
@@ -4741,7 +4741,7 @@
   color: var(--k2-app-text);
   white-space: nowrap;
 }
-/* a list ends without a line, as a table does: what follows it brings its own; only a grid table keeps an end line */
+/* a list ends without a line, as a table does: what follows it brings its own */
 .k2-ui .k2-list > .k2-row:last-child {
   border-bottom: 0;
 }
@@ -4820,6 +4820,18 @@
   white-space: nowrap;
   overflow-wrap: normal;
   contain: inline-size;
+}
+/* A sized cell clips at the text edge, but the row link's ring reaches 4 px beyond it. Move the clip out by
+   that much without moving the text. A long link clips its own words so its ring ends inside the column too. */
+.k2-ui .k2-table[data-sized] .k2-cell-line:has(> .k2-row-open:focus-visible) {
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+.k2-ui .k2-table[data-sized] .k2-cell-line:not([data-wrap]) > .k2-row-open:focus-visible {
+  display: inline-block;
+  vertical-align: top;
+  overflow-x: clip;
+  text-overflow: ellipsis;
 }
 .k2-ui .k2-table :is(td > .k2-cell-line, td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line)[data-second] {
   font: var(--k2-t-meta);
@@ -4918,9 +4930,6 @@
 .k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td[data-select] {
   padding-block: 0;
   vertical-align: middle;
-}
-.k2-ui .k2-table[data-grid] tr:last-child td {
-  border-bottom: var(--k2-table-end, var(--k2-hairline));
 }
 /* two selectors, not `:is(th, td)`: a build for older browsers adds `:-webkit-any(th, td)`, which weighs a class in
    Chromium and so outranks `th[data-sticky]` below: the head's sticky cell then fell under the rows' sticky cells */
@@ -5275,6 +5284,7 @@
   display: none;
 }
 .k2-ui .k2-table-phone .k2-bar {
+  border-bottom-color: transparent;
   background: var(--k2-n50);
   height: var(--k2-h-columns);
 }
@@ -7362,7 +7372,7 @@
 .k2-ui .k2-seg-item > .k2-icon {
   font-size: 16px;
 }
-.k2-ui .k2-seg-item:hover {
+.k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
   color: var(--k2-text-2);
 }
 .k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
@@ -14772,12 +14782,6 @@
     > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
     border-bottom: 0;
   }
-  /* a large table ends with a line of its own: it gives way through the one scroller, not through each of its cells */
-  /* (a table with a phone form ends with that form, which stays hidden while the large table still shows; the last
-     but phone forms: what follows in the pane is the app's, and an empty island there counts as nothing) */
-  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
-    --k2-table-end: 0;
-  }
   /* Safe by default: every control of a head stays on the phone. Only the main action that the floating button
      repeats (`Button floats`) leaves the head there, see the host's search below. */
   /* The search of a head stays as its symbol, 36 px like an icon button: a tap goes into the field itself (so the
@@ -15425,7 +15429,7 @@
      under the head keeps none: the rule for it above outweighs this one (no further `:has()` here, which would widen
      what a change deep in the page restyles). */
   .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
-  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
+  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > :is(.k2-bar, .k2-fbar):last-child {
     border-bottom: var(--k2-hairline);
   }
   /* the same for a FilterBar beside its StatusRow (`data-pair`): quiet, the line runs on under "+ Filter"; set, the
