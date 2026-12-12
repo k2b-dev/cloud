@@ -86,22 +86,46 @@ for (const [sheet, css] of sheets.entries())
               expect(await lines()).toEqual(plain);
               await rows.nth(2).evaluate((row) => row.removeAttribute("data-menu-open"));
               if (!["digest", "section"].includes(name) && before[0]!.height > 0) expect(plain[0]!.line).toBe(true);
+              // The clear lines are no row's separators: the column head's line stays under a marked first row, under
+              // "select all" (every row blue under a sticky head) and in a scrolled virtual table, whose first child is
+              // then its spacer row.
               if (["table", "grid", "virtual-table"].includes(name)) {
                 const head = root.locator("thead th");
-                const header = await head.evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).borderBottomColor));
+                const ink = () => head.evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).borderBottomColor));
+                const header = await ink();
+                expect(header.every((color) => color !== "rgba(0, 0, 0, 0)")).toBe(true);
                 await rows.first().evaluate((row) => row.setAttribute("aria-current", "true"));
-                expect(await head.evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).borderBottomColor))).toEqual(
-                  header.map(() => "rgba(0, 0, 0, 0)"),
-                );
+                expect(await ink()).toEqual(header);
+                expect((await lines())[0]!.line).toBe(false);
+                await rows.evaluateAll((elements) => {
+                  for (const row of elements) row.setAttribute("data-selected", "");
+                });
+                expect(await ink()).toEqual(header);
+                if (name === "grid" || name === "virtual-table") expect((await lines()).at(-1)).toEqual(plain.at(-1));
                 expect(await geometry()).toEqual(before);
+                await rows.evaluateAll((elements) => {
+                  for (const row of elements) row.removeAttribute("data-selected");
+                });
+                if (name === "virtual-table") {
+                  await root
+                    .locator("tbody")
+                    .evaluate((body) =>
+                      body.insertAdjacentHTML("afterbegin", '<tr class="k2-virtual-gap" aria-hidden="true"><td colspan="2"></td></tr>'),
+                    );
+                  expect(await ink()).toEqual(header);
+                  await root.locator("tbody > .k2-virtual-gap").evaluate((gap) => gap.remove());
+                }
                 await rows.first().evaluate((row) => row.removeAttribute("aria-current"));
+                expect(await lines()).toEqual(plain);
               }
-              // A selected final grid row keeps its border width; a section keeps its painted tint extension.
+              // A marked final row drops its own line; a grid's end line and a section's line are no row's and stay,
+              // and the section keeps its painted tint extension.
               await rows.last().evaluate((row) => row.setAttribute(row.matches("tr") ? "aria-current" : "data-current", "true"));
-              expect((await lines()).at(-1)!.line).toBe(false);
+              if (name === "grid" || name === "virtual-table") expect((await lines()).at(-1)).toEqual(plain.at(-1));
+              else expect((await lines()).at(-1)!.line).toBe(false);
               expect(await geometry()).toEqual(before);
               if (name === "section") {
-                expect(await root.locator(".k2-sec").evaluate((section) => getComputedStyle(section).borderBottomColor)).toBe(
+                expect(await root.locator(".k2-sec").evaluate((section) => getComputedStyle(section).borderBottomColor)).not.toBe(
                   "rgba(0, 0, 0, 0)",
                 );
                 expect(await rows.last().evaluate((row) => getComputedStyle(row, "::after").backgroundColor)).toBe(
@@ -114,6 +138,7 @@ for (const [sheet, css] of sheets.entries())
               });
             }
           }
+          // A group head's clear line is the group's, not the row's above it: it stays.
           for (const name of ["list", "virtual", "table", "phone"]) {
             const group = page.locator(`[data-group-case="${name}"]`);
             const target = group.locator(".k2-row, tr:not([data-group])").nth(1);
@@ -126,7 +151,7 @@ for (const [sheet, css] of sheets.entries())
             const plain = await line();
             expect(plain).not.toBe("rgba(0, 0, 0, 0)");
             await target.evaluate((row) => row.setAttribute(row.matches("tr") ? "aria-current" : "data-current", "true"));
-            expect(await line(), `${name} group head`).toBe("rgba(0, 0, 0, 0)");
+            expect(await line(), `${name} group head`).toBe(plain);
           }
         } finally {
           await page.close();

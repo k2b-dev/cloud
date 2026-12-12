@@ -2923,8 +2923,7 @@
 
 /* ── Section: head with symbol, title, count, at most two text buttons; rule 9 inside ───────────────────────── */
 .k2-ui .k2-sec {
-  --k2-section-line: var(--k2-line);
-  border-bottom: 1px solid var(--k2-section-line);
+  border-bottom: var(--k2-hairline);
   padding-bottom: 8px;
   /* how far the fill of the rows that end the section runs on below them: to its line (below) */
   --k2-sec-fill: 8px;
@@ -2946,7 +2945,7 @@
     > .k2-sec:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])):not(
       :nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar))
     ) {
-    border-bottom: 1px solid var(--k2-section-line);
+    border-bottom: var(--k2-hairline);
     --k2-sec-fill: 8px;
   }
 }
@@ -4972,46 +4971,22 @@
 .k2-ui .k2-table[data-grid] tbody tr[data-selected] > td {
   background: var(--k2-blue-tint);
 }
-/* A marked row parts by tint alone. Keep each border in layout and colour only its ink, including the
-   preceding row in an ordinary list or in a virtual slot. Pseudo lines read the same row-local ink; the
-   section-end pseudo element still paints the fill, and focus/hover shadows keep their own ink. */
+/* A marked row parts by tint alone: it drops its own quiet separators, above (the preceding row's, in a list, a
+   virtual slot or a table) and below, and keeps each border in layout, so nothing moves. The clear lines are no row's:
+   the column head's, a group head's, a section's and a grid's end line stay, also beside a marked first or last row
+   and under a sticky head after "select all". Pseudo lines read the same row-local ink; focus and hover keep theirs. */
 /* one primitive: neighbouring entries in a list, or the slots that hold them. */
 .k2-ui .k2-row:is([data-current], [data-selected]),
 .k2-ui .k2-row:has(+ .k2-row:is([data-current], [data-selected])),
 .k2-ui .k2-virtual-item:has(+ .k2-virtual-item > .k2-row:is([data-current], [data-selected])) > .k2-row {
   --k2-row-line: transparent;
 }
-/* one primitive: the table owns its sections, rows and cells. */
-.k2-ui .k2-table[data-grid] tbody > tr:is([aria-current], [data-selected]) > td,
+/* one primitive: the table owns its rows and cells. */
+.k2-ui .k2-table[data-grid] tbody > tr:is([aria-current], [data-selected]):not(:last-child) > td,
 .k2-ui .k2-table[data-grid] tbody > tr:has(+ tr:is([aria-current], [data-selected])) > td,
-.k2-ui .k2-table tbody > tr:is([aria-current], [data-selected]) > td,
-.k2-ui .k2-table tbody > tr:has(+ tr:is([aria-current], [data-selected])) > td,
-.k2-ui .k2-table:has(> tbody > tr:first-child:is([aria-current], [data-selected])) > thead > tr > :is(th, td) {
+.k2-ui .k2-table tbody > tr:is([aria-current], [data-selected]):not(:last-child) > td,
+.k2-ui .k2-table tbody > tr:has(+ tr:is([aria-current], [data-selected])) > td {
   border-bottom-color: transparent;
-}
-/* The last row extends its tint to the section edge; keep that fill, hide only the closing line. */
-.k2-ui .k2-sec:has(
-  > .k2-row:last-child:is([data-current], [data-selected]),
-  > .k2-list:last-child > .k2-row:last-child:is([data-current], [data-selected]),
-  > .k2-table-phone:last-child > .k2-list > .k2-row:last-child:is([data-current], [data-selected]),
-  > .k2-table-scroll:last-child > .k2-table > tbody > .k2-table-row:last-child:is([aria-current], [data-selected]),
-  > .k2-sec-body > .k2-row:last-child:is([data-current], [data-selected]),
-  > .k2-sec-body > .k2-list:last-child > .k2-row:last-child:is([data-current], [data-selected]),
-  > .k2-sec-body > .k2-table-phone:last-child > .k2-list > .k2-row:last-child:is([data-current], [data-selected]),
-  > .k2-sec-body > .k2-table-scroll:last-child > .k2-table > tbody > .k2-table-row:last-child:is([aria-current], [data-selected])
-) {
-  --k2-section-line: transparent;
-}
-/* A group head can own the line above it. */
-.k2-ui .k2-row:is([data-current], [data-selected]) + .k2-list-group {
-  border-top-color: transparent;
-}
-/* one primitive: virtual slots and their group head stay inside the same list. */
-.k2-ui .k2-virtual-item:has(> .k2-row:is([data-current], [data-selected])) + .k2-virtual-item > .k2-list-group {
-  border-top-color: transparent;
-}
-.k2-ui .k2-table-scroll:not([data-virtual]) > .k2-table:not([data-grid]) tr:is([aria-current], [data-selected]) + tr[data-group] > td::before {
-  background: transparent;
 }
 /* In dark the quiet text of a tinted row moves 60 % towards the muted text (n500 → n600), so it keeps 4.5:1 on the
    tint of every app colour, white included; so does the quiet text of a band in the app's tint. */
@@ -5333,7 +5308,7 @@
   height: auto;
   margin-top: -1px;
   padding: 16px var(--k2-edge) 6px;
-  border-top: 1px solid var(--k2-phone-group-line, var(--k2-line));
+  border-top: var(--k2-hairline);
   border-bottom: 0;
   background: var(--k2-surface);
   font: var(--k2-t-row);
@@ -5347,9 +5322,6 @@
 .k2-ui .k2-table-scroll:not([data-grid]) + .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar > .k2-group-row {
   align-self: auto;
   align-items: baseline;
-}
-.k2-ui .k2-table-phone .k2-row:is([data-current], [data-selected]) + .k2-bar {
-  --k2-phone-group-line: transparent;
 }
 /* one primitive: a phone table owns its details and the next row or virtual slot. */
 .k2-ui .k2-row-detail-item:has(+ .k2-row:is([data-current], [data-selected])),

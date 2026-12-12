@@ -47,8 +47,7 @@ import { v2Parts } from "./v2-parts";
 // whose last-child question is about the app's content, not about parts of one primitive, asks it outside the
 // `:has()` (the last but phone forms of a table). A form this cannot make transparent
 // (`:nth-*`, `:*-of-type`, `:empty`, a sibling relation inside `:has()` after its first step, also inside `:is()`,
-// a `:has()` before a sibling relation whose left side can be wrapped, two sibling relations in a row,
-// an escaped pseudo-class)
+// a `:has()` before a sibling relation, two sibling relations in a row, an escaped pseudo-class)
 // fails the build;
 // `:nth-*` is allowed on placeholders (`.k2-skel`), which never sit in an island.
 
@@ -218,9 +217,8 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
     // Inside `:has()` only its lead may be a sibling relation; the anchor's side is handled by the `:has()` itself.
     if (context.inHas && !(lead && index === 0)) fail(context, "a sibling relation inside :has() after its first step");
     const left = compounds[index + offset - 1];
-    // The left side in a wrapper needs `:has()` around it, and `:has()` does not nest. An inner part
-    // never sits in a wrapper, so its own `:has()` needs no such outer question.
-    if (left?.hasHas && !left.part && !context.inHas) fail(context, ":has() before a sibling relation");
+    // The left side in a wrapper needs `:has()` around it, and `:has()` does not nest.
+    if (left?.hasHas && !context.inHas) fail(context, ":has() before a sibling relation");
     const right = compounds[index + offset];
     // a side that is an inner part of a primitive is never in a wrapper
     const variants = (

@@ -5,7 +5,7 @@ const row = (name: string) =>
 const rows = names.map(row).join("");
 const slots = names.map((name, index) => `<div class="k2-virtual-item"${index === 4 ? " data-last" : ""}>${row(name)}</div>`).join("");
 const table = (grid = false, virtual = false) =>
-  `<div class="k2-table-scroll"${virtual ? " data-virtual" : ""}><table class="k2-table"${grid ? " data-grid" : ""}><thead><tr><th>Name</th><th>Items</th></tr></thead><tbody>${names.map((name, index) => `<tr class="k2-table-row" tabindex="0"${virtual && index === 4 ? " data-last" : ""}><td${grid ? " data-sticky" : ""}>${name}</td><td>${12 + index}</td></tr>`).join("")}</tbody></table></div>`;
+  `<div class="k2-table-scroll"${virtual ? " data-virtual" : ""}><table class="k2-table"${grid ? " data-grid" : ""}><thead><tr><th>Name</th><th>Items</th></tr></thead><tbody>${names.map((name, index) => `<tr tabindex="0"${virtual && index === 4 ? " data-last" : ""}><td${grid ? " data-sticky" : ""}>${name}</td><td>${12 + index}</td></tr>`).join("")}</tbody></table></div>`;
 
 export const markedRowsFixture = `
 <section data-case="list"><h2>List</h2><div class="k2-list">${rows}</div></section>

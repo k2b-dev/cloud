@@ -125,8 +125,8 @@ for (const width of [1440, 390])
           expect(filled.aboveLine, label).toBe(filled.inRow);
           // without a fill the space above the line stays the surface's
           expect(plain.aboveLine, label).toBe(plain.surface);
-          // A marked final row parts by tint alone; the section keeps its border space without its ink.
-          expect(filled.lineInk, label).toBe(filled.surface);
+          // the line stays the section's, drawn once over the fill's end
+          expect(filled.lineInk, label).toBe(plain.lineInk);
           expect(plain.lineInk, label).not.toBe(plain.surface);
           // nothing moves: the section, the last row, its words and the line stand where they stood
           expect(filled.section, label).toEqual(plain.section);

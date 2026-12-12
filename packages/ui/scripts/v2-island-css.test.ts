@@ -46,13 +46,6 @@ describe("transparentIslands", () => {
     expect(transparentIslands("/* one primitive: a and b */.a + .b{x:1}")).toBe(`/* one primitive: a and b */${marked.join(",\n")}{x:1}`);
   });
 
-  test("an inner slot can ask about its child before the next slot without nesting :has()", () => {
-    const css = "/* one primitive: virtual slots */.slot:has(> .row[data-current]) + .slot > .head{x:1}";
-    const transformed = transparentIslands(css, new Set(["slot", "head"]));
-    expect(transformed).toBe(`/* one primitive: virtual slots */.slot:has(>.row[data-current],>${W}>.row[data-current])+.slot>.head{x:1}`);
-    expect(() => transparentIslands(css)).toThrow(":has() before a sibling relation");
-  });
-
   test("two sibling relations in a row fail the build", () => {
     expect(() => transparentIslands(".a + .b + .c{x:1}")).toThrow("two sibling relations");
     expect(() => transparentIslands(".a ~ .b ~ .c{x:1}")).toThrow("two sibling relations");
@@ -139,17 +132,7 @@ describe("transparentIslands", () => {
 
   test("the inner parts are the classes v2's components put inside their own elements, never a component's root", () => {
     const parts = v2Parts();
-    for (const part of [
-      "k2-table-row",
-      "k2-virtual-item",
-      "k2-seam",
-      "k2-scroll",
-      "k2-row-lead",
-      "k2-bar-start",
-      "k2-bar-end",
-      "k2-ws-main",
-      "k2-sh",
-    ])
+    for (const part of ["k2-seam", "k2-scroll", "k2-row-lead", "k2-bar-start", "k2-bar-end", "k2-ws-main", "k2-sh"])
       expect(parts).toContain(part);
     for (const root of ["k2-btn", "k2-row", "k2-pane", "k2-sec", "k2-bar", "k2-icon", "k2-ui", "k2-t-meta"])
       expect(parts).not.toContain(root);
@@ -158,6 +141,6 @@ describe("transparentIslands", () => {
   // The guard of the source: a new rule in v2.css that an island would break fails here and in the build.
   test("every rule of v2.css sees through a wrapper", () => {
     const source = readFileSync(resolve(import.meta.dir, "../src/v2/v2.css"), "utf8");
-    expect(() => transparentIslands(source, v2Parts())).not.toThrow();
+    expect(() => transparentIslands(source)).not.toThrow();
   });
 });
