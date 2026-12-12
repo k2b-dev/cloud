@@ -14623,12 +14623,13 @@
     height: 1px;
   }
   /* one primitive: Pane.Split puts a seam after every pane */
-  .k2-ui .k2-split > .k2-pane,
+  .k2-ui .k2-split > .k2-pane:not([data-width]),
   .k2-ui .k2-split > .k2-pane[data-width],
   .k2-ui .k2-split[data-widen] > .k2-pane[data-width],
   .k2-ui .k2-split > .k2-seam + .k2-pane[data-width] {
     flex: none;
     width: auto;
+    min-width: 0;
     overflow: visible;
   }
   /* a pane that holds nothing to do (`Done`) keeps the split's free height, so its check stands in the middle of it as
@@ -15002,9 +15003,6 @@
   }
   .k2-ui .k2-bar-start > .k2-tabs-nav > .k2-tabs {
     --k2-tabs-gap: 20px;
-  }
-  .k2-ui .k2-split > .k2-pane:not([data-width]) {
-    min-width: 0;
   }
   .k2-ui .k2-row,
   .k2-ui .k2-row[data-mark][data-lines="1"] {
