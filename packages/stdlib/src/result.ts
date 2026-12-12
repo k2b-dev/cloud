@@ -26,14 +26,16 @@ export type ServiceErrorCode =
   | "UNAVAILABLE";
 
 /**
- * Structured service error with a machine-readable code, human-readable
- * message, and corresponding HTTP status code.
+ * Structured service error with an optional application catalog key and
+ * parameters for localization.
  *
  * @typeParam C - The error code string literal (defaults to `string`)
  */
 export type ServiceError<C extends string = string> = {
   code: C;
   message: string;
+  key?: string;
+  params?: Readonly<Record<string, unknown>>;
   status: 400 | 401 | 403 | 404 | 405 | 406 | 408 | 409 | 410 | 412 | 413 | 415 | 416 | 421 | 422 | 429 | 500 | 501 | 502 | 503 | 504;
 };
 
@@ -106,74 +108,46 @@ export const fail = <E extends ServiceError>(error: E): Result<never, E> => ({
 // Error Helpers
 // ==========================
 
+type KeyedMessage<K extends string = string, P = ServiceError["params"]> = { key: K; params?: P; message?: string };
+
+function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status"], D extends string | undefined = undefined>(
+  code: C,
+  status: S,
+  defaultMessage?: D,
+) {
+  type Plain = { code: C; message: string; status: S };
+
+  function create<const K extends string, const P extends ServiceError["params"] = undefined>(
+    input: KeyedMessage<K, P>,
+  ): Plain & KeyedMessage<K, P>;
+  function create(...args: D extends string ? [message?: string] : [message: string]): Plain;
+  function create(input: string | KeyedMessage | undefined = defaultMessage) {
+    if (typeof input === "object") {
+      const { key, params, message } = input;
+      return { code, message: message ?? key, status, key, ...(params === undefined ? {} : { params }) };
+    }
+    return { code, message: code === "NOT_FOUND" ? `${input} not found` : input, status };
+  }
+
+  return create;
+}
+
 /**
- * Factory functions for creating {@link ServiceError} objects.
- *
- * Each factory pre-fills the `code` and `status` fields, requiring only
- * a human-readable message (or a subject noun for `notFound`). `conflict`
- * takes its whole sentence as given.
+ * Each factory accepts a string or a catalog key with optional parameters and
+ * a fallback message. The application translates the key. Without a fallback,
+ * the key itself becomes the message.
  */
 export const err = {
-  /** Creates a 400 BAD_INPUT error. @param why - Reason the input is invalid */
-  badInput: (why: string) =>
-    ({
-      code: "BAD_INPUT" as const,
-      message: why,
-      status: 400 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
-  /** Creates a 401 UNAUTHENTICATED error. @param why - Optional reason (defaults to `"Authentication required"`) */
-  unauthenticated: (why = "Authentication required") =>
-    ({
-      code: "UNAUTHENTICATED" as const,
-      message: why,
-      status: 401 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
-  /** Creates a 403 FORBIDDEN error. @param why - Optional reason (defaults to `"Insufficient permissions"`) */
-  forbidden: (why = "Insufficient permissions") =>
-    ({
-      code: "FORBIDDEN" as const,
-      message: why,
-      status: 403 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
-  /** Creates a 404 NOT_FOUND error. Message becomes `"<what> not found"`. @param what - The entity that was not found */
-  notFound: (what: string) =>
-    ({
-      code: "NOT_FOUND" as const,
-      message: `${what} not found`,
-      status: 404 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
-  /**
-   * Creates a 409 CONFLICT error. The message is the caller's own sentence, taken as given, such as
-   * `"Email already exists"` or `"Task changed; read it and retry"`: a conflict is not always an existing entity.
-   * @param message - The full sentence the person or agent reads
-   */
-  conflict: (message: string) =>
-    ({
-      code: "CONFLICT" as const,
-      message,
-      status: 409 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
-  /** Creates a 429 TOO_MANY_REQUESTS error. @param why - Optional reason (defaults to `"Too many requests"`) */
-  tooManyRequests: (why = "Too many requests") =>
-    ({
-      code: "TOO_MANY_REQUESTS" as const,
-      message: why,
-      status: 429 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
-  /** Creates a 500 INTERNAL error. @param why - Optional reason (defaults to `"Internal server error"`) */
-  internal: (why = "Internal server error") =>
-    ({
-      code: "INTERNAL" as const,
-      message: why,
-      status: 500 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
-  /** Creates a 503 UNAVAILABLE error. @param why - Optional reason (defaults to `"Service unavailable"`) */
-  unavailable: (why = "Service unavailable") =>
-    ({
-      code: "UNAVAILABLE" as const,
-      message: why,
-      status: 503 as const,
-    }) satisfies ServiceError<ServiceErrorCode>,
+  badInput: errorFactory("BAD_INPUT", 400),
+  unauthenticated: errorFactory("UNAUTHENTICATED", 401, "Authentication required"),
+  forbidden: errorFactory("FORBIDDEN", 403, "Insufficient permissions"),
+  /** A string names the missing subject and gets the suffix " not found". */
+  notFound: errorFactory("NOT_FOUND", 404),
+  /** A string is the full conflict message, used as given. */
+  conflict: errorFactory("CONFLICT", 409),
+  tooManyRequests: errorFactory("TOO_MANY_REQUESTS", 429, "Too many requests"),
+  internal: errorFactory("INTERNAL", 500, "Internal server error"),
+  unavailable: errorFactory("UNAVAILABLE", 503, "Service unavailable"),
 };
 
 // ==========================
@@ -209,8 +183,8 @@ export const paginate = (params?: PageParams) => {
  * Extracts the data from a successful `Result`, or throws on failure.
  *
  * When the result is not `ok`, throws an `Error` whose message is set to
- * the `ServiceError.message` and whose properties include the `code` and
- * `status` from the error (via `Object.assign`).
+ * the `ServiceError.message`. It copies `code`, `status`, and any catalog
+ * `key` and `params` onto the error.
  *
  * @param result - The result to unwrap
  * @returns The unwrapped data of type `T`

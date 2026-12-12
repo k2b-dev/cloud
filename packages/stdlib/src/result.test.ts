@@ -84,6 +84,63 @@ describe("fail", () => {
 // ==========================
 
 describe("err helpers", () => {
+  it("uses the catalog key as the message without adding params or a suffix", () => {
+    const input = { key: "common.itemMissing" };
+    const cases = [
+      [err.badInput(input), err.badInput("Item")],
+      [err.unauthenticated(input), err.unauthenticated()],
+      [err.forbidden(input), err.forbidden()],
+      [err.notFound(input), err.notFound("Item")],
+      [err.conflict(input), err.conflict("Item")],
+      [err.tooManyRequests(input), err.tooManyRequests()],
+      [err.internal(input), err.internal()],
+      [err.unavailable(input), err.unavailable()],
+    ] as const;
+    for (const [keyed, plain] of cases) {
+      expect(keyed).toStrictEqual({ ...plain, key: input.key, message: input.key });
+      expect(isServiceError(keyed)).toBe(true);
+    }
+    expect(err.notFound("Item")).toStrictEqual({ code: "NOT_FOUND", status: 404, message: "Item not found" });
+    expect(err.internal()).toStrictEqual({ code: "INTERNAL", status: 500, message: "Internal server error" });
+  });
+
+  it("keeps catalog parameters and an explicit message", () => {
+    const params = { field: "label", max: 100, choices: ["a", "b"], required: true, previous: null };
+    const error = err.badInput({ key: "common.labelLength", params, message: "Label too long" });
+    expect(error).toStrictEqual({ code: "BAD_INPUT", status: 400, message: "Label too long", key: "common.labelLength", params });
+    expect(err.notFound({ key: "common.itemMissing", message: "" }).message).toBe("");
+  });
+
+  it("preserves literal codes and statuses for both factory inputs", () => {
+    const plain = err.notFound("Item");
+    const keyed = err.notFound({ key: "common.itemMissing" });
+    expectTypeOf(plain).toEqualTypeOf<{ code: "NOT_FOUND"; message: string; status: 404 }>();
+    expectTypeOf(keyed.code).toEqualTypeOf<"NOT_FOUND">();
+    expectTypeOf(keyed.status).toEqualTypeOf<404>();
+    expectTypeOf(keyed.key).toEqualTypeOf<"common.itemMissing">();
+    expectTypeOf(keyed.params).toEqualTypeOf<undefined>();
+    expectTypeOf<ServiceError["key"]>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<ServiceError["params"]>().toEqualTypeOf<Readonly<Record<string, unknown>> | undefined>();
+  });
+
+  it("narrows the inferred parameters by catalog key even when the code is the same", () => {
+    const errors = [
+      err.badInput({ key: "common.labelLength", params: { max: 100 } }),
+      err.badInput({ key: "common.choice", params: { choices: ["a", "b"], required: true, previous: null } }),
+    ];
+    for (const error of errors) {
+      expectTypeOf(error.code).toEqualTypeOf<"BAD_INPUT">();
+      if (error.key === "common.labelLength") {
+        expectTypeOf(error.params?.max).toEqualTypeOf<100 | undefined>();
+      } else {
+        expectTypeOf(error.key).toEqualTypeOf<"common.choice">();
+        expectTypeOf(error.params?.choices).toEqualTypeOf<readonly ["a", "b"] | undefined>();
+        expectTypeOf(error.params?.required).toEqualTypeOf<true | undefined>();
+        expectTypeOf(error.params?.previous).toEqualTypeOf<null | undefined>();
+      }
+    }
+  });
+
   it("badInput has code BAD_INPUT and status 400", () => {
     const e = err.badInput("oops");
     expect(e.code).toBe("BAD_INPUT");
@@ -189,6 +246,18 @@ describe("paginate", () => {
 // ==========================
 
 describe("unwrap", () => {
+  it("copies catalog fields onto the thrown Error", () => {
+    const error = err.badInput({ key: "common.labelLength", params: { max: 100 } });
+    try {
+      unwrap(fail(error));
+    } catch (thrown) {
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).toMatchObject(error);
+      return;
+    }
+    throw new Error("Expected unwrap to throw");
+  });
+
   it("returns data from ok result", () => {
     expect(unwrap(ok(42))).toBe(42);
   });

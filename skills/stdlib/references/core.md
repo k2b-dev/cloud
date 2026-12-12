@@ -750,7 +750,7 @@ i18n.formatList(["Di", "Mi", "Fr"], "de");             // "Di, Mi und Fr"
 ```
 
 Notes:
-- Catalogs own only app messages; UI-facing `ServiceError`s should be localized by mapping `error.code` through a catalog at the UI edge (`message` stays dev-facing).
+- Localize `ServiceError`s in the application using `error.key` and `error.params`. For errors without a key, map `error.code` through the catalog.
 - `resolve` is cheap (precomputed translators); call it per request/render, never store the result globally.
 
 ## text
@@ -1112,6 +1112,8 @@ type ServiceErrorCode = "BAD_INPUT" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOU
 type ServiceError<C extends string = string> = {
   code: C;
   message: string;
+  key?: string;
+  params?: Readonly<Record<string, unknown>>;
   status: 400 | 401 | 403 | 404 | 405 | 406 | 408 | 409 | 410 | 412 | 413 | 415 | 416 | 421 | 422 | 429 | 500 | 501 | 502 | 503 | 504;
 };
 
@@ -1139,7 +1141,7 @@ ok<T>(data: T): Result<T, never>
 okMany<T>(items: T[], info: { page: number; perPage: number; total: number }): Result<Paginated<T>, never>
 fail<E extends ServiceError>(error: E): Result<never, E>
 
-// Error factories
+// String forms of the error factories
 err.badInput(why: string): ServiceError         // 400
 err.unauthenticated(why?: string): ServiceError // 401
 err.forbidden(why?: string): ServiceError       // 403
@@ -1156,10 +1158,17 @@ isServiceError(value: unknown): value is ServiceError
 tryCatch<T>(fn: () => Promise<T>, onError?: (error: unknown) => ServiceError): Promise<Result<T>>
 ```
 
+Every `err` factory also accepts `{ key: string, params?: Readonly<Record<string, unknown>>, message?: string }`.
+It preserves the literal key and parameter types so you can narrow by `error.key`.
+It sets `message` to `message ?? key` and includes `params` only when supplied.
+The application translates the key. Even `notFound` uses the key without a suffix.
+
 ### Examples
 
 ```ts
 import { ok, fail, err, okMany, paginate, unwrap, tryCatch } from "@k2b/stdlib";
+
+fail(err.badInput({ key: "common.labelLength", params: { max: 100 } }));
 
 // Service function pattern
 async function getUser(id: string): Promise<Result<User>> {
@@ -1192,7 +1201,7 @@ const result2 = await tryCatch(() => riskyOperation());
 
 **Gotchas:**
 - `ok()` with no args produces `{ ok: true, data: undefined }` (`Result<void>`).
-- `unwrap` throws an `Error` with `code` and `status` properties `Object.assign`ed onto it.
+- `unwrap` copies `code`, `status`, and any `key` and `params` onto the thrown `Error`.
 - `paginate` clamps both `page` and `perPage` to minimum 1. Default: page=1, perPage=20.
 - `isServiceError` keeps its numeric shape check: string `code`/`message`, numeric `status`. It accepts custom codes and numbers outside the static status union; it does not validate HTTP status ranges. `tryCatch` preserves these objects without invoking its error mapper.
 - `tryCatch` checks `isServiceError` first -- if the thrown value is already a `ServiceError`, it wraps it directly.

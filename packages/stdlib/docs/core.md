@@ -488,8 +488,25 @@ outside the static union; it does not validate HTTP status ranges.
 Other thrown values use `onError`, or an internal 500 error when no mapper is
 supplied.
 
-`ServiceError.message` is for logs and debugging, not for UIs. Localize at the
-UI edge by mapping `error.code` through an `i18n` catalog:
+Every `err` factory also accepts a catalog key with optional parameters and a
+fallback message. Use this form when your application translates errors before
+displaying or sending them.
+
+```ts
+fail(err.notFound({ key: "common.itemMissing" }));
+fail(err.badInput({ key: "common.labelLength", params: { max: 100 } }));
+```
+
+The factory sets `message` to `message ?? key`. Only a string argument to
+`notFound` gets the suffix `" not found"`. Parameters can hold any values,
+including arrays, booleans and `null`. The factory preserves literal types so
+checking `error.key` narrows the parameter types. If you omit `params`, the error
+has no `params` property. `unwrap()` copies the key and any parameters onto the
+thrown `Error`.
+
+Keep `error.message` for diagnostics. For display, look up `error.key` in the
+application catalog and supply `error.params`. For errors without a key, you can
+map `error.code` to a localized message.
 
 ```ts
 const errors = i18n.define({
