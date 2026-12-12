@@ -184,6 +184,7 @@ const openBook = async (width: number, tab: string) => {
       get: (target, key) => (key === "now" ? () => at : Reflect.get(target, key)),
     });
   }, Date.parse("2026-08-10T10:00:00.000Z"));
+  await page.route("**/api/notebooks/Book01/access", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/notebooks/Book01/snapshots/**", (route) =>
     route.fulfill({
       json: route.request().url().includes("/logs")
@@ -287,11 +288,29 @@ test("the default view label has room above its control on a phone", async () =>
   const page = await openBook(390, "features");
   try {
     await page.getByRole("switch").first().waitFor();
+    await page.getByText("Stored in this browser and applied immediately.").waitFor();
     const label = page.getByText("Default view", { exact: true });
     expect(await label.evaluate((node) => node.getBoundingClientRect().height)).toBeLessThan(42);
     expect(await page.locator("[data-setting] .k2-field-message").evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(
       240,
     );
+  } finally {
+    await page.context().close();
+  }
+}, 30000);
+
+test("closing the access dialog returns keyboard focus to Edit access", async () => {
+  const page = await openBook(1280, "access");
+  try {
+    const trigger = page.getByRole("button", { name: "Edit access" });
+    await trigger.and(page.locator(":enabled")).waitFor();
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const subtitle = page.getByText("Notebook · Notebooks", { exact: true });
+    await subtitle.waitFor();
+    await page.keyboard.press("Escape");
+    await subtitle.waitFor({ state: "hidden" });
+    await trigger.and(page.locator(":focus")).waitFor();
   } finally {
     await page.context().close();
   }

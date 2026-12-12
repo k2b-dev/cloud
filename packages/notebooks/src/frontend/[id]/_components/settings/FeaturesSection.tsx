@@ -34,7 +34,7 @@ function PersonalViewSection(props: { host: () => Element }) {
   };
 
   return (
-    <Section level={3} title={t().onlyForYou}>
+    <Section level={3} title={t().onlyForYou} summary={t().yourViewDescription}>
       <Check
         switch
         label={t().fullWidth}

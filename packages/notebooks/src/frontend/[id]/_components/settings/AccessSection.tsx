@@ -117,7 +117,7 @@ export function PermissionsSection(props: { notebook: Notebook }) {
   // Set by every saved change, also when a later one fails and the person discards the rest.
   let wrote = false;
   // A plain guard, not a loading state: a disabled button could not take focus back when the dialog closes.
-  const [running, setRunning] = createSignal(false);
+  let running = false;
   const grantAccess = async (principal: Principal, permission: GrantableLevel) => {
     const response = await apiClient[":id"].access.$post({
       param: { id: props.notebook.id },
@@ -165,12 +165,12 @@ export function PermissionsSection(props: { notebook: Notebook }) {
     if (wrote) await reconcile();
   };
   const run = () => {
-    if (running()) return;
-    setRunning(true);
+    if (running || accessEntries.refreshing()) return;
+    running = true;
     edit()
       .catch((error: Error) => prompts.error(error.message))
       .finally(() => {
-        setRunning(false);
+        running = false;
       });
   };
 
@@ -180,11 +180,11 @@ export function PermissionsSection(props: { notebook: Notebook }) {
         <Button
           size="sm"
           variant="secondary"
-          loading={running() || accessEntries.refreshing()}
-          disabled={!accessEntries.data() || running() || accessEntries.refreshing()}
+          disabled={!accessEntries.data()}
+          aria-disabled={accessEntries.refreshing() || undefined}
           onClick={run}
         >
-          <i class="ti ti-lock-access" aria-hidden="true" />
+          <i class={accessEntries.refreshing() ? "ti ti-loader-2 animate-spin" : "ti ti-lock-access"} aria-hidden="true" />
           {t().editAccess}
         </Button>
       </SettingsGroup.Action>
