@@ -132,11 +132,11 @@ const frame = (open: { base: V2Base; engine: GridsBase; table: Table }) => ({
   schemaVersion: open.engine.schema.version,
 });
 
-/** Absence keeps automatic facts. An explicit empty list hides them. */
+/** Saving a calendar or title also stores the default empty facts. Keep automatic facts until a field is selected. */
 function headFields(t: Table, raw: unknown) {
   if (typeof raw !== "string") return { titleField: null, factFields: null };
   const display = displayOf(t, JSON.parse(raw));
-  return { titleField: display.title, factFields: display.facts };
+  return { titleField: display.title, factFields: display.facts.length ? display.facts : null };
 }
 
 export type RecordRead = Pick<V2RecordView, "titles" | "titleField" | "factFields" | "history" | "changes"> & { record: Row };

@@ -91,7 +91,7 @@ describe("a record named by a reference", () => {
     await engine.writeOwn(anna, [{ kind: "display.set", table: table.name, value: { ...defaultDisplay(table), title: "gegenstand" } }]);
     const read = await readRecord(engine, table, loan);
     expect(read?.titleField).toBe("gegenstand");
-    expect(read?.factFields).toEqual([]);
+    expect(read?.factFields).toBeNull();
     expect(read?.titles).toEqual({ gegenstand: "Akkuschrauber" });
     const titles = { gegenstand: { [String(drill)]: read!.titles.gegenstand! } };
     expect(recordTitle(shown, read!.record, titles, read!.titleField)).toBe("Akkuschrauber");
