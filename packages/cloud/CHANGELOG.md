@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.85.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.84.0...npm-cloud-v0.85.0) (2026-12-12)
+
+
+### Features
+
+* **cloud:** page through AI memories with an offset ([#6342](https://github.com/k2b-dev/cloud/issues/6342)) ([7377d7e](https://github.com/k2b-dev/cloud/commit/7377d7e86c965ac4730e30979c05e4a2b3317343))
+
+
+### Bug Fixes
+
+* **cloud:** honor application scopes and enforce preview permissions ([#6449](https://github.com/k2b-dev/cloud/issues/6449)) ([5159e63](https://github.com/k2b-dev/cloud/commit/5159e63b275ed3d99d7434cad222efd05da35fd2))
+* **ui:** remove extra lines below table groups and final rows ([#6298](https://github.com/k2b-dev/cloud/issues/6298)) ([5ce4448](https://github.com/k2b-dev/cloud/commit/5ce44480934ab1d1e1fc8efc4e1ba7f06b048d70))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.72.0 to 0.73.0
+    * @k2b/stdlib bumped from 0.41.0 to 0.41.1
+    * @k2b/editor bumped from 0.19.2 to 0.20.0
+
 ## [0.84.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.83.0...npm-cloud-v0.84.0) (2026-12-12)
 
 

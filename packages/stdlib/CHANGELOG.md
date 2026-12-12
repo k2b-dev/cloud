@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.0...npm-stdlib-v0.41.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **stdlib:** keep type checking fast with large error catalogs ([#6380](https://github.com/k2b-dev/cloud/issues/6380)) ([fe6291f](https://github.com/k2b-dev/cloud/commit/fe6291fc0d13917e3e4262b9cce8cac4160f373c))
+
 ## [0.41.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.40.0...npm-stdlib-v0.41.0) (2026-12-12)
 
 

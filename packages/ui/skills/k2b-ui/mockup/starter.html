@@ -64,7 +64,7 @@
 
     /* ── frame: sidebar, list, detail (Workspace, Nav, Pane) ── */
     .app { display: grid; grid-template-columns: var(--k2-w-side, 248px) var(--k2-w-list, 432px) minmax(0, 1fr); height: 100vh; background: var(--k2-surface); }
-    .side { border-right: 1px solid var(--k2-line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .side { background: var(--k2-side-ground, var(--k2-surface)); border-right: 1px solid var(--k2-line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .brand { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; font: var(--k2-t-body); font-weight: 600; }
     .brand .mk { background: var(--app); color: #fff; }
     .nav-label { padding: 14px 10px 6px; font: var(--k2-t-meta); color: var(--k2-subtle); }

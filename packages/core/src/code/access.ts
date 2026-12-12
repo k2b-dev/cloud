@@ -131,10 +131,12 @@ export const codePerson = (context: CodeContext, write = false) => {
   return user;
 };
 
+// Ownership is a fact about the person. Reading it does not authorize an administrative operation.
 const ownerApp = grantRule({
   name: "core.code.ownerApp",
   canonicalize: (id) => id || null,
-  accessIds: (id) => sql`SELECT access_id FROM auth.app_access WHERE app_id = ${id}`,
+  accessIds: (id) => sql`SELECT aa.access_id FROM auth.app_access aa JOIN auth.access a ON a.id = aa.access_id
+    WHERE aa.app_id = ${id} AND a.permission = 'admin'`,
 });
 
 /** Resolve the resource's current title and permission through its canonical reader under this exact authority. */
@@ -151,7 +153,7 @@ export const readCodeOwner = async (
     if (!app) return null;
     const admin =
       app.access?.kind === "grants" &&
-      (await createPermissionContext(context.authority, { signal: context.signal }).require(ownerApp, app.id, "admin")).ok;
+      (await createPermissionContext(context.authority, { app: "core", signal: context.signal }).require(ownerApp, app.id, "read")).ok;
     return { title: app.name, admin };
   }
   const previous = context.ownerReaderAnswer;

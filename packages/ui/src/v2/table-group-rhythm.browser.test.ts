@@ -102,12 +102,12 @@ for (const width of [1440, 390])
         lineAbove: { top: "-1px", height: "1px", onRowBefore: true },
       });
       expect(second!.above).toBeGreaterThanOrEqual(1.5 * (await rowGap(page, "Speicher")));
-      // the large table: its tinted band of 36 px, as before (on the phone its phone form stands instead, below)
+      // the large table: its band of 36 px on the surface, no grey band (on the phone its phone form stands instead, below)
       if (width >= 480)
         for (const band of await heads(page, "Speicher groß")) {
           expect(band.height).toBe(36);
           expect(band.lineAbove).toBeNull();
-          expect(band.background).not.toBe("rgba(0, 0, 0, 0)");
+          expect(band.background).toBe("rgb(255, 255, 255)");
         }
       // the phone form of a table: its group heads stand as a list's too
       if (width < 480) {
@@ -142,12 +142,12 @@ for (const width of [1440, 390])
           { above: 12, under: 6, lineAbove: "0px", lineUnder: "0px", weight: "600", overRowBefore: null },
           { above: 16, under: 6, lineAbove: "1px", lineUnder: "0px", weight: "600", overRowBefore: true },
         ]);
-        // the phone form of the large table keeps its tinted 36 px bars, as the large table keeps its band
+        // the phone form of the large table keeps its 36 px bars on the surface, as the large table keeps its band
         const large = await phoneBars("Speicher groß");
         expect(large.length).toBe(2);
         for (const bar of large) {
           expect(bar.height).toBe(36);
-          expect(bar.background).not.toBe("rgba(0, 0, 0, 0)");
+          expect(bar.background).toBe("rgb(255, 255, 255)");
         }
       }
       if (shots) {

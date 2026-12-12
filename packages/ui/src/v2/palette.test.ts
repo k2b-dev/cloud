@@ -42,9 +42,9 @@ describe("the data palette", () => {
     // the entry's colour: the theme's step, this share of it, the rest the ink (`.k2-mi[data-accent]` in v2.css)
     const SHARE = 0.92;
     // the menu (`--k2-surface`) and a marked entry (`--k2-n100`), light and dark
-    const light = [SURFACE_LIGHT, rgbOf("#f4f4f5")!];
+    const light = [SURFACE_LIGHT, rgbOf("#f2f3f5")!];
     const dark = [SURFACE_DARK, rgbOf("#20242a")!];
-    expect(css).toContain("\n  --k2-n100: #f4f4f5;");
+    expect(css).toContain("\n  --k2-n100: #f2f3f5;");
     expect(css).toContain("\n    --k2-n100: #20242a;");
     for (const name of dataColors) {
       expect(css).toContain(

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.20.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.19.2...npm-editor-v0.20.0) (2026-12-12)
+
+
+### Features
+
+* **ui:** lighter lines, a muted neutral and calm surfaces in v2 ([#6434](https://github.com/k2b-dev/cloud/issues/6434)) ([e16097b](https://github.com/k2b-dev/cloud/commit/e16097b98a46929df422eecd36b31ef5367005ca))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.41.0 to 0.41.1
+    * @k2b/ui bumped from 0.72.0 to 0.73.0
+
 ## [0.19.2](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.19.1...npm-editor-v0.19.2) (2026-12-12)
 
 

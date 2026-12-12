@@ -304,7 +304,6 @@ const v2TablesApi = new Hono<AuthContext>()
   )
   .post(
     "/:table/rules/preview",
-    auth.readOnly,
     describeRoute({
       tags: ["Grids:Table"],
       summary: "Preview table rules against stored records (Manage)",
