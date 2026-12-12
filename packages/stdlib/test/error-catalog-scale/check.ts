@@ -1,4 +1,4 @@
-import { unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { $ } from "bun";
 
@@ -27,13 +27,15 @@ declare module "@k2b/stdlib" {
 ${calls.join("\n")}
 `;
 
-const fixture = join(import.meta.dir, "catalog.ts");
-writeFileSync(fixture, source, { flag: "wx" });
+// Each run compiles in its own directory, so parallel runs never collide and an aborted run blocks no later one.
+const run = mkdtempSync(join(import.meta.dir, "run-"));
+writeFileSync(join(run, "catalog.ts"), source);
+writeFileSync(join(run, "tsconfig.json"), JSON.stringify({ extends: "../../../tsconfig.json", include: ["catalog.ts"] }));
 try {
-  const diagnostics = await $`tsc -p ${import.meta.dir} --noEmit --extendedDiagnostics --checkers 1`.text();
+  const diagnostics = await $`tsc -p ${run} --noEmit --extendedDiagnostics --checkers 1`.text();
   const count = Number(/^Instantiations:\s+(\d+)$/m.exec(diagnostics)?.[1]);
   if (!(count <= budget)) throw new Error(`Expected at most ${budget} instantiations for ${size} keys.\n${diagnostics}`);
   console.log(diagnostics);
 } finally {
-  unlinkSync(fixture);
+  rmSync(run, { recursive: true, force: true });
 }

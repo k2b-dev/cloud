@@ -98,6 +98,15 @@ describe("fail", () => {
 // ==========================
 
 describe("err helpers", () => {
+  it("accepts a generic key without a catalog", () => {
+    // Without a catalog every string is a key; a wrapper that passes its own generic key on must still compile.
+    const make = <K extends string>(key: K) => fail(err.badInput({ key }));
+    expect(make("common.itemMissing")).toEqual({
+      ok: false,
+      error: { code: "BAD_INPUT", message: "common.itemMissing", status: 400, key: "common.itemMissing" },
+    });
+  });
+
   it("uses the catalog key as the message without adding params or a suffix", () => {
     const input = { key: "common.itemMissing" };
     const cases = [
