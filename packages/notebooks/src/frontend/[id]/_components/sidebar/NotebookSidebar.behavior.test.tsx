@@ -245,7 +245,7 @@ describe("notebook sidebar", () => {
       expect(descriptions).toHaveLength(2);
       // At most two tags follow the date.
       expect(descriptions[0]).toMatch(/ · #garden #roses$/);
-      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("Favorites 2 notes");
+      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("2 notes");
       // A listed note keeps the filter in its address, so the list stays when it opens.
       expect(view.dom.root.querySelector('[data-k2b-nav-tree-id="Zeta01"] a')?.getAttribute("href")).toBe(
         "/app/notebooks/Book01/notes/Zeta01?view=favorites",
@@ -268,7 +268,7 @@ describe("notebook sidebar", () => {
     try {
       expect(view.rows(null).map((row) => row.id)).toEqual(["Nest01", "Zeta01"]);
       expect(view.button("Tags: garden")?.classList.contains("is-active")).toBe(true);
-      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("#garden 2 notes");
+      expect(view.dom.root.querySelector(".notebook-sidebar-filter__label")?.textContent).toBe("2 notes");
 
       view.button("Clear filter")!.click();
       expect(window.location.search).toBe("");
@@ -292,14 +292,15 @@ describe("notebook sidebar", () => {
     }
   });
 
-  test("writers get New note as a menu: a blank note first, then the templates, on the phone as well", async () => {
+  test("writers can create directly or open templates, on the phone as well", async () => {
     const templates = [
       { id: "Own123", name: "Weekly", description: null, icon: "ti ti-template", builtIn: false, updatedAt: "2026-11-01T10:00:00.000Z" },
       { id: "meeting-notes", name: "Meeting notes", description: "Agenda", icon: "ti ti-users", builtIn: true, updatedAt: null },
     ];
     const view = await mount(ctx(null, { permission: "write", pageTemplates: templates }));
     try {
-      const trigger = view.button("New note")!;
+      expect(view.button("New note")!.hasAttribute("aria-haspopup")).toBe(false);
+      const trigger = view.button("New note from template")!;
       expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
       trigger.click();
       await Promise.resolve();

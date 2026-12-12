@@ -92,7 +92,15 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
           when={props.note}
           fallback={
             <Pane label={props.ctx.notebook.name}>
-              <Empty icon="file-text" text={props.emptyText} />
+              <Empty
+                icon="file-text"
+                text={props.emptyText}
+                action={
+                  sidebar.canWrite && !sidebar.tree.total()
+                    ? { label: t().firstNote, icon: "pencil-plus", onClick: () => sidebar.actions.handleCreateNote() }
+                    : undefined
+                }
+              />
             </Pane>
           }
         >

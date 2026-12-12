@@ -437,7 +437,9 @@ describe("One notebook sidebar with its views", () => {
   const chosen = (row: Locator) => row.evaluate((element) => element.classList.contains("is-active"));
   /** The rows once the filter's list has arrived from the server. */
   const listed = async (page: Page) => {
-    await page.waitForFunction(() => !document.querySelector('[role="tree"] [data-k2b-nav-tree-id^="loading:"]'));
+    await page.waitForFunction(
+      () => !document.querySelector('[role="tree"] [data-k2b-nav-tree-id^="loading:"], .notebook-sidebar-frame [data-k2-part="Loading"]'),
+    );
     return page.evaluate(() =>
       Array.from(document.querySelectorAll<HTMLElement>('[role="tree"] > [role="treeitem"]')).map((row) => ({
         id: row.dataset.k2bNavTreeId,
@@ -462,7 +464,7 @@ describe("One notebook sidebar with its views", () => {
         expect((await listed(page)).map((row) => row.id)).toEqual(["Reels1", "Exam01"]);
         // At most two tags follow the date.
         expect((await listed(page))[0]!.meta).toMatch(/ · #video #social$/);
-        expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("Favorites 2 notes");
+        expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("2 notes");
         expect(await frame(page)).toEqual(before);
 
         await page.getByRole("button", { name: "Tags" }).click();
@@ -492,7 +494,7 @@ describe("One notebook sidebar with its views", () => {
 
       await page.getByRole("treeitem", { name: /Reels/ }).click();
       expect(await page.evaluate(() => window.openedNotes)).toEqual(["/app/notebooks/Book01/notes/Reels1?view=recents"]);
-      expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("Recently changed 5 notes");
+      expect(await page.locator(".notebook-sidebar-filter__label").textContent()).toBe("5 notes");
       expect(await page.getByRole("treeitem", { name: /Reels/ }).getAttribute("aria-selected")).toBe("true");
 
       await page.getByRole("treeitem", { name: /Reels/ }).focus();

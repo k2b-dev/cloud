@@ -1,5 +1,6 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import { requestedPresentationMode } from "../../../lib/presentation-url";
 import NotesListScreen from "./NotesListScreen";
 import { filterNotes, intlNotes, NOTES_NOW, notesContext, sampleNotes, tagsOf, worstNotes } from "./notes-list.fixture";
 import { NOTES_PER_PAGE, notesQuery, parseNotesAddress } from "./query";
@@ -27,13 +28,13 @@ const favorites = all.filter((_, index) => index % 2 === 0).map((note) => note.s
 const params = new URLSearchParams(location.search);
 const address = parseNotesAddress(notesQuery("de", tagsOf(all)), params);
 const { items, total } = filterNotes(all, address.state, address.page, favorites);
-const mode = params.get("mode") === "book" ? "book" : undefined;
+const mode = requestedPresentationMode(params);
 
 render(
   () => (
     <LocaleProvider locale="de">
       <NotesListScreen
-        ctx={notesContext(all, permission)}
+        ctx={{ ...notesContext(all, permission), favoriteNoteIds: address.state.filters.favorite === undefined ? [] : favorites }}
         state={address.state}
         page={address.page}
         pages={Math.max(1, Math.ceil(total / NOTES_PER_PAGE))}

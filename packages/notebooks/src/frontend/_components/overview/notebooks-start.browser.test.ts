@@ -496,3 +496,31 @@ test("templates that come as something other than a list say so, and nothing can
     await page.close();
   }
 }, 60_000);
+
+test("the switcher opens while templates load and keeps the entered name through retry", async () => {
+  const page = await open(390, "/app/notebooks?switcher");
+  const pending = Promise.withResolvers<void>();
+  try {
+    await page.route(
+      "**/api/notebooks/templates",
+      async (route) => {
+        await pending.promise;
+        await route.fulfill({ status: 503 });
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "Notizbuch aus Vorlage" }).click();
+    const dialog = dialogOf(page);
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    await name.fill("Inventur 2027");
+    expect(await dialog.getByRole("button", { name: "Anlegen" }).isDisabled()).toBe(true);
+    pending.resolve();
+    await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+    await dialog.getByText("Protokolle mit Aufgaben und Beschlüssen").waitFor();
+    expect(await name.inputValue()).toBe("Inventur 2027");
+    expect(await dialog.getByRole("button", { name: "Anlegen" }).isEnabled()).toBe(true);
+  } finally {
+    pending.resolve();
+    await page.close();
+  }
+}, 60_000);
