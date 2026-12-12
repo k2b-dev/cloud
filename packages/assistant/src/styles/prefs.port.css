@@ -74,13 +74,8 @@
 }
 
 /* ── the memories: search, then rows with their sign and their deeds ── */
-/* The personal page's switches (the memories' and the composer's) are on in Gustav's plum, as the mockup's toggles
-   are. Only these: `.gs` is also the root of Project settings and the Skill editor, which keep the platform's colours.
-   The fill plum stays the same in both themes, so the white thumb keeps its contrast on dark too. */
-:is(.gs.gs-ai, .gs .gs-ai) .k2-switch[data-checked] {
-  background: var(--k2-ai-fill);
-}
-/* Both switches align, including when only the learning row has a menu. */
+/* Both switches align, including when only the learning row has a menu. The switches keep v2's Setting layout and
+   colour: an app does not restyle a v2 part. */
 .gs .gs-switches {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -89,35 +84,6 @@
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-}
-/* A switch needs no 300 px value column: it stands at the row's end, before the learning row's "…". */
-.gs .gs-switches .k2-field[data-setting] {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "label control" "message control";
-  row-gap: 0;
-}
-.gs .gs-switches .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-  grid-row: 1 / span 2;
-  justify-self: end;
-}
-/* On the phone the switch and the "…" stand at the name's height; the hint runs under them. */
-@container k2-pane (max-width: 599px) {
-  .gs .gs-switches .k2-field[data-setting] {
-    grid-template-areas: "label control" "message message";
-    align-items: center;
-  }
-  .gs .gs-switches .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-    grid-row: 1;
-  }
-  .gs-switches > .gs-r {
-    align-items: start;
-  }
-  /* the "…" in a box as high as the setting's padding and first line (8 + 28 px of the switch + 8), centred on the name */
-  .gs-switches > .gs-r > :not(.k2-field) {
-    display: flex;
-    align-items: center;
-    height: 44px;
-  }
 }
 .gs .gs-mark {
   display: grid;

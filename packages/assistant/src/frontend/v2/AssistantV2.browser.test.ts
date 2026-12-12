@@ -3848,12 +3848,10 @@ describe("Assistant on v2", () => {
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
         expect(await use.isChecked()).toBe(true);
-        // Both switches end in one line at the row's end, right before the learning row's "…" (no 300 px value column).
+        // Both switches stand in one line in v2's Setting layout, also when only the learning row has its "…" after it.
         const [useRow, learnRow] = await memorySwitchRows(page);
         expect(useRow!.switchRight).toBe(learnRow!.switchRight);
         expect(learnRow!.menuLeft! - learnRow!.switchRight).toBeGreaterThanOrEqual(0);
-        expect(learnRow!.menuLeft! - learnRow!.switchRight).toBeLessThanOrEqual(24);
-        expect(useRow!.rowRight - useRow!.switchRight).toBeLessThanOrEqual(60);
         await pane
           .locator('[data-k2-part="Check"]')
           .filter({ has: page.getByRole("switch", { name: "In Gustav-Chats verwenden" }) })
@@ -3910,12 +3908,6 @@ describe("Assistant on v2", () => {
           .first()
           .evaluate((section) => getComputedStyle(section).gridTemplateColumns.split(" ").length);
         expect(columns).toBe(1);
-        // The memory switches and the learning row's "…" stand at their name's height, not on a line of their own.
-        if (name === "prefs")
-          for (const row of await memorySwitchRows(page)) {
-            expect(Math.abs(row.switchMiddle - row.labelMiddle)).toBeLessThanOrEqual(2);
-            if (row.menuMiddle !== null) expect(Math.abs(row.menuMiddle - row.labelMiddle)).toBeLessThanOrEqual(2);
-          }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
@@ -3926,7 +3918,7 @@ describe("Assistant on v2", () => {
   }, 60_000);
 
   for (const view of [wide, phone])
-    test(`${view.name}: in dark, only the personal page's switches are Gustav's plum, and their thumb stands out`, async () => {
+    test(`${view.name}: in dark, Gustav's settings keep the platform's colours for their switches and marks`, async () => {
       for (const [name, address, heading] of [
         ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
         ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
@@ -3937,41 +3929,30 @@ describe("Assistant on v2", () => {
           await settled(page);
           await shoot(page, `${view.name}-${name}-dark`);
           const seen = await page.evaluate(() => {
-            const channel = (value: number) => {
-              const unit = value / 255;
-              return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
-            };
-            const light = (color: string) => {
-              const [r, g, b] = (color.match(/[\d.]+/g) ?? []).map(Number);
-              return 0.2126 * channel(r!) + 0.7152 * channel(g!) + 0.0722 * channel(b!);
-            };
-            const contrast = (one: string, two: string) => {
-              const [high, low] = [light(one), light(two)].sort((a, b) => b - a);
-              return (high! + 0.05) / (low! + 0.05);
-            };
+            const roots = [...document.querySelectorAll<HTMLElement>(".gs")];
+            // the platform's blue where the settings stand, read outside any settings root
+            const probe = document.createElement("i");
+            probe.style.background = "var(--k2-blue)";
+            roots[0]?.parentElement?.append(probe);
+            const platform = getComputedStyle(probe).backgroundColor;
+            probe.remove();
             return {
               // no settings root re-points the platform's blue (the colour of every other mark and focus ring)
-              blue: [...document.querySelectorAll<HTMLElement>(".gs")].every(
+              blue: roots.every(
                 (root) =>
                   getComputedStyle(root).getPropertyValue("--k2-blue") ===
                   getComputedStyle(root.parentElement!).getPropertyValue("--k2-blue"),
               ),
-              plum: [...document.querySelectorAll<HTMLElement>(".k2-switch[data-checked]")].map((mark) => ({
-                ai: mark.closest(".gs-ai") !== null,
-                fill: getComputedStyle(mark).backgroundColor,
-                contrast: contrast(getComputedStyle(mark).backgroundColor, getComputedStyle(mark, "::after").backgroundColor),
-              })),
+              platform,
+              fills: [...document.querySelectorAll<HTMLElement>(".gs .k2-switch[data-checked]")].map(
+                (mark) => getComputedStyle(mark).backgroundColor,
+              ),
             };
           });
           expect(seen.blue).toBe(true);
-          if (name === "prefs") {
-            // the memories' switch is on: plum fill, white thumb at more than 3:1 (WCAG 1.4.11), on dark as on light
-            expect(seen.plum.filter((mark) => mark.ai).length).toBeGreaterThan(0);
-            for (const mark of seen.plum.filter((entry) => entry.ai)) {
-              expect(mark.fill).toBe("rgb(142, 27, 111)");
-              expect(mark.contrast).toBeGreaterThanOrEqual(3);
-            }
-          } else expect(seen.plum.every((mark) => !mark.ai && mark.fill !== "rgb(142, 27, 111)")).toBe(true);
+          // the memories' switch is on, and filled as every v2 switch is
+          if (name === "prefs") expect(seen.fills.length).toBeGreaterThan(0);
+          expect(seen.fills.every((fill) => fill === seen.platform)).toBe(true);
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);
         } finally {
