@@ -64,7 +64,12 @@ function VersionChoice(props: { message: string; current: string; load: () => vo
       >
         {props.message}
       </Notice>
-      <pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm" tabIndex={0} aria-label={messages().currentVersion}>
+      <pre
+        class="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm"
+        role="group"
+        tabIndex={0}
+        aria-label={messages().currentVersion}
+      >
         {props.current}
       </pre>
     </div>

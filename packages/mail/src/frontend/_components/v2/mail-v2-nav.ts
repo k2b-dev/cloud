@@ -177,8 +177,8 @@ export const mailV2NavGroups = (input: {
       : open.sendProblems.active
         ? `${open.id}:problems`
         : open.current.folderId
-        ? folderKey(open.id, open.current.folderId)
-        : open.id;
+          ? folderKey(open.id, open.current.folderId)
+          : open.id;
   const ordered = orderMailboxes([...input.mailboxes], preferences.pinnedMailboxIds());
   const visible = ordered.filter((box) => box.id === open.id || !preferences.isHidden(box.id));
   const box = ({ id, name }: Pick<MailSidebarMailbox, "id" | "name">): NavTreeNode => ({

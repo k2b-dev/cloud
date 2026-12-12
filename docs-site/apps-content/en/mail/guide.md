@@ -59,6 +59,12 @@ returns to the previous view. Pinning or hiding a mailbox affects only your
 navigation and cross-mailbox queue, across your devices. Hidden mailboxes stay
 connected and remain available under **Hidden mailboxes**.
 
+Changing the search text keeps the chosen fields and folder. A hit in an
+attachment shows the file name in its row. The menu beside a mailbox switches
+its list between conversations and single messages under **Display**. A bulk
+selection holds up to 50 conversations. When a message could not be sent, the
+sidebar shows **Send problems** beside the Outbox.
+
 ### Manage a mailbox
 
 Open **…** in the header or beside a mailbox in the sidebar. Both menus act
@@ -116,6 +122,11 @@ a human reply, the conversation moves to **Waiting for reply**.
   Open **…** for further actions, activity, links, and the newest message's `.eml`.
 - Click an address to correct it or **×** to remove it. A reply to only the
   mailbox's own addresses starts with no recipient; add one before sending.
+- **Reply** on a message uses that message for the recipients and the quote. If
+  you already started a reply to another message, Mail keeps your draft.
+- **Cc** and **Bcc** open both fields and put the cursor in the one you chose.
+- If a part of the reader could not be loaded, Mail names it above the messages.
+  Choose **Try again**; the messages stay readable meanwhile.
 - Expand **n older messages** to read earlier history. Use **… → Reply box →
   Bottom** for oldest first instead of the default newest first.
 - Open an attachment to browse files. **Download all** creates a ZIP for two or
@@ -324,7 +335,9 @@ The signature stays separate from your text and appears below it in preview
 and sending, before an included original message.
 
 Type `/` to insert a snippet. Snippets fill variables when inserted; signatures
-fill them during preview and sending. Both accept Markdown and Liquid:
+fill them during preview and sending. If someone else saved the same signature,
+snippet or email design first, Mail shows their version. Load it, or replace it
+with yours. Both accept Markdown and Liquid:
 
 ```liquid
 Best regards
@@ -419,7 +432,9 @@ unchanged for these replies. Existing conversations are not regrouped on upgrade
 Switch the reply box to **Internal note** to write to the team. **Save note**
 adds it to the conversation and sends no email. A pending reply remains saved.
 Only the author can edit or delete a note, within ten minutes. If saving fails,
-use **Save again**; offline, keep the text until you reconnect.
+use **Save again**; offline, keep the text until you reconnect. An edited note
+stays open until it is saved. If the note changed meanwhile, Mail shows the
+current note beside your text, and you decide whether yours replaces it.
 
 Choose the sender to see up to five earlier conversations from that exact
 address, within your access. The list width belongs to you and the current

@@ -927,11 +927,7 @@ describe("Admin › Mail at its limits (break-ui)", () => {
       { locale: "de", security: securityWorstProps("identities") },
       "niederlassung-20.northwind-industries-holdings.example.org",
     ],
-    [
-      "a kept record at its limits",
-      record({ record: keptWorstRecord() }),
-      "王秀英",
-    ],
+    ["a kept record at its limits", record({ record: keptWorstRecord() }), "王秀英"],
   ];
   for (const [name, options, text] of states)
     test(name, async () => {

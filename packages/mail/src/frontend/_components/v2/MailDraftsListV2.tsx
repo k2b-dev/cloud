@@ -1,6 +1,20 @@
 import type { DateContext } from "@k2b/stdlib";
 import { announce } from "@k2b/ui";
-import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, Illustration, List, Menu, type OnNavigate, Row, VisuallyHidden } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Band,
+  Button,
+  Dialog,
+  Empty,
+  Failed,
+  Icon,
+  Illustration,
+  List,
+  Menu,
+  type OnNavigate,
+  Row,
+  VisuallyHidden,
+} from "@k2b/ui/v2";
 import { createEffect, For, Show } from "solid-js";
 import type { DraftFolderItem, DraftFolderPage } from "../../../contracts";
 import { mailDraftFolderHref } from "../mail-compose-route";

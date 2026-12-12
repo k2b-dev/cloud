@@ -558,6 +558,19 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     items.splice(2);
     for (const item of items) Object.assign(item, { selectionKind: "message", conversationId: "Demo01" });
   }
+  // `?attachmentHit=1`: the search found the first row by a file it holds
+  if (url.searchParams.has("attachmentHit"))
+    Object.assign(items[0]!, {
+      attachmentMatch: {
+        attachmentId: "DemoAtt1",
+        messageId: "DemoMsg3",
+        filename: "Angebot-4471.pdf",
+        snippet: null,
+        reason: "attachment_name",
+      },
+    });
+  // `?partial=1`: the oldest text failed to load, the next message has none, and three parts of the reader failed
+  const partial = url.searchParams.has("partial");
   return {
     ...data,
     listMode: url.searchParams.has("sameConversation") ? "messages" : data.listMode,
@@ -623,11 +636,15 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     localTags: Object.values(tags),
     selectedReference: open && url.searchParams.has("withReference") ? "FW-1053" : data.selectedReference,
     selectedSubject: open ? rows[0]![1] : data.selectedSubject,
+    detailErrors: partial ? { ...data.detailErrors, summary: "failed", drafts: "failed", comments: "failed" } : data.detailErrors,
     detailMessages: open
       ? [
-          message(now, "DemoMsg1", 3 * DAY, "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>", []),
+          // `?pendingText=1`: only the envelope of the oldest message has arrived
+          partial || url.searchParams.has("pendingText")
+            ? { ...message(now, "DemoMsg1", 3 * DAY, "", []), hydrationStatus: partial ? "failed" : "envelope" }
+            : message(now, "DemoMsg1", 3 * DAY, "<p>Guten Tag,</p><p>wir brauchen 14 Eichenplatten, 40 mm, bis Mitte Dezember.</p>", []),
           {
-            ...message(now, "DemoMsg2", 2 * DAY, "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
+            ...message(now, "DemoMsg2", 2 * DAY, partial ? "" : "<p>Guten Tag Frau Solberg,</p><p>das Angebot liegt bei.</p>", []),
             ...(url.searchParams.has("branch") || url.searchParams.has("newsletter")
               ? { writer: { name: "Mira Solberg", mine: true }, parentMessageId: "<DemoMsg1@holzwerk-brandt.example>" }
               : {}),

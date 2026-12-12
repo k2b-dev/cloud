@@ -899,7 +899,12 @@ describe("Mail on the v2", () => {
       const quiet = await open(MAIL_V2_PATH);
       try {
         await quiet.locator('[data-k2-part="Nav"] a[href$="scheduled=1"]').first().waitFor();
-        expect(await quiet.locator('[data-k2-part="Nav"]').getByRole("link", { name: /Versandprobleme/ }).count()).toBe(0);
+        expect(
+          await quiet
+            .locator('[data-k2-part="Nav"]')
+            .getByRole("link", { name: /Versandprobleme/ })
+            .count(),
+        ).toBe(0);
       } finally {
         await quiet.close();
       }
@@ -1969,6 +1974,118 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
 
+  const ownNote = {
+    id: "DemoNote2",
+    conversationId: "Demo01",
+    body: "Zwischenstand",
+    revision: 3,
+    canEdit: true,
+    canDelete: true,
+    author: { kind: "user", id: "user-mira", displayName: "Mira Solberg", avatarHash: null },
+    createdAt: MAIL_V2_NOW,
+    updatedAt: MAIL_V2_NOW,
+    deletedAt: null,
+    editedAt: null,
+    referencedMessageId: null,
+  };
+
+  test("a note keeps its text in the dialog until it is saved, and a newer version is replaced only by choice", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      const revisions: number[] = [];
+      await page.route("**/Demo01/comments**", (route) => {
+        if (route.request().method() === "GET") return route.fulfill({ json: { items: [ownNote], nextCursor: null } });
+        const edit = route.request().postDataJSON();
+        revisions.push(edit.expectedRevision);
+        return revisions.length === 1
+          ? route.fulfill({ status: 503, json: { message: "Offline" } })
+          : revisions.length === 2
+            ? route.fulfill({ status: 409, json: { message: "Conflict" } })
+            : route.fulfill({ json: { ...ownNote, revision: 4, body: edit.body } });
+      });
+      await settled(page);
+      // the message beside it keeps its frame while the note changes
+      const frame = await page.locator('[data-letter="DemoMsg3"] iframe').first().elementHandle();
+      await page.locator('[role="note"]', { hasText: "Ich rufe Brandt" }).getByRole("button", { name: "Notiz bearbeiten" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("textbox").fill("Meine Fassung");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.getByRole("alert").waitFor();
+      expect(await dialog.getByRole("textbox").inputValue()).toBe("Meine Fassung");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.getByText("Zwischenstand").waitFor();
+      expect(await dialog.getByRole("textbox").inputValue()).toBe("Meine Fassung");
+      await dialog.getByRole("button", { name: "Meine Version übernehmen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(revisions).toEqual([2, 2, 3]);
+      await page.locator('[role="note"]', { hasText: "Meine Fassung" }).waitFor();
+      expect(await frame!.evaluate((element) => element.isConnected)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("parts that failed to load are named once with a retry, and an empty message differs from one whose text failed", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&partial=1`);
+    try {
+      const failed = page.locator('[data-k2-part="Notice"]').filter({ hasText: "Interne Notizen" });
+      expect(await failed.count()).toBe(1);
+      for (const name of ["Zusammenfassung", "Entwürfe"]) expect(await failed.textContent()).toContain(name);
+      expect(await failed.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+      expect(await page.locator("article.msg").count()).toBe(3);
+      await page.locator('[data-letter="DemoMsg2"]').getByText("Diese Nachricht hat keinen Inhalt").waitFor();
+      const asked = page.waitForRequest("**/DemoMsg1/body-request");
+      await page.locator('[data-letter="DemoMsg1"]').getByRole("button", { name: "Erneut versuchen" }).click();
+      expect((await asked).postDataJSON()).toEqual({ retry: true });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a message without its text asks the mailbox for it once it is in view, and says when the mailbox cannot answer", async () => {
+    const asked: unknown[] = [];
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&message=DemoMsg1&pendingText=1`, 390, 844, async (page) => {
+      await page.route("**/DemoMsg1/body-request", (route) => {
+        asked.push(route.request().postDataJSON());
+        return route.fulfill({ json: { state: "unavailable", waitedMs: 0 } });
+      });
+    });
+    try {
+      const message = page.locator('[data-letter="DemoMsg1"]');
+      await message.getByText("Mail kann ihn gerade nicht vom Postfach laden.").waitFor();
+      expect(asked).toEqual([{}]);
+      await message.getByRole("button", { name: "Erneut versuchen" }).click();
+      await page.waitForFunction(() => !document.querySelector('[data-letter="DemoMsg1"] [aria-busy="true"]'));
+      expect(asked).toEqual([{}, { retry: true }]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  for (const width of [1440, 390]) {
+    test(`${width}: a link to an older message brings it into view and leaves the focus alone`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&message=DemoMsg1`, width);
+      try {
+        await page.waitForFunction(() => {
+          const box = document.querySelector('[data-letter="DemoMsg1"]')?.getBoundingClientRect();
+          return box && box.top >= 0 && box.bottom <= innerHeight;
+        });
+        expect(await page.evaluate(() => document.activeElement?.closest("[data-letter]") ?? null)).toBeNull();
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+
+  test("a hit in an attachment names the file in its row", async () => {
+    const page = await open(`${MAIL_V2_PATH}?attachmentHit=1`);
+    try {
+      expect(await row(page, "Holzwerk Brandt").first().textContent()).toContain("Angebot-4471.pdf");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // Notes as v1's reader keeps them: one's own note can be edited (a dialog) and deleted (after a question), another's
   // cannot; earlier notes load on request.
   test("one's own note is edited in a dialog and deleted after a question; earlier notes load on request", async () => {
@@ -2001,6 +2118,8 @@ describe("Mail on the v2", () => {
               nextCursor: null,
             },
           });
+        if (request.method() === "PATCH")
+          return route.fulfill({ json: { ...ownNote, body: request.postDataJSON().body, revision: ownNote.revision } });
         return route.fallback();
       });
       const own = page.locator('[role="note"]', { hasText: "Ich rufe Brandt morgen früh an" });
@@ -2030,8 +2149,13 @@ describe("Mail on the v2", () => {
       const saved = page.waitForRequest((request) => request.method() === "PATCH" && request.url().includes("/comments/DemoNote2"));
       await dialog.getByRole("button", { name: "Speichern" }).click();
       expect((await saved).postData() ?? "").toContain("Ich rufe Brandt heute noch an.");
+      // the dialog closes once the server has the text
+      await dialog.waitFor({ state: "hidden" });
 
-      await own.getByRole("button", { name: "Notiz löschen" }).click();
+      await page
+        .locator('[role="note"]', { hasText: "Ich rufe Brandt heute noch an." })
+        .getByRole("button", { name: "Notiz löschen" })
+        .click();
       const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/comments/DemoNote2"));
       await page.getByRole("button", { name: "Kommentar löschen" }).click();
       await removed;
