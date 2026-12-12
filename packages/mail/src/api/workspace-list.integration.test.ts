@@ -182,7 +182,7 @@ suite("Mail workspace list pages", () => {
     outsider = await createUser("outsider");
     tokenSpy = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
       const user = token === "owner" ? owner : token === "reader" ? reader : token === "outsider" ? outsider : null;
-      return user ? { kind: "user", payload: {}, user, scopes: [] } : null;
+      return user ? { kind: "user", payload: {}, user, scopes: ["read"] } : null;
     });
     mailboxId = unwrap(await mailboxes.createMailbox(contextFor(owner), { name: `List pages ${suffix}` })).id;
     const [mailbox] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;

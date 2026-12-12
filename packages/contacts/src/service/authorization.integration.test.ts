@@ -585,7 +585,7 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     const delegatedAccount = unwrap(await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: limitedUser.id }));
     accountIds.push(delegatedAccount.id);
     const delegated: BookCaller = {
-      actor: { kind: "service_account", serviceAccount: delegatedAccount, delegatedUser: limitedUser, scopes: ["openid"] },
+      actor: { kind: "service_account", serviceAccount: delegatedAccount, delegatedUser: limitedUser, scopes: ["openid", "read"] },
       accessSubject: { type: "user", userId: limitedUser.id, delegatedByServiceAccountId: delegatedAccount.id },
     };
     for (const caller of [limited, bound, delegated]) {
@@ -831,7 +831,7 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     );
     accountIds.push(serviceAccount.id);
     const delegated: BookCaller = {
-      actor: { kind: "service_account", serviceAccount, delegatedUser: cloudAdmin.actor.user, scopes: ["openid"] },
+      actor: { kind: "service_account", serviceAccount, delegatedUser: cloudAdmin.actor.user, scopes: ["openid", "read"] },
       accessSubject: { type: "user", userId: cloudAdmin.actor.user.id, delegatedByServiceAccountId: serviceAccount.id },
     };
     for (const operation of reads) denied(await operation.run(await entry(delegated, fresh), fresh), "FORBIDDEN");

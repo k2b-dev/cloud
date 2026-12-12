@@ -233,7 +233,7 @@ suite("chat messages", () => {
 
   test("50 concurrent retries create one row and return one ID", async () => {
     const person = await f.person();
-    const owner = { ...person, headers: await f.credential(person) };
+    const owner = { ...person, headers: await f.credential(person, ["openid", "read", "write"]) };
     const chat = await f.fixture(owner);
     const responses = await Promise.all(Array.from({ length: 50 }, (_, i) => send(owner, chat.shortId, "shared", `Body ${i}`)));
     // Limits run before the lock, so retries racing the first send may spend the budget and get 429.
@@ -543,7 +543,7 @@ suite("chat messages", () => {
           expect((await f.request(headers, `/${chat.shortId}${suffix}`)).status).toBe(permission === "none" ? 404 : 200);
         }
         const posted = await f.request(headers, `/${chat.shortId}/messages`, "POST", { clientId: "new", body: "Delegated body" });
-        expect(posted.status).toBe(permission === "none" ? 404 : permission === "read" ? 403 : 201);
+        expect(posted.status).toBe(delegated ? 403 : permission === "none" ? 404 : permission === "read" ? 403 : 201);
         if (posted.ok) {
           const message = MessageViewSchema.parse(await posted.json());
           expect(message.author).toEqual({ type: "user", id: caller.id, name: caller.name });
@@ -560,7 +560,7 @@ suite("chat messages", () => {
     const headers = await f.credential();
     for (const suffix of ["/messages", `/messages/${anchor.id}`, "/changes?afterRev=0"])
       expect((await f.request(headers, `/${chat.shortId}${suffix}`)).status).toBe(404);
-    expect((await f.request(headers, `/${chat.shortId}/messages`, "POST", { clientId: "sa", body: "Hello" })).status).toBe(404);
+    expect((await f.request(headers, `/${chat.shortId}/messages`, "POST", { clientId: "sa", body: "Hello" })).status).toBe(403);
   });
 
   test("11th send to one chat is limited; retries bypass the limit and add no outbox rows", async () => {
@@ -585,7 +585,7 @@ suite("chat messages", () => {
 
   test("61st send across chats is limited by the person's minute budget", async () => {
     const person = await f.person();
-    const owner = { ...person, headers: await f.credential(person) };
+    const owner = { ...person, headers: await f.credential(person, ["openid", "read", "write"]) };
     const chats = [];
     for (let i = 0; i < 7; i++) chats.push(await f.fixture(owner));
     freezeAtWindowStart();

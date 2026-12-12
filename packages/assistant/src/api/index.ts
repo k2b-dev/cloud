@@ -7,6 +7,7 @@ import {
   fail,
   getLocale,
   getTimeZone,
+  hasCredentialScope,
   ok,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   rateLimit,
@@ -156,6 +157,7 @@ const app = new Hono<AuthContext>()
           actor: c.get("actor"),
           conversationId: conversation.id,
           ...c.req.valid("json"),
+          recordProvenance: hasCredentialScope(auth.getAuthority(c), "assistant", "write", "admin"),
           signal: c.req.raw.signal,
         });
         return respond(c, ok(result));

@@ -3092,11 +3092,16 @@ describe("Grids v2 retention foundations", () => {
       createdAt: "2026-12-03T12:00:00Z",
     });
     const delegated: BaseCaller = testCaller({
-      actor: { kind: "service_account", serviceAccount: account, delegatedUser: ben, scopes: ["grids:write"] },
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: ben, scopes: ["grids:admin"] },
       accessSubject: callerOf(ben).accessSubject,
     });
     expect(await createHold(id, holdInput(), delegated)).toMatchObject({ ok: false, error: { status: 404 } });
     expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller })).ok).toBe(true);
+    const writer = testCaller({
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: ben, scopes: ["grids:write"] },
+      accessSubject: delegated.accessSubject,
+    });
+    expect(await createHold(id, holdInput(), writer)).toMatchObject({ ok: false, error: { status: 403 } });
     const held = await createHold(id, holdInput(), delegated);
     expect(held).toMatchObject({ ok: true, data: { createdBy: `service_account:${accountId}` } });
     const [event] = await sql<

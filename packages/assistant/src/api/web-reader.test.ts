@@ -77,8 +77,9 @@ test("read-only POST resolves the person's chat before passing its internal ID a
   expect(await response.json()).toEqual({ status: "confirm", url: "https://example.com/page" });
   expect(chat).toHaveBeenCalledWith({ shortId: conversation.shortId, ownerUserId: identity.user.id });
   expect(read).toHaveBeenCalledWith({
-    actor: identity.actor,
+    actor: { ...identity.actor, oauthScopes: ["read"] },
     conversationId: conversation.id,
+    recordProvenance: false,
     url: "https://example.com/page?exact=1",
     confirmed: true,
     signal: expect.any(AbortSignal),

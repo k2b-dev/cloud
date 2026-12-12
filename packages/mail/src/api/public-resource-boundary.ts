@@ -468,9 +468,8 @@ export const resolveMailboxParam = auth.readOnlyMiddleware(async (c: Context<Mai
   await next();
 });
 
-export const resolveMailboxResourceParam =
-  (table: publicResources.MailboxOwnedPublicResourceTable, param: PublicParam, label: string) =>
-  async (c: Context<MailApiContext>, next: Next) => {
+export const resolveMailboxResourceParam = (table: publicResources.MailboxOwnedPublicResourceTable, param: PublicParam, label: string) =>
+  auth.readOnlyMiddleware(async (c: Context<MailApiContext>, next: Next) => {
     const shortId = c.req.param(param);
     const id = shortId ? await publicResources.resolveMailboxPublicId(table, internalMailboxId(c), shortId) : null;
     if (!id) return respondPublic(c, fail(err.notFound(label)));
@@ -486,7 +485,7 @@ export const resolveMailboxResourceParam =
     }
     c.set(resolvedParamVariables[param], id);
     await next();
-  };
+  });
 
 export const resolveReminderNotificationSourceParam = async (c: Context<MailApiContext>, next: Next) => {
   const shortId = c.req.param("sourceId");

@@ -87,8 +87,8 @@ describe("Mail credential scope cap", () => {
     return { ...context, actor: { ...context.actor, serviceAccount: { ...context.actor.serviceAccount, kind }, scopes } };
   };
 
-  test("caps every non-delegated service account by its scopes", () => {
-    for (const kind of ["standalone", "agent", "resource_bound"] satisfies ServiceAccountKind[]) {
+  test("caps inherited grants and every service account's own grants by its scopes", () => {
+    for (const kind of ["standalone", "agent", "resource_bound", "user_delegated"] satisfies ServiceAccountKind[]) {
       expect(capByCredentialScopes(withAccount(kind, ["read"]), "write")).toBe("read");
       expect(capByCredentialScopes(withAccount(kind, ["read", "write"]), "write")).toBe("write");
       expect(capByCredentialScopes(withAccount(kind, ["admin"]), "write")).toBe("write");
@@ -97,6 +97,9 @@ describe("Mail credential scope cap", () => {
   });
 
   test("lets a personal API key act with its user's grant", () => {
-    expect(capByCredentialScopes(withAccount("user_delegated", []), "admin")).toBe("admin");
+    const context = withAccount("user_delegated", []);
+    if (context.actor.kind !== "service_account") throw new Error("Expected a service-account context");
+    expect(capByCredentialScopes({ ...context, actor: { ...context.actor, credentialId: "personal-key" } }, "admin")).toBe("admin");
+    expect(capByCredentialScopes(context, "admin")).toBe("none");
   });
 });

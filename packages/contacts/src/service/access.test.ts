@@ -58,12 +58,16 @@ test("Contacts administration requires an admin user, directly or delegated", ()
 });
 
 describe("readableBookScope", () => {
-  test("user subjects read through grants, including delegated credentials without read scopes", () => {
+  test("delegated user subjects need readable credential scopes as well as grants", () => {
     const accessSubject = { type: "user" as const, userId };
     expect(readableBookScope({ actor: { kind: "user", user }, accessSubject })).toEqual({ ok: true, data: { boundBookId: null } });
     const actor = accountActor("user_delegated", user);
     if (actor.kind !== "service_account") throw new Error("Expected service account fixture");
-    expect(readableBookScope({ actor: { ...actor, scopes: [] }, accessSubject })).toEqual({ ok: true, data: { boundBookId: null } });
+    expect(readableBookScope({ actor, accessSubject })).toEqual({ ok: true, data: { boundBookId: null } });
+    expect(readableBookScope({ actor: { ...actor, scopes: [] }, accessSubject })).toMatchObject({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
   });
 
   test.each(["agent", "standalone"] as const)("%s needs the matching subject and a readable scope", (kind) => {

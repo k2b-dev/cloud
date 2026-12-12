@@ -1,10 +1,11 @@
 import { sql } from "@k2b/cloud";
+import { actorCredentialScopeCeiling } from "@k2b/cloud/server";
 import { audit, decryptSecret, encryptSecret, isUniqueViolation, logger } from "@k2b/cloud/services";
 import { err, fail, isServiceError, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { ConnectorKind, ConnectorVerification, ProviderConnection, ProviderConnectionInput, ProviderSecret } from "../contracts";
 import { parseProviderLimitSnapshot, providerSecretSchema } from "../contracts";
 import { requireMailboxPermission, withOneAccessRead } from "./access";
-import { auditActorFromRequest, type MailRequestContext, permissionFromScopes } from "./auth";
+import { auditActorFromRequest, type MailRequestContext } from "./auth";
 import { imapSmtpConnector } from "./connectors";
 import { storedJmapDetection, withJmapDetection } from "./connectors/connection-verification";
 import { EndpointPolicyError } from "./connectors/endpoint-policy";
@@ -160,7 +161,7 @@ const normalizeProviderError = (error: unknown, secrets: readonly string[] = [])
 
 const requireCredentialAdminScope = (context: MailRequestContext): Result<void> => {
   if (context.actor.kind !== "service_account") return ok();
-  return permissionFromScopes(context.actor.scopes) === "admin"
+  return actorCredentialScopeCeiling(context.actor, "mail") === "admin"
     ? ok()
     : fail(err.forbidden("Provider connection changes require admin scope"));
 };

@@ -17,7 +17,7 @@ import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
 import type { FormulaExample, Field as UiField } from "../frontend/v2/model";
 import { scaledText } from "../frontend/v2/number-input";
-import { type BaseCaller, requireBase } from "./access";
+import { type BaseCaller, requireBase, rulePreview } from "./access";
 import { checkBaseBackupCapacity, cleanBaseBackups, openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { gridsLive, gridsLiveKey } from "./live";
@@ -194,7 +194,7 @@ const withRules = (schema: BaseSchema, table: string, rules: TableRules): Result
     : fail(err.notFound("Table"));
 
 /**
- * Preview against stored rows without writes; Manage is required just as for saving the schema. `signal`: the request
+ * Preview requires a manager with Write scope because opening a base can migrate or recover it. `signal`: the request
  * that asks; once it is gone (an editor that moved on to the next draft), no further scan runs.
  */
 export const previewRules = async (
@@ -204,7 +204,10 @@ export const previewRules = async (
   caller: BaseCaller,
   signal?: AbortSignal,
 ): Promise<Result<SchemaPreview>> => {
-  const opened = await openBase(baseId, caller, "admin");
+  const admitted = await requireBase(baseId, caller, "write", undefined, rulePreview);
+  if (!admitted?.id)
+    return (await requireBase(baseId, caller, "read")) ? fail(err.forbidden("This needs Manage.")) : fail(err.notFound("Base"));
+  const opened = await openEngine(admitted.id);
   if (!opened.ok) return opened;
   if (opened.data.schema.version !== input.version) return refused(new GridsDbError("changed", "changed"));
   const next = withRules(opened.data.schema, table, input.rules);

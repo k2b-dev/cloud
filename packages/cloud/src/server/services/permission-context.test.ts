@@ -582,23 +582,45 @@ test("cancellation during warm cache resolution rejects every pending method", a
 test("the context applies the credential ceiling for each actor and forwarded invocation", async () => {
   const level = (scope: RequestAuthority) => createPermissionContext(scope).level(book, "A");
   expect(await level(authority())).toBe("admin");
-  expect(await level({ ...authority(), credentialKind: "oauth", scopes: ["read"] })).toBe("admin");
+  const oauth = { ...authority(), credentialKind: "oauth", scopes: ["read"] } satisfies RequestAuthority;
+  for (const scope of [
+    oauth,
+    {
+      ...oauth,
+      credentialKind: "invocation",
+      actor: {
+        ...oauth.actor,
+        delegation: { kind: "invocation", callingAppId: "inventory", invocationId: "call", credentialKind: "oauth" },
+      },
+    },
+  ] satisfies RequestAuthority[]) {
+    const permissions = createPermissionContext(scope);
+    expect(await permissions.level(book, "A")).toBe("read");
+    expect((await permissions.require(book, "A", "write")).ok).toBe(false);
+    expect((await permissions.require(book, "A", "admin")).ok).toBe(false);
+    expect(await level({ ...scope, scopes: [] })).toBe("none");
+    expect(await level({ ...scope, scopes: ["write"] })).toBe("write");
+  }
   const account = scopedAuthority(["read"]);
   if (account.actor.kind !== "service_account") throw new Error("Expected account");
+  const delegated = {
+    ...account.actor,
+    delegatedUser: person,
+    serviceAccount: { ...account.actor.serviceAccount, kind: "user_delegated" as const, delegatedUserId: person.id },
+  };
+  const inherited = { ...account, accessSubject: authority().accessSubject, actor: delegated };
   for (const credentialKind of ["api_key", "oauth"] as const) {
-    expect(
-      await level({
-        ...account,
-        credentialKind,
-        accessSubject: authority().accessSubject,
-        actor: {
-          ...account.actor,
-          delegatedUser: person,
-          serviceAccount: { ...account.actor.serviceAccount, kind: "user_delegated", delegatedUserId: person.id },
-        },
-      }),
-    ).toBe("admin");
+    expect(await level({ ...inherited, credentialKind })).toBe("read");
+    const forwarded = {
+      ...inherited,
+      credentialKind: "invocation",
+      scopes: [],
+      actor: { ...delegated, delegation: { kind: "invocation", callingAppId: "inventory", invocationId: "call", credentialKind } },
+    } satisfies RequestAuthority;
+    expect((await createPermissionContext(forwarded).require(book, "A", "write")).ok).toBe(false);
+    expect(await level({ ...forwarded, actor: { ...forwarded.actor, scopes: [] } })).toBe(credentialKind === "api_key" ? "admin" : "none");
   }
+  expect(await level({ ...inherited, scopes: [], actor: { ...delegated, scopes: [], credentialId: "personal-key" } })).toBe("admin");
   for (const kind of ["agent", "standalone", "resource_bound", "code"] as const) {
     const actor = { ...account.actor, serviceAccount: { ...account.actor.serviceAccount, kind } };
     expect(await level({ ...account, actor })).toBe("read");

@@ -198,6 +198,16 @@ test("chat post checks a delegated credential before review or dispatch and carr
   expect(allowed).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
   allowed.mockResolvedValue({ ok: true, data: conversation });
+  for (const actor of [
+    { ...delegated.actor, scopes: [], credentialId: "personal-key" },
+    {
+      ...delegated.actor,
+      scopes: [],
+      delegation: { kind: "invocation", callingAppId: "core", invocationId: "post", credentialKind: "api_key" },
+    },
+  ] satisfies CapabilityExecutionContext["actor"][]) {
+    expect((await action.review(input, { ...delegated, actor })).ok).toBeTrue();
+  }
   send.mockResolvedValue({ ok: false, error: { code: "IDEMPOTENCY_CONFLICT", status: 409, message: "Changed" } });
   await action.run(input, { ...context, via: "assistant" });
   expect(send.mock.calls[0]?.[0].via).toBe("assistant");

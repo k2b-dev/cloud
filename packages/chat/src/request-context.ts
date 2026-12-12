@@ -31,7 +31,6 @@ export const chatRequestContext = <Env extends AuthContext>(c: Context<Env>): Ch
     authority: auth.getAuthority(c),
     accessSubject,
     locale: getLocale(c),
-    credentialScopes: c.get("credentialScopes"),
     requestId: c.req.header("x-request-id"),
     credentialPrincipal: principal + suffix,
     caller: {

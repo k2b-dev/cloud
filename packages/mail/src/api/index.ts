@@ -13,6 +13,7 @@ import {
   setRequestTimeout,
   v,
 } from "@k2b/cloud/server";
+import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
 import { preparePdfImage } from "@k2b/cloud/services";
 import { fromBase64, toBase64 } from "@k2b/cloud/shared-text";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
@@ -1065,6 +1066,8 @@ const draftDocumentAccountParameters = [
     description: "Required for browser session requests; must match the authenticated user. Optional for other credentials.",
   },
 ];
+
+const conversationPresencePath = "/mailboxes/:mailboxId/conversations/:conversationId/presence";
 
 const mailOperationsApi = new Hono<MailApiContext>()
   .use("/mailboxes/:mailboxId/drafts/:draftId/document", requireDraftDocumentAccount)
@@ -2557,7 +2560,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
         }),
       ),
   )
-  .get("/mailboxes/:mailboxId/conversations/:conversationId/presence", v("param", mailboxAndIdParamSchema("conversationId")), async (c) =>
+  .get(conversationPresencePath, v("param", mailboxAndIdParamSchema("conversationId")), async (c) =>
     respondPublic(
       c,
       presence.getConversationPresence({
@@ -2573,7 +2576,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
     ),
   )
   .put(
-    "/mailboxes/:mailboxId/conversations/:conversationId/presence",
+    conversationPresencePath,
     v("param", mailboxAndIdParamSchema("conversationId")),
     v("json", conversationPresenceHeartbeatSchema),
     async (c) =>
@@ -2593,7 +2596,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
       ),
   )
   .delete(
-    "/mailboxes/:mailboxId/conversations/:conversationId/presence",
+    conversationPresencePath,
     v("param", mailboxAndIdParamSchema("conversationId")),
     v("json", conversationPresenceLeaveSchema),
     async (c) =>
@@ -4343,7 +4346,12 @@ const adminApi = new Hono<MailApiContext>()
     respondPublic(c, security.updateSettings({ context: requestContext(c), ...c.req.valid("json") })),
   );
 
-const authenticatedApi = new Hono<MailApiContext>().route("/", resourceRoutes).route("/", adminApi).route("/", mailOperationsApi);
+const authenticatedApi = new Hono<MailApiContext>()
+  // Presence is ephemeral. Check OAuth write scope before resourceRoutes resolves mailbox IDs.
+  .on(["PUT", "DELETE"], conversationPresencePath, oauthScopeByOperation, auth.requireOAuthScope("write", "admin"))
+  .route("/", resourceRoutes)
+  .route("/", adminApi)
+  .route("/", mailOperationsApi);
 
 // The live socket and the stub for tabs from before it own their authentication and rate limits.
 const api = new Hono<MailApiContext>()

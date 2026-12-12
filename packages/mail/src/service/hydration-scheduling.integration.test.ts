@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { FetchMessageObject } from "imapflow";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -8,18 +9,22 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";
-import { sha256Json } from "./canonical";
+import { sha256Json, sha256Text } from "./canonical";
 import { type ConnectorEnvelope, imapSmtpConnector } from "./connectors";
 import { downloadSelectedSources } from "./connectors/imap-smtp";
 import type { HydrationProbe } from "./hydration-candidates";
 import * as hydrationWork from "./hydration-work";
 import { createMailbox } from "./mailboxes";
+import { readStoredBlobPrefix } from "./message-blobs";
+import { requestMessageBody } from "./message-body-request";
 import * as hydration from "./message-hydration";
+import { MESSAGE_TEXT_REPAIR_FAILED } from "./message-text-projection";
 import { getMailboxOperations } from "./operations";
 import { getOperatorActionEligibility } from "./operator-actions";
 import { createProviderConnection } from "./provider-connections";
 import * as providerLeases from "./provider-operation-lock";
 import { mailProviderOperationMutex, type ProviderLeasePriority } from "./provider-operation-lock";
+import * as syncRuntime from "./sync-runtime";
 import {
   enqueueMailboxHydration,
   enqueueMessageHydration,
@@ -70,15 +75,16 @@ const waitFor = async (ready: () => Promise<boolean>, timeoutMs = 20_000): Promi
   }
 };
 
-const sourceFor = (messageId: string): string =>
+const sourceFor = (messageId: string, html?: string): string =>
   [
     `Message-ID: <${messageId}@hydration.test>`,
     "From: sender@example.test",
     "To: owner@example.test",
     "Subject: Hydration scheduling",
     "Date: Thu, 01 Jan 2026 00:00:00 GMT",
+    ...(html ? ["Content-Type: text/html; charset=utf-8"] : []),
     "",
-    `Body of ${messageId}`,
+    html ?? `Body of ${messageId}`,
   ].join("\r\n");
 
 type SyncFixture = { label: string; account: string; mailboxId: string; resourceId: string; bindingId: string; folderId: string };
@@ -110,6 +116,7 @@ suite("mail body hydration scheduling", () => {
   const downloads: string[] = [];
   // Every message requested from the provider, in request order.
   const fetched: string[] = [];
+  const sources = new Map<string, string>();
   let downloadGate: Promise<void> = Promise.resolve();
   const spies: Array<{ mockRestore(): void }> = [];
 
@@ -328,7 +335,7 @@ suite("mail body hydration scheduling", () => {
             );
             continue;
           }
-          const source = sourceFor(request.key);
+          const source = sources.get(request.key) ?? sourceFor(request.key);
           const stream = broken.has(request.key)
             ? new Readable({
                 read() {
@@ -358,6 +365,80 @@ suite("mail body hydration scheduling", () => {
     }
     if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   });
+
+  test("Read retries hydrate the provider copy and repair local text without changing decisions or access", async () => {
+    const fixture = await createSyncedMailbox("read-retry");
+    const account = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId });
+    if (!account.ok || ownerContext.actor.kind !== "user") throw new Error("Missing delegated reader");
+    await stopHydrationRuntime();
+    const enqueue = spyOn(syncRuntime, "enqueueMessageHydration").mockResolvedValue(undefined);
+    try {
+      const read = await serviceAccountCredentials.createApiToken({
+        serviceAccountId: account.data.id,
+        name: "Hydration reader",
+        scopes: ["read"],
+      });
+      if (!read.ok) throw new Error(read.error.message);
+      const context: MailRequestContext = {
+        accessSubject: ownerContext.accessSubject,
+        actor: {
+          kind: "service_account",
+          serviceAccount: account.data,
+          delegatedUser: ownerContext.actor.user,
+          credentialId: read.data.credential.id,
+          scopes: read.data.credential.scopes,
+        },
+      };
+      await deliver(fixture, 1);
+      const messageId = await newestMessageId(fixture);
+      const source = sourceFor(messageId, "<p>Original body</p>");
+      sources.set(messageId, source);
+      await sql`UPDATE mail.message_contents SET hydration_status='failed', hydration_attempt=3, hydration_error_code='BODY_FETCH_FAILED'
+        WHERE id=${messageId}::uuid`;
+      await sql`UPDATE mail.conversation_messages SET status_covered=true WHERE message_id=${messageId}::uuid`;
+      await sql`UPDATE mail.conversations SET work_status='done' WHERE mailbox_id=${fixture.mailboxId}::uuid`;
+      const state = () => sql`SELECT m.id,m.mailbox_id,m.message_id,m.subject,m.content_hash,m.size_bytes,
+        c.id AS conversation_id,c.work_status,c.snoozed_until,link.status_covered,
+        (SELECT jsonb_agg(a ORDER BY a.id) FROM auth.access a JOIN mail.mailbox_access ma ON ma.access_id=a.id WHERE ma.mailbox_id=m.mailbox_id) AS grants,
+        (SELECT jsonb_agg(cmd ORDER BY cmd.id) FROM mail.commands cmd WHERE cmd.mailbox_id=m.mailbox_id) AS commands
+        FROM mail.message_contents m JOIN mail.conversation_messages link ON link.message_id=m.id
+        JOIN mail.conversations c ON c.id=link.conversation_id WHERE m.id=${messageId}::uuid`;
+      const before = await state();
+      expect(before[0]).toMatchObject({ work_status: "done", status_covered: true, commands: null });
+      const retry = () => requestMessageBody({ context, mailboxId: fixture.mailboxId, messageId, retry: true });
+      expect(await retry()).toMatchObject({ ok: true, data: { state: "requested" } });
+      expect(enqueue.mock.calls).toEqual([[messageId]]);
+      // Run the captured job to completion without a competing scheduled mailbox pass.
+      const result = await hydrateMessageBatch({ input: { messageId }, heartbeat: noHeartbeat, resubmit: () => {} });
+      expect(result.hydrated).toBe(true);
+      expect(await state()).toEqual(before);
+      const projection = () => sql<{ source_blob_id: string; source_hash: string; plain_text: string }[]>`
+        SELECT source_blob_id,source_hash,plain_text,hydration_status,hydration_error_code
+        FROM mail.message_contents WHERE id=${messageId}::uuid`;
+      const [loaded] = await projection();
+      expect(loaded).toMatchObject({
+        source_hash: sha256Text(source),
+        plain_text: "Original body",
+        hydration_status: "complete",
+        hydration_error_code: null,
+      });
+      const stored = await readStoredBlobPrefix(loaded!.source_blob_id, Buffer.byteLength(source));
+      expect(stored.truncated).toBe(false);
+      expect(Buffer.from(stored.bytes).toString()).toBe(source);
+
+      await sql`UPDATE mail.message_contents SET plain_text=NULL, hydration_error_code=${MESSAGE_TEXT_REPAIR_FAILED}
+        WHERE id=${messageId}::uuid`;
+      expect(await retry()).toMatchObject({ ok: true, data: { state: "loaded" } });
+      expect((await projection())[0]).toEqual(loaded);
+      expect(await state()).toEqual(before);
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(fetched.filter((id) => id === messageId)).toEqual([messageId]);
+    } finally {
+      enqueue.mockRestore();
+      await sql`DELETE FROM auth.service_accounts WHERE id=${account.data.id}::uuid`;
+      await startHydrationRuntime();
+    }
+  }, 30_000);
 
   test.each([false, true])("new mail arriving after a claimed job's last body check gets its own turn (failed batch: %s)", async (fail) => {
     const fixture = await createSyncedMailbox(`trailing-${fail}`);

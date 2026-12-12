@@ -1,0 +1,80 @@
+import { Hono } from "hono";
+import {
+  compileCapabilities,
+  invokeCompiledCapability,
+  serializeCapabilityProviderResult,
+} from "../../packages/cloud/src/_internal/capabilities";
+import { createCapabilityRoutes } from "../../packages/cloud/src/api/capabilities";
+import { type CapabilityDefinitions, CapabilityInvocationBodySchema } from "../../packages/cloud/src/contracts/capabilities";
+import type { AuthContext } from "../../packages/cloud/src/server";
+import { auth } from "../../packages/cloud/src/server/middleware/auth";
+import { requireInvocation } from "../../packages/cloud/src/server/middleware/invocation";
+import { capabilityInvocationOperation } from "../../packages/cloud/src/services/identity/invocation-operations";
+
+/** Real HTTP dispatch, signed invocation admission and compiled provider execution, without a listening socket. */
+export const capabilityHttp = (appId: string, definitions: CapabilityDefinitions) => {
+  const compiled = compileCapabilities(appId, definitions);
+  const provider = new Hono<AuthContext>();
+  for (const kind of ["actions", "queries"] as const)
+    provider.post(
+      `/api/_internal/capabilities/v1/${kind}/:id`,
+      kind === "queries" ? auth.readOnly : auth.requireOAuthScope("write", "admin"),
+      requireInvocation(
+        (c) => ({
+          targetAppId: appId,
+          operation: capabilityInvocationOperation(kind, c.req.param("id") ?? ""),
+          schemaHash: compiled[kind].get(c.req.param("id") ?? "")?.manifest.schemaHash ?? null,
+        }),
+        { getApp: async () => ({ id: appId }) },
+      ),
+      async (c) => {
+        const localId = c.req.param("id");
+        const actor = c.get("actor");
+        const result = await invokeCompiledCapability({
+          compiled,
+          kind: kind === "actions" ? "action" : "query",
+          localId,
+          ...CapabilityInvocationBodySchema.parse(await c.req.json()),
+          expectedSchemaHash: c.req.header("x-cloud-capability-schema-hash") ?? null,
+          context: {
+            authority: auth.getAuthority(c),
+            actor,
+            accessSubject: c.get("accessSubject"),
+            user: actor.kind === "user" ? actor.user : actor.delegatedUser,
+            idempotencyKey: c.req.header("idempotency-key"),
+            locale: "en",
+            requestId: c.req.header("x-request-id") ?? crypto.randomUUID(),
+            origin: "http",
+            signal: c.req.raw.signal,
+          },
+        });
+        const serialized = serializeCapabilityProviderResult(result, {
+          nonIdempotentAction: kind === "actions" && compiled.actions.get(localId)?.manifest.idempotency === "none",
+          locale: "en",
+        });
+        return new Response(serialized.body, { status: serialized.status, headers: { "content-type": "application/json" } });
+      },
+    );
+  return new Hono().route(
+    "/api",
+    createCapabilityRoutes({
+      getApp: async () => ({
+        id: appId,
+        name: appId,
+        icon: "ti ti-box",
+        description: "Fixture",
+        baseUrl: "http://provider:3000",
+        routes: [`/app/${appId}`],
+      }),
+      getCapability: async () => ({
+        appId,
+        appName: appId,
+        appIcon: "ti ti-box",
+        appDescription: "Fixture",
+        endpoint: "http://provider:3000/api/_internal/capabilities/v1",
+        manifest: compiled.manifest,
+      }),
+      fetch: async (input, init) => provider.fetch(new Request(input, init)),
+    }),
+  );
+};

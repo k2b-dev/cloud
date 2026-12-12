@@ -56,7 +56,7 @@ function setup() {
     { address: "2606:4700:4700::1111", family: 6 },
   ];
   const read = (input: Partial<Parameters<typeof readWebPageForPerson>[0]> = {}) =>
-    readWebPageForPerson({ actor, conversationId, url, ...input }, { lookup });
+    readWebPageForPerson({ actor, conversationId, url, recordProvenance: true, ...input }, { lookup });
   return { configured, hasProvenance, remembered, record, extract, read };
 }
 
@@ -148,7 +148,7 @@ describe("person's web reader", () => {
       let caught: unknown;
       try {
         await readWebPageForPerson(
-          { actor, conversationId, url, confirmed: true },
+          { actor, conversationId, url, recordProvenance: true, confirmed: true },
           {
             lookup: async () => [{ address: "93.184.216.34", family: 4 }, unsafe],
           },
@@ -194,7 +194,7 @@ describe("person's web reader", () => {
     extract.mockResolvedValue({ url: "https://other.example/private", content: "Hidden", truncated: false });
     await expect(
       readWebPageForPerson(
-        { actor, conversationId, url, confirmed: true },
+        { actor, conversationId, url, recordProvenance: true, confirmed: true },
         {
           lookup: async (hostname) => [
             { address: hostname === "other.example" ? "::1" : "93.184.216.34", family: hostname === "other.example" ? 6 : 4 },
@@ -246,7 +246,7 @@ describe("person's web reader", () => {
     const reason = new Error("Person closed the view");
     await expect(
       readWebPageForPerson(
-        { actor, conversationId, url, confirmed: true, signal: controller.signal },
+        { actor, conversationId, url, recordProvenance: true, confirmed: true, signal: controller.signal },
         {
           lookup: async () => {
             controller.abort(reason);

@@ -970,7 +970,7 @@ test("dark: the menu is the dark surface with the dark hairline", async () => {
         return [style.backgroundColor, style.borderTopColor];
       });
       expect(look[0]).not.toBe("rgb(255, 255, 255)");
-      expect(look[1]).not.toBe("rgb(228, 228, 231)");
+      expect(look[1]).not.toBe("rgb(232, 234, 237)");
     },
     { theme: "dark" },
   );

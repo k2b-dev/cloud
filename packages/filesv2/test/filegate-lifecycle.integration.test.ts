@@ -318,7 +318,7 @@ suite("real Filegate directory lifecycle", () => {
     const target = `${prefix}/home/${name(ipaUser)}/Conflict.odt`;
     const root = client.root("freeipa");
     await root.put(target, new Blob(["original"]), { ownership: { uid, gid, mode: "0600" } });
-    const launch = await service.editor(testCall(ipaUser), { baseId, path: "Conflict.odt" });
+    const launch = await service.editor(testCall(ipaUser), { baseId, path: "Conflict.odt", canWrite: true });
     if (launch.kind === "markdown") throw new Error("Expected office editor");
     const fileId = new URL(launch.action).searchParams.get("WOPISrc")!.split("/").at(-1)!;
     const timestamp = (await service.editorFileInfo(launch.token, fileId)).LastModifiedTime;

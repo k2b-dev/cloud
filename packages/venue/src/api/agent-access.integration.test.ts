@@ -1,10 +1,18 @@
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
+import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { z } from "zod";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
-import { databaseSuite, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { capabilityHttp } from "../../../../scripts/fixtures/capability-http";
+import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
+import { venueCapabilities } from "../capabilities";
+import { app } from "../config";
 import { newShortId } from "../lib/short-id";
 import venueApi from ".";
 
@@ -132,6 +140,258 @@ suite("Venue REST access for standalone agents", () => {
 
 const sharingSuite = suiteFor("database", "nats", "valkey");
 sharingSuite("venue named machine grants at the REST boundary", () => {
+  beforeAll(() => initializeTestPlatform("venue"));
+  useRegisteredTestApp("venue");
+  test("issued personal keys cap cancellation actions and preserve full-access keys", async () => {
+    const [clock] = await sql<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    if (!clock) throw new Error("Missing fixture time");
+    setSystemTime(new Date(clock.now));
+    const starts = new Date(clock.now.getTime() + 86_400_000).toISOString();
+    const ends = new Date(clock.now.getTime() + 93_600_000).toISOString();
+    const userId = crypto.randomUUID();
+    const managerId = crypto.randomUUID();
+    const venueId = crypto.randomUUID();
+    const shortId = newShortId();
+    const resourceAccounts: string[] = [];
+    const http = capabilityHttp("venue", venueCapabilities);
+    try {
+      await registerNotificationDefinitions(app.meta.id, app.notifications);
+      await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
+        VALUES (${userId}::uuid, ${`venue-personal-${userId}`}, 'local', 'user', 'Personal key control'),
+          (${managerId}::uuid, ${`venue-notice-${managerId}`}, 'local', 'user', 'Cancellation recipient')`;
+      const sessionToken = await createTestSession(userId);
+      const keys = await personalApiKeys(userId, sessionToken);
+      await sql`INSERT INTO venue.venues (id, short_id, name, slug, public_enabled)
+        VALUES (${venueId}::uuid, ${shortId}, 'Personal key control', ${`personal-${venueId}`}, false)`;
+      const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+        VALUES (${userId}::uuid, 'admin') RETURNING id`;
+      if (!access) throw new Error("Missing fixture grant");
+      await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venueId}::uuid, ${access.id}::uuid)`;
+      const [managerAccess] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+        VALUES (${managerId}::uuid, 'admin') RETURNING id`;
+      if (!managerAccess) throw new Error("Missing notification recipient grant");
+      await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venueId}::uuid, ${managerAccess.id}::uuid)`;
+      const issued = await venueApi.request(`/venues/${shortId}/api-keys`, {
+        method: "POST",
+        headers: { cookie: `session_token=${sessionToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Write-only resource key", permission: "write" }),
+      });
+      expect(issued.status).toBe(201);
+      const resourceKey = z
+        .object({ token: z.string(), credential: z.object({ serviceAccountId: z.string(), scopes: z.array(z.string()) }) })
+        .parse(await issued.json());
+      resourceAccounts.push(resourceKey.credential.serviceAccountId);
+      expect(resourceKey.credential.scopes).toEqual(["write"]);
+      const query = (headers: Record<string, string>) =>
+        http.request("/api/capabilities/v1/queries/venue/venue.read", {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ input: { id: shortId } }),
+        });
+      expect((await query({ authorization: `Bearer ${resourceKey.token}` })).status).toBe(200);
+      for (const [tier, headers] of [
+        ["read", keys.read],
+        ["write", keys.write],
+        ["full", keys.full],
+      ] as const) {
+        expect((await venueApi.request(`/venues/${shortId}/dashboard`, { headers })).status).toBe(200);
+        expect((await query(headers)).status).toBe(200);
+        const assignment = newShortId();
+        await sql`INSERT INTO venue.shift_assignments (short_id, venue_id, user_id, starts_at, ends_at)
+          VALUES (${assignment}, ${venueId}::uuid, ${userId}::uuid, ${starts}::timestamptz, ${ends}::timestamptz)`;
+        const state = () => sql`SELECT
+          (SELECT jsonb_agg(a) FROM venue.shift_assignments a WHERE venue_id = ${venueId}::uuid) AS assignments,
+          (SELECT count(*)::int FROM events.outbox WHERE app_id = 'venue') AS outbox,
+          (SELECT count(*)::int FROM notifications.events) AS notifications,
+          (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'venue.%') AS audits`;
+        const before = await state();
+        const response = await http.request("/api/capabilities/v1/actions/venue/assignment.cancel", {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+          body: JSON.stringify({ target: { type: "venue.venue", id: shortId }, input: { assignmentId: assignment } }),
+        });
+        if (tier === "read") {
+          expect(response.status).toBe(403);
+          expect(await response.json()).toMatchObject({ code: "FORBIDDEN" });
+          expect(await state()).toEqual(before);
+          await sql`DELETE FROM venue.shift_assignments WHERE short_id = ${assignment}`;
+        } else {
+          expect({ status: response.status, body: response.ok ? "" : await response.text() }).toEqual({ status: 200, body: "" });
+          expect(await sql`SELECT id FROM venue.shift_assignments WHERE short_id = ${assignment}`).toHaveLength(0);
+          expect(await sql`SELECT id FROM notifications.events WHERE recipient_user_id = ${managerId}::uuid`).toHaveLength(
+            tier === "write" ? 1 : 2,
+          );
+        }
+      }
+    } finally {
+      setSystemTime();
+      await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM venue.venue_access WHERE venue_id = ${venueId}::uuid)`;
+      await sql`DELETE FROM venue.venues WHERE id = ${venueId}::uuid`;
+      for (const id of resourceAccounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+      await sql`DELETE FROM auth.service_accounts WHERE delegated_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${managerId}::uuid`;
+    }
+  });
+  for (const route of ["/venues", "/templates/service-desk"] as const)
+    test(`${route} creation requires a write credential before making changes`, async () => {
+      const id = crypto.randomUUID();
+      await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
+        VALUES (${id}::uuid, ${`venue-create-${id}`}, 'local', 'user', 'Venue creator')`;
+      const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+      if (!delegated.ok) throw new Error(delegated.error.message);
+      const machine = await insertAccount(`Venue create ${id}`);
+      const slugs: string[] = [];
+      try {
+        const state = () => sql`SELECT
+          (SELECT count(*)::int FROM venue.venues) AS venues,
+          (SELECT count(*)::int FROM auth.access) AS grants,
+          (SELECT count(*)::int FROM events.outbox WHERE app_id = 'venue') AS outbox,
+          (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'venue.%') AS audits`;
+        for (const account of [machine, delegated.data]) {
+          const call = await apiAs(account, ["openid", "read"]);
+          const before = await state();
+          const slug = `scope-${crypto.randomUUID()}`;
+          slugs.push(slug);
+          expect((await call(route, { method: "POST", body: { name: "Scope creation", slug } })).status).toBe(403);
+          expect(await state()).toEqual(before);
+        }
+        const token = await serviceAccountCredentials.createApiToken({
+          serviceAccountId: delegated.data.id,
+          name: "Create control",
+          scopes: ["openid", "read", "write"],
+        });
+        if (!token.ok) throw new Error(token.error.message);
+        const controls: Record<string, string>[] = [
+          { authorization: `Bearer ${token.data.token}` },
+          { cookie: `session_token=${await createTestSession(id)}` },
+        ];
+        for (const headers of controls) {
+          const slug = `scope-${crypto.randomUUID()}`;
+          slugs.push(slug);
+          const response = await venueApi.request(route, {
+            method: "POST",
+            headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+            body: JSON.stringify({ name: "Scope creation", slug }),
+          });
+          expect(response.status).toBe(201);
+        }
+      } finally {
+        for (const slug of slugs) {
+          await sql`DELETE FROM auth.access WHERE id IN (SELECT va.access_id FROM venue.venue_access va
+            JOIN venue.venues v ON v.id = va.venue_id WHERE v.slug = ${slug})`;
+          await sql`DELETE FROM venue.venues WHERE slug = ${slug}`;
+        }
+        for (const account of [machine, delegated.data]) await sql`DELETE FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
+      }
+    });
+
+  test("personal calendar lookup and renewal admit the same Venue and global Write credentials", async () => {
+    const id = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, provider, profile)
+      VALUES (${id}::uuid, ${`venue-calendar-${id}`}, 'local', 'user')`;
+    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+    if (!delegated.ok) throw new Error(delegated.error.message);
+    try {
+      const cookie = `session_token=${await createTestSession(id)}`;
+      const link = async (response: Response) => {
+        expect(response.status).toBe(200);
+        return z.object({ href: z.string().endsWith(".ics") }).parse(await response.json()).href;
+      };
+      for (const scope of ["venue:write", "venue:admin", "write", "session"]) {
+        const call =
+          scope === "session"
+            ? (path: string, init?: RequestInit) => venueApi.request(path, { ...init, headers: { cookie } })
+            : await apiAs(delegated.data, [scope]);
+        const current = await link(await call("/calendar/my"));
+        const renewed = await link(await call("/calendar/my/renew", { method: "POST" }));
+        expect(renewed !== current).toBe(true);
+        expect((await link(await call("/calendar/my"))) === renewed).toBe(true);
+      }
+      const read = await apiAs(delegated.data, ["read"]);
+      const state = () => sql`SELECT token,created_at FROM venue.user_ical_tokens WHERE user_id=${id}::uuid`;
+      const before = await state();
+      expect(before).toHaveLength(1);
+      expect((await read("/calendar/my")).status).toBe(403);
+      expect((await read("/calendar/my/renew", { method: "POST" })).status).toBe(403);
+      expect(JSON.stringify(await state()) === JSON.stringify(before)).toBe(true);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id=${delegated.data.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${id}::uuid`;
+    }
+  });
+
+  test("delegated venue access requires global scopes and Read denies writes without effects", async () => {
+    const id = crypto.randomUUID();
+    const venueId = crypto.randomUUID();
+    const shortId = newShortId();
+    const slug = `delegated-${venueId}`;
+    await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
+      VALUES (${id}::uuid, ${`venue-delegated-${id}`}, 'local', 'user', 'Venue owner')`;
+    const delegated = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: id });
+    if (!delegated.ok) throw new Error(delegated.error.message);
+    try {
+      await sql`INSERT INTO venue.venues (id, short_id, name, slug, public_enabled)
+        VALUES (${venueId}::uuid, ${shortId}, 'Original venue', ${slug}, false)`;
+      const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+        VALUES (${id}::uuid, 'admin') RETURNING id`;
+      if (!access) throw new Error("Missing fixture grant");
+      await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venueId}::uuid, ${access.id}::uuid)`;
+      const call = await apiAs(delegated.data, ["openid", "read"]);
+      const path = `/venues/${shortId}`;
+      expect((await call(`${path}/dashboard`)).status).toBe(200);
+      const meter = await meterSql();
+      try {
+        for (const [method, route] of [
+          ["GET", "/calendar/my"],
+          ["POST", "/calendar/my/renew"],
+          ["POST", "/venues"],
+          ["POST", "/templates/service-desk"],
+          ["DELETE", `/venues/${shortId}/assignments/Absent`],
+        ] as const) {
+          const statements = await meter.during(async () => {
+            expect((await call(route, { method })).status, `${method} ${route}`).toBe(403);
+          });
+          expect(statements.filter((statement) => /\bvenue\./.test(statement))).toEqual([]);
+        }
+      } finally {
+        await meter.close();
+      }
+      const state = () => sql`SELECT name,
+        (SELECT count(*)::int FROM events.outbox WHERE app_id = 'venue') AS outbox,
+        (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed'
+          AND action <> 'service_account_credential.authenticate'
+          AND (actor_user_id = ${id}::uuid OR actor_uid = ${delegated.data.id})) AS audits
+        FROM venue.venues WHERE id = ${venueId}::uuid`;
+      const before = await state();
+      const body = { name: "Distinct delegated rename", slug, publicEnabled: false };
+      expect((await call(path, { method: "PATCH", body })).status).toBe(403);
+      for (const scope of ["venue:write", "venue:admin"]) {
+        const scoped = await apiAs(delegated.data, [scope]);
+        expect((await scoped(`${path}/dashboard`)).status).toBe(403);
+        expect((await scoped(path, { method: "PATCH", body })).status).toBe(403);
+      }
+      expect(await state()).toEqual(before);
+      const control = await venueApi.request(path, {
+        method: "PATCH",
+        headers: { cookie: `session_token=${await createTestSession(id)}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(control.status).toBe(200);
+      expect(await state()).not.toEqual(before);
+      const read = await call(`${path}/dashboard`);
+      expect(read.status).toBe(200);
+      expect(await read.json()).toMatchObject({ venue: { permission: "read" } });
+      expect(await listedPermissions(await call("/venues"))).toEqual({ [shortId]: "read" });
+    } finally {
+      await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM venue.venue_access WHERE venue_id = ${venueId}::uuid)`;
+      await sql`DELETE FROM venue.venues WHERE id = ${venueId}::uuid`;
+      await sql`DELETE FROM auth.service_accounts WHERE id = ${delegated.data.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
+    }
+  });
+
   for (const kind of ["standalone", "agent"] as const) {
     test(`${kind}: grant, named entry, token read/write, and revoke`, async () => {
       const suffix = crypto.randomUUID();
