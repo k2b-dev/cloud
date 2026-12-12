@@ -119,7 +119,6 @@ const mount = (start: { items?: AiOpenQuestion[]; cards?: PendingApproval[]; aut
           questionsPage={page}
           onJump={() => {}}
           timeZone="Europe/Berlin"
-          total={() => page().count}
         />
       </LocaleProvider>
     ),

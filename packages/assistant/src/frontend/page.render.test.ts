@@ -440,7 +440,7 @@ test("?approvals=1 renders Waiting for you without selecting a chat, and the row
   // The view replaces the chat: no chat is loaded, so the first open chat is not selected behind it.
   expect(lookup).not.toHaveBeenCalled();
   expect(html).toContain("Waiting for you");
-  expect(html).toContain("None of it happens before you agree.");
+  expect(html).not.toContain('data-k2-part="Done"');
   expect(html).toContain("Send the Q4 offer");
   expect(html).toContain('href="/app/assistant?approvals=1"');
   // Waiting for you opens no chat: the phone bar has no chat's "…".
@@ -453,7 +453,7 @@ test("?approvals=1 renders Waiting for you without selecting a chat, and the row
   pending.mockResolvedValue({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
   const plain = await (await request("https://cloud.example.test/app/assistant")).text();
   expect(plain).toContain('href="/app/assistant?approvals=1"');
-  expect(plain).not.toContain("None of it happens before you agree.");
+  expect(plain).not.toContain('data-k2-part="Done"');
 });
 
 const codeItem = {
@@ -1045,7 +1045,7 @@ test("Waiting for you renders the row's own list: versions from the shared quest
     return { ok: true, data: { data: schema.parse(data) } };
   });
   const html = await (await request("https://cloud.example.test/app/assistant?approvals=1")).text();
-  expect(html).toContain("None of it happens before you agree.");
+  expect(html).not.toContain('data-k2-part="Done"');
   // The server renders every section the row counts, so nothing appears after the first paint.
   expect(html).toContain("Versions");
   expect(html).toContain("Switch on version 2");

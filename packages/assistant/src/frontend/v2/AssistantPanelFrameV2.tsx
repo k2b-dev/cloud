@@ -100,7 +100,6 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
               onJump={(question) => void w.jumpToQuestion(question)}
               initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
               timeZone={w.props.timeZone}
-              total={() => w.waiting().total}
             />
           </Match>
           <Match when={codeOpen()}>
