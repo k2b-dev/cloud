@@ -76,6 +76,7 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
     >
       <Field label={t().template} name="starter" hint={starter().description}>
         <Select
+          disabled={busy()}
           value={starter().id}
           options={starters().map((entry) => ({ value: entry.id, label: entry.name }))}
           onChange={chooseStarter}
@@ -103,6 +104,7 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
       </Field>
       <Field label={t().color} name="color" hint={t().colorDescription}>
         <ColorInput
+          disabled={busy()}
           value={color()}
           onChange={setColor}
           swatches={SPACE_SWATCHES}

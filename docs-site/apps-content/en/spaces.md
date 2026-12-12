@@ -44,6 +44,10 @@ resized. In the page header, switch between **For me**, **Today**, and
 a Space for a new task. On larger screens, the Activity panel shows recent
 Space and item changes; on mobile it opens from the **Activity** button.
 
+In **Space settings**, choose the default view for this browser. Expand
+**Set up in a calendar app** for instructions on subscribing to the feed.
+If a settings update fails to load, **Retry** reads it again and keeps your edits.
+
 Inside a Space, **List**, **Table**, **Kanban**, and **Calendar** are tabs in the
 page header. Search and filter chips share that header in list, table, and
 Kanban; **Reset** clears active filters and search. The calendar keeps its own

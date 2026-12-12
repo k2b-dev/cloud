@@ -3,7 +3,7 @@ import { i18n } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Chip, Choice, ColorInput, confirm, createDraft, DangerZone, Facts, Input, Mark, Select, Text, useToast } from "@k2b/ui/v2";
+import { ColorInput, confirm, createDraft, DangerZone, Disclosure, Facts, Input, Mark, Select, Text, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, on, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
@@ -11,16 +11,8 @@ import type { SpaceSettingsContext } from "@/settings-context";
 import { SPACE_SWATCHES, spaceColorOptions } from "../../../_components/space-colors";
 import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import { useSpaceMessages } from "../../messages";
-import {
-  type EventsDaysAhead,
-  readWidgetSettings,
-  type SpaceUserSettings,
-  type ViewType,
-  type WidgetSettings,
-  writeSpaceSettings,
-  writeWidgetSettings,
-} from "../settings/SpaceSettingsStore";
-import { PortNote, PortRow, PortSection } from "./settings-port";
+import { type SpaceUserSettings, type ViewType, writeSpaceSettings } from "../settings/SpaceSettingsStore";
+import { PortRow, PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 /** The Space's name, description and colour as the form shows and stores them. */
@@ -81,22 +73,12 @@ export function GeneralSection(props: { form: IdentityForm }) {
   const locale = useLocale();
   const draft = props.form.draft;
   const value = () => draft.value();
-  const was = (before: string | undefined) => (before === undefined ? undefined : <Chip yours>{m.changedFrom({ value: before })}</Chip>);
   return (
-    <PortSection id="identity" title={m.identity} description={m.identityDescription}>
-      {/* Settings, not a form letter (rule 10): name and hint on the left, the value in its column beside them, and a
-          change says what it was until it is saved. */}
+    <PortSection id="identity" title={m.identity}>
       <PortRow
         label={m.name}
-        hint={m.spaceNameDescription}
-        note={
-          <>
-            <Show when={!value().name.trim()}>
-              <PortNote error>{m.nameRequired}</PortNote>
-            </Show>
-            {was(draft.changed("name") ? draft.stored().name : undefined)}
-          </>
-        }
+        error={!value().name.trim() ? m.nameRequired : undefined}
+        was={draft.changed("name") ? draft.stored().name : undefined}
       >
         <Input
           name="space-name"
@@ -109,7 +91,7 @@ export function GeneralSection(props: { form: IdentityForm }) {
           }}
         />
       </PortRow>
-      <PortRow label={m.description} hint={m.optional}>
+      <PortRow label={m.description}>
         <Input
           name="space-description"
           label={m.description}
@@ -120,12 +102,11 @@ export function GeneralSection(props: { form: IdentityForm }) {
       </PortRow>
       <PortRow
         label={m.color}
-        hint={m.colorHint}
-        note={was(
+        was={
           draft.changed("color")
             ? spaceColorOptions(locale(), draft.stored().color).find((option) => option.value === draft.stored().color)?.label
-            : undefined,
-        )}
+            : undefined
+        }
       >
         <ColorInput
           label={m.color}
@@ -140,7 +121,7 @@ export function GeneralSection(props: { form: IdentityForm }) {
   );
 }
 
-/** This person's own choices in this browser: the view the Space opens with and what the home widgets show. */
+/** This person's own choices in this browser: the view the Space opens with. */
 export function DefaultsSection(props: { spaceId: string; initialSettings: SpaceUserSettings }) {
   const m = useSpaceMessages();
   const [view, setView] = createSignal<ViewType>(props.initialSettings.view);
@@ -152,22 +133,16 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
       { defer: true },
     ),
   );
-  const [widgets, setWidgets] = createSignal<WidgetSettings>(readWidgetSettings());
   const views: { value: ViewType; label: string }[] = [
     { value: "list", label: m.list },
     { value: "table", label: m.table },
     { value: "kanban", label: m.kanban },
     { value: "calendar", label: m.calendar },
   ];
-  const updateWidgets = <K extends keyof WidgetSettings>(key: K, value: WidgetSettings[K]) => {
-    const next = { ...widgets(), [key]: value };
-    setWidgets(next);
-    writeWidgetSettings(next);
-  };
   return (
     <>
       <PortSection id="defaults" title={m.thisSpace} description={m.localSettingsDescription}>
-        <PortRow label={m.defaultView} hint={m.defaultViewDescription}>
+        <PortRow label={m.defaultView}>
           <Select
             name="default-view"
             label={m.defaultView}
@@ -179,43 +154,6 @@ export function DefaultsSection(props: { spaceId: string; initialSettings: Space
               setView(next);
               // Merge into the stored settings: the board writes folded columns to the same entry.
               writeSpaceSettings(props.spaceId, { view: next });
-            }}
-          />
-        </PortRow>
-      </PortSection>
-      <PortSection title={m.homeWidgets} description={m.homeWidgetsDescription}>
-        <PortRow label={m.eventRange} hint={m.eventRangeDescription}>
-          <Choice
-            name="event-range"
-            label={m.eventRange}
-            value={String(widgets().eventsDaysAhead)}
-            options={[
-              { value: "1", label: m.today },
-              { value: "3", label: m.threeDays },
-              { value: "7", label: m.oneWeek },
-              { value: "14", label: m.twoWeeks },
-            ]}
-            onChange={(value) => {
-              const days = ([1, 3, 7, 14] as const).find((entry) => String(entry) === value);
-              if (days) updateWidgets("eventsDaysAhead", days satisfies EventsDaysAhead);
-            }}
-          />
-        </PortRow>
-        <PortRow label={m.taskPriority} hint={m.taskPriorityDescription}>
-          <Select
-            name="task-priority"
-            label={m.taskPriority}
-            value={widgets().tasksMinPriority ?? ""}
-            options={[
-              { value: "", label: m.all },
-              { value: "low", label: m.lowPlus },
-              { value: "medium", label: m.mediumPlus },
-              { value: "high", label: m.highPlus },
-              { value: "urgent", label: m.urgent },
-            ]}
-            onChange={(value) => {
-              const priority = (["low", "medium", "high", "urgent"] as const).find((entry) => entry === value);
-              updateWidgets("tasksMinPriority", priority ?? null);
             }}
           />
         </PortRow>
@@ -262,26 +200,24 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
         title={m.calendarFeed}
         description={m.calendarFeedDescription}
         action={
-          props.isAdmin && icalUrl() ? (
-            <Button icon="refresh" disabled={regenerate.loading()} onClick={() => void ask()}>
-              {m.regenerateUrl}
-            </Button>
-          ) : undefined
+          props.isAdmin && icalUrl()
+            ? { label: m.regenerateUrl, icon: "refresh", disabled: regenerate.loading(), onClick: () => void ask() }
+            : undefined
         }
       >
         <Show when={icalUrl()} fallback={<Text>{m.noCalendarUrl}</Text>}>
           {(url) => <Facts items={[{ label: m.icalAddress, value: url(), mono: true, copy: url() }]} />}
         </Show>
-      </PortSection>
-      <PortSection title={m.calendarApps} description={m.calendarAppsDescription}>
-        <Facts
-          items={[
-            { label: "Thunderbird", value: m.thunderbirdInstructions },
-            { label: "Google Calendar", value: m.googleCalendarInstructions },
-            { label: "Apple Calendar", value: m.appleCalendarInstructions },
-            { label: "Outlook", value: m.outlookInstructions },
-          ]}
-        />
+        <Disclosure title={m.calendarApps}>
+          <Facts
+            items={[
+              { label: "Thunderbird", value: m.thunderbirdInstructions },
+              { label: "Google Calendar", value: m.googleCalendarInstructions },
+              { label: "Apple Calendar", value: m.appleCalendarInstructions },
+              { label: "Outlook", value: m.outlookInstructions },
+            ]}
+          />
+        </Disclosure>
       </PortSection>
     </>
   );
@@ -324,7 +260,7 @@ export function DangerSection(props: { spaceId: string; spaceName: string; delet
   // The end of the General tab, a section of its own, so an address can lead to it (`#danger`); its deeds stand in the
   // one danger zone, a row each with its sentence and its button (#4679).
   return (
-    <PortSection id="danger" danger title={m.dangerZone} description={m.dangerZoneDescription}>
+    <PortSection id="danger" title={m.dangerZone} description={m.dangerZoneDescription}>
       <DangerZone
         label={m.dangerZone}
         items={[

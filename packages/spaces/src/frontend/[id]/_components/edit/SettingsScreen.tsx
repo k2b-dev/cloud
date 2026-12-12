@@ -3,7 +3,7 @@ import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { listenPopState, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Canvas, confirm, Notice, Pane, UnsavedBar, useToast, Workspace } from "@k2b/ui/v2";
+import { Bar, confirm, Mark, Notice, Pane, Tabs, UnsavedBar, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { SpaceLiveEventSchema } from "@/live-events";
@@ -16,7 +16,7 @@ import { ApiKeysSection, PermissionsSection } from "./AccessSection";
 import { CalendarSection, createIdentityForm, DangerSection, DefaultsSection, GeneralSection } from "./BasicSections";
 import { GitHubSection } from "./GitHubSection";
 import { StatusesSection } from "./StatusesSection";
-import { PortBody, PortHead } from "./settings-port";
+
 import { type SettingsSection, type SettingsTab, settingsPlaceOf, visibleSections, visibleTabs } from "./settings-tabs";
 import { TagsSection } from "./TagsSection";
 import { TemplatesSection } from "./TemplatesSection";
@@ -33,7 +33,7 @@ export type SettingsScreenProps = {
 };
 
 /**
- * The settings of a Space on v2, a page of its own: four tabs beside the page's name in its one head row (the address
+ * The settings of a Space on v2, a page of its own: four tabs beside the Space's mark in its one head row (the address
  * keeps the open one), each with its areas as sections that save on their own. Leaving a tab with unsaved changes in
  * any of its sections asks first, also by Back and forward. A change of the Space elsewhere refreshes the settings in
  * place; while the person has unsaved changes, it says so and offers the reload instead, so nothing replaces what they
@@ -147,7 +147,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     const changed = () => {
       if (stopped) return;
       if (dirty()) setChangedElsewhere(true);
-      else void refresh().catch(() => setChangedElsewhere(true));
+      else void refresh();
     };
     const subscription = liveConnection("/api/spaces/live").subscribe(
       "space",
@@ -219,31 +219,39 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
-      // MOCKUP PORT (spaces-v2-mockup v6, frame "settings"): one head row with the Space's mark, the page's name and the
-      // four tabs, as the mockup draws it (styles/settings.port.css); the phone hides the name, the shell's bar names it.
       head={
-        <Canvas label={m.spaceSettings}>
-          <PortHead
-            title={m.spaceSettings}
-            color={space().color}
-            icon={SPACE_MARK_ICON}
-            label={m.spaceSettings}
-            tabs={tabs().map((id) => ({ id, label: label(id), href: tabHref(id), current: id === tab(), onOpen: () => void open(id) }))}
-          />
-        </Canvas>
+        <Bar
+          start={
+            <>
+              <Mark icon={SPACE_MARK_ICON} color={space().color} />
+              <Tabs
+                label={m.spaceSettings}
+                items={tabs().map((id) => ({
+                  label: label(id),
+                  href: tabHref(id),
+                  current: id === tab(),
+                  onNavigate: () => void open(id),
+                }))}
+              />
+            </>
+          }
+        />
       }
     >
       <Pane label={label(tab())} scrollKey={`spaces-settings-${space().id}`}>
+        <Show when={settings.error() && !changedElsewhere()}>
+          <Notice tone="bad" primary={{ label: m.retry, icon: "refresh", onClick: () => void refresh() }}>
+            {m.loadSpaceSettingsFailed}
+          </Notice>
+        </Show>
         <Show when={changedElsewhere()}>
           <Notice tone="warn" primary={{ label: m.reload, icon: "refresh", onClick: () => window.location.reload() }}>
             {m.settingsChangedElsewhere}
           </Notice>
         </Show>
-        <Canvas label={label(tab())}>
-          <PortBody color={space().color}>
-            <For each={visibleSections(tab(), permission())}>{(section) => sections[section]()}</For>
-          </PortBody>
-        </Canvas>
+
+        <For each={visibleSections(tab(), permission())}>{(section) => sections[section]()}</For>
+
         {/* last in the pane, so it floats at its bottom and covers no last row */}
         <Show when={visibleSections(tab(), permission()).includes("identity")}>
           <UnsavedBar draft={identity.draft} onSave={identity.save} />

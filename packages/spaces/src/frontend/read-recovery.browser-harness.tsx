@@ -10,7 +10,6 @@ const { default: History } = await import("./[id]/_components/detail/ItemHistory
 const { default: Comments } = await import("./[id]/_components/detail/CommentsSection.port");
 const { useItemComments } = await import("./[id]/_components/detail/use-item-comments");
 const { WormholesSection } = await import("./[id]/_components/edit/WormholesSection");
-const { PortBody } = await import("./[id]/_components/edit/settings-port");
 const { default: Calendar } = await import("./[id]/_components/workspace/SpacesCalendarRoute");
 const href = "/app/spaces/Space1?view=calendar&cv=day&cd=2026-10-15";
 const fixture = spaceScreenProps(href).state;
@@ -94,31 +93,29 @@ render(
               ) : state === "comments" ? (
                 <CommentsFixture />
               ) : (
-                <PortBody color="#6366f1">
-                  <WormholesSection
-                    spaceId={spaceId}
-                    initialDestinations={[]}
-                    onDirtyChange={() => undefined}
-                    initialWormholes={[
-                      {
-                        id: "Wormh1",
-                        sourceSpaceId: spaceId,
-                        color: "#6366f1",
-                        rank: "1024",
-                        createdAt: "2026-10-15T07:00:00.000Z",
-                        updatedAt: "2026-10-15T07:00:00.000Z",
-                        target: {
-                          spaceId: "Space2",
-                          spaceName: "Support",
-                          spaceColor: "#22c55e",
-                          columnId: "Col002",
-                          columnName: "Open",
-                          columnIsDone: false,
-                        },
+                <WormholesSection
+                  spaceId={spaceId}
+                  initialDestinations={[]}
+                  onDirtyChange={() => undefined}
+                  initialWormholes={[
+                    {
+                      id: "Wormh1",
+                      sourceSpaceId: spaceId,
+                      color: "#6366f1",
+                      rank: "1024",
+                      createdAt: "2026-10-15T07:00:00.000Z",
+                      updatedAt: "2026-10-15T07:00:00.000Z",
+                      target: {
+                        spaceId: "Space2",
+                        spaceName: "Support",
+                        spaceColor: "#22c55e",
+                        columnId: "Col002",
+                        columnName: "Open",
+                        columnIsDone: false,
                       },
-                    ]}
-                  />
-                </PortBody>
+                    },
+                  ]}
+                />
               )}
             </Canvas>
           </Pane>

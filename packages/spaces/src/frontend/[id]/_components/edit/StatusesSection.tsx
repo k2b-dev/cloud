@@ -1,5 +1,5 @@
 import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
-import { Button, Check, confirm, Empty, Menu, type MenuEntry, Row, useToast } from "@k2b/ui/v2";
+import { Check, confirm, Empty, Menu, type MenuEntry, Row, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type BoardColumn, boardColumnOrderId, orderBoardColumns } from "@/board-columns";
@@ -174,11 +174,7 @@ export function StatusesSection(props: {
         title={m.workflowStatuses}
         description={m.workflowStatusesDescription}
         count={columns().length}
-        action={
-          <Button icon="plus" disabled={editingId() !== null} onClick={() => setEditingId("new")}>
-            {m.newStatus}
-          </Button>
-        }
+        action={{ icon: "plus", disabled: editingId() !== null, onClick: () => setEditingId("new"), label: m.newStatus }}
       >
         <Show when={board().length > 0} fallback={<Empty icon="columns-3" text={m.noStatuses} />}>
           <For each={board()}>

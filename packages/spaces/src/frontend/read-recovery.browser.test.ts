@@ -194,7 +194,7 @@ for (const view of [wide, phone]) {
         expect(await strip.getAttribute("data-title")).toBeNull();
         if (kind !== "calendar") {
           // a band across its column
-          const column = await tab.locator(kind === "wormholes" ? ".sp-content" : ".it-sh").boundingBox();
+          const column = await tab.locator(kind === "wormholes" ? "#wormholes" : ".it-sh").boundingBox();
           expect(box?.x).toBe(column?.x);
           expect(box?.width).toBe(column?.width);
         }

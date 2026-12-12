@@ -2,7 +2,7 @@ import { accessMemberEntries, type GrantableLevel, type ResourceApiKey } from "@
 import { openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { useLocale } from "@k2b/ui";
-import { Button, Row, useToast } from "@k2b/ui/v2";
+import { Row, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, For, on, onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { AccessEntry } from "@/contracts";
@@ -98,11 +98,7 @@ export function PermissionsSection(props: {
       id="access"
       title={m.peopleAndGroups}
       description={m.accessDescription}
-      action={
-        <Button icon="lock-access" onClick={run}>
-          {m.editAccess}
-        </Button>
-      }
+      action={{ icon: "lock-access", onClick: run, label: m.editAccess }}
     >
       <For each={accessMemberEntries(entries(), { locale: locale() })}>
         {(entry) =>

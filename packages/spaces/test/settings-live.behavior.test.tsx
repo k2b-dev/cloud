@@ -201,11 +201,13 @@ describe("Spaces settings while the Space changes elsewhere", () => {
   for (const tab of ["general", "integrations"] as const)
     test(`the ${tab} area holds no bar in a section`, async () => {
       await mount(tab);
-      const sections = [...dom.root.querySelectorAll('[data-k2-part="Pane"] section[aria-labelledby], [data-k2-part="Section"]')];
+      const sections = [...dom.root.querySelectorAll('[data-k2-part="Pane"] [data-k2-part="Section"]')];
       expect(sections.length).toBeGreaterThan(0);
       expect(dom.root.querySelectorAll('[data-k2-part="Pane"] section [data-k2-part="Bar"]').length).toBe(0);
       if (tab === "integrations")
-        expect(dom.root.querySelectorAll('#github .sp-ctl > .sp-deeds > [data-k2-part="Button"]').length).toBeGreaterThan(0);
+        expect(
+          dom.root.querySelectorAll('#github [data-k2-part="Setting"] [data-k2-part="Inline"] > [data-k2-part="Button"]').length,
+        ).toBeGreaterThan(0);
     });
 
   test("four tabs stand in the page's one head row; each tab shows its areas as sections", async () => {
@@ -231,6 +233,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
       await settle();
       expect(currentTab(dom)).toBe(label);
       expect(sections()).toEqual([...expected]);
+      if (label === "Workflow") expect(dom.root.textContent).not.toContain("Home widgets");
       if (label === "Integrations")
         expect(dom.root.querySelector('[data-k2-part="Pane"] [data-k2-part="Section"]:last-of-type')?.getAttribute("aria-label")).toBe(
           "API keys",
