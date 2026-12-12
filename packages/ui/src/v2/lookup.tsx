@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, on, onClea
 import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
+import { useField } from "./controls";
 import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
@@ -40,7 +41,7 @@ export type LookupProps = {
   single?: boolean;
   /** Words in the empty search field, such as "Name oder Adresse"; the field keeps its name from `label`. */
   placeholder?: string;
-  /** Nothing can be searched or chosen now, such as while its form sends: the field and every entry are locked. */
+  /** Nothing can be searched or chosen now; also inherited from Field. The search and every entry are locked. */
   disabled?: boolean;
 };
 
@@ -56,6 +57,8 @@ export type LookupProps = {
 export const Lookup = (incoming: LookupProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
+  const context = useField();
+  const disabled = () => props.disabled || context?.disabled;
   const t = useFilterMessages();
   const said = useBehaviorMessages();
   const shared = useCoreBehaviorMessages();
@@ -112,12 +115,15 @@ export const Lookup = (incoming: LookupProps) => {
   const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
   const list = useListbox(() => ({
+    disabled: disabled(),
     multiple: !props.single,
     // a single choice is chosen by Enter, Space or a press, never by moving the highlight
     ...(props.single ? { activation: "manual" as const } : {}),
     value: props.single ? (props.value[0] ?? null) : [...props.value],
     loop: false,
-    onValueChange: (value) => props.onChange(Array.isArray(value) ? value : value ? [value] : []),
+    onValueChange: (value) => {
+      if (!disabled()) props.onChange(Array.isArray(value) ? value : value ? [value] : []);
+    },
   }));
 
   const [listId, setListId] = createSignal<string>();
@@ -159,7 +165,7 @@ export const Lookup = (incoming: LookupProps) => {
       class="k2-opt"
       value={item.value}
       label={item.label}
-      disabled={noMemo(() => props.disabled || (item.unavailable !== undefined && !props.value.includes(item.value)))}
+      disabled={noMemo(() => disabled() || (item.unavailable !== undefined && !props.value.includes(item.value)))}
       data-face={item.face ? "" : undefined}
     >
       <Show when={!props.single}>
@@ -203,7 +209,7 @@ export const Lookup = (incoming: LookupProps) => {
 
   return (
     <div ref={root} class="k2-lookup" data-k2-part="Lookup" style={custom({ "--k2-lookup-floor": floor() ? `${floor()}px` : undefined })}>
-      <div class="k2-input k2-lookup-search" data-search="">
+      <div class="k2-input k2-lookup-search" data-search="" data-disabled={disabled() ? "" : undefined}>
         <Icon name="search" />
         <input
           ref={field}
@@ -213,10 +219,13 @@ export const Lookup = (incoming: LookupProps) => {
           aria-controls={hasOptions() ? listId() : undefined}
           autocomplete="off"
           spellcheck={false}
-          disabled={props.disabled}
+          disabled={disabled()}
           value={query()}
-          onInput={(event) => search(event.currentTarget.value)}
+          onInput={(event) => {
+            if (!disabled()) search(event.currentTarget.value);
+          }}
           onKeyDown={(event) => {
+            if (disabled()) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
               focusList();

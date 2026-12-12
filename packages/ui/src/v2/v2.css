@@ -7492,6 +7492,14 @@
 .k2-ui .k2-codefield[data-invalid]:not(:focus-within) {
   border-color: var(--k2-bad);
 }
+.k2-ui .k2-codefield[data-disabled]:not(:focus-within) {
+  background: var(--k2-n100);
+  border-color: var(--k2-line);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-codefield[data-disabled] .k2-codefield-num {
+  background: var(--k2-n100);
+}
 /* A plain field (`plain`) is its place: no edge, corners or ring outside, so it reaches the lines its place draws. Its
    focus is an edge of 2 px inside, over the numbers and the drawing, in the colour of focus; a wrong field's edge
    inside is 1 px in the colour of an error. The edge is a layer over the field, above its numbers (z-index 2). */
@@ -16191,6 +16199,20 @@
 .k2-ui .k2-input-end > .k2-btn[data-variant="ghost"] {
   color: var(--k2-subtle);
 }
+/* Embedded actions share the field's focus ring; a second frame around the icon adds no information. */
+.k2-ui .k2-input-end > .k2-btn[data-variant="ghost"][data-icon-only]:is(:focus-visible, :active, [aria-expanded="true"]) {
+  border-color: transparent;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--k2-blue);
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-input:has(> .k2-input-end > .k2-btn:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
 /* a button at the end leaves 3 px above and below inside the field: 28 in a field of 36, 20 in the field of 28 of a
    bar of 40 */
 .k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input-end > .k2-btn {
@@ -16798,6 +16820,10 @@
 .k2-ui .k2-lookup-search {
   margin: 0 12px 4px;
   height: var(--k2-h-dense);
+}
+/* An inline field already owns its edge; overlays retain their own search inset. */
+.k2-ui .k2-field > .k2-lookup > .k2-lookup-search {
+  margin-inline: 0;
 }
 .k2-ui .k2-lookup-search > input {
   border: 0;

@@ -10,6 +10,14 @@ reason, it is only dimmed), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
 
+`Field disabled` locks its contained form control in addition to the control's
+own `disabled`; a control cannot re-enable a disabled field. Use `hint` to
+explain why it is locked. The label and hint stay readable, and the field's
+label action remains available. `Setting` inherits this option too.
+`DateInput disabled` locks typing and its calendar trigger, closes an open
+calendar, and leaves its value visible. Disabled date and date-time values
+are omitted from native form submission, including their hidden inputs.
+
 `Action busy` uses the shared Button's busy state for Notice actions and
 primary, Row actions, Empty actions, StatusRow deeds, `Section.actions`,
 `Group.actions`, `Group.menu` and other actions rendered as buttons. Keep the label and icon unchanged while it runs: the
@@ -1433,7 +1441,8 @@ screens. Compact buttons keep 28 px.
   (from 1, its number in the colour of wrong), `describedBy`, `ref`
   (`focus`, `setSelection`, `replace(from, to, text)`, which types as a key
   does, so undo takes it back). In a `Field` it takes its `name` and
-  `required`.
+  `required`. A disabled Field also closes its completion popup, removes its
+  completion ARIA references, and blocks imperative replacement.
   `line(text, index)` draws each line, its words in `CodeField.Token`
   (`kind`: `keyword`, `function`, `string`, `number`, `comment`,
   `operator`, `table` for a table's name in green; `mistake` for a wavy
@@ -1456,7 +1465,9 @@ screens. Compact buttons keep 28 px.
   text ("24.11.2026", "heute", "+3") applies on Enter or leaving the field;
   the calendar symbol opens `DatePicker` below the field. A form gets the
   date key under `name`; text that is no date (also "2026-02-30") marks the
-  field and makes the form invalid. `timeZone` says which day "heute" is
+  field and makes the form invalid. If availability changes during typing,
+  enabling the field applies a valid draft and keeps invalid text marked
+  before the form can submit. `timeZone` says which day "heute" is
   ("UTC" by default); give the same zone on the server and in the island.
 - `TimeInput`: a time of day with the metrics of `Input`: `value` ("HH:MM"
   on the 24-hour clock, "" for none), `onInput` ("HH:MM", "" when
@@ -1864,7 +1875,9 @@ screens. Compact buttons keep 28 px.
   `single` makes it one choice (one person a form adds, one owner): no box
   before a value, a tick at its end, and only Enter, Space or a press
   choose; moving or extending the highlight never does. `disabled` locks the
-  search field and every entry, such as while its form sends. While it is
+  search field and every entry, such as while its form sends. It inherits
+  `Field disabled` too; `disabled={false}` cannot override the field lock.
+  Unlocking restores searching and choosing. While it is
   open its height never shrinks, so a narrower search moves nothing around
   it; the line about `limit` shows only when a search filled the limit.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a

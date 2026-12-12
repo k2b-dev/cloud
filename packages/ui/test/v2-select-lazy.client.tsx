@@ -12,6 +12,7 @@ declare global {
     __k2Mounted?: boolean;
     __k2Chosen?: string[];
     __k2Several?: string[][];
+    __k2SetSelectDisabled?: (disabled: boolean) => void;
   }
 }
 
@@ -21,11 +22,13 @@ window.__k2Chosen = [];
 window.__k2Several = [];
 const [status, setStatus] = createSignal("offen");
 const [checks, setChecks] = createSignal<string[]>(["pdf", "ust"]);
+const [disabled, setDisabled] = createSignal(false);
+window.__k2SetSelectDisabled = setDisabled;
 render(
   () => (
     <div style={{ display: "grid", gap: "16px", padding: "24px", width: "320px" }}>
       <form id="form" onSubmit={(event) => event.preventDefault()}>
-        <Field label="Kunde" name="kunde" required>
+        <Field label="Kunde" name="kunde" required disabled={disabled()}>
           <Select placeholder="Kunde wählen" options={["Anna Berg", "Ben Kraus", "Clara Wolf"]} />
         </Field>
         <Field label="Farbe" name="farbe">

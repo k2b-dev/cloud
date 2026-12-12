@@ -201,6 +201,33 @@ test("an opening that waits is let go by Tab and by Escape: the late behaviour t
   }, chunk.route);
 });
 
+test("locking and unlocking a Field cancels its pending Select opening before the module resolves", async () => {
+  const chunk = held();
+  await withPage(async (page) => {
+    await trigger(page, "Kunde").click();
+    expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBe("true");
+    await page.evaluate(() => window.__k2SetSelectDisabled?.(true));
+    expect(await trigger(page, "Kunde").isDisabled()).toBe(true);
+    expect(await trigger(page, "Kunde").getAttribute("aria-busy")).toBeNull();
+    await page.evaluate(() => window.__k2SetSelectDisabled?.(false));
+    expect(await trigger(page, "Kunde").isEnabled()).toBe(true);
+    const response = page.waitForResponse((response) => response.url().endsWith(liveChunk));
+    chunk.release();
+    await response;
+    await settled(page);
+    expect(await live(page, "Kunde")).toBe(false);
+    expect(await page.locator(listbox).count()).toBe(0);
+    // A different Select proves that the shared module resolved; the cancelled trigger stays untouched.
+    await trigger(page, "Farbe").click();
+    await page.locator(listbox).waitFor();
+    expect(await live(page, "Kunde")).toBe(false);
+    await page.keyboard.press("Escape");
+    await trigger(page, "Kunde").click();
+    await page.getByRole("listbox").waitFor();
+    expect(await live(page, "Kunde")).toBe(true);
+  }, chunk.route);
+});
+
 // (2) Keys while the opening waits are not queued: the list opens once, and nothing is chosen behind the person's back.
 test("keys pressed while the behaviour loads do nothing; the waiting opening opens the list without a choice", async () => {
   const chunk = held();

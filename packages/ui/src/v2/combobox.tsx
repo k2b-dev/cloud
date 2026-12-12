@@ -62,6 +62,7 @@ export const Combobox = (incoming: ComboboxProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   const t = useControlMessages();
   const words = useFilterMessages();
   const custom = () => props.allowCustom !== false;
@@ -176,7 +177,7 @@ export const Combobox = (incoming: ComboboxProps) => {
       found.stop();
       take(item.label, item);
     },
-    disabled: props.disabled,
+    disabled: disabled(),
   }));
 
   return (
@@ -212,7 +213,7 @@ export const Combobox = (incoming: ComboboxProps) => {
         data-k2-part="Combobox"
         data-combobox=""
         data-invalid={field?.invalid ? "" : undefined}
-        data-disabled={props.disabled ? "" : undefined}
+        data-disabled={disabled() ? "" : undefined}
       >
         <combo.Input
           ref={(element: HTMLElement) => {
@@ -229,11 +230,11 @@ export const Combobox = (incoming: ComboboxProps) => {
         />
         {/* "Leeren" keeps its place while the field is empty, so the text never moves when it comes or goes */}
         <span class="k2-input-end" data-empty={props.value ? undefined : ""}>
-          <Button variant="ghost" icon="x" label={t().clearText} disabled={props.disabled} onClick={clear} />
+          <Button variant="ghost" icon="x" label={t().clearText} disabled={disabled()} onClick={clear} />
         </span>
       </span>
       <Show when={props.name ?? field?.name}>
-        {(name) => <input type="hidden" name={name()} value={props.value} disabled={props.disabled} />}
+        {(name) => <input type="hidden" name={name()} value={props.value} disabled={disabled()} />}
       </Show>
       <combo.Popup
         ref={(element: HTMLElement) => {

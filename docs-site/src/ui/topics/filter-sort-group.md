@@ -92,6 +92,8 @@ The sort and the grouping in words, in `StatusRow filters`.
 
 ### Lookup
 
+Inside a `Field`, the search box starts at the same edge as the label and neighbouring inputs. Dialogs and filter sheets keep their own search inset.
+
 Values that load while the person types, in a filter (the bar opens it) or in a form. An item may show its face (a person's avatar or a thing's mark) before its name, and an item that cannot be chosen stays in the list, dimmed, with the reason as its line (`unavailable`). While it is open it never gets lower: a narrower search keeps the room the longer list took, and its state (nothing matches, failed) stands in that room, so a dialog or a sheet around it stays where it is while the person types. The line about the limit ("Zeigt bis zu 8 Treffer …") shows only when a search filled the limit, so more may match.
 
 <Props of="Lookup" />

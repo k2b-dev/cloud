@@ -182,9 +182,10 @@ const exercise = async (page: Page, { inForm }: { inForm: boolean }) => {
       eye: eye.matches('.k2-input-end > .k2-btn[aria-label="Passwort anzeigen"]'),
       visible: eye.matches(":focus-visible"),
       shadow: getComputedStyle(eye).boxShadow,
+      fieldShadow: getComputedStyle(eye.closest(".k2-input")!).boxShadow,
     };
   });
-  expect(ring).toEqual({ eye: true, visible: true, shadow: expect.stringContaining("3px") });
+  expect(ring).toEqual({ eye: true, visible: true, shadow: "none", fieldShadow: expect.stringContaining("3px") });
   await page.keyboard.press("Space");
   await settled(page);
   const shown = await state(page);
@@ -249,13 +250,13 @@ for (const width of [1440, 390])
     });
   }, 30_000);
 
-test("in forced colours the eye shows its sign, and its focus as an outline in the system's colour", async () => {
+test("in forced colours the eye shows its sign, and the field shows focus in the system's colour", async () => {
   await withPage({ forcedColors: true }, async (page) => {
     expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
     const look = () =>
       page.evaluate(() => {
         const eye = document.querySelector<HTMLElement>('.k2-input:has(> input[name="value"]) .k2-btn')!;
-        const style = getComputedStyle(eye);
+        const style = getComputedStyle(eye.closest(".k2-input")!);
         return {
           sign: getComputedStyle(eye.querySelector(".k2-icon")!).color,
           field: getComputedStyle(eye.closest(".k2-input")!).backgroundColor,

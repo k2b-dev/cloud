@@ -221,9 +221,9 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
   // would look for nodes the server never sent
   const foot = resolveChildren(() => props.foot);
-  // the popup as the app made it, read once per change: each read of the prop makes its choices and its foot again
-  const popup = createMemo(() => props.popup);
   const field = useField();
+  // the popup as the app made it, read once per change: each read of the prop makes its choices and its foot again
+  const popup = createMemo(() => (field?.disabled ? undefined : props.popup));
   const popupId = createUniqueId();
   // the app's value with its line ends as the text field keeps them, the one text every offset counts in
   const value = createMemo(() => lineFeeds(props.value));
@@ -368,7 +368,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   // Tab types, so the Tab key alone never leaves the field; after Escape it does (a keyboard is never caught).
   let escaped = false;
   const keyDown = (event: KeyboardEvent) => {
-    if (isComposingKey(event)) return;
+    if (field?.disabled || isComposingKey(event)) return;
     props.onKeyDown?.(event);
     if (event.defaultPrevented) return;
     const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
@@ -387,7 +387,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
     },
     replace: (from, to, inserted) => {
       // a field that is read only changes for no one, and its focus and selection stay
-      if (!area || props.readOnly) return;
+      if (!area || props.readOnly || field?.disabled) return;
       // the browser types only into the field that has the focus
       if (document.activeElement !== area) area.focus({ preventScroll: true });
       area.setSelectionRange(from, to);
@@ -407,6 +407,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
       data-k2-part="CodeField"
       data-invalid={field?.invalid ? "" : undefined}
       data-readonly={props.readOnly ? "" : undefined}
+      data-disabled={field?.disabled ? "" : undefined}
       data-plain={props.plain ? "" : undefined}
       // code reads from left to right, also on a page that reads from the right
       dir="ltr"
@@ -450,6 +451,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
             aria-autocomplete={popup() ? "list" : undefined}
             aria-activedescendant={popup()?.active}
             readOnly={props.readOnly}
+            disabled={field?.disabled}
             rows={1}
             spellcheck={false}
             autocapitalize="off"

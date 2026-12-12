@@ -6,6 +6,8 @@ thumbnail: form
 
 Fields people fill in and send. Every control has a name; a `Field` holds its question and feedback, an error stands at its field, a conflict blocks saving, and each page has one primary button.
 
+An icon action inside an input, such as the calendar or password eye, shares the input's focus ring. Its icon turns blue when focused; it draws no second frame. In system contrast colours, the whole input shows the focus outline.
+
 Long `Field` and `Setting` labels wrap to at most two lines, including a name without spaces. Longer names end in an ellipsis; the complete label still names the control. String labels supply their own title hint; for inline JSX, pass the plain text as `labelText`. Short labels keep their single 20 px line. In a form bar, `Text` beside a mark in `Inline` ends in an ellipsis on one line; pass the complete name as its `title`. Picked things and the button that adds one, such as Cloud's people picker, stand in `Inline wrap`: in a narrow field the button wraps under the chips instead of running past the field's edge.
 
 Put `Field` and `Field.Row` directly in a `Section` when a detail form has a topic heading. Use `Band` for fields without a section title; the fields keep their labels, hints and errors in either container. A short form directly in a pane's column, such as an entry beside its list, needs no container: each field and field row keeps 12 px from what stands above it, as in a section or a dialog, so a hint never sits on the next field's label.
@@ -86,6 +88,8 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so this list cannot fall behind the code. Buttons are in [Actions and menus](/en/ui/v2/actions-and-menus).
 
 ### Field
+
+`disabled` locks the contained control, keeps its label and hint available, and leaves its value out of native form submission. An individual control cannot override this lock with `disabled={false}`. `DateInput disabled` locks both typing and its calendar; `DateTimeInput` locks its date and time together. If availability changes while a date is being typed, enabling the field applies a valid draft and keeps invalid text marked before the form can submit. `Lookup` also inherits the lock for its search and every option; enabling the field restores searching and choosing.
 
 The label accepts inline content, such as a coloured required mark when the form's design calls for one. Pass its plain text as `labelText` for the title hint, available in server markup too. The native label or `aria-labelledby` names the control from the rendered content. Keep it readable as one accessible question; `required` still declares whether the control needs a value.
 
@@ -197,6 +201,8 @@ A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or pic
 
 A time of day, in the size of an `Input`. People type it as they write it: "9", "930", "9:30", "14 Uhr" or "2:30 pm". It applies on Enter or when the field is left, and shows as the locale writes it. Up and Down move it by `step` minutes, a quarter by default. With `dayEnd`, the end of a span such as opening hours may be "24", the midnight that ends the day. The form gets "HH:MM". Text that is no time marks the field and keeps the form from sending.
 
+If disabling interrupts an edit, enabling applies the typed time before the form can submit. Invalid text remains visible and blocks submission. This also applies to the time inside `DateTimeInput`.
+
 <Props of="TimeInput" />
 
 ### DateTimeInput
@@ -249,7 +255,6 @@ The deeds of a settings page that cannot be taken back, at its end: deleting, ha
 
 ## Not in v2 yet
 
-- `DateInput` takes no `disabled`.
 - An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
 - A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.
 
