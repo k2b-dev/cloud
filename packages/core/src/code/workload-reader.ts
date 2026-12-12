@@ -7,7 +7,6 @@ import {
   CodeAutomationTitleSchema,
   cloudResourceHref,
 } from "@k2b/cloud/contracts";
-import { requirePermission } from "@k2b/cloud/server";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codeAccountDisplayName } from "./access";
 import type { CodeResourceContext } from "./permissions";
@@ -45,7 +44,6 @@ export async function readCodeWorkload(
   id: string,
   context: CodeResourceContext,
 ): Promise<{ view: CloudResourceReaderView; links: CapabilitySemanticLink[] }> {
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   const { versionId, runId } = codeWorkloadIdentity(id);
   const [version] = await sql<
     { code_id: string; manifest: unknown }[]
