@@ -61,6 +61,15 @@ const spies = [
     searchLimitReached: false,
   }),
   spyOn(filesService, "activeShareCount").mockResolvedValue(0),
+  // a file of the address opens beside its folder: its entry, and no versions (the storage keeps none)
+  spyOn(filesService, "entry").mockImplementation(async (_call, input) => {
+    const found = Object.values(tree)
+      .flat()
+      .find((item) => item.path === input.path);
+    if (!found) throw new Error(`no entry ${input.path}`);
+    return { base: werkstatt, entry: found, favorite: false };
+  }),
+  spyOn(filesService, "versions").mockResolvedValue([]),
   spyOn(filesService, "storagePeople").mockResolvedValue(null),
 ];
 let app: PageSwapApp;
@@ -122,7 +131,7 @@ pageSwapContract(
   failurePath,
 );
 
-test("a file's link loads its page as a document, without a swap that falls back", async () => {
+test("a file's link opens it beside its folder in a swap, and Back closes it again without a document load", async () => {
   const page = await app.browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await page.context().addCookies([{ name: "cloud.timezone", value: "UTC", url: app.origin }]);
@@ -131,20 +140,20 @@ test("a file's link loads its page as a document, without a swap that falls back
     // the folder's island owns its links once it is mounted
     await mounted(page);
     app.fallbacks.length = 0;
-    // what the browser asked for the file's page before it loaded it as a document: a swap would fetch it first
-    const fetched: string[] = [];
     let navigated = false;
     page.on("request", (request) => {
       if (request.isNavigationRequest()) navigated = true;
-      else if (!navigated && new URL(request.url()).searchParams.has("file")) fetched.push(request.url());
     });
-    // the file's address, not any navigation: a page may also replace its own address in place
     const loaded = page.waitForURL((url) => url.searchParams.get("file") === "Projekte/Angebot 2026-118.pdf");
     await page.locator("[data-nav-root] main a.k2-row-open").filter({ hasText: "Angebot 2026-118.pdf" }).click();
     await loaded;
-    expect(navigated).toBe(true);
-    // no swap fetched the old page first
-    expect(fetched).toEqual([]);
+    // the file's detail stands beside the list, whose row of the file is the current one
+    await page.locator("[data-nav-root] main").getByRole("button", { name: "Download" }).first().waitFor();
+    await page.locator("[data-nav-root] main tr[aria-current]", { hasText: "Angebot 2026-118.pdf" }).waitFor();
+    await page.goBack();
+    await page.waitForURL((url) => !url.searchParams.has("file"));
+    await page.locator("[data-nav-root] main tr[aria-current]").waitFor({ state: "detached" });
+    expect(navigated).toBe(false);
     expect(app.fallbacks).toEqual([]);
   } finally {
     await page.close();

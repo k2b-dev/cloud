@@ -124,7 +124,8 @@ beforeAll(async () => {
     (await build.outputs[0]!.text()) +
     (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text()) +
     (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text()) +
-    (await Bun.file(resolve(import.meta.dir, "../../styles/art.port.css")).text());
+    (await Bun.file(resolve(import.meta.dir, "../../styles/art.port.css")).text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../styles/folder.port.css")).text());
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
@@ -273,10 +274,10 @@ const open = async (state: string, width: number, height: number) => {
         entry: { name: body.name, path: at, directory: false, size: 1, modified: "2026-12-02T10:00:00Z" },
       });
     }
-    if (/^\/api\/filesv2\/bases\/[^/]+\/(copy|delete)$/.test(path)) {
-      const deed = path.endsWith("/copy") ? "copy" : "delete";
-      const body = JSON.parse(route.request().postData() ?? "{}") as { paths: string[] };
-      calls.push(`${deed}:${body.paths.join(",")}`);
+    if (/^\/api\/filesv2\/bases\/[^/]+\/(copy|delete|move)$/.test(path)) {
+      const deed = path.split("/").at(-1)!;
+      const body = JSON.parse(route.request().postData() ?? "{}") as { paths: string[]; folder?: string; targetBaseId?: string };
+      calls.push(`${deed}:${body.paths.join(",")}${body.folder === undefined ? "" : `>${body.targetBaseId ?? ""}:${body.folder}`}`);
       return json({
         base: { id: "werkstatt" },
         results: body.paths.map((at) => ({
@@ -286,6 +287,12 @@ const open = async (state: string, width: number, height: number) => {
         })),
         entries: [],
       });
+    }
+    // a public link: the server answers with its address, shown once
+    if (/^\/api\/filesv2\/bases\/[^/]+\/shares$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { kind: string; paths: string[]; title: string; expiresIn: string };
+      calls.push(`share:${body.kind}:${body.paths.join(",")}:${body.title}:${body.expiresIn}`);
+      return json({ id: "s1", url: "https://cloud.test/s/abc", passwordProtected: false, title: body.title });
     }
     // a favorite, or no longer; "Muster" finds the list full
     if (/^\/api\/filesv2\/bases\/[^/]+\/favorite$/.test(path)) {
@@ -405,6 +412,15 @@ for (const state of Object.keys(expectations))
       }
     }, 60_000);
 
+/** Every column of the list ends inside its pane: none is cut at the right edge (image 01 and 02 at 1440 px). */
+const columnsFit = (page: Page) =>
+  page.evaluate(() => {
+    const heads = [...document.querySelectorAll<HTMLElement>("table thead th")].filter((th) => th.getClientRects().length > 0);
+    const last = heads.at(-1);
+    const pane = last?.closest<HTMLElement>(".k2-pane");
+    return Boolean(last && pane && last.getBoundingClientRect().right <= pane.getBoundingClientRect().right + 1);
+  });
+
 /** What a folder, the trash and the shares must show (images 01, 19 and 18), beyond the layout rules. */
 const pageExpectations: Record<string, (page: Page, width: number) => Promise<void>> = {
   ordner: async (page, width) => {
@@ -418,6 +434,7 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     }
     // beside the list on a large screen (image 01): the description, what changed since yesterday, who reaches it
     if (width >= 1400) {
+      expect(await columnsFit(page)).toBe(true);
       for (const title of ["Beschreibung", "Neu seit gestern", "Zugriff"])
         await page.getByRole("heading", { name: title, exact: true }).waitFor({ state: "visible" });
       for (const words of ["Angebot 2026-118 kam unterschrieben zurück", "Gruppe Werkstatt", "2 öffentliche Links", "1 läuft ab 05.12."])
@@ -530,6 +547,22 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
         .filter({ visible: true })
         .count(),
     ).toBe(0);
+  },
+  // a file open beside its folder (image 02): its head with Öffnen, Teilen and Herunterladen, its versions and history
+  "ordner-datei": async (page, width) => {
+    await page.getByRole("button", { name: "Öffnen" }).filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("vor dem Ölen", { exact: false }).filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Verlauf", { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
+    // wide the list stays beside it with the open row marked; on the phone the file is a page of its own
+    if (width >= 1400) {
+      expect(await page.locator('table tbody tr[aria-current="true"]').filter({ hasText: "Ansicht Front Eiche.jpg" }).count()).toBe(1);
+      expect(await columnsFit(page)).toBe(true);
+    }
+    // the folder's side column gives way to the file
+    expect(await page.getByText("Neu seit gestern").filter({ visible: true }).count()).toBe(0);
+  },
+  "ordner-datei-weg": async (page) => {
+    await page.getByText("Diese Datei liegt nicht mehr hier").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   "freigaben-beendet": async (page) => {
     await page.getByText("Aufmaß für Monteur").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -790,6 +823,8 @@ const file = (name: string, mimeType: string) => ({ name, mimeType, buffer: Buff
       await question.getByRole("button", { name: "Bestehende ersetzen" }).click();
       await tray(page).getByText("Kein Platz mehr in der Ablage").waitFor();
       await tray(page).getByText("1 Fehler", { exact: true }).waitFor();
+      // the pointer stays where the dialog's button was, over a cell of the list: its hover frame is no part of the layout
+      await page.mouse.move(0, 0);
       await shoot(page, "page-hochladen-fehler", width);
       expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       expect(calls.filter((call) => call.startsWith("upload:"))).toEqual([
@@ -858,9 +893,12 @@ test("a row's deeds: its '…' and F2 rename it, Duplizieren copies it beside it
     expect((await menu.getByRole("menuitem").allInnerTexts()).map((entry) => entry.replace(/\s+/g, " ").trim())).toEqual([
       "Öffnen",
       "Herunterladen",
+      "Teilen …",
       "Zu Favoriten",
       "Umbenennen F2",
       "Duplizieren",
+      "Verschieben nach …",
+      "Kopieren nach …",
       "Verlauf",
       "In den Papierkorb Entf",
     ]);
@@ -904,7 +942,7 @@ test("a row's deeds: its '…' and F2 rename it, Duplizieren copies it beside it
     expect(calls.filter((call) => /^(rename|copy|delete):/.test(call))).toEqual([
       `rename:${at}>Materialliste.xlsx`,
       `rename:${at}>Angebot 2026-118 final.pdf`,
-      `copy:${at}`,
+      `copy:${at}>werkstatt:${folders.folderPath}`,
       `delete:${at}`,
     ]);
     expect(errors).toEqual([]);
@@ -1304,3 +1342,122 @@ test("a level the person opens stands in the address, so a reload reads it open 
     await reloaded.context.close();
   }
 }, 90_000);
+
+test("chosen rows bring the floating bar: its count, Verschieben, Teilen, Herunterladen, and the rest under its '…'", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    const box = (name: string) => page.locator("table tbody tr").filter({ hasText: name }).getByRole("checkbox");
+    await box("Angebot 2026-118.pdf").check();
+    await box("Ansicht Front Eiche.jpg").check();
+    const bar = page.getByRole("toolbar").filter({ hasText: "2 ausgewählt" });
+    await bar.waitFor();
+    for (const deed of ["Verschieben", "Teilen", "Herunterladen"]) await bar.getByRole("button", { name: deed }).waitFor();
+    await shoot(page, "page-auswahl", 1440);
+    // the selection stays when the window narrows, and the bar keeps the v2 rules down to the phone
+    for (const [width, height] of [
+      [1280, 800],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await bar.waitFor();
+      if (width !== 1440) await shoot(page, "page-auswahl", width);
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+    }
+    await bar.getByRole("button", { name: "Weitere Aktionen" }).click();
+    const more = page.getByRole("menu").filter({ visible: true });
+    await more.getByRole("menuitem", { name: "Kopieren nach …" }).waitFor();
+    await more.getByRole("menuitem", { name: "Als ZIP herunterladen" }).waitFor();
+    await more.getByRole("menuitem", { name: "In den Papierkorb …" }).waitFor();
+    // a photo among the PDFs: no PDF deeds
+    expect(await more.getByRole("menuitem", { name: "Seiten herausnehmen …" }).count()).toBe(0);
+    await page.keyboard.press("Escape");
+    // Verschieben asks where (image 08): it opens one level up, where the things' folder says they lie there; a click
+    // chooses a folder, its arrow opens it, and the button says where they go
+    await bar.getByRole("button", { name: "Verschieben" }).click();
+    const dialog = page.getByRole("dialog", { name: "2 Einträge verschieben" });
+    await dialog.getByText("hier liegen sie gerade").waitFor();
+    await dialog.getByRole("button", { name: "Bad Oswald", exact: true }).click();
+    await dialog.getByRole("button", { name: "Nach „Bad Oswald“" }).waitFor();
+    await shoot(page, "page-verschieben", 1440);
+    await dialog.getByRole("button", { name: "„Küche Lindqvist“ öffnen" }).click();
+    await dialog.getByRole("button", { name: "Aufmaß", exact: true }).click();
+    await dialog.getByRole("button", { name: "Nach „Aufmaß“" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByText("2 Einträge verschoben").waitFor();
+    expect(calls.filter((call) => call.startsWith("move:"))).toEqual([
+      `move:${folders.folderPath}/Angebot 2026-118.pdf,${folders.folderPath}/Ansicht Front Eiche.jpg>:${folders.folderPath}/Aufmaß`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("only PDFs chosen offer to take pages out (merging needs two); Escape clears the selection and the bar leaves", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    await page.locator("table tbody tr").filter({ hasText: "Angebot 2026-118.pdf" }).getByRole("checkbox").check();
+    const bar = page.getByRole("toolbar").filter({ hasText: "1 ausgewählt" });
+    await bar.waitFor();
+    await bar.getByRole("button", { name: "Weitere Aktionen" }).click();
+    const more = page.getByRole("menu").filter({ visible: true });
+    await more.getByRole("menuitem", { name: "Seiten herausnehmen …" }).waitFor();
+    expect(await more.getByRole("menuitem", { name: "PDFs zusammenfügen …" }).count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await bar.waitFor({ state: "hidden" });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("'Teilen …' of a row makes a public link in its dialog and shows it once there", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    const row = page.locator("table tbody tr").filter({ hasText: "Angebot 2026-118.pdf" });
+    await row.hover();
+    await row.locator("td[data-row-menu] > .k2-btn").click();
+    await page.getByRole("menu").filter({ visible: true }).getByRole("menuitem", { name: "Teilen …" }).click();
+    const dialog = page.getByRole("dialog", { name: "Öffentlich teilen" });
+    await dialog.waitFor();
+    // as in the mockup: seven days unless the person chooses otherwise, and the foot says what the link allows
+    await dialog.getByText("Wer den Link hat, kann die Datei 7 Tage lang laden.").waitFor();
+    await shoot(page, "page-teilen", 1440);
+    await dialog.getByRole("button", { name: "Link erstellen" }).click();
+    await dialog.getByRole("button", { name: "Link kopieren" }).waitFor();
+    expect(await dialog.getByRole("textbox").first().inputValue()).toBe("https://cloud.test/s/abc");
+    expect(calls.filter((call) => call.startsWith("share:"))).toEqual([
+      `share:download:${folders.folderPath}/Angebot 2026-118.pdf:Angebot 2026-118.pdf:7d`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+for (const [width, height] of [
+  [1280, 800],
+  [390, 844],
+] as const)
+  test(`a file opens beside its folder at ${width} px, with the way back to the folder`, async () => {
+    const { page, context, errors } = await open("ordner-datei", width, height);
+    try {
+      await page.getByRole("button", { name: "Öffnen" }).filter({ visible: true }).first().waitFor({ state: "visible" });
+      if (width === 390) {
+        await page.getByRole("link", { name: "Zurück zum Ordner" }).filter({ visible: true }).first().waitFor({ state: "visible" });
+        // the folder's "Neu" does not float over the file
+        expect(await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).count()).toBe(0);
+      }
+      // beside the folder: its list stays in view with the open file marked
+      else await page.locator("table tbody tr[aria-current]").filter({ visible: true }).first().waitFor({ state: "visible" });
+      await shoot(page, "page-datei", width);
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);

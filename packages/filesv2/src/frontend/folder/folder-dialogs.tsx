@@ -1,6 +1,6 @@
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Check, Dialog, Field, Icon, Inline, Input, List, Row, SegmentedControl, Text, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Check, Dialog, Field, Icon, Inline, Input, List, Row, SegmentedControl, Text, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { type BaseSummary, ErrorSchema, type FileEntry, type ShareView } from "../../contracts";
@@ -9,7 +9,9 @@ import { useBrowserMessages } from "../browser-messages";
 import { apiFailure } from "../file-preview";
 import { useFilesMessages } from "../messages";
 import { useSharePasswordMessages } from "../share-password-messages";
+import { entrySign } from "../v2/entry-sign";
 import { storageIcon } from "../v2/files-places";
+import { type Crumb, DestinationCrumbs } from "./destination-crumbs.port";
 import { useFolderActionMessages } from "./folder-action-messages";
 
 /** Where things go: a storage and a folder in it ("" at its top). */
@@ -103,7 +105,13 @@ export function ShareDialog(props: {
       open
       onOpenChange={(open) => !open && close()}
       dismissible={!busy()}
-      footStart={created() ? undefined : <Text muted type="meta">{reach()}</Text>}
+      footStart={
+        created() ? undefined : (
+          <Text muted type="meta">
+            {reach()}
+          </Text>
+        )
+      }
       foot={
         <Show
           when={created()}
@@ -222,7 +230,10 @@ export function DestinationDialog(props: {
   const a = useFolderActionMessages();
   const locale = useLocale();
   const bases = () => props.bases.filter((base) => base.status === "existing");
-  const [place, setPlace] = createSignal<Place>({ baseId: props.baseId, folder: props.from });
+  // it opens one level above the things' folder, so its neighbours are one click away (image 08)
+  const [place, setPlace] = createSignal<Place>({ baseId: props.baseId, folder: props.from.split("/").slice(0, -1).join("/") });
+  // the folder chosen in the list; without one the things go to the place itself
+  const [target, setTarget] = createSignal<FileEntry | null>(null);
   const base = () => bases().find((item) => item.id === place().baseId) ?? null;
   const label = (item: BaseSummary) => baseLabel(item, { personal: a().personal }, locale());
   const [folders, setFolders] = createSignal<FileEntry[]>([]);
@@ -245,7 +256,12 @@ export function DestinationDialog(props: {
         { init: { signal: pending.signal } },
       );
       if (!response.ok) {
-        const failure = ErrorSchema.safeParse(await response.clone().json().catch(() => null));
+        const failure = ErrorSchema.safeParse(
+          await response
+            .clone()
+            .json()
+            .catch(() => null),
+        );
         if (pending.signal.aborted) return;
         // a continuation the server no longer takes starts the folders again from their start, once
         if (after && failure.success && failure.data.code === "cursor_invalid" && !restarted()) {
@@ -272,6 +288,7 @@ export function DestinationDialog(props: {
   };
   createEffect(
     on(place, () => {
+      setTarget(null);
       setFolders([]);
       setNext(null);
       setRestarted(false);
@@ -281,22 +298,39 @@ export function DestinationDialog(props: {
   onCleanup(() => request?.abort());
 
   const copy = () => props.copyOnly || place().baseId !== props.baseId;
+  /** Where the things go: the folder chosen in the list, else the place itself. */
+  const destination = () => target()?.path ?? place().folder;
   /** Nothing lands in itself or below itself; a move also needs another folder than the one the things lie in. */
   const invalid = () =>
     !place().baseId ||
     (place().baseId === props.baseId &&
       props.paths.some(
         (path) =>
-          place().folder === path ||
-          place().folder.startsWith(`${path}/`) ||
-          (!copy() && place().folder === path.split("/").slice(0, -1).join("/")),
+          destination() === path ||
+          destination().startsWith(`${path}/`) ||
+          (!copy() && destination() === path.split("/").slice(0, -1).join("/")),
       ));
   const here = () => {
     const current = base();
     if (!current) return a().storages;
-    return place().folder.split("/").filter(Boolean).at(-1) ?? label(current);
+    return target()?.name ?? place().folder.split("/").filter(Boolean).at(-1) ?? label(current);
   };
-  const crumbs = () => place().folder.split("/").filter(Boolean);
+  const crumbs = (): Crumb[] => {
+    const current = base();
+    const parts = place().folder.split("/").filter(Boolean);
+    return [
+      { label: a().storages, onGo: () => setPlace({ baseId: null, folder: "" }) },
+      ...(current
+        ? [
+            { label: label(current), icon: storageIcon(current), onGo: () => setPlace({ baseId: current.id, folder: "" }) },
+            ...parts.map((part, index) => ({
+              label: part,
+              onGo: () => setPlace({ baseId: current.id, folder: parts.slice(0, index + 1).join("/") }),
+            })),
+          ]
+        : []),
+    ];
+  };
 
   // a new folder where the person stands, which they then enter
   const [naming, setNaming] = createSignal(false);
@@ -327,7 +361,9 @@ export function DestinationDialog(props: {
     <Dialog
       title={copy() ? a().copyTitle(props.what) : a().moveTitle(props.what)}
       mark={props.mark}
-      meta={a().fromFolder(props.from.split("/").filter(Boolean).at(-1) ?? label(bases().find((item) => item.id === props.baseId) ?? bases()[0]!))}
+      meta={a().fromFolder(
+        props.from.split("/").filter(Boolean).at(-1) ?? label(bases().find((item) => item.id === props.baseId) ?? bases()[0]!),
+      )}
       open
       onOpenChange={(open) => !open && props.onClose(null)}
       footStart={
@@ -343,44 +379,16 @@ export function DestinationDialog(props: {
           <Button
             variant="primary"
             disabled={invalid()}
-            onClick={() => props.onClose({ baseId: place().baseId!, folder: place().folder, copy: copy() })}
+            onClick={() => props.onClose({ baseId: place().baseId!, folder: destination(), copy: copy() })}
           >
             {a().toPlace(here())}
           </Button>
         </>
       }
     >
-      <nav aria-label={a().where}>
-        <Inline>
-          <Button variant="text" pressed={!place().baseId} onClick={() => setPlace({ baseId: null, folder: "" })}>
-            {a().storages}
-          </Button>
-          <Show when={base()}>
-            {(current) => (
-              <>
-                <Icon name="chevron-right" />
-                <Button variant="text" pressed={!crumbs().length} onClick={() => setPlace({ baseId: current().id, folder: "" })}>
-                  {label(current())}
-                </Button>
-              </>
-            )}
-          </Show>
-          <For each={crumbs()}>
-            {(part, index) => (
-              <>
-                <Icon name="chevron-right" />
-                <Button
-                  variant="text"
-                  pressed={index() === crumbs().length - 1}
-                  onClick={() => setPlace({ baseId: place().baseId, folder: crumbs().slice(0, index() + 1).join("/") })}
-                >
-                  {part}
-                </Button>
-              </>
-            )}
-          </For>
-        </Inline>
-      </nav>
+      <Canvas label={a().where}>
+        <DestinationCrumbs label={a().where} crumbs={crumbs()} />
+      </Canvas>
       <Show when={copy() && !props.copyOnly}>
         <Text muted type="meta">
           {b().otherStorageCopies}
@@ -412,20 +420,34 @@ export function DestinationDialog(props: {
                 <Row
                   icon={storageIcon(item)}
                   lines={[label(item)]}
-                  action={{ label: label(item), forward: true, onClick: () => setPlace({ baseId: item.id, folder: "" }) }}
+                  onOpen={() => setPlace({ baseId: item.id, folder: "" })}
+                  end={
+                    <Button
+                      variant="ghost"
+                      icon="chevron-right"
+                      label={a().enter(label(item))}
+                      onClick={() => setPlace({ baseId: item.id, folder: "" })}
+                    />
+                  }
                 />
               )}
             </For>
           }
         >
           <For each={folders()}>
-            {(entry) => (
-              <Row
-                mark={{ icon: "folder", color: "blue" }}
-                lines={place().baseId === props.baseId && entry.path === props.from ? [entry.name, a().liesHere] : [entry.name]}
-                action={{ label: entry.name, forward: true, onClick: () => setPlace({ baseId: place().baseId, folder: entry.path }) }}
-              />
-            )}
+            {(entry) => {
+              const enter = () => setPlace({ baseId: place().baseId, folder: entry.path });
+              return (
+                <Row
+                  mark={entrySign(entry)}
+                  lines={place().baseId === props.baseId && entry.path === props.from ? [entry.name, a().liesHere] : [entry.name]}
+                  // a click chooses the folder, its arrow opens it (image 08)
+                  select={{ selected: target()?.path === entry.path, mode: "tint" }}
+                  onOpen={() => setTarget((chosen) => (chosen?.path === entry.path ? null : entry))}
+                  end={<Button variant="ghost" icon="chevron-right" label={a().enter(entry.name)} onClick={enter} />}
+                />
+              );
+            }}
           </For>
         </Show>
       </List>

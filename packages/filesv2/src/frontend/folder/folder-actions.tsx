@@ -141,7 +141,9 @@ export function createFolderActions(
         if (!response.ok) await apiFailure(response, t().unavailable);
         return (await response.json()).results;
       });
-      report(outcomes, a().trashed, () => run(chosen.filter((item) => outcomes.some((outcome) => outcome.path === item.path && !outcome.ok))));
+      report(outcomes, a().trashed, () =>
+        run(chosen.filter((item) => outcomes.some((outcome) => outcome.path === item.path && !outcome.ok))),
+      );
     };
     await run(items);
   };

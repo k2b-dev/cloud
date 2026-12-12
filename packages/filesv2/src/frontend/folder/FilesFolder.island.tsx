@@ -22,8 +22,8 @@ import {
   Prose,
   Row,
   Section,
-  SelectionBar,
   type SelectionAction,
+  SelectionBar,
   Table,
   Text,
   Tiles,
@@ -42,6 +42,7 @@ import { activityUrl, editorUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
+import { FileDetail, FileGone } from "./file-detail";
 import { useFolderActionMessages } from "./folder-action-messages";
 import { createFolderActions, isPdf } from "./folder-actions";
 import { createFolderCreate } from "./folder-create";
@@ -49,7 +50,6 @@ import { createFolderDeeds } from "./folder-deeds";
 import { type FolderMessages, useFolderMessages } from "./folder-messages";
 import { type FilesFolderProps, type FolderLayout, keptLevels, TREE_RESTART } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
-import { FileDetail, FileGone } from "./file-detail";
 import { createFolderUpload } from "./folder-upload";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -225,19 +225,19 @@ export default function FilesFolder(props: FilesFolderProps) {
     {
       title: t().name,
       rest: true,
-      width: { min: 220, default: 320 },
+      width: { min: 200, default: 220 },
       mark,
       cell: (entry) => (props.search ? { lines: [entry.name, place(entry)] } : entry.name),
     },
     {
       title: t().changed,
-      width: { min: 150, default: 190 },
+      width: { min: 140, default: 160 },
       drop: true,
       avatar: (entry) => (entry.facts?.author ? { name: entry.facts.author.name } : undefined),
       cell: (entry) => time(entry.modified),
     },
-    { title: t().shared, width: { min: 90, default: 110 }, drop: true, cell: shared },
-    { title: t().size, width: { fixed: 100 }, align: "end", drop: true, cell: (entry) => (entry.directory ? "" : bytes(entry.size)) },
+    { title: t().shared, width: { min: 80, default: 90 }, drop: true, cell: shared },
+    { title: t().size, width: { fixed: 90 }, align: "end", drop: true, cell: (entry) => (entry.directory ? "" : bytes(entry.size)) },
   ];
   const groupOf = (entry: FileEntry) => {
     if (props.search) {
@@ -431,7 +431,6 @@ export default function FilesFolder(props: FilesFolderProps) {
       if (kept.length !== chosen().length) setChosen(kept);
     }),
   );
-  const chosenSize = () => chosenEntries().reduce((sum, entry) => sum + (entry.directory ? 0 : entry.size), 0);
   const selectionActions = (): SelectionAction[] => {
     const items = chosenEntries();
     const movable = items.every((entry) => entry.actions?.move !== false);
@@ -523,7 +522,8 @@ export default function FilesFolder(props: FilesFolderProps) {
           current={{ baseId: props.base.id, path: props.path, pages: props.tree }}
         />
       }
-      primary={create() ?? createAction(props.bases, s().create)}
+      // an open file is the page on the phone: no "Neu" floats over it (the sidebar keeps its own wide)
+      primary={props.file ? undefined : (create() ?? createAction(props.bases, s().create))}
       // the open file stands beside the list; without one the folder's side column does
       detail={props.file ? 400 : undefined}
     >
@@ -665,12 +665,7 @@ export default function FilesFolder(props: FilesFolderProps) {
           {uploading.tray()}
           {/* last in the list's pane, also while nothing is chosen: its room stays at the list's end */}
           <Show when={!nothing()}>
-            <SelectionBar
-              count={chosen().length}
-              actions={selectionActions()}
-              more={selectionMore()}
-              onClear={() => setChosen([])}
-            />
+            <SelectionBar count={chosen().length} actions={selectionActions()} more={selectionMore()} onClear={() => setChosen([])} />
           </Show>
         </Pane>
         <Show when={openFile()}>

@@ -215,3 +215,37 @@ test("a level below an open level opens again on a reload; of more than six, six
   const read = listed.filter((input) => input.path !== folders.folderPath && input.type !== "directories").map((input) => input.path);
   expect(read).toEqual(["Raum 1", "Raum 2", "Raum 3", "Raum 4", "Raum 5", "Raum 6"].map((name) => `${folders.folderPath}/${name}`));
 });
+
+test("a file of the address opens beside its folder on the v2 page; one that is not there says so, with its history", async () => {
+  const file = folders.folderEntries.find((entry) => entry.name === "Ansicht Front Eiche.jpg")!;
+  const entry = spyOn(filesService, "entry").mockImplementation(async (_call, input) => {
+    if (input.path !== file.path) throw new FilesError("not_found", 404);
+    return { base: werkstatt, entry: file, favorite: true };
+  });
+  const versions = spyOn(filesService, "versions").mockResolvedValue([]);
+  try {
+    const params = own();
+    params.set("file", file.path);
+    const response = await request(params);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    // the v2 page, its list and the file beside it: its deeds and its sections, never the old workspace
+    expect(html).toContain("Zurück zum Ordner");
+    expect(html).toContain("Herunterladen");
+    expect(html).toContain("Verlauf");
+    expect(html).toContain("Skizze Hochschrank.png");
+    expect(entry).toHaveBeenCalledWith(expect.anything(), { baseId: "werkstatt", path: file.path });
+    const gone = own();
+    gone.set("file", `${folders.folderPath}/Weg.pdf`);
+    const missing = await (await request(gone)).text();
+    expect(missing).toContain("Diese Datei liegt nicht mehr hier");
+    expect(missing).toContain("Im Verlauf suchen");
+    // a path beyond the contract is refused, as the folder's own
+    const long = own();
+    long.set("file", "x".repeat(4097));
+    expect((await request(long)).status).toBe(400);
+  } finally {
+    entry.mockRestore();
+    versions.mockRestore();
+  }
+});

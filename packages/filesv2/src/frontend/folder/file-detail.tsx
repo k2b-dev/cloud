@@ -36,8 +36,8 @@ import { NewsRow } from "../start/news-row.port";
 import { useStartMessages } from "../start/start-messages";
 import { activityUrl, editorUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
-import { useFolderActionMessages } from "./folder-action-messages";
 import { DetailPreview } from "./detail-preview.port";
+import { useFolderActionMessages } from "./folder-action-messages";
 import type { FolderActions } from "./folder-actions";
 import type { FilesFolderProps } from "./folder-model";
 
@@ -109,7 +109,13 @@ export function FileDetail(props: {
         locale(),
       ),
     );
-  const enlarge = () => setViewing(Math.max(0, files().findIndex((item) => item.path === entry().path)));
+  const enlarge = () =>
+    setViewing(
+      Math.max(
+        0,
+        files().findIndex((item) => item.path === entry().path),
+      ),
+    );
   /** The editor lives on another page with another shell: its link loads the document instead of swapping. */
   const fallback = (event: LinkNavigateEvent) => event.fallback();
 
@@ -399,9 +405,7 @@ function VersionDialog(props: {
   const suggested = () => {
     const dot = props.entry.name.lastIndexOf(".");
     const word = b().versions.toLowerCase();
-    return dot > 0
-      ? `${props.entry.name.slice(0, dot)} (${word})${props.entry.name.slice(dot)}`
-      : `${props.entry.name} (${word})`;
+    return dot > 0 ? `${props.entry.name.slice(0, dot)} (${word})${props.entry.name.slice(dot)}` : `${props.entry.name} (${word})`;
   };
   const [value, setValue] = createSignal(props.kind === "comment" ? (props.version.comment ?? "") : suggested());
   const saving = mutation.create({

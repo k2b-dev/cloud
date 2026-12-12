@@ -131,8 +131,25 @@ const search = (q: string, items: SearchHit[] | null, next: string | null = null
 });
 const searched = (q: string) => ({ ...folderSearchQuery("de").reset(), search: q });
 
+/** The file open beside the folder in image 02: a photo with one earlier version and what happened to it. */
+const openFile = folderEntries.find((item) => item.name === "Ansicht Front Eiche.jpg")!;
+
 export const folderStates: Record<string, () => FilesFolderProps> = {
   ordner: () => props("list"),
+  // a file open beside its folder (image 02)
+  "ordner-datei": () =>
+    props("list", {
+      file: {
+        path: openFile.path,
+        gone: false,
+        entry: { ...openFile, actions: { write: true, move: true, share: true } },
+        favorite: false,
+        versions: [{ id: "v1", created: "2026-12-01T16:12:00Z", size: 4_000_000, pinned: false, comment: "vor dem Ölen", author: null }],
+        history: others.slice(0, 3),
+      },
+    }),
+  // a file the address names that is not there anymore
+  "ordner-datei-weg": () => props("list", { file: { path: `${folder}/Weg.pdf`, gone: true } }),
   "ordner-raster": () => props("grid"),
   "ordner-baum": () => props("tree"),
   // a grid whose folder has a second page
