@@ -122,6 +122,8 @@ With `arrange` the board is arranged: each tile gets its grip, its sizes (S, M, 
 
 A bar of fixed height with one line below and two places, `start` and `end`; its height comes from its place. The `start` keeps a least: its name at `--k2-start-least` (16ch), or its open tab. Buttons of the `end` that do not fit beside the whole `start` move into a menu "…" at its end, in their order, or into the end's own `Menu` "…" (one without a symbol of its own, whatever its `label`) as its first section, so a bar never shows two "…" (an end made outside the `Bar`, in an island of its own, gets the bar's "Mehr in dieser Leiste" instead); the primary action, a closing ×, a menu and a search stay; people shown in the end (an `Avatar` that is no button) give way with the buttons, unlisted. Only when nothing more can fold does the `start` shorten its words with "…", down to its least, never to nothing. In a workspace's head the tabs go first, whole tab by whole tab into "Mehr", and the title last, so a Space's name keeps its words beside its views.
 
+In a head, the tab labels, buttons and search field sit in the middle of the row. The active tab’s mark stays on the bottom line. In a compact phone head the search frame leaves room for the focus ring while the input keeps its 44 px touch target.
+
 <Props of="Bar" />
 
 ### Nav

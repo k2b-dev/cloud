@@ -991,14 +991,13 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
           };
         });
       const folded = await shape();
-      // The phone field is 44 px high. Folded beside the tabs it is a symbol of the head's 36 px width on the middle of
-      // the "…" beside it (the tabs' words' line, below the head's middle), as tall as the end's band so it stays
-      // inside the head.
+      // The frame leaves room for focus. The native search keeps its full touch target.
+      expect((await search.boundingBox())?.height).toBe(44);
       expect(folded).toEqual({
-        size: [36, 40],
+        size: [36, 36],
         left: folded.left,
         right: folded.right,
-        middle: folded.middle,
+        middle: 0,
         onMore: 0,
         inside: true,
         beforeMore: true,
@@ -1011,7 +1010,7 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
       expect({ left: open.left, right: open.right, height: open.size[1], middle: open.middle }).toEqual({
         left: textEdge.phone,
         right: textEdge.phone,
-        height: 44,
+        height: 36,
         middle: 0,
       });
       // the open field covers the views and draws no line of its own: the head keeps its one line
