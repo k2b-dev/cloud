@@ -1,20 +1,76 @@
-import { createEffect, For, on, Show } from "solid-js";
+import { type Money, money } from "@k2b/stdlib";
+import { createEffect, createMemo, For, type JSX, on, children as resolveChildren, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
+import { useFigureMessages } from "./figure-messages";
+import { Icon } from "./icon";
 import { linkOr } from "./link";
 import { Spark, type SparkProps } from "./marks";
 import { safeProps } from "./safe-props";
 import { HeldValue } from "./states";
 import type { OnNavigate, Status } from "./types";
 
+/** Plain words, a count, or exact money in signed integer minor units. */
+export type FigureValue = string | number | Money;
+
+type FigureDetails = {
+  /** A decorative Tabler icon beside the label. */
+  icon?: string;
+  /** A meaningful symbol beside the label; takes the place of icon. */
+  sign?: { icon: string; label: string };
+  /** An upward or downward change, independent of whether that change is good or bad. */
+  direction?: "up" | "down";
+  /** With href, extends the target over the figure. Rich meta links remain independent. */
+  whole?: boolean;
+};
+
+const useFigureValue = (value: () => FigureValue) => {
+  const locale = useLocale();
+  return () => {
+    const current = value();
+    return typeof current === "object" ? money.format(current, { locale: locale() }) : current;
+  };
+};
+
+const FigureSign = (props: FigureDetails) => (
+  <Show when={props.sign || props.icon}>
+    <Icon name={props.sign?.icon ?? props.icon ?? ""} label={props.sign?.label} />
+  </Show>
+);
+
+const Direction = (props: { value?: "up" | "down" }) => {
+  const t = useFigureMessages();
+  return (
+    <Show when={props.value}>
+      <Icon name={props.value === "up" ? "arrow-up" : "arrow-down"} label={props.value === "up" ? t().figureUp : t().figureDown} />
+    </Show>
+  );
+};
+
+const WholeTarget = (props: { href?: string; onNavigate?: OnNavigate; label: string; loading?: boolean }) => (
+  <Show when={props.href !== undefined}>
+    <Dynamic
+      component={linkOr(props.href, "span")}
+      href={props.href}
+      onNavigate={props.onNavigate}
+      class="k2-figure-target"
+      aria-label={props.label}
+      aria-hidden={props.loading ? "true" : undefined}
+    />
+  </Show>
+);
+
 /** One figure beside the main one, such as "Läufe 3.482". */
-export type Figure = {
+export type Figure = FigureDetails & {
   /** What it counts, such as "Apps online". */
   label: string;
   /** The figure, such as "10" or "3 warten". */
-  value: string | number;
-  /** The number's target. Leave out for a state or a target already shown on this page. */
+  value: FigureValue;
+  /** Quiet content below the value, such as a path or a link. */
+  meta?: JSX.Element;
+  /** The number's target, or with whole the figure's. A state links only with whole. Omit for a target already shown here. */
   href?: string;
   onNavigate?: OnNavigate;
   /** Quiet words after the value, such as "von 12" or "p95 4,2 s". */
@@ -78,41 +134,79 @@ const useRefreshNews = (loading: () => boolean | undefined, label: () => string 
 const FigureDefinitions = (props: FigureListProps) => (
   <dl class="k2-figures-list" data-k2-part="Figures.List" aria-label={props.label} aria-busy={props.loading ? "true" : undefined}>
     <For each={props.figures}>
-      {(figure) => (
-        <div class="k2-figure" data-wide={figure.wide ? "" : undefined}>
-          <dt>{figure.label}</dt>
-          <dd data-status={figure.status}>
-            <b>
-              <HeldValue loading={props.loading} empty={figure.value === ""}>
-                <NumberValue
-                  value={figure.value}
-                  href={figure.status ? undefined : figure.href}
-                  onNavigate={figure.onNavigate}
-                  label={figure.label}
-                />
-              </HeldValue>
-            </b>
-            <Show when={figure.unit}>
-              <span class="k2-figure-unit">{figure.unit}</span>
+      {(figure) => {
+        const value = useFigureValue(() => figure.value);
+        const meta = resolveChildren(() => figure.meta);
+        const t = useFigureMessages();
+        const name = () =>
+          [
+            figure.label,
+            value(),
+            figure.sign?.label,
+            figure.direction === "up" ? t().figureUp : figure.direction === "down" ? t().figureDown : undefined,
+          ]
+            .filter((part) => part !== undefined)
+            .join(": ");
+        return (
+          <div
+            class="k2-figure"
+            data-wide={figure.wide ? "" : undefined}
+            data-whole={figure.whole && figure.href !== undefined ? "" : undefined}
+          >
+            <dt>
+              <FigureSign icon={figure.icon} sign={figure.sign} />
+              {figure.label}
+            </dt>
+            <dd data-status={figure.status}>
+              <b>
+                <HeldValue loading={props.loading} empty={figure.value === ""}>
+                  <Direction value={figure.direction} />
+                  <NumberValue
+                    value={value()}
+                    href={figure.status || figure.whole ? undefined : figure.href}
+                    onNavigate={figure.onNavigate}
+                    label={figure.label}
+                  />
+                  <Show when={figure.whole && figure.href !== undefined}>
+                    <span class="k2-figure-chevron" aria-hidden="true">
+                      {" "}
+                      ›
+                    </span>
+                  </Show>
+                </HeldValue>
+              </b>
+              <Show when={figure.unit}>
+                <span class="k2-figure-unit">{figure.unit}</span>
+              </Show>
+              <Show when={figure.href !== undefined ? undefined : figure.link}>
+                {(link) => (
+                  <Dynamic component={linkOr(link().href, "span")} class="k2-figure-link" href={link().href} onNavigate={link().onNavigate}>
+                    {link().label}
+                    <span aria-hidden="true"> ›</span>
+                  </Dynamic>
+                )}
+              </Show>
+              <Show when={figure.whole}>
+                <WholeTarget href={figure.href} onNavigate={figure.onNavigate} label={name()} loading={props.loading} />
+              </Show>
+            </dd>
+            <Show when={meta() !== undefined}>
+              <dd class="k2-figure-meta">
+                <HeldValue block loading={props.loading} said={false} empty={meta() === ""}>
+                  {meta()}
+                </HeldValue>
+              </dd>
             </Show>
-            <Show when={figure.href !== undefined ? undefined : figure.link}>
-              {(link) => (
-                <Dynamic component={linkOr(link().href, "span")} class="k2-figure-link" href={link().href} onNavigate={link().onNavigate}>
-                  {link().label}
-                  <span aria-hidden="true"> ›</span>
-                </Dynamic>
-              )}
-            </Show>
-          </dd>
-        </div>
-      )}
+          </div>
+        );
+      }}
     </For>
   </dl>
 );
 
-export type FiguresProps = {
+export type FiguresProps = FigureDetails & {
   /** The main figure, such as 311. */
-  value: string | number;
+  value: FigureValue;
   /** The main number's target, unless its content already stands on this page. */
   href?: string;
   onNavigate?: OnNavigate;
@@ -122,7 +216,7 @@ export type FiguresProps = {
    * A quiet line under the label, such as "0,68 % von 45.530 Anfragen". `""` is a line not there yet: it keeps its
    * one line (a short bar while `loading`); only a missing `meta` leaves the line out.
    */
-  meta?: string;
+  meta?: JSX.Element;
   /** The main figure in the ink of the app, for a figure that is the page's own subject, such as its accounts. */
   tone?: "app";
   /**
@@ -152,29 +246,53 @@ export type FiguresProps = {
 const FiguresBand = (incoming: FiguresProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
+  // Rich content is resolved once: reading a JSX getter to inspect it must not create another copy.
+  const meta = resolveChildren(() => props.meta);
+  const figures = createMemo(() => props.figures);
+  const value = useFigureValue(() => props.value);
+  const t = useFigureMessages();
+  const name = () =>
+    [
+      props.label,
+      value(),
+      props.sign?.label,
+      props.direction === "up" ? t().figureUp : props.direction === "down" ? t().figureDown : undefined,
+    ]
+      .filter((part) => part !== undefined)
+      .join(": ");
   useRefreshNews(
     () => props.loading,
     () => props.label,
   );
   return (
     <section class="k2-figures" data-k2-part="Figures" aria-label={props.label} aria-busy={props.loading ? "true" : undefined}>
-      <div class="k2-figures-main">
-        <span class="k2-figures-words">
+      <div class="k2-figures-main" data-whole={props.whole && props.href !== undefined ? "" : undefined}>
+        <div class="k2-figures-words">
           <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
             <HeldValue loading={props.loading} empty={props.value === ""}>
-              <NumberValue value={props.value} href={props.href} onNavigate={props.onNavigate} label={props.label} />
+              <Direction value={props.direction} />
+              <NumberValue value={value()} href={props.whole ? undefined : props.href} onNavigate={props.onNavigate} label={props.label} />
+              <Show when={props.whole && props.href !== undefined}>
+                <span class="k2-figure-chevron" aria-hidden="true">
+                  {" "}
+                  ›
+                </span>
+              </Show>
             </HeldValue>
           </span>
-          <span class="k2-figures-label">{props.label}</span>
+          <span class="k2-figures-label">
+            <FigureSign icon={props.icon} sign={props.sign} />
+            {props.label}
+          </span>
           {/* a quiet line not there yet ("") keeps its one line */}
-          <Show when={props.meta !== undefined}>
-            <span class="k2-figures-meta">
-              <HeldValue loading={props.loading} said={false} empty={props.meta === ""}>
-                {props.meta}
+          <Show when={meta() !== undefined}>
+            <div class="k2-figures-meta">
+              <HeldValue block loading={props.loading} said={false} empty={meta() === ""}>
+                {meta()}
               </HeldValue>
-            </span>
+            </div>
           </Show>
-        </span>
+        </div>
         <Show when={props.trend}>
           {(trend) => (
             <span class="k2-figures-trend" data-status={trend().status}>
@@ -187,9 +305,12 @@ const FiguresBand = (incoming: FiguresProps) => {
             </span>
           )}
         </Show>
+        <Show when={props.whole}>
+          <WholeTarget href={props.href} onNavigate={props.onNavigate} label={name()} loading={props.loading} />
+        </Show>
       </div>
-      <Show when={props.figures?.length}>
-        <FigureDefinitions figures={props.figures ?? []} loading={props.loading} />
+      <Show when={figures()?.length}>
+        <FigureDefinitions figures={figures() ?? []} loading={props.loading} />
       </Show>
     </section>
   );

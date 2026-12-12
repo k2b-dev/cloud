@@ -437,6 +437,20 @@ the page's question, once per screen, at the top; never decoration.
 “›” target. A side figure with `status` stays plain. A number's `href` takes
 precedence over its older separate `link`, so a target appears only once.
 Omit `href` when the target already stands on this page.
+`whole` with `href` extends that one target over the main figure or the side
+figure, including a side figure with `status`. Independent links in `meta`
+stay separate and keep their own keyboard stops. The whole target has a
+visible focus ring and rests while loading. Without `whole`, the number-link
+behaviour stays as above.
+
+Both the main figure and each side figure accept `icon` (decorative) or
+`sign: { icon, label }` (a named symbol, taking the place of `icon`) beside
+the label, `direction: "up" | "down"` before the value, and rich `meta`
+such as `Text` or a path. Direction has localized spoken words and keeps
+neutral ink: increasing does not by itself mean success. `value` also takes
+`{ amount, currency }`, exact money with a signed safe integer in minor units,
+formatted in the inherited UI locale: `{ amount: 123456, currency: "EUR" }`
+shows 1,234.56 euros in English. Strings and numbers keep their supplied form.
 Linked words shorten with an ellipsis before the chevron; the full value stays in the accessible name. Number targets have at least 24 × 24 px of touch area without growing their row. Values without a target retain their plain markup; an empty `href` still names a target.
 
 `loading` on `Figures` (and `Figures.List`) works as on `Cells.Cell` and
@@ -449,6 +463,8 @@ geladen…").
 
 `Figures.List` (`figures`, `label`, `loading`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
+As a direct child of a `Band`, `Section` body or scrolling pane, the list
+keeps the shared content inset.
 A secondary `Figure.link` is `{ label, href, onNavigate? }`: quiet meta
 words followed by “›” beside the value; the number's own `href` comes
 before it. Omit a link when its target is visible here or linked elsewhere
