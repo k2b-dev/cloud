@@ -59,6 +59,13 @@ test("storage refusals preserve the field draft and show the recovery action at 
       });
       try {
         if (view === wide) {
+          await tab.locator(".gv-back").waitFor({ state: "hidden" });
+          expect(
+            await tab
+              .locator(".gv-ef")
+              .first()
+              .evaluate((element) => getComputedStyle(element).display),
+          ).toBe("grid");
           await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Kundenname");
           await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Vorschau" }).click();
           const dialog = tab.getByRole("dialog", { name: /Kundenname/ });
@@ -69,7 +76,15 @@ test("storage refusals preserve the field draft and show the recovery action at 
           await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
         }
         await settled(tab);
+        if (view === wide) {
+          const end = await tab.locator('[data-k2-part="Pane.Split"]').evaluate((split) => {
+            const seam = split.querySelector<HTMLElement>(":scope > .k2-seam")!;
+            return { seam: seam.getBoundingClientRect().bottom, workspace: split.closest(".k2-ws-main")!.getBoundingClientRect().bottom };
+          });
+          expect(end.seam).toBeCloseTo(end.workspace, 1);
+        }
         await shoot(tab, `${motif}-light-${view.name}`);
+        if (code === "BASE_BACKUP_CAPACITY") await shoot(tab, `15-6256-kopien-nachher-light-${view.name}`);
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
         expect(errors).toEqual([]);
@@ -79,6 +94,81 @@ test("storage refusals preserve the field draft and show the recovery action at 
     }
   }
 }, 120_000);
+
+test("the shared field divider fills a short viewport and survives scrolling, closing and reopening", async () => {
+  const { context, tab, errors } = await openV2({ ...wide, height: 500 }, "/app/grids/werkstatt/rechnungen/konfiguration?field=positionen");
+  try {
+    const list = tab.locator('[data-k2-part="Pane"][aria-label="Felder"] > .k2-scroll');
+    const seam = tab.locator('[data-k2-part="Pane.Split"] > .k2-seam').first();
+    const bottom = async () => {
+      await settled(tab);
+      const workspace = await tab.locator(".k2-ws-main").boundingBox();
+      const line = await seam.boundingBox();
+      expect(line!.y + line!.height).toBeCloseTo(workspace!.y + workspace!.height, 1);
+    };
+    await bottom();
+    expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+    await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await bottom();
+    await tab.getByRole("link", { name: "Schließen", exact: true }).click();
+    await tab.locator(".gv-editor").waitFor({ state: "hidden" });
+    await tab.locator('.gv-r-open[href$="field=positionen"]').click();
+    await tab.locator(".gv-editor").waitFor();
+    await bottom();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("opening and closing a field at 1024px preserves the workspace sidebar mode", async () => {
+  const { context, tab, errors } = await openV2({ ...wide, width: 1024 }, "/app/grids/werkstatt/rechnungen/konfiguration?field=positionen");
+  try {
+    const layout = () =>
+      tab.locator(".k2-ws-main").evaluate((main) => ({
+        left: main.getBoundingClientRect().left,
+        width: main.getBoundingClientRect().width,
+        drawer: getComputedStyle(main).getPropertyValue("--k2-ws-drawer").trim(),
+      }));
+    await settled(tab);
+    const opened = await layout();
+    await tab.getByRole("link", { name: "Schließen", exact: true }).click();
+    await tab.locator(".gv-editor").waitFor({ state: "hidden" });
+    await settled(tab);
+    expect(await layout()).toEqual(opened);
+    await tab.locator('.gv-r-open[href$="field=positionen"]').click();
+    await tab.locator(".gv-editor").waitFor();
+    await settled(tab);
+    expect(await layout()).toEqual(opened);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("tablet configuration hides field creation with the editor and save controls", async () => {
+  const { context, tab, errors } = await openV2(wide, "/app/grids/werkstatt/rechnungen/konfiguration?field=positionen");
+  try {
+    const name = tab.getByRole("textbox", { name: "Name", exact: true });
+    const save = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+    await name.fill("Positionen Entwurf");
+    await save.waitFor();
+    await tab.setViewportSize({ width: 900, height: wide.height });
+    await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
+    await tab.locator(".gv-editor").waitFor({ state: "hidden" });
+    await tab.getByRole("region", { name: "Ungespeicherte Änderungen" }).waitFor({ state: "hidden" });
+    await tab.getByRole("button", { name: "Feld", exact: true }).waitFor({ state: "hidden", timeout: 2000 });
+    await tab.setViewportSize({ width: 1440, height: wide.height });
+    await tab.getByRole("button", { name: "Feld", exact: true }).waitFor();
+    await save.waitFor();
+    expect(await name.inputValue()).toBe("Positionen Entwurf");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 15000);
 
 test("restore destruction barriers explain the durable result and keep the field draft", async () => {
   const config = TABLE_CONFIGS.kunden!;

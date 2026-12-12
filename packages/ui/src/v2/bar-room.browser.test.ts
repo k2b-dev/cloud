@@ -47,6 +47,52 @@ const places = (page: Page) =>
 
 const bars = ".k2-selbar[data-on], .k2-unsaved, .k2-actionbar, .k2-floatbar";
 
+test("a save bar shared by nested columns keeps the seam full height and the last row above the bar", async () => {
+  await withPage(1440, { bar: "unsaved", place: "nested" }, async (page) => {
+    await page.evaluate(() => window.__barShown(false));
+    await settled(page);
+    const without = await places(page);
+    const seamWithout = await page.locator(".k2-seam").first().boundingBox();
+    await page.evaluate(() => window.__barShown(true));
+    await settled(page);
+    expect(await places(page)).toEqual(without);
+    expect(await page.locator(".k2-seam").first().boundingBox()).toEqual(seamWithout);
+    const geometry = await page.evaluate(() => {
+      const split = document.querySelector(".k2-split")!;
+      const list = split.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+      list.scrollTop = list.scrollHeight;
+      return {
+        seam: split.querySelector(".k2-seam")!.getBoundingClientRect().bottom,
+        workspace: split.closest(".k2-ws-main")!.getBoundingClientRect().bottom,
+        last: list.querySelector(".k2-row:last-child")!.getBoundingClientRect().bottom,
+        bar: document.querySelector(".k2-unsaved")!.getBoundingClientRect().top,
+      };
+    });
+    expect(geometry.seam).toBeCloseTo(geometry.workspace, 1);
+    expect(geometry.last).toBeLessThanOrEqual(geometry.bar);
+  });
+});
+
+test("a field after a nested split keeps its own clearance when the save bar appears", async () => {
+  await withPage(1440, { bar: "unsaved", place: "nested", trailing: true }, async (page) => {
+    await page.evaluate(() => window.__barShown(false));
+    await settled(page);
+    const without = await places(page);
+    await page.evaluate(() => window.__barShown(true));
+    await settled(page);
+    expect(await places(page)).toEqual(without);
+    const geometry = await page.evaluate(() => {
+      for (const element of [document.scrollingElement!, ...document.querySelectorAll<HTMLElement>("*")])
+        if (element.scrollHeight > element.clientHeight) element.scrollTop = element.scrollHeight;
+      return {
+        last: document.querySelector(".k2-field input")!.getBoundingClientRect().bottom,
+        bar: document.querySelector(".k2-unsaved")!.getBoundingClientRect().top,
+      };
+    });
+    expect(geometry.last).toBeLessThanOrEqual(geometry.bar);
+  });
+});
+
 for (const width of [1440, 390])
   for (const bar of ["selection", "unsaved", "action", "float"] as const)
     for (const place of ["pane", "split", "canvas"] as const)
