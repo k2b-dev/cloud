@@ -44,10 +44,25 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   row for a failed refresh too: the one case where `Failed` stands beside
   kept rows. That retry calls `loadMore()`. A next page that then arrives
   extends the old result and clears `error()`, but the refresh has not
-  run again and `stale()` stays true. For an infinite query the screen
-  therefore shows the `Notice` strip while `error()` or `stale()` holds
-  outside a load, with `refresh()` as its retry. Only a successful
-  refresh ends it.
+  run again and `stale()` stays true. `stale()` is also true for an
+  invalidation that waits, and `error()` for a failed next page alone.
+  For an infinite query the screen therefore shows the `Notice` strip,
+  with `refresh()` as its retry, only from a refresh of the result on
+  screen that it saw fail, until a refresh works:
+
+  ```tsx
+  const refresh = createMemo<{ ran: boolean; failed: boolean }>(
+    (last) =>
+      q.refreshing()
+        ? { ran: true, failed: last.failed }
+        : { ran: false, failed: q.stale() && (last.failed || (last.ran && Boolean(q.error()))) },
+    { ran: false, failed: false },
+  );
+  // the strip shows while `refresh().failed` holds for the result of the requested source
+  ```
+
+  A next page that failed without such a refresh stays with the paging
+  control alone.
 - Content of the same source that stays after a failed refresh or
   confirming read, and a failed "load more" that the application draws
   itself: the compact `Notice` strip with a retry, above the content, or

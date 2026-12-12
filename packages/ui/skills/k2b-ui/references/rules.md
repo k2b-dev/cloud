@@ -85,8 +85,8 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 ## The main actions
 
 - A page MUST have at most one filled `Button variant="primary"`.
-- The action that creates a record MUST be `Nav primary`.
-- `Workspace primary` floats on the phone. On a list, it MUST be the same action as `Nav primary`, with the same `items`. While a record is open, it MUST be the main action of that record.
+- The action that creates a record MUST be `Nav primary`. Exception: a sidebar that serves many lists, such as the one `AdminWorkspace` builds, takes no `Nav primary`. The action of one list MUST then be a `Button` with `floats` in that list pane's `head`, at the end of its title row.
+- `Workspace primary` floats on the phone. On a list, it MUST be the creating action of that list, with the same `items`. While a record is open, it MUST be the main action of that record.
 - `Nav primary` SHOULD take a `label` that fits the view and SHOULD NOT take `items`. A draft changes its kind inside the draft. `items` MAY list actions that create different resources without a common draft, such as an upload and a new folder.
 - The recipe `files` passes only one of its two creating actions to `Workspace primary`. The recipe `actions` offers kinds of one draft as `items`. Do not copy those parts.
 - The main action of the open record MUST be the one filled button in its head.

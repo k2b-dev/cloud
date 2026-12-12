@@ -829,20 +829,21 @@ const rows = createMemo(() => {
   const seen = new Set<string>();
   return current() ? q.pages().flatMap((page) => page.items).filter((row) => !seen.has(row.id) && seen.add(row.id)) : [];
 });
-const held = () => q.pages().reduce((count, page) => count + page.items.length, 0);
+// The wait draws three placeholder rows, whatever the old result held. An empty old result keeps its empty state.
+const wasEmpty = () => q.pages().every((page) => page.items.length === 0);
 
 <Show
   when={current()}
   fallback={
     <Show
       when={q.error() && !q.refreshing()}
-      fallback={<Table label="Entries" rows={[]} columns={columns} loading={{ rows: held(), lines: 1 }} />}
+      fallback={<Table label="Entries" rows={[]} columns={columns} loading={!wasEmpty()} empty={empty} />}
     >
       <Failed text={t().failed} onRetry={() => void q.refresh()} />
     </Show>
   }
 >
-  <Table label="Entries" rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: `entries:${shown()}` }} paging={q} />
+  <Table label="Entries" rows={rows()} columns={columns} rowKey={(row) => row.id} empty={empty} virtual={{ restoreKey: `entries:${shown()}` }} paging={q} />
 </Show>
 ```
 
@@ -1611,8 +1612,8 @@ screens. Compact buttons keep 28 px.
   change the kind inside the draft rather than before it; `items` lists
   only actions that create different resources without a common draft
   (an upload and a new folder).
-  Pass the same action as `Workspace` `primary`, which floats on the
-  phone. The sidebar narrows to symbols only with `Workspace
+  While the list is the phone's page, pass the same action as `Workspace`
+  `primary`, which floats there. The sidebar narrows to symbols only with `Workspace
   collapsible={navRail}`
   (a fold then needs an `icon`). `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
