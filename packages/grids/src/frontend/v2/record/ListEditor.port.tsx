@@ -1,4 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
+import { Select } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { V2Words } from "../messages";
 
@@ -8,6 +9,7 @@ export type GridColumn = {
   name: string;
   /** Numbers stand right aligned. */
   number?: boolean;
+  options?: string[];
   /** Computed: read only, on its quiet tint, with a lock in its head. */
   computed?: boolean;
   required?: boolean;
@@ -66,7 +68,7 @@ export default function ListEditor(props: ListEditorProps) {
   const indexes = () => Array.from({ length: props.rows }, (_, index) => index);
   return (
     <>
-      <table class="gv-grid" ref={grid} aria-label={props.label}>
+      <table data-port="" class="gv-grid" ref={grid} aria-label={props.label}>
         <thead>
           <tr>
             <th class="gv-pos">
@@ -97,27 +99,42 @@ export default function ListEditor(props: ListEditorProps) {
                   {(column, columnIndex) => (
                     <td
                       class={column.number ? "gv-num" : undefined}
+                      data-cell={`${row}:${column.id}`}
                       data-ro={column.computed ? "" : undefined}
                       data-err={props.errors.has(`${row}:${column.id}`) ? "" : undefined}
                     >
                       <Show when={!column.computed && !props.readOnly} fallback={column.show(row)}>
-                        <input
-                          class="gv-cell"
-                          data-row={row}
-                          data-column={columnIndex()}
-                          aria-label={`${column.name}, ${props.t.rowNumber({ row: row + 1 })}`}
-                          aria-invalid={props.errors.has(`${row}:${column.id}`) ? "true" : undefined}
-                          placeholder={column.required ? column.name : undefined}
-                          value={column.show(row)}
-                          inputMode={column.number ? "decimal" : undefined}
-                          onInput={(event) => column.type?.(row, event.currentTarget.value)}
-                          onChange={(event) => {
-                            column.set?.(row, event.currentTarget.value);
-                            // the cell writes its value as the page does, also when it was no value of its column
-                            event.currentTarget.value = column.show(row);
-                          }}
-                          onKeyDown={(event) => key(event, row, columnIndex())}
-                        />
+                        <Show
+                          when={column.options}
+                          fallback={
+                            <input
+                              class="gv-cell"
+                              data-row={row}
+                              data-column={columnIndex()}
+                              aria-label={`${column.name}, ${props.t.rowNumber({ row: row + 1 })}`}
+                              aria-invalid={props.errors.has(`${row}:${column.id}`) ? "true" : undefined}
+                              placeholder={column.required ? column.name : undefined}
+                              value={column.show(row)}
+                              inputMode={column.number ? "decimal" : undefined}
+                              onInput={(event) => column.type?.(row, event.currentTarget.value)}
+                              onChange={(event) => {
+                                column.set?.(row, event.currentTarget.value);
+                                // the cell writes its value as the page does, also when it was no value of its column
+                                event.currentTarget.value = column.show(row);
+                              }}
+                              onKeyDown={(event) => key(event, row, columnIndex())}
+                            />
+                          }
+                        >
+                          {(options) => (
+                            <Select
+                              label={`${column.name}, ${props.t.rowNumber({ row: row + 1 })}`}
+                              options={[{ value: "", label: "–" }, ...options()]}
+                              value={column.show(row)}
+                              onChange={(choice) => column.set?.(row, choice)}
+                            />
+                          )}
+                        </Show>
                       </Show>
                     </td>
                   )}
@@ -150,7 +167,7 @@ export default function ListEditor(props: ListEditorProps) {
         </tbody>
       </table>
       {/* the phone: each row two lines, a press opens it to edit */}
-      <ul class="gv-plst" aria-label={props.label}>
+      <ul data-port="" class="gv-plst" aria-label={props.label}>
         <For each={indexes()}>
           {(row) => (
             <li>

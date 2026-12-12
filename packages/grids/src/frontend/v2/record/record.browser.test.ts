@@ -333,6 +333,72 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("removing a row moves invalid input and focus with the surviving item", async () => {
+    const { context, tab } = await open(mia());
+    try {
+      await cell(tab, "Menge", 2).fill("2,5005");
+      await cell(tab, "Menge", 2).press("Tab");
+      await cell(tab, "Menge", 1).hover();
+      await tab.locator(".gv-rm").first().click();
+      expect(await cell(tab, "Menge", 1).inputValue()).toBe("2,5005");
+      expect(await cell(tab, "Menge", 1).getAttribute("aria-invalid")).toBe("true");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator('.gv-cell[aria-invalid="true"]:focus').waitFor();
+      await tab.setViewportSize({ width: 390, height: 844 });
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Zeile 1" });
+      const amount = dialog.getByRole("textbox", { name: "Menge" });
+      await amount.waitFor();
+      expect(await amount.inputValue()).toBe("2,5005");
+      await amount.fill("3");
+      await dialog.getByRole("button", { name: "Fertig" }).click();
+      await tab.locator(".gv-perr, #gv-e-positionen").waitFor({ state: "detached" });
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
+  test("a list choice offers only its options in the grid and the phone editor", async () => {
+    const own = await werkstattEngine();
+    const schema = own.engine.schema;
+    await applySchema(
+      own.engine,
+      { id: "account:anna" },
+      {
+        ...schema,
+        tables: schema.tables.map((table) =>
+          table.name !== "rechnungen"
+            ? table
+            : {
+                ...table,
+                fields: table.fields.map((field) =>
+                  field.type !== "list"
+                    ? field
+                    : { ...field, fields: [...field.fields, { name: "art", label: "Art", type: "select", options: ["Ware", "Zeit"] }] },
+                ),
+              },
+        ),
+      },
+      { expectVersion: schema.version, backupName: "vor Art" },
+    );
+    const { context, tab } = await open(mia(own.ids), wide, own.engine);
+    try {
+      await tab.getByRole("combobox", { name: "Art, Zeile 1" }).click();
+      await tab.getByRole("option", { name: "Zeit" }).click();
+      await tab.setViewportSize({ width: 390, height: 844 });
+      await tab.locator(".gv-pr").first().click();
+      const choice = tab.getByRole("dialog").getByRole("combobox", { name: "Art" });
+      expect(await choice.innerText()).toContain("Zeit");
+      await choice.click();
+      await tab.getByRole("option", { name: "Ware" }).click();
+      await tab.getByRole("button", { name: "Fertig" }).click();
+      await tab.setViewportSize({ width: 1280, height: 900 });
+      expect(await tab.getByRole("combobox", { name: "Art, Zeile 1" }).innerText()).toContain("Ware");
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
   test("a number with more places than its field is refused with the reason, never rounded", async () => {
     const { context, tab, errors } = await open(mia());
     try {
@@ -649,6 +715,8 @@ describe("Datensatz", () => {
       await again.setFiles({ name: "noch-eine.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 2") });
       await tab.locator("#gv-e-pdf").getByText("Die Base nimmt gerade keine weiteren Dateien an.").waitFor();
       await tab.unroute("**/tables/rechnungen/files?**");
+      await field.getByRole("button", { name: "Erneut versuchen" }).click();
+      await field.getByText("noch-eine.pdf").waitFor();
       // the upload's claim is gone before the save (it expired): the base refuses the file, the page says why at it
       await claims.redeem([...claims.keys]);
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
@@ -658,6 +726,35 @@ describe("Datensatz", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("save waits for a pending attachment and finalization is unavailable", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab } = await open(mia(own.ids), wide, own.engine, calls);
+    const gate = Promise.withResolvers<void>();
+    try {
+      await tab.route("**/files?**", async (route) => {
+        await gate.promise;
+        await route.fallback();
+      });
+      await cell(tab, "Menge", 1).fill("3");
+      const [chooser] = await Promise.all([tab.waitForEvent("filechooser"), tab.getByRole("button", { name: "Datei hinzufügen" }).click()]);
+      await Promise.all([
+        tab.waitForRequest("**/files?**"),
+        chooser.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") }),
+      ]);
+      expect(await tab.getByRole("button", { name: "Finalisieren", exact: true }).isDisabled()).toBe(true);
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      expect(calls).toEqual([]);
+      gate.resolve();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+      expect(JSON.stringify(calls[1]?.body)).toContain("scan.pdf");
+    } finally {
+      gate.resolve();
+      await context.close();
+    }
+  }, 60000);
 
   test("a file is stored at once, set by the save, and then downloads from its record", async () => {
     const own = await werkstattEngine();
@@ -710,7 +807,8 @@ describe("Datensatz", () => {
         ]);
         await large.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1024 * 1024 + 1) });
         await tab.locator("#gv-e-pdf").getByText("Die Datei ist größer, als diese Cloud annimmt.").waitFor();
-        expect(await bar(tab).count()).toBe(0);
+        await field.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+        expect(await bar(tab).count()).toBe(1);
         // the picture shows the field with its sentence, also on the phone where it stands below the fold
         await tab.locator("#gv-e-pdf").scrollIntoViewIfNeeded();
         await settled(tab);
@@ -819,6 +917,19 @@ describe("Datensatz", () => {
       }
     }
   }, 60_000);
+
+  test("discard restores the reference name and link", async () => {
+    const { context, tab } = await open(mia());
+    try {
+      await tab.getByRole("button", { name: "Kunde ändern" }).click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      expect(await tab.locator(".gv-refv a.gv-ref").innerText()).toBe("Mia Lindqvist");
+    } finally {
+      await context.close();
+    }
+  }, 60000);
 
   test("a saved change of a reference names its new record in the head", async () => {
     const own = await werkstattEngine();
