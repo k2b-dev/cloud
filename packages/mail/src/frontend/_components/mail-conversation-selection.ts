@@ -33,7 +33,7 @@ export const toggleMailConversationSelection = (params: {
 
 /** The first shown conversations up to the limit, as the tab row's checkbox selects them. */
 export const selectAllMailConversations = (orderedConversationIds: readonly string[]): MailConversationSelection => {
-  const ids = new Set(orderedConversationIds.slice(0, MAX_MAIL_CONVERSATION_SELECTION));
+  const ids = new Set([...new Set(orderedConversationIds)].slice(0, MAX_MAIL_CONVERSATION_SELECTION));
   return { ids, anchorId: orderedConversationIds[0] ?? null };
 };
 

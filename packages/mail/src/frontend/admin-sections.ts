@@ -16,10 +16,10 @@ export const mailAdminSections = (locale: string, current: MailAdminView): Admin
 };
 
 /** The address of the kept list with its search and page; empty values stay out. */
-export const keptListHref = (params: { q?: string; cursor?: string | null }): string => {
+export const keptListHref = (params: { q?: string; cursor?: string | null }, path = "/admin/mail/kept"): string => {
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
   if (params.cursor) query.set("cursor", params.cursor);
   const text = query.toString();
-  return text ? `/admin/mail/kept?${text}` : "/admin/mail/kept";
+  return text ? `${path}?${text}` : path;
 };

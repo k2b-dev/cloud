@@ -536,12 +536,20 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
     }),
   );
+  if (url.searchParams.has("sameConversation")) {
+    items.splice(2);
+    for (const item of items) {
+      item.selectionKind = "message";
+      item.conversationId = "Demo01";
+    }
+  }
   const german = url.searchParams.get("locale") !== "en";
   const selected = url.searchParams.get("conversation");
   const open = selected === "Demo01";
   return {
     ...data,
     mailbox: { ...data.mailbox, name: "Kontakt" },
+    listMode: url.searchParams.has("sameConversation") ? "messages" : data.listMode,
     // The server names the list in the page's language (service/workspace.ts: the mailbox's start, without a folder, is
     // "Alle E-Mails"); the shared fixture's is English.
     listTitle: data.eventsMode
@@ -570,7 +578,13 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     scheduledPage: data.scheduledMode ? v2Scheduled(url, now) : data.scheduledPage,
     viewCounts: emptyInbox(url)
       ? { ...data.viewCounts, needs_action: 0, mine: 0, waiting: 0 }
-      : { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
+      : {
+          ...data.viewCounts,
+          needs_action: 5,
+          mine: 3,
+          waiting: 4,
+          send_problems: url.searchParams.has("noProblems") ? 0 : data.viewCounts.send_problems,
+        },
     // `?listError=<code>`: the list as the server answers a failed load; a search that is not valid brings no rows
     // Drafts, the Outbox and Events list their own entries, never conversations (as the server answers)
     // `?inbox=empty`: the list holds nothing (with `folder`, `q` or `listError` that place is empty)
@@ -989,7 +1003,9 @@ export default function MailV2Fixture(props: {
         initialTheme="light"
         // `?calendar` turns the calendar integration on, so a draft offers its invitation
         calendarIntegrationAvailable={url.searchParams.has("calendar")}
-        sidebar={v2Sidebar}
+        sidebar={
+          url.searchParams.has("hiddenOpen") ? { ...v2Sidebar, hiddenMailboxIds: ["Box001", ...v2Sidebar.hiddenMailboxIds] } : v2Sidebar
+        }
         compose={composeIntent(url.searchParams.get("compose"))}
         {...(openDraft ? { openDraft } : {})}
       />

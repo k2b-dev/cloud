@@ -303,6 +303,88 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("Enter keeps the search fields, folder and original selection until the search is cleared", async () => {
+    const state = {
+      expression: {
+        type: "and",
+        expressions: [
+          { type: "folder_id", folderId: "Filed1" },
+          { type: "text", field: "subject", query: "Holz", match: "words" },
+        ],
+      },
+      sort: "newest",
+    };
+    const query = new URLSearchParams({
+      q: "Holz",
+      qFields: "subject",
+      search: JSON.stringify(state),
+      searchFrom: "folder=Filed1&conversation=Demo01",
+    });
+    const page = await open(MAIL_V2_PATH + "?" + query);
+    try {
+      const field = page.locator('[data-k2-workspace] [data-slot="head"] input[type="search"]');
+      await field.fill("Angebot");
+      await field.press("Enter");
+      await page.waitForURL((url) => url.searchParams.get("q") === "Angebot");
+      const params = new URL(page.url()).searchParams;
+      expect(params.get("qFields")).toBe("subject");
+      expect(JSON.parse(params.get("search") ?? "null")).toMatchObject({
+        expression: { expressions: [{ folderId: "Filed1" }, { query: "Angebot", field: "subject" }] },
+      });
+      await field.fill("");
+      await field.press("Enter");
+      await page.waitForURL((url) => url.searchParams.get("folder") === "Filed1" && url.searchParams.get("conversation") === "Demo01");
+      expect(await page.locator(".mhero").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test("send problems stay reachable beside the outbox and the open mailbox is excluded from Hidden", async () => {
+    const page = await open(MAIL_V2_PATH + "?hiddenOpen=1");
+    try {
+      const nav = page.locator('[data-k2-part="Nav"]');
+      await nav.getByRole("button", { name: "Ausgeblendet (1)" }).waitFor();
+      await nav.getByRole("link", { name: /Versandprobleme/ }).click();
+      await page.waitForURL(/view=send_problems/);
+      expect(await page.locator(".mhero").count()).toBe(0);
+      await page.goto(server.url + MAIL_V2_PATH + "?noProblems=1");
+      await waitForMailV2(page);
+      expect(await nav.getByRole("link", { name: /Versandprobleme/ }).count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test("the mailbox menu switches list mode and offers a way back", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const choose = async () => {
+        await page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+        await page.getByRole("menuitem", { name: "Darstellung" }).click();
+      };
+      await choose();
+      const sent = page.waitForRequest((req) => new URL(req.url()).searchParams.get("listMode") === "messages");
+      await page.getByText("Nachrichtenansicht", { exact: true }).click();
+      await sent;
+      await settled(page);
+      await choose();
+      await page.getByText("Unterhaltungsansicht", { exact: true }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+  test("a phone row names the subject on both controls and exposes the same actions without a long press", async () => {
+    const page = await open(MAIL_V2_PATH, 390);
+    try {
+      const first = row(page, "Holzwerk Brandt").first();
+      const subject = /Angebot Eichenplatten/;
+      expect(await first.getByRole("link", { name: subject }).count()).toBe(1);
+      expect(await first.getByRole("checkbox", { name: subject, includeHidden: true }).count()).toBe(1);
+      await first.getByRole("button", { name: subject }).click();
+      await page.getByRole("menuitem", { name: "Auswählen", exact: true }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 30000);
   // One page per test: a whole Mail page boots in about 2 s in WebKit, so two in one test left no room in its 5 s (#5595).
   test("a failed list says what failed in words and offers to try again", async () => {
     const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
@@ -324,6 +406,8 @@ describe("Mail on the v2", () => {
       await notice.waitFor({ state: "visible" });
       expect(await notice.textContent()).toContain("Die Suche in diesem Link ist ungültig.");
       expect(await invalid.getByText("invalid_search").count()).toBe(0);
+      expect(await invalid.locator(".mhero").count()).toBe(0);
+      expect(await invalid.getByRole("link", { name: "Suche zurücksetzen" }).count()).toBe(1);
       const clear = notice.getByRole("link", { name: "Suche zurücksetzen" });
       expect(await clear.getAttribute("href")).not.toContain("q=");
       expect(await invalid.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
@@ -440,6 +524,25 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("two message hits count as a single conversation for Select all and Later", async () => {
+    const page = await open(MAIL_V2_PATH + "?sameConversation=1");
+    try {
+      const changes: string[] = [];
+      await page.route("**/conversations/*/collaboration", (route) => {
+        changes.push(route.request().url());
+        return route.fulfill({ json: { snoozedUntil: "2026-12-10T08:00:00.000Z", revision: 2 } });
+      });
+      await startSelection(page);
+      const status = page.locator('[data-k2-part="StatusRow"][data-selecting]');
+      expect(await status.getByRole("checkbox").isChecked()).toBe(true);
+      expect(await status.textContent()).toContain("1 ausgewählt");
+      await status.getByRole("button", { name: /^Später: Morgen/ }).click();
+      await status.waitFor({ state: "detached" });
+      expect(changes).toHaveLength(1);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
   test("in a selection each row has its box, which shows and changes what is selected", async () => {
     const page = await open(MAIL_V2_PATH);
     try {

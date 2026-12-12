@@ -7,7 +7,7 @@ import { localizeMailError } from "../service/error-messages";
 import { getKeptConversation } from "../service/kept-conversations";
 import { resolveMailboxPublicId, resolvePublicId } from "../service/public-resources";
 import MailAdminKeptRecord from "./_components/v2/MailAdminKeptRecord.island";
-import { mailAdminSections } from "./admin-sections";
+import { keptListHref, mailAdminSections } from "./admin-sections";
 import { mailKeptAdminMessages } from "./kept-admin-messages";
 
 /** One kept conversation in Cloud administration › Mail › Kept on v2. Opening it is logged by the service. */
@@ -27,6 +27,7 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <AdminLayout c={c} title={t.title} ui="v2">
       <MailAdminKeptRecord
+        listHref={keptListHref({ q: c.req.query("q")?.trim(), cursor: c.req.query("cursor") })}
         nav={adminNavigation(c, mailAdminSections(locale, "kept"))}
         record={
           result?.ok && conversation ? { conversation, history: result.data.history, messageCount: result.data.messageCount } : undefined

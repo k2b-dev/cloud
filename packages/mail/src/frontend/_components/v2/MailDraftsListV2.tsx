@@ -1,11 +1,26 @@
 import type { DateContext } from "@k2b/stdlib";
 import { announce } from "@k2b/ui";
-import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, Illustration, List, Menu, type OnNavigate, Row } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Band,
+  Button,
+  Dialog,
+  Empty,
+  Failed,
+  Icon,
+  Illustration,
+  List,
+  Menu,
+  type OnNavigate,
+  Row,
+  VisuallyHidden,
+} from "@k2b/ui/v2";
 import { createEffect, For, Show } from "solid-js";
 import type { DraftFolderItem, DraftFolderPage } from "../../../contracts";
 import { mailDraftFolderHref } from "../mail-compose-route";
 import { createMailDraftDelete } from "../mail-draft-delete";
 import { mailRouteUrl } from "../mail-navigation";
+import { useMailRowHover } from "./mail-row-hover";
 import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
 
@@ -74,6 +89,7 @@ export default function MailDraftsListV2(props: {
     onLeave: keepFocus,
   });
   const t = drafts.t;
+  const hover = useMailRowHover();
   // the delete runs once the person agreed: assistive technology hears it, as the row stays until it is done
   createEffect(() => {
     if (drafts.pendingId()) announce(t().deletingDraft);
@@ -93,10 +109,7 @@ export default function MailDraftsListV2(props: {
   return (
     <>
       <Show when={!props.error} fallback={<Failed text={`${t().draftsUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
-        <Show
-          when={items().length > 0}
-          fallback={<Empty illustration={<Illustration name="folder" />} title={t().noDrafts} text={t().noDraftsDescription} />}
-        >
+        <Show when={items().length > 0} fallback={<Empty illustration={<Illustration name="folder" />} text={t().noDrafts} />}>
           <List label={props.label}>
             <For each={items()}>
               {(item) => {
@@ -108,7 +121,14 @@ export default function MailDraftsListV2(props: {
                     onNavigate={props.canWrite && !item.conversationId ? props.onOpenWindow : undefined}
                     // the row of a message (mockup 05): the face of whom it goes to, where a message shows its sender
                     avatar={names()[0] ? { name: names()[0]! } : { name: t().noRecipients, initials: "?" }}
-                    lines={[names()[0] ?? t().noRecipients, item.subject || t().noSubject, item.bodyPreview || " "]}
+                    lines={[
+                      <>
+                        {names()[0] ?? t().noRecipients}
+                        <VisuallyHidden> · {item.subject || t().noSubject}</VisuallyHidden>
+                      </>,
+                      item.subject || t().noSubject,
+                      item.bodyPreview || " ",
+                    ]}
                     meta={names().length > 1 ? `+${names().length - 1}` : undefined}
                     time={mailV2RowTime(item.updatedAt, props.dateConfig)}
                     // the folder already says "Entwurf": the row carries no mark of it
@@ -125,7 +145,7 @@ export default function MailDraftsListV2(props: {
                         <Menu label={t().actionsFor({ name: item.subject || t().noSubject })} items={menu(item)} />
                       ) : undefined
                     }
-                    endOnHover
+                    endOnHover={hover()}
                   />
                 );
                 return (

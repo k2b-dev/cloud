@@ -1100,6 +1100,12 @@ a lasting problem.
 
 ## Narrow a folder from the head
 
+Changing the search text keeps the selected fields and folder. Clear the
+text and press Enter to return to the original view and selection.
+The mailbox menu switches between conversations and individual messages.
+Both lists select up to 50 distinct conversations. When delivery fails,
+look for **Send problems** beside the outbox.
+
 In a folder, **Unread**, **Flagged**, **With attachment**, and **Date range**
 narrow the list within that folder. Sent offers attachment and date filters.
 These filters combine with a **Tag**; choosing a tag keeps **All** selected in
