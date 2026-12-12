@@ -677,7 +677,7 @@
 .k2b-ui .k2b-button.assistant-starter { height:auto; min-width:0; justify-content:flex-start; align-items:flex-start; gap:.75rem; padding:.75rem .875rem; text-align:start; white-space:normal; font-size:.8125rem; line-height:1.25rem; font-weight:400; border-radius:.625rem; background:var(--k2b-surface); box-shadow:inset 0 0 0 var(--k2b-edge-width) var(--k2b-control-border-soft); }
 .assistant-starter__tile { flex:none; inline-size:1.75rem; block-size:1.75rem; border-radius:.5rem; color:var(--k2b-text-secondary); font-size:1rem; }
 .assistant-starter__text { display:flex; flex-direction:column; min-width:0; overflow-wrap:anywhere; }
-.assistant-starter__area { color:var(--k2b-text-muted); font-size:.75rem; line-height:1rem; }
+.assistant-starter__area { color:var(--k2b-text-secondary); font:inherit; }
 .assistant-starter__title { color:var(--k2b-text); font-size:.8125rem; font-weight:600; }
 .assistant-starter__hint { color:var(--k2b-text-secondary); }
 @media(max-width:540px) { .assistant-starters { grid-template-columns:1fr; } }
@@ -1216,7 +1216,7 @@
 /* The empty chat at a place: what Gustav knows here and up to three suggestions from the place's app. */
 .assistant-place-starters { display: flex; flex-direction: column; gap: .25rem; margin-block-start: 1.25rem; padding-inline: .5rem; }
 .assistant-place-starters__heading { margin: 0 0 .25rem; color: var(--k2b-text-secondary); font-size: .75rem; font-weight: 600; }
-.k2b-ui .assistant-place-starter { justify-content: flex-start; width: 100%; text-align: start; }
+.k2b-ui .k2b-button.assistant-place-starter { justify-content: flex-start; width: 100%; height: auto; min-height: 2rem; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .k2b-ui .assistant-place-starter > .k2b-button__label { justify-content: flex-start; min-width: 0; gap: .5rem; }
 .k2b-ui .assistant-place-starter i { color: var(--k2b-ai-accent); }
 
@@ -1225,7 +1225,7 @@
 .k2b-ui .assistant-place-filter .k2b-filter-chip { flex: 0 1 auto; padding-inline: calc(.5rem + 1px); }
 .k2b-ui .assistant-place-filter .k2b-filter-chip__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-place-filter__count { color: var(--k2b-text-secondary); font-variant-numeric: tabular-nums; }
-.k2b-ui .assistant-place-starter > .k2b-button__label { width: 100%; }
+.k2b-ui .assistant-place-starter > .k2b-button__label { width: 100%; white-space: normal; }
 .assistant-place-row-sub { display: block; overflow: hidden; color: var(--k2b-text-secondary); font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
 
 .k2b-ui .assistant-authoring-stop__retired { visibility: hidden; }
