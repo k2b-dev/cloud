@@ -251,11 +251,11 @@ test("a pending one-time share survives Escape and exposes the link even when co
     await started.promise;
     await tab.keyboard.press("Escape");
     await settled(tab);
-    expect(await dialog.isVisible()).toBeTrue();
+    await dialog.waitFor({ state: "visible" });
     expect(await dialog.getByRole("button", { name: "Cancel" }).isDisabled()).toBeTrue();
     finish.resolve();
     await dialog.getByText("https://files.test/example", { exact: true }).waitFor();
-    expect(await dialog.getByText("Link created", { exact: true }).isVisible()).toBeTrue();
+    await dialog.getByText("Link created", { exact: true }).waitFor({ state: "visible" });
   } finally {
     finish.resolve();
     await tab.context().close();
