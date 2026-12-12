@@ -56,6 +56,7 @@ export async function tablePageProps<E extends AuthContext>(
     base: frameBase(view.data.base, basesMessages.resolve([locale]).t.tables, nav),
     table,
     state: parsed!.state,
+    titleField: opened?.display.title,
     page,
     today: new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date()),
     timeZone,

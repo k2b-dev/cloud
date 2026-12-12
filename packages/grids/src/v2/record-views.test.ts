@@ -59,6 +59,7 @@ describe("a record named by a reference", () => {
         fields: [
           // a text before the reference: without the display's choice the head would read the note
           { name: "notiz", label: "Notiz", type: "text" },
+          { name: "zweck", label: "Zweck", type: "text" },
           { name: "gegenstand", label: "Gegenstand", type: "reference", table: "gegenstaende" },
         ],
         rules: {},
@@ -71,11 +72,18 @@ describe("a record named by a reference", () => {
     const items = engine.schema.tables[0]!;
     const table = engine.schema.tables[1]!;
     const drill = await engine.insert(anna, items.name, { name: "Akkuschrauber" });
-    const loan = await engine.insert(anna, table.name, { notiz: "bis Freitag", gegenstand: drill });
+    const loan = await engine.insert(anna, table.name, { notiz: "bis Freitag", gegenstand: drill, zweck: "Reparatur" });
     const shown = viewTable(table, engine.schema.tables, 1, true);
 
     const before = await readRecord(engine, table, loan);
     expect(before?.titleField).toBeNull();
+    expect(before?.factFields).toBeNull();
+    await engine.writeOwn(anna, [
+      { kind: "display.set", table: table.name, value: { ...defaultDisplay(table), title: "zweck", facts: ["gegenstand", "notiz"] } },
+    ]);
+    const configured = await readRecord(engine, table, loan);
+    expect(configured?.factFields).toEqual(["gegenstand", "notiz"]);
+    expect(recordTitle(shown, configured!.record, {}, configured?.titleField)).toBe("Reparatur");
     expect(recordTitle(shown, before!.record, { gegenstand: { [String(drill)]: "Akkuschrauber" } }, before!.titleField)).toBe(
       "bis Freitag",
     );
@@ -83,6 +91,7 @@ describe("a record named by a reference", () => {
     await engine.writeOwn(anna, [{ kind: "display.set", table: table.name, value: { ...defaultDisplay(table), title: "gegenstand" } }]);
     const read = await readRecord(engine, table, loan);
     expect(read?.titleField).toBe("gegenstand");
+    expect(read?.factFields).toEqual([]);
     expect(read?.titles).toEqual({ gegenstand: "Akkuschrauber" });
     const titles = { gegenstand: { [String(drill)]: read!.titles.gegenstand! } };
     expect(recordTitle(shown, read!.record, titles, read!.titleField)).toBe("Akkuschrauber");

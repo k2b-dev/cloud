@@ -61,6 +61,7 @@ export default ssr<AuthContext>(async (c) => {
         start={start}
         titles={view.data.titles}
         titleField={view.data.titleField}
+        factFields={view.data.factFields}
         people={view.data.people}
         history={view.data.history}
         changes={view.data.changes}

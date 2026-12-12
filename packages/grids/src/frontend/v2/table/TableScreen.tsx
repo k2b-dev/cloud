@@ -21,6 +21,7 @@ import RecordsTable from "./RecordsTable.port";
 export type TableScreenProps = {
   base: Base;
   table: ViewTable;
+  titleField?: string | null;
   /** The list state the server parsed from the address. */
   state: TableListState;
   /** The first page the server rendered for it. */
@@ -295,24 +296,15 @@ export default function TableScreen(props: TableScreenProps) {
             state={state()}
             base={base()}
             onChange={change}
-            // the count stands in the line's end in the mockup's words ("<b>214</b> Rechnungen"), so no `results` beside it
             end={
               <>
                 <Canvas label={t().countOf({ formatted: number(first().matching), table: props.table.name })}>
                   <span class="gv-tool">
-                    <span class="gv-count">
-                      <Show
-                        when={filtered()}
-                        fallback={
-                          <>
-                            <b>{number(first().total)}</b> {props.table.name}
-                          </>
-                        }
-                      >
+                    <Show when={filtered()}>
+                      <span class="gv-count">
                         <b>{number(first().matching)}</b> {t().ofTotal({ total: number(first().total) })}
-                      </Show>
-                    </span>
-                    <span class="gv-tsep" aria-hidden="true" />
+                      </span>
+                    </Show>
                     <ListOrder query={listQuery()} state={state()} onChange={change} icons />
                   </span>
                 </Canvas>
@@ -387,6 +379,7 @@ export default function TableScreen(props: TableScreenProps) {
               <RecordsTable
                 t={t()}
                 table={props.table}
+                titleField={props.titleField}
                 words={words()}
                 rows={rows()}
                 restoreKey={restoreKey()}
@@ -402,33 +395,14 @@ export default function TableScreen(props: TableScreenProps) {
                 onSelect={select}
                 onSelectAll={(on) => setSelected(on ? new Set(rows().map((row) => row.id as number)) : new Set<number>())}
                 recordHref={(id) => v2Paths.record(props.base.id, props.table.id, String(id))}
-                actions={(row, title) => {
-                  const open = v2Paths.record(props.base.id, props.table.id, String(row.id));
-                  const editable = props.table.canWrite && row.state !== "final";
-                  return (
-                    <>
-                      {/* a record not finalised yet: edit and open at the row's end, as the mockup draws them under the pointer */}
-                      <Show when={editable}>
-                        <span class="gv-act-edit">
-                          <Button variant="ghost" icon="pencil" label={`${t().edit}: ${title}`} href={open} />
-                        </span>
-                      </Show>
-                      <Button variant="ghost" icon="arrow-right" label={`${t().open}: ${title}`} href={open} />
-                      <Menu
-                        label={t().rowActions({ name: title })}
-                        items={[
-                          { label: t().open, icon: "arrow-right", href: open },
-                          ...(editable
-                            ? ([
-                                "separator",
-                                { label: t().deleteRecord, icon: "trash", danger: true, onClick: () => void remove.mutate({ row, title }) },
-                              ] as const)
-                            : []),
-                        ]}
-                      />
-                    </>
-                  );
-                }}
+                actions={(row, title) => (
+                  <Show when={props.table.canWrite && row.state !== "final"}>
+                    <Menu
+                      label={t().rowActions({ name: title })}
+                      items={[{ label: t().deleteRecord, icon: "trash", danger: true, onClick: () => void remove.mutate({ row, title }) }]}
+                    />
+                  </Show>
+                )}
                 more={
                   more() > 0 ? (
                     <Button variant="text" icon="chevron-down" disabled={records.loadingMore()} onClick={() => void records.loadMore()}>

@@ -191,6 +191,10 @@ export const recordTitle = (
   titleField: string | null = null,
 ) => {
   const chosen = titleField === null ? undefined : table.fields.find((field) => field.name === titleField);
+  if (chosen?.type === "text" || chosen?.type === "sequence") {
+    const value = row[chosen.name];
+    if (value !== null && value !== undefined && value !== "") return String(value);
+  }
   const named = chosen?.type === "reference" ? titles[chosen.name]?.[String(row[chosen.name])] : undefined;
   if (named) return named;
   for (const field of table.fields) {

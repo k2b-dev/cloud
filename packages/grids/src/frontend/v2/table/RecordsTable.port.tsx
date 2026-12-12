@@ -22,6 +22,7 @@ import { STATE } from "./query";
 export type RecordsTableProps = {
   t: RecordsWords;
   table: ViewTable;
+  titleField?: string | null;
   words: ValueWords;
   rows: Row[];
   /** Names what the table shows (its base, table and list state): it comes back to its place under it after a reload. */
@@ -86,7 +87,7 @@ export default function RecordsTable(props: RecordsTableProps) {
   const cells = createMemo(() =>
     cellFields(props.table).filter((field) => !(props.table.reversal && field.name === "reverses_id" && props.grouped !== field.name)),
   );
-  const lead = createMemo(() => leadOf(cells()));
+  const lead = createMemo(() => cells().find((field) => field.name === props.titleField) ?? leadOf(cells()));
   // a column without a value on the view's first page says nothing and takes the room of the row's deeds; numbers and
   // running numbers keep theirs ("–" says the value is still to come). The view's first page decides, so later pages
   // never move the columns or the links.
@@ -146,7 +147,7 @@ export default function RecordsTable(props: RecordsTableProps) {
   };
   const text = (field: Field, row: Row) =>
     field.type === "date" ? day(row[field.name], field.time) : valueText(field, row[field.name], props.words);
-  const title = (row: Row) => recordTitle(props.table, row, props.words.titles);
+  const title = (row: Row) => recordTitle(props.table, row, props.words.titles, props.titleField);
   const final = (row: Row) => row.state === "final";
   // a finalised reversal names the original it cancels, a cancelled original the reversal: by the number's own part,
   // without the table's prefix, as the mockup writes them ("Storno zu 00209", "Storniert durch 00211")
@@ -167,14 +168,15 @@ export default function RecordsTable(props: RecordsTableProps) {
     fields()
       .filter((field) => field !== lead() && !numeric(field) && text(field, row))
       .slice(0, 2);
-  // the phone's amount: the last number a person or Code entered (a finalised invoice's Brutto), else the first number
-  // Grids computed (a draft's Netto)
+  const amountField = createMemo(
+    () => [...fields()].reverse().find((field) => numeric(field) && !computed(field)) ?? fields().find(numeric),
+  );
   const amount = (row: Row) => {
-    const held = (entry: Field) => numeric(entry) && typeof row[entry.name] === "number" && row[entry.name] !== 0;
-    const field =
-      [...fields()].reverse().find((entry) => held(entry) && !computed(entry)) ?? fields().find((entry) => held(entry) && computed(entry));
-    return field ? numberText(field, row[field.name], props.words.locale) : "";
+    const field = amountField();
+    if (!field) return "";
+    return typeof row[field.name] === "number" ? numberText(field, row[field.name], props.words.locale) : "–";
   };
+  const columns = () => Math.max(1, fields().length) + 2 + Number(!!props.table.finalise);
   const groupField = () =>
     fields().find((field) => field.name === props.grouped) ?? props.table.fields.find((field) => field.name === props.grouped);
   // the base keeps Ja/Nein as 1 and 0, a page's rows as true and false: one form for both sides
@@ -188,7 +190,7 @@ export default function RecordsTable(props: RecordsTableProps) {
   };
   const sums = (group: PageGroup) =>
     fields()
-      .filter((field) => numeric(field) && group.sums[field.name])
+      .filter((field) => numeric(field) && typeof group.sums[field.name] === "number")
       .slice(0, 3)
       .map((field) => ` · ${labelOf(field)} ${numberText(field, group.sums[field.name], props.words.locale)}`)
       .join("");
@@ -202,7 +204,7 @@ export default function RecordsTable(props: RecordsTableProps) {
     };
     return (
       <tr class="gv-grp">
-        <td colSpan={fields().length + 3}>
+        <td colSpan={columns()}>
           <span class="gv-state">
             <Show
               when={face()}
@@ -371,6 +373,9 @@ export default function RecordsTable(props: RecordsTableProps) {
           <th class="gv-sel">
             <Check label={props.t.selectAll} labelHidden checked={allSelected()} onChange={(on) => props.onSelectAll(on)} />
           </th>
+          <Show when={!lead()}>
+            <th scope="col">{props.table.recordName}</th>
+          </Show>
           <For each={fields()}>
             {(field) => (
               <>
@@ -409,9 +414,9 @@ export default function RecordsTable(props: RecordsTableProps) {
       <VirtualTableBody
         items={items()}
         rowKey={(item) => item.key}
-        columns={fields().length + 3}
-        // the port's rows: 44 px, a group's head 34 px; drawn rows are measured (58 px on the phone)
-        estimate={(item) => ("group" in item ? 34 : 44)}
+        columns={columns()}
+        // the port's rows: 44 px, a group's head 32 px; drawn rows are measured (58 px on the phone)
+        estimate={(item) => ("group" in item ? 32 : 44)}
         restoreKey={props.restoreKey}
         loading={props.loading}
         row={(item) => {
@@ -428,6 +433,13 @@ export default function RecordsTable(props: RecordsTableProps) {
                   onChange={(on) => props.onSelect(row().id as number, on)}
                 />
               </td>
+              <Show when={!lead()}>
+                <td class="gv-c-lead">
+                  <a class="gv-cust" href={props.recordHref(row().id as number)}>
+                    {title(row())}
+                  </a>
+                </td>
+              </Show>
               <For each={fields()}>
                 {(field) => (
                   <>
@@ -458,7 +470,7 @@ export default function RecordsTable(props: RecordsTableProps) {
         <tbody>
           <tr class="gv-more">
             <td />
-            <td colSpan={fields().length + 2}>{props.more}</td>
+            <td colSpan={columns() - 1}>{props.more}</td>
           </tr>
         </tbody>
       </Show>
