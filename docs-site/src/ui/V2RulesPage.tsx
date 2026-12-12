@@ -137,7 +137,7 @@ const rules: readonly V2Rule[] = [
       source: [
         ".k2-ui {",
         "  --k2-r-mark: 4px;",
-        "  --k2-r-control: 8px;",
+        "  --k2-r-control: 6px;",
         "  --k2-r-overlay: 8px;",
         "  --k2-r-round: 999px;",
         "  --k2-r-card: 14px;",

@@ -12,23 +12,24 @@
 
 .k2-ui {
   /* neutral scale */
-  --k2-n50: #fafafa;
-  --k2-n100: #f4f4f5;
-  --k2-n200: #e4e4e7;
-  --k2-n300: #d4d4d8;
-  --k2-n400: #a1a1aa;
-  --k2-n500: #71717a;
-  --k2-n600: #52525b;
-  --k2-n800: #27272a;
-  --k2-n950: #09090b;
+  /* a cool, muted neutral (Valentin 12.12.: lighter lines, quieter colours); the darkest ink is not black */
+  --k2-n50: #f8f9fb;
+  --k2-n100: #f1f2f5;
+  --k2-n200: #e9ebef;
+  --k2-n300: #dadde3;
+  --k2-n400: #a8b0bc;
+  --k2-n500: #737c8a;
+  --k2-n600: #525a67;
+  --k2-n800: #2a303b;
+  --k2-n950: #1a1e26;
 
   /* surfaces and ink */
   --k2-canvas: var(--k2-n50);
   --k2-surface: #ffffff;
   --k2-text: var(--k2-n950);
   --k2-text-2: var(--k2-n800);
-  --k2-muted: #4b4b55;
-  --k2-subtle: #6b6b74;
+  --k2-muted: #4d5562;
+  --k2-subtle: #636c79;
 
   /* Two line weights (identity B). The clear line separates two things: a head and its content, a list and its
      detail, one section and the next, a frame. The quiet line only parts the rows and cells of one thing. */
@@ -37,7 +38,7 @@
   --k2-line-subtle: var(--k2-n100);
   --k2-hairline-subtle: 1px solid var(--k2-line-subtle);
   --k2-line-control: var(--k2-n300);
-  --k2-grip: #8a8a94;
+  --k2-grip: #8a92a0;
 
   /* action and selection */
   --k2-blue: #2563eb;
@@ -109,7 +110,7 @@
 
   /* radii by role: marks, controls and overlays, the app card; structure stays square */
   --k2-r-mark: 4px;
-  --k2-r-control: 8px;
+  --k2-r-control: 6px;
   --k2-r-overlay: 8px;
   --k2-r-round: 999px;
   --k2-r-card: 14px;
@@ -118,10 +119,12 @@
   --k2-float: 0 1px 2px rgb(9 9 11 / 0.06), 0 12px 32px -12px rgb(9 9 11 / 0.28);
   --k2-float-large: 0 2px 4px rgb(9 9 11 / 0.06), 0 24px 64px -16px rgb(9 9 11 / 0.32);
   /* the edge behind a sticky column while the table scrolls under it */
-  --k2-sticky-edge: rgb(9 9 11 / 0.07);
+  --k2-sticky-edge: rgb(26 30 38 / 0.07);
   /* the edge of the app card, and white on a colour */
-  --k2-card-edge: rgb(9 9 11 / 0.07);
+  --k2-card-edge: rgb(26 30 38 / 0.06);
   --k2-white: #ffffff;
+  /* the ground of a workspace's sidebar */
+  --k2-side-ground: var(--k2-n50);
   /* a data colour turns into ink by mixing towards this: black on light, white on dark */
   --k2-ink-mix: #000000;
 
@@ -558,6 +561,8 @@
 }
 .k2-ui .k2-ws-side {
   flex: 0 1 auto;
+  /* the sidebar stands a step off the content, so no line has to carry the split alone */
+  background: var(--k2-side-ground);
   width: var(--k2-ws-side);
   min-width: var(--k2-ws-side-min);
   min-height: 0;
@@ -3303,7 +3308,6 @@
   align-items: center;
   min-height: var(--k2-h-row);
   padding: 8px var(--k2-edge);
-  background: var(--k2-n50);
 }
 .k2-ui .k2-gh[data-icon] {
   grid-template-columns: 16px minmax(0, 1fr) auto;
@@ -5033,7 +5037,7 @@
 }
 .k2-ui .k2-table[data-grid] tr[data-group] > td {
   height: var(--k2-h-columns);
-  background: var(--k2-n50);
+  background: var(--k2-surface);
   padding: 0;
 }
 .k2-ui .k2-group-row {
