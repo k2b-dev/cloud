@@ -279,3 +279,62 @@ describe("Mail logo conflict recovery", () => {
     }
   }
 });
+
+for (const kind of ["template", "design"] as const) {
+  test(`protects the ${kind} snapshot through a delayed save and a concurrent edit`, async () => {
+    const page = await load(desktop, { locale: "en", permission: "admin", logo: null });
+    const gate = Promise.withResolvers<void>();
+    try {
+      await page.evaluate(() => window.answerLogoLoad());
+      const design = kind === "design";
+      const revisions: number[] = [];
+      const current = design
+        ? { customCss: "p { color: blue }", formattingWarnings: [], revision: 2 }
+        : {
+            id: "Sign01",
+            name: "Server signature",
+            shortcut: "team",
+            body: "Server content",
+            revision: 2,
+            kind: "signature",
+            scope: "mailbox",
+          };
+      await page.route("**/compose-**", async (route) => {
+        const request = route.request();
+        if (request.method() === "GET") return route.fulfill({ json: design ? current : [current] });
+        revisions.push(request.postDataJSON().expectedRevision);
+        await gate.promise;
+        return revisions.length === 1 ? route.fulfill({ status: 409, json: {} }) : route.fulfill({ json: { ...current, revision: 3 } });
+      });
+      await page.getByRole("button", { name: design ? "Edit design" : "Edit Team signature" }).click();
+      const field = page.locator(design ? "dialog[open] textarea" : "dialog[open] input").first();
+      const mine = design ? "p { color: green }" : "My signature";
+      await field.fill(mine);
+      const save = page.getByRole("button", { name: design ? "Save email design" : "Save template" });
+      await save.click();
+      expect(await field.evaluate((e) => Boolean(e.closest("[inert]")))).toBe(true);
+      await page.keyboard.press("Escape");
+      gate.resolve();
+      await page
+        .getByText(design ? "p { color: blue }" : "Server content", { exact: false })
+        .last()
+        .waitFor();
+      expect(await field.inputValue()).toBe(mine);
+      expect(await save.isDisabled()).toBe(true);
+      expect(revisions).toEqual([1]);
+      if (design) {
+        await page.getByRole("button", { name: "Load current version" }).click();
+        expect(await field.inputValue()).toBe("p { color: blue }");
+        expect(await save.isDisabled()).toBe(true);
+      } else {
+        await page.getByRole("button", { name: "Use my version" }).click();
+        await field.waitFor({ state: "hidden" });
+        expect(revisions).toEqual([1, 2]);
+      }
+      expect(page.errors).toEqual([]);
+    } finally {
+      gate.resolve();
+      await page.context().close();
+    }
+  }, 30000);
+}

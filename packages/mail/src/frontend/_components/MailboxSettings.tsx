@@ -414,8 +414,8 @@ export default function MailboxSettings(props: {
       closeLabel={messages().closeSettings}
     >
       <SettingsModal.Group title={messages().personal}>
-        <SettingsModal.Tab id="reading" title={messages().reading} icon="ti ti-mail-opened" description={messages().readingDescription}>
-          <SettingsGroup title={messages().messageDisplay} description={messages().messageDisplayDescription}>
+        <SettingsModal.Tab id="reading" title={messages().reading} icon="ti ti-mail-opened">
+          <SettingsGroup title={messages().messageDisplay}>
             <SettingsField
               label={messages().defaultMessageFormat}
               description={messages().browserOnlyPreference}
@@ -457,7 +457,7 @@ export default function MailboxSettings(props: {
       <Show when={canWrite() && props.context.compose}>
         {(compose) => (
           <SettingsModal.Group title={messages().compose}>
-            <SettingsModal.Tab id="writing" title={messages().writing} icon="ti ti-pencil" description={messages().writingDescription}>
+            <SettingsModal.Tab id="writing" title={messages().writing} icon="ti ti-pencil">
               <div class="flex flex-col gap-8">
                 <SettingsGroup title={messages().myWritingDefaults} description={messages().browserOnlyDefaults}>
                   <SettingsField

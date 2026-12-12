@@ -632,6 +632,7 @@ function MailSearchBuilderDialog(props: {
   initialSavedView: SavedConversationView | null;
   canWrite: boolean;
   close: (result?: MailSearchBuilderResult) => void;
+  setDismissHandler: (handler: () => void) => void;
 }) {
   const messages = useMessages();
   const initialExpression =
@@ -694,6 +695,10 @@ function MailSearchBuilderDialog(props: {
     onError: (cause) => setError(cause.message),
   });
   const saving = saveViewMutation.loading;
+  const cancel = () => {
+    if (!saving()) props.close();
+  };
+  props.setDismissHandler(cancel);
 
   const saveView = async (existing: SavedConversationView | null, details?: { name: string; scope: SavedConversationViewScope }) => {
     const state = { expression: normalizeMailSearchExpression(expression()), sort: sort() } satisfies MailSearchState;
@@ -743,63 +748,65 @@ function MailSearchBuilderDialog(props: {
         }
         subtitle={props.mode === "saved_view" ? messages().savedViewDescription : messages().searchDescription}
         icon="ti ti-adjustments-search"
-        close={() => props.close()}
+        close={cancel}
       />
       <PanelDialog.Body scrollPreserveKey={`mail-search-builder:${props.mailboxId}`}>
-        <Show when={props.mode === "saved_view"}>
-          <PanelDialog.Section title={messages().savedView} subtitle={messages().savedViewNavigationDescription} icon="ti ti-bookmark">
-            <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
-              <TextInput label={messages().name} value={savedViewName} onValueChange={setSavedViewName} maxLength={120} required />
-              <Select
-                label={props.initialSavedView ? messages().fixedVisibility : messages().visibility}
-                value={savedViewScope}
-                onValueChange={(value) => setSavedViewScope(value === "mailbox" ? "mailbox" : "private")}
-                options={
-                  props.initialSavedView
-                    ? [
-                        {
-                          id: props.initialSavedView.scope,
-                          label: props.initialSavedView.scope === "mailbox" ? messages().everyoneWithMailboxAccess : messages().onlyMe,
-                        },
-                      ]
-                    : [
-                        { id: "private", label: messages().onlyMe },
-                        ...(props.canWrite ? [{ id: "mailbox", label: messages().everyoneWithMailboxAccess }] : []),
-                      ]
-                }
-              />
-            </div>
-          </PanelDialog.Section>
-        </Show>
-        <MailSearchRootEditor
-          mailboxId={props.mailboxId}
-          expression={expression()}
-          nodeCount={nodeCount()}
-          onReplace={replace}
-          onToggleNot={(path) => {
-            setExpression((current) => toggleMailSearchNegation(current, path));
-            setError(null);
-          }}
-          onAppend={(path, child) => {
-            setExpression((current) => appendMailSearchExpression(current, path, child));
-            setError(null);
-          }}
-          onRemove={(path) => {
-            setExpression((current) => removeMailSearchExpression(current, path));
-            setError(null);
-          }}
-        />
-        <PanelDialog.Section title={messages().resultOrder} subtitle={messages().resultOrderDescription} icon="ti ti-sort-descending">
-          <Select
-            label={messages().sortBy}
-            value={sort}
-            onValueChange={(value) => setSort(value === "newest" ? "newest" : "relevance")}
-            options={[
-              { id: "relevance", label: messages().bestMatch, icon: "ti ti-sparkles" },
-              { id: "newest", label: messages().newestFirst, icon: "ti ti-calendar-down" },
-            ]}
+        <div class="contents" inert={saving()}>
+          <Show when={props.mode === "saved_view"}>
+            <PanelDialog.Section title={messages().savedView} subtitle={messages().savedViewNavigationDescription} icon="ti ti-bookmark">
+              <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
+                <TextInput label={messages().name} value={savedViewName} onValueChange={setSavedViewName} maxLength={120} required />
+                <Select
+                  label={props.initialSavedView ? messages().fixedVisibility : messages().visibility}
+                  value={savedViewScope}
+                  onValueChange={(value) => setSavedViewScope(value === "mailbox" ? "mailbox" : "private")}
+                  options={
+                    props.initialSavedView
+                      ? [
+                          {
+                            id: props.initialSavedView.scope,
+                            label: props.initialSavedView.scope === "mailbox" ? messages().everyoneWithMailboxAccess : messages().onlyMe,
+                          },
+                        ]
+                      : [
+                          { id: "private", label: messages().onlyMe },
+                          ...(props.canWrite ? [{ id: "mailbox", label: messages().everyoneWithMailboxAccess }] : []),
+                        ]
+                  }
+                />
+              </div>
+            </PanelDialog.Section>
+          </Show>
+          <MailSearchRootEditor
+            mailboxId={props.mailboxId}
+            expression={expression()}
+            nodeCount={nodeCount()}
+            onReplace={replace}
+            onToggleNot={(path) => {
+              setExpression((current) => toggleMailSearchNegation(current, path));
+              setError(null);
+            }}
+            onAppend={(path, child) => {
+              setExpression((current) => appendMailSearchExpression(current, path, child));
+              setError(null);
+            }}
+            onRemove={(path) => {
+              setExpression((current) => removeMailSearchExpression(current, path));
+              setError(null);
+            }}
           />
-        </PanelDialog.Section>
+          <PanelDialog.Section title={messages().resultOrder} subtitle={messages().resultOrderDescription} icon="ti ti-sort-descending">
+            <Select
+              label={messages().sortBy}
+              value={sort}
+              onValueChange={(value) => setSort(value === "newest" ? "newest" : "relevance")}
+              options={[
+                { id: "relevance", label: messages().bestMatch, icon: "ti ti-sparkles" },
+                { id: "newest", label: messages().newestFirst, icon: "ti ti-calendar-down" },
+              ]}
+            />
+          </PanelDialog.Section>
+        </div>
         <Show when={error()}>
           {(message) => (
             <NoticeCard tone="danger" role="alert">
@@ -810,12 +817,12 @@ function MailSearchBuilderDialog(props: {
       </PanelDialog.Body>
       <PanelDialog.Footer>
         <Show when={props.mode === "search"} fallback={<span />}>
-          <Button variant="ghost" size="sm" type="button" onClick={() => props.close({ action: "clear" })}>
+          <Button variant="ghost" size="sm" type="button" disabled={saving()} onClick={() => props.close({ action: "clear" })}>
             {messages().clearSearch}
           </Button>
         </Show>
         <div class="flex items-center gap-2">
-          <Button variant="secondary" size="sm" type="button" onClick={() => props.close()}>
+          <Button variant="secondary" size="sm" type="button" disabled={saving()} onClick={cancel}>
             {messages().cancel}
           </Button>
           <Show
@@ -837,7 +844,7 @@ function MailSearchBuilderDialog(props: {
                 </Button>
               )}
             </Show>
-            <Button size="sm" type="button" onClick={apply}>
+            <Button size="sm" type="button" disabled={saving()} onClick={apply}>
               <i class="ti ti-search" aria-hidden="true" /> {messages().search}
             </Button>
           </Show>
@@ -856,8 +863,9 @@ export const openMailSearchBuilder = (params: {
   canWrite: boolean;
 }): Promise<MailSearchBuilderResult | undefined> =>
   dialogCore.open<MailSearchBuilderResult>(
-    (close) => (
+    (close, context) => (
       <MailSearchBuilderDialog
+        setDismissHandler={context.setDismissHandler}
         {...params}
         mode={params.mode ?? "search"}
         initialSavedView={params.initialSavedView ?? null}
