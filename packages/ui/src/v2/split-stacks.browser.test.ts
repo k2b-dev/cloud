@@ -81,6 +81,8 @@ for (const [kind, width, host, stacked] of [
   ["sized", 1024, 1024, false],
   // the phone: the sized columns would fit beside each other, the phone stacks them all the same
   ["sized", 820, 820, true],
+  // The 66 px shell leaves 309 px for the split, below the first pane’s desktop minimum of 320 px.
+  ["sized", 375, 375, true],
 ] as const)
   test(`${kind} in ${host} px of a window of ${width} px: the columns stand ${stacked ? "one under the other at the full width" : "beside each other"}, and nothing runs past the window`, async () => {
     await withPage(

@@ -503,11 +503,27 @@ describe("Admin › Mail › Security on v2", () => {
     for (const context of [desktop, phone]) {
       const page = await open(context, security());
       try {
-        await page
-          .getByRole("link", { name: /^Meldungen/ })
-          .filter({ visible: true })
-          .first()
-          .waitFor();
+        if (context === phone) {
+          // The head stays inside the phone, its actions too (#6294: the list pane kept its desktop minimum of 520 px and
+          // put both past the edge). Beside them not even the open tab has room, so the menu tab stands for it, with its
+          // line, and lists it as the open view (frame.md, Tabs).
+          for (const name of ["Regel hinzufügen", "Weitere Aktionen"]) {
+            const box = await page.getByRole("button", { name, exact: true }).boundingBox();
+            expect([name, box !== null && box.x >= 0 && box.x + box.width <= 390]).toEqual([name, true]);
+          }
+          const more = page.locator('.k2-tabs-nav > .k2-tab[data-k2-more][aria-current="page"]');
+          await more.waitFor();
+          await more.click();
+          await page.getByRole("menuitemcheckbox", { name: /^Meldungen/, checked: true }).waitFor();
+          await page.keyboard.press("Escape");
+          await page.getByRole("menuitemcheckbox", { name: /^Meldungen/ }).waitFor({ state: "hidden" });
+        } else {
+          await page
+            .getByRole("link", { name: /^Meldungen/ })
+            .filter({ visible: true })
+            .first()
+            .waitFor();
+        }
         await page.getByText("rechnung@paypal-konto-sicherheit.example.org").filter({ visible: true }).first().waitFor();
         // every report shows its state as dot and word (a cell that returned nothing once left the column empty)
         await page.getByText("In Prüfung", { exact: true }).filter({ visible: true }).first().waitFor();
