@@ -200,11 +200,7 @@ place: [primitives](references/primitives.md).
    the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
    `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
-   inputs and tiles are round; panes, bands, sections, groups are square.
-   **Calm surfaces:** no grey bands behind heads, hints or stage counts; a
-   state's colour sits on its sign, not its words; secondary keys stay on
-   the name's line; value choices are a `SegmentedControl`
-   ([calm surfaces](references/look.md#13-calm-surfaces-light-lines-no-grey-bands)).
+   inputs and tiles are round; panes, bands, sections, groups are square. No grey bands; colour on the sign, not the words ([calm surfaces](references/look.md#13-calm-surfaces-light-lines-no-grey-bands)).
 9. **Lines and air give the rhythm, in two steps.** The clear line
    (`--k2-line`) parts regions, sections and groups; the quiet line
    (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
