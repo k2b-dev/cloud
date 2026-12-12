@@ -61,7 +61,7 @@ export default ssr<AuthContext>(async (c) => {
     .slice(0, MY_GROUPS)
     .map((group) => ({
       id: group.id,
-      name: groupDisplayName(group.name, locale),
+      name: groupDisplayName(group, locale),
       description: group.description,
       provider: group.provider === "ipa" ? "ipa" : "local",
       managed: managedIds.has(group.id),

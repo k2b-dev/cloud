@@ -7,7 +7,7 @@ import { checkHostBreakpointSource, formatBaseline, rule } from "./host-breakpoi
 const css = "packages/example/src/styles/app.css";
 const tsx = "packages/example/src/Workspace.tsx";
 const baseline = "scripts/checks/host-breakpoints.baseline";
-const widths = ["64rem", "63.99rem", "63.999rem", "80rem", "79.999rem", "1024px", "1023px", "1280px", "1279px"];
+const widths = ["80rem", "79.99rem", "79.999rem", "1280px", "1279px"];
 
 test("finds CSS media conditions, including negation, multiline conditions and nested rules", () => {
   for (const value of widths)
@@ -15,7 +15,7 @@ test("finds CSS media conditions, including negation, multiline conditions and n
       const condition = `not all and (${bound}-width: ${value})`;
       const findings = checkHostBreakpointSource(
         css,
-        `/* @media (min-width: 64rem) {} */\n@layer app {\n@media\n ${condition} { .item { display: none; } }\n}`,
+        `/* @media (min-width: 80rem) {} */\n@layer app {\n@media\n ${condition} { .item { display: none; } }\n}`,
       );
       expect(findings.map(({ line, key }) => ({ line, key }))).toEqual([{ line: 3, key: `${css} | media | @media ${condition}` }]);
     }
@@ -30,35 +30,35 @@ test("finds literal matchMedia arguments and query constants, without reading co
     );
     expect(findings.map(({ line }) => line)).toEqual([3, 4, 5]);
   }
-  expect(checkHostBreakpointSource(tsx, 'const WIDE_QUERY = "(min-width: 64rem)"; matchMedia(WIDE_QUERY);')).toHaveLength(1);
+  expect(checkHostBreakpointSource(tsx, 'const WIDE_QUERY = "(min-width: 80rem)"; matchMedia(WIDE_QUERY);')).toHaveLength(1);
 });
 
 test("finds display tokens in JSX classes, branches, classList and templates with important and stacked variants", () => {
-  for (const variant of ["lg", "xl", "max-lg", "max-xl"]) {
+  for (const variant of ["xl", "max-xl"]) {
     for (const utility of ["hidden", "block", "inline-block", "flex", "inline-flex", "grid", "inline-grid", "contents"]) {
       for (const token of [`${variant}:${utility}`, `${variant}:!${utility}`, `${variant}:${utility}!`, `hover:${variant}:${utility}`]) {
         expect(checkHostBreakpointSource(tsx, `<div class="${token}" />`).map(({ key }) => key)).toEqual([`${tsx} | display | ${token}`]);
       }
     }
   }
-  expect(checkHostBreakpointSource(tsx, '<div class={ok ? "lg:hidden" : "xl:flex"} />')).toHaveLength(2);
-  expect(checkHostBreakpointSource(tsx, "<div class={`lg:hidden ${extra} xl:flex`} />")).toHaveLength(2);
-  expect(checkHostBreakpointSource(tsx, '<div classList={{ "lg:hidden": ok }} />')).toHaveLength(1);
-  expect(checkHostBreakpointSource(tsx, 'const chrome = "lg:hidden"; <div class={chrome} />')).toHaveLength(1);
+  expect(checkHostBreakpointSource(tsx, '<div class={ok ? "xl:hidden" : "xl:flex"} />')).toHaveLength(2);
+  expect(checkHostBreakpointSource(tsx, "<div class={`xl:hidden ${extra} xl:flex`} />")).toHaveLength(2);
+  expect(checkHostBreakpointSource(tsx, '<div classList={{ "xl:hidden": ok }} />')).toHaveLength(1);
+  expect(checkHostBreakpointSource(tsx, 'const chrome = "xl:hidden"; <div class={chrome} />')).toHaveLength(1);
 });
 
-test("ignores content utilities, host variants, phone, pointer and motion decisions", () => {
+test("ignores content utilities, host variants, the phone boundary, pointer and motion decisions", () => {
   expect(
     checkHostBreakpointSource(
       tsx,
-      '<div class="lg:grid-cols-2 lg:flex-1 lg:items-start xl:p-4 md:hidden @min-[64rem]/k2b-app-area:hidden [@container(foo:bar)]:block" />',
+      '<div class="lg:grid-cols-2 lg:flex-1 lg:items-start xl:p-4 lg:hidden max-lg:flex @min-[80rem]/k2b-app-area:hidden [@container(foo:bar)]:block" />',
     ),
   ).toEqual([]);
-  for (const condition of ["(min-width: 48rem)", "(max-width: 767px)", "(pointer: coarse)", "(prefers-reduced-motion: reduce)"]) {
+  for (const condition of ["(min-width: 64rem)", "(max-width: 1023px)", "(pointer: coarse)", "(prefers-reduced-motion: reduce)"]) {
     expect(checkHostBreakpointSource(css, `@media ${condition} { .x { display: none; } }`)).toEqual([]);
     expect(checkHostBreakpointSource(tsx, `matchMedia('${condition}')`)).toEqual([]);
   }
-  expect(checkHostBreakpointSource(css, "@container k2b-app-area (min-width: 64rem) { .x { display: flex; } }")).toEqual([]);
+  expect(checkHostBreakpointSource(css, "@container k2b-app-area (min-width: 80rem) { .x { display: flex; } }")).toEqual([]);
 });
 
 test("allows only the window-owned shell and panel files", () => {
@@ -69,7 +69,7 @@ test("allows only the window-owned shell and panel files", () => {
     "packages/cloud/src/browser/spotlight-position.ts",
   ]) {
     expect(
-      checkHostBreakpointSource(file, file.endsWith(".css") ? "@media (min-width: 64rem) {}" : 'matchMedia("(min-width: 64rem)")'),
+      checkHostBreakpointSource(file, file.endsWith(".css") ? "@media (min-width: 80rem) {}" : 'matchMedia("(min-width: 80rem)")'),
     ).toEqual([]);
   }
 });
@@ -86,12 +86,12 @@ test("skips tests, browser fixtures, build outputs, and source outside packages/
     "packages/example/dist/app.tsx",
     "scripts/example.tsx",
   ])
-    expect(checkHostBreakpointSource(file, '<div class="lg:hidden" />')).toEqual([]);
+    expect(checkHostBreakpointSource(file, '<div class="xl:hidden" />')).toEqual([]);
 });
 
 const workspace = async (keys: string[] = []) => {
   const root = await mkdtemp(join(tmpdir(), "host-breakpoints-"));
-  const source = '<div class="lg:hidden" />';
+  const source = '<div class="xl:hidden" />';
   for (const [file, text] of [
     [tsx, source],
     [baseline, formatBaseline(keys)],
@@ -116,8 +116,8 @@ test("new findings fail, including with --fix, which never adds baseline entries
 });
 
 test("baseline counts findings by file and occurrence; --fix only removes stale entries", async () => {
-  const key = `${tsx} | display | lg:hidden`;
-  const stale = `${css} | media | @media (min-width: 64rem)`;
+  const key = `${tsx} | display | xl:hidden`;
+  const stale = `${css} | media | @media (min-width: 80rem)`;
   const { root, source, run } = await workspace([key, key, stale]);
   const warnings = spyOn(console, "warn").mockImplementation(() => {});
   try {

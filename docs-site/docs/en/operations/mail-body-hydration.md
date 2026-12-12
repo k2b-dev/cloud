@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # Diagnose delayed Mail content
@@ -64,6 +64,10 @@ Changes to rights or folder selection without a hydration request take effect
 by the next recheck. The minute recovery scheduler republishes active passes while
 preserving their progress. Explicit requests for a single body still address
 that message directly.
+Direct IMAP body requests include that target independently and fill the source
+batch from at most twenty pending bodies, built from bounded queue-index prefixes
+before checking their folder and attempts. A sparse prefix can load only the
+requested body; the mailbox cursor continues reaching older pending bodies.
 
 A body that has already failed or returned no source waits for a subsequent
 scheduled pass instead of retrying continuously. A message has at most five
@@ -87,9 +91,10 @@ logged and the requested message's job retries with its existing backoff. Invali
 Session origins, download templates and redirects also end the batch without
 consuming message attempts.
 
-For a direct JMAP body request, batch filling checks at most 20 pending bodies
-before applying folder selection, attempt and provider-rights filters. It reads
-at most 20 rows per hydration status from the queue index to build that window.
+For a direct IMAP or JMAP body request, batch filling checks at most 80 pending
+bodies: 20 per hydration status, before applying folder selection, attempt and
+provider-rights filters. Equal message dates use ascending message IDs in both
+the status windows and the final batch.
 The requested body is included independently, even when it lies behind an
 unreadable prefix. A sparse window can yield a smaller batch; the mailbox scan
 continues from its durable cursor to reach older readable bodies. The plan guard
@@ -98,6 +103,10 @@ work, rather than elapsed time. Each batch-selection query costs one statement.
 With only one readable body per 200 pending rows, mailbox batches can contain
 one body each and still pay for a provider-lease turn, a JMAP Session fetch and
 about 56 SQL statements per batch.
+
+Direct requests use the existing hydration queue index and the same tie order as
+the mailbox scan and its durable cursor. No schema change or index build is
+required for this batch-selection change.
 
 ## Text missing from a complete message
 

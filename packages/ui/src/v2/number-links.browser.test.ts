@@ -118,10 +118,13 @@ for (const width of [1440, 390])
         await document.fonts.ready;
       });
       const read = () =>
-        page.locator(".k2-status-lead > a, .k2-figure b > a, .k2-tile-stat > a").evaluateAll((links) =>
+        // a figure's value stands in its held place (`.k2-held`), which has no box: the link is measured in its `b`
+        page.locator(".k2-status-lead > a, .k2-figure b > .k2-held > a, .k2-tile-stat > a").evaluateAll((links) =>
           links.map((link) => {
             const box = link.getBoundingClientRect();
-            const parent = link.parentElement!.getBoundingClientRect();
+            let around = link.parentElement!;
+            while (getComputedStyle(around).display === "contents") around = around.parentElement!;
+            const parent = around.getBoundingClientRect();
             const value = link.querySelector(".k2-number-link-value");
             const arrow = link.querySelector("[aria-hidden]")?.getBoundingClientRect();
             return {

@@ -4,7 +4,7 @@ export const GRAPH_DISPLAYS = ["network", "circle", "neighborhood", "timeline"] 
 export type GraphDisplay = (typeof GRAPH_DISPLAYS)[number];
 export const DEFAULT_GRAPH_DISPLAY: GraphDisplay = "network";
 export const PHONE_GRAPH_DISPLAY: GraphDisplay = "neighborhood";
-export const PHONE_GRAPH_QUERY = "(max-width: 47.999rem)";
+export const PHONE_GRAPH_QUERY = "(max-width: 63.999rem)";
 
 /** Unknown device on the server: CSS chooses the initial frame until the client can resolve it. */
 export function resolveGraphDisplay(display: GraphDisplay | null, phone: boolean | null): GraphDisplay | null {

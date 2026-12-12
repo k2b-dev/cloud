@@ -35,6 +35,10 @@ export type CalendarProps = {
   tray?: CalendarTray | null;
   /** The days `items` cover; the day and week views scroll through them. */
   range?: CalendarRange;
+  /** Entries per `YYYY-MM-DD` day the first picture left out of `items`; its "+N" counts them (#4487). */
+  omittedByDay?: Record<string, number>;
+  /** The whole list of one day, while the first picture left some of it out. */
+  loadDay?: (day: string, signal: AbortSignal) => Promise<CalendarItem[]>;
   /** Day and week views: load the week before or after the loaded days. */
   onLoadEarlier?: () => unknown;
   onLoadLater?: () => unknown;

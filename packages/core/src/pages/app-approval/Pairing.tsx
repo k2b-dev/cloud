@@ -161,6 +161,7 @@ export default function Pairing(props: {
       { immediate: stale },
     );
   };
+  // client-only: resumes a pairing this tab started, from its session storage
   onMount(() => {
     try {
       const saved = ResumeSchema.safeParse(JSON.parse(window.sessionStorage.getItem(storageKey) || "null"));
@@ -367,9 +368,7 @@ export default function Pairing(props: {
         <Show when={!checkingIdentity()} fallback={<VisitGap>{t().checkingIdentity}</VisitGap>}>
           <Show when={forOther() && !needsAuthentication()}>
             <VisitGap>
-              <Notice tone="warn" inset>
-                {t().assistedWarning}
-              </Notice>
+              <Notice tone="warn">{t().assistedWarning}</Notice>
             </VisitGap>
           </Show>
           <Show
@@ -383,7 +382,7 @@ export default function Pairing(props: {
             }
           >
             <VisitGap>
-              <Notice tone="warn" icon="shield-lock" inset>
+              <Notice tone="warn" icon="shield-lock">
                 {forOther() ? t().confirmAdminIdentity : t().confirmPairingIdentity}
               </Notice>
             </VisitGap>
@@ -404,9 +403,7 @@ export default function Pairing(props: {
           </Show>
           <Show when={state() === "denied"}>
             <VisitGap>
-              <Notice tone="warn" inset>
-                {t().pairDenied}
-              </Notice>
+              <Notice tone="warn">{t().pairDenied}</Notice>
             </VisitGap>
           </Show>
           <Show when={state() === "waiting" && !needsAuthentication()}>

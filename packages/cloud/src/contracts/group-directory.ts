@@ -5,12 +5,15 @@ const FirstOfSchema = z.object({
   count: z.number().int().nonnegative(),
   /** The first by name; a list that holds one names it, a longer one counts. */
   first: z.string().nullable(),
+  /** Verbatim label when the summary names a single group. */
+  label: z.string().optional(),
 });
 
 /** A group of Administration › Sign-in › Groups, as its list shows it. */
 export const GroupDirectoryEntrySchema = z.object({
   id: z.string(),
   name: z.string(),
+  label: z.string().optional(),
   description: z.string().nullable(),
   source: z.enum(["core", "freeipa"]),
   /** Everyone in it, also through the groups it contains. */

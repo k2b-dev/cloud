@@ -40,7 +40,7 @@ const shown = (page: Page) =>
   });
 
 const withPage = async (width: number, run: (page: Page) => Promise<void>, mount = true) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(2000);
@@ -157,7 +157,7 @@ for (const width of [1440, 390])
       expect(await rows.last().evaluate((row) => getComputedStyle(row, "::after").display)).toBe("none");
       // the "…": unseen in its place until the pointer is over the row (a pointer screen), not drawn on a touch screen
       const end = rows.nth(1).locator(".k2-row-end");
-      if (width >= 768) {
+      if (width >= 1024) {
         expect(await end.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
         await hoverInPlace(rows.nth(1));
         await page.waitForFunction(() => getComputedStyle(document.querySelectorAll(".k2-nav-list .k2-row-end")[1]!).opacity === "1");

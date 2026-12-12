@@ -100,7 +100,6 @@ export default function PasswordResetCompleteForm(props: PasswordResetCompleteFo
               <VisitGap small>
                 <Notice
                   tone="bad"
-                  inset
                   actions={[{ label: t().requestNewResetLink, icon: "mail-forward", href: newResetLinkHref(props.redirectTo) }]}
                 >
                   <span role="alert">{error().message}</span>

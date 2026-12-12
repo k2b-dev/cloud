@@ -327,6 +327,8 @@ test("assistant failure/retry uses the current SQL and values without ever chang
   c.loadSaved(sqlTestQuery);
   await c.launchAssistant();
   expect(c.assistantState()).toBe("failed");
+  expect(c.assistantBand()).toMatchObject({ kind: "error", message: "Der Assistant ließ sich nicht öffnen" });
+  expect(c.assistantBand()?.diagnosis).toBeUndefined();
   expect(c.statusBand().action?.kind).toBe("retry-assistant");
   c.setParameter("host", "db-01");
   await c.retryAssistant();

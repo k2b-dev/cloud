@@ -32,6 +32,7 @@ import { type AuditActor, audit } from "../audit";
 import { isUniqueViolation } from "../postgres";
 import { decryptValue, encryptValue } from "../settings/crypto";
 import { readStates } from "../settings/store";
+import { listStoragePackages } from "./list";
 import { hasDatabaseErrorCode, readStorageBucketRows, type StorageBucketRow } from "./rows";
 
 export class StorageBucketError extends Error {
@@ -45,13 +46,21 @@ export class StorageBucketError extends Error {
   }
 }
 export type StorageBucketAuditContext = { actor: AuditActor; requestId?: string };
-type CheckRow = { bucket_id: string; signature: string; ok: boolean; step: StorageBucketCheckStep | null; checked_at: Date | string };
+type CheckRow = {
+  bucket_id: string;
+  signature: string;
+  ok: boolean;
+  step: StorageBucketCheckStep | null;
+  checked_at: Date | string;
+  code: string | null;
+  message: string | null;
+};
 const timestamp = (value: Date | string) => new Date(value).toISOString();
-const untested = (): StorageBucketCheck => ({ state: "untested", step: null, checkedAt: null });
+const untested = (): StorageBucketCheck => ({ state: "untested", step: null, checkedAt: null, code: null, message: null });
 export const storageBucketCheck = (row: CheckRow | undefined, signature: string | null): StorageBucketCheck =>
   !row || row.signature !== signature
     ? untested()
-    : { state: row.ok ? "ok" : "failed", step: row.step, checkedAt: timestamp(row.checked_at) };
+    : { state: row.ok ? "ok" : "failed", step: row.step, checkedAt: timestamp(row.checked_at), code: row.code, message: row.message };
 const idValue = (value: string): StorageBucketId => {
   const id = parseStorageBucketId(value);
   if (!id) throw new StorageBucketError("storage_bucket_invalid", "Invalid storage bucket ID.");
@@ -174,38 +183,50 @@ const get = async (value: string): Promise<AdminStorageBucket> => {
   const id = idValue(value);
   return (await list()).find((item) => item.id === id) ?? unknown();
 };
-const test = async (value: string, context: StorageBucketAuditContext): Promise<AdminStorageBucket> => {
+const test = async (value: string, context: StorageBucketAuditContext, signal?: AbortSignal): Promise<AdminStorageBucket> => {
   const id = idValue(value);
   // Validate lifecycle before the best-effort connection check.
   if (id !== DEFAULT_STORAGE_BUCKET_ID) connected(await rowFor(sql, id));
   let signature = "unconfigured";
   let step: StorageBucketCheckStep | null = "config";
   let ok = false;
+  let code: string | null = null;
+  let message: string | null = null;
   try {
     const backend = await objectStoreBackend(id);
     signature = backend.signature;
     try {
-      await testObjectStoreBackend(backend);
+      await testObjectStoreBackend(backend, signal);
       ok = true;
       step = null;
     } catch (error) {
       if (!(error instanceof ObjectStoreConnectionError)) throw error;
       step = error.step;
+      code = error.code;
+      message = error.safeMessage;
     }
   } catch (error) {
     if (!(error instanceof ObjectStoreConfigurationError)) throw error;
     signature = error.signature ?? "unconfigured";
+    code = error.code;
+    message = "Storage configuration is incomplete or unreadable.";
   }
+  signal?.throwIfAborted();
   await locked(async (tx) => {
     if (id !== DEFAULT_STORAGE_BUCKET_ID) connected(await rowFor(tx, id));
-    await tx`INSERT INTO platform.storage_bucket_checks(bucket_id, signature, ok, step, checked_at)
-      VALUES (${id}, ${persistedSignature(signature)}, ${ok}, ${step}, now()) ON CONFLICT (bucket_id) DO UPDATE
-      SET signature = EXCLUDED.signature, ok = EXCLUDED.ok, step = EXCLUDED.step, checked_at = EXCLUDED.checked_at`;
+    signal?.throwIfAborted();
+    await tx`INSERT INTO platform.storage_bucket_checks(bucket_id, signature, ok, step, code, message, checked_at)
+      VALUES (${id}, ${persistedSignature(signature)}, ${ok}, ${step}, ${code}, ${message}, now()) ON CONFLICT (bucket_id) DO UPDATE
+      SET signature = EXCLUDED.signature, ok = EXCLUDED.ok, step = EXCLUDED.step, code = EXCLUDED.code, message = EXCLUDED.message, checked_at = EXCLUDED.checked_at`;
     await record(tx, context, "test", id);
   });
   return get(id);
 };
-const create = async (value: StorageBucketCreate, context: StorageBucketAuditContext): Promise<AdminStorageBucket> => {
+const create = async (
+  value: StorageBucketCreate,
+  context: StorageBucketAuditContext,
+  signal?: AbortSignal,
+): Promise<AdminStorageBucket> => {
   const parsed = StorageBucketCreateSchema.safeParse(value);
   if (!parsed.success) throw new StorageBucketError("storage_bucket_invalid", "Invalid storage bucket configuration.");
   const input = parsed.data;
@@ -218,9 +239,14 @@ const create = async (value: StorageBucketCreate, context: StorageBucketAuditCon
       VALUES (${id}::uuid, ${input.name}, ${input.access === "inherit"}, ${own?.endpoint ?? null}, ${own?.region ?? null}, ${input.bucket}, ${credentials}, ${context.actor.userId ?? null})`;
     await record(tx, context, "create", id);
   });
-  return test(id, context);
+  return test(id, context, signal);
 };
-const update = async (value: string, data: StorageBucketUpdate, context: StorageBucketAuditContext): Promise<AdminStorageBucket> => {
+const update = async (
+  value: string,
+  data: StorageBucketUpdate,
+  context: StorageBucketAuditContext,
+  signal?: AbortSignal,
+): Promise<AdminStorageBucket> => {
   const id = mutableId(value);
   const parsed = StorageBucketUpdateSchema.safeParse(data);
   if (!parsed.success) throw new StorageBucketError("storage_bucket_invalid", "Invalid storage bucket configuration.");
@@ -258,7 +284,7 @@ const update = async (value: string, data: StorageBucketUpdate, context: Storage
     return false;
   });
   if (conflict) throw new StorageBucketError("storage_bucket_conflict", "The bucket changed. Reload before saving.", 409, await get(id));
-  return test(id, context);
+  return test(id, context, signal);
 };
 const remove = async (value: string, context: StorageBucketAuditContext): Promise<AdminStorageBucket> => {
   const id = mutableId(value);
@@ -272,7 +298,12 @@ const remove = async (value: string, context: StorageBucketAuditContext): Promis
   });
   return get(id);
 };
-const restore = async (value: string, data: StorageBucketRestore, context: StorageBucketAuditContext): Promise<AdminStorageBucket> => {
+const restore = async (
+  value: string,
+  data: StorageBucketRestore,
+  context: StorageBucketAuditContext,
+  signal?: AbortSignal,
+): Promise<AdminStorageBucket> => {
   const id = mutableId(value);
   const parsed = StorageBucketRestoreSchema.safeParse(data);
   if (!parsed.success) throw new StorageBucketError("storage_bucket_invalid", "Invalid storage bucket credentials.");
@@ -289,23 +320,15 @@ const restore = async (value: string, data: StorageBucketRestore, context: Stora
       revision = revision + 1, updated_at = now(), updated_by = ${context.actor.userId ?? null} WHERE id = ${id}::uuid`;
     await record(tx, context, "restore", id);
   });
-  return test(id, context);
+  return test(id, context, signal);
 };
-const usage = async (value: string): Promise<StorageBucketUsage> => {
+const usage = async (value: string, signal?: AbortSignal): Promise<StorageBucketUsage> => {
   const id = idValue(value);
   if (id !== DEFAULT_STORAGE_BUCKET_ID) connected(await rowFor(sql, id));
   try {
-    const { client } = await objectStoreBackend(id);
-    const pages = await Promise.all(
-      ["private/", "public/"].map(async (prefix) => ({ prefix, page: await client.list({ prefix, delimiter: "/", maxKeys: 1000 }) })),
-    );
-    const packages = new Set<string>();
-    for (const { prefix, page } of pages)
-      for (const entry of page.commonPrefixes ?? []) {
-        const name = entry.prefix.slice(prefix.length).replace(/\/$/, "");
-        if (/^[a-z][a-z0-9-]{0,79}$/.test(name)) packages.add(name);
-      }
-    return { packages: [...packages].sort(), truncated: pages.some(({ page }) => page.isTruncated === true) };
+    signal?.throwIfAborted();
+    const { config } = await resolveObjectStoreConfig(id);
+    return await listStoragePackages(config, signal);
   } catch {
     throw new StorageBucketError(
       "storage_bucket_unreachable",

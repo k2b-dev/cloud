@@ -11,8 +11,6 @@ import { migrate as settings } from "../packages/core/src/migrate/core/settings"
 import { migrate as workflows } from "../packages/core/src/migrate/core/workflows";
 import { migrate as files } from "../packages/filesv2/src/migrate";
 import { listFilesManagers } from "../packages/filesv2/src/service/manager-recipients";
-import { migrate as grids } from "../packages/grids/src/migrate";
-import { listBaseManagers as gridManagers } from "../packages/grids/src/service/manager-recipients";
 import { migrate as notebooks } from "../packages/notebooks/src/migrate";
 import { listNotebookManagers } from "../packages/notebooks/src/service/manager-recipients";
 import { migrate as pulse } from "../packages/pulse/src/migrate";
@@ -38,7 +36,7 @@ databaseSuite()("Code owner manager projections", () => {
     await settings();
     await workflows();
   });
-  for (const migrate of [spaces, contacts, notebooks, grids, chat, venue, files]) beforeAll(migrate);
+  for (const migrate of [spaces, contacts, notebooks, chat, venue, files]) beforeAll(migrate);
   beforeAll(() => pulse("UTC"));
   beforeAll(async () => {
     for (const id of [person, other]) await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${id}::uuid,${id},'local','user')`;
@@ -47,13 +45,6 @@ databaseSuite()("Code owner manager projections", () => {
     { app: "spaces", table: "spaces", junction: "space_access", key: "space_id", list: listSpaceManagers },
     { app: "contacts", table: "books", junction: "book_access", key: "book_id", list: listBookManagers },
     { app: "notebooks", table: "notebooks", junction: "notebook_access", key: "notebook_id", list: listNotebookManagers },
-    {
-      app: "grids",
-      table: "bases",
-      junction: "base_access",
-      key: "base_id",
-      list: (input: Parameters<typeof gridManagers>[0]) => gridManagers(input, AbortSignal.timeout(5000)),
-    },
     { app: "pulse", table: "bases", junction: "base_access", key: "base_id", list: pulseManagers },
     { app: "chat", table: "conversations", junction: "conversation_access", key: "conversation_id", list: listConversationManagers },
     { app: "venue", table: "venues", junction: "venue_access", key: "venue_id", list: listVenueManagers },
@@ -89,11 +80,6 @@ databaseSuite()("Code owner manager projections", () => {
       expect(await resource.list({ id: "Mgr001", limit: 1 })).toEqual([person]);
       expect(await resource.list({ id: "Mgr001", limit: 1, afterId: person })).toEqual([other]);
       expect(await resource.list({ id: "Mgr001", limit: 50, userId: other })).toEqual([other]);
-      if (resource.app === "grids") {
-        const [deny] = await sql`INSERT INTO auth.access(user_id,permission) VALUES(${person}::uuid,'read') RETURNING id`;
-        await join(deny!.id);
-        expect(await resource.list({ id: "Mgr001", limit: 1 })).toEqual([other]);
-      }
     });
   test("Chat discoverability and system conversations confer no management", async () => {
     const [conversation] = await sql`SELECT id FROM chat.conversations WHERE short_id='Mgr001'`;

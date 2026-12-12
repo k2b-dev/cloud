@@ -61,7 +61,7 @@ suite("Mail API for recently deleted mailboxes", () => {
     const reader = await userWithToken("reader");
     verifyAccessToken = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
       const user = tokens.get(token);
-      return user ? { kind: "user", payload: {}, user, scopes: ["read", "write"] } : null;
+      return user ? { kind: "user", payload: {}, user, scopes: ["admin"] } : null;
     });
     const ownerContext: MailRequestContext = {
       actor: { kind: "user", user: owner },

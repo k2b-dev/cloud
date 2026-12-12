@@ -76,10 +76,10 @@ for (const width of [1440, 390])
     );
     try {
       const { type } = await measureV2Layout(page);
-      expect(type.some((problem) => problem.includes("k2-input-value"))).toBe(width >= 768);
-      expect(type.some((problem) => problem.includes("k2-chip"))).toBe(width >= 768);
-      expect(type.some((problem) => problem.includes("k2-code-box"))).toBe(width >= 768);
-      expect(type.some((problem) => problem.includes("textarea"))).toBe(width >= 768);
+      expect(type.some((problem) => problem.includes("k2-input-value"))).toBe(width >= 1024);
+      expect(type.some((problem) => problem.includes("k2-chip"))).toBe(width >= 1024);
+      expect(type.some((problem) => problem.includes("k2-code-box"))).toBe(width >= 1024);
+      expect(type.some((problem) => problem.includes("textarea"))).toBe(width >= 1024);
       expect(type.some((problem) => problem.includes("k2-field-label"))).toBe(true);
       expect(type.some((problem) => problem.includes("k2-text"))).toBe(true);
       expect(type.some((problem) => problem.includes("k2-btn"))).toBe(true);
@@ -244,6 +244,49 @@ describe("measureV2Layout", () => {
       },
       TEST_TIMEOUT,
     );
+
+  // A detail on the phone is a page with its way back: a close × in its head beside it is a second way back, unless it
+  // is marked `Button closes` and gives way there (Storage's bucket, 06.12.). Under a head of tabs the name and the ×
+  // stand in the status row (Core's apps); a × of a dialog opened in the head closes that dialog and is no way back.
+  const ex = '<i class="ti ti-x k2-icon" data-k2-part="Icon" data-name="x" aria-hidden="true"></i>';
+  const close = (closes: boolean) =>
+    `<a class="k2-btn" data-variant="ghost" data-icon-only aria-label="Close" href="#"${closes ? " data-closes" : ""}>${ex}</a>`;
+  const bar = (end: string) =>
+    `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-start">Bucket</div><div class="k2-bar-end">${end}</div></div>`;
+  const detail = (slot: "head" | "status", end: string) =>
+    '<section class="k2-pane" data-k2-part="Pane" data-detail aria-label="Bucket">' +
+    '<div class="k2-pane-back" data-k2-part="Back"><a class="k2-btn" data-variant="text" href="#">Storage</a></div>' +
+    (slot === "status" ? '<div class="k2-slot" data-slot="head"><div class="k2-bar" data-k2-part="Bar"></div></div>' : "") +
+    `<div class="k2-slot" data-slot="${slot}">${bar(end)}</div></section>`;
+  for (const slot of ["head", "status"] as const)
+    for (const closes of [false, true])
+      test(
+        `${closes ? "green" : "red"}: a phone's detail with its way back ${closes ? "lets the × marked closes" : "and an unmarked close ×"} in its ${slot} ${closes ? "give way" : "stand"}`,
+        async () => {
+          const page = await open(detail(slot, close(closes)), { width: 390 });
+          try {
+            const found = (await measureV2Layout(page)).back;
+            expect(found).toEqual(closes ? [] : [expect.stringContaining('close × "Close" in its head: two ways back on the phone')]);
+          } finally {
+            await page.close();
+          }
+        },
+        TEST_TIMEOUT,
+      );
+  test(
+    "green: the × of a dialog open in a phone detail's head closes the dialog and is no second way back",
+    async () => {
+      const dialog = `<dialog open aria-label="Rename"><a class="k2-btn" data-variant="ghost" data-icon-only aria-label="Close dialog" href="#">${ex}</a></dialog>`;
+      const page = await open(detail("head", close(true) + dialog), { width: 390 });
+      try {
+        await page.getByRole("link", { name: "Close dialog" }).waitFor({ state: "visible" });
+        expect((await measureV2Layout(page)).back).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
 
   test(
     "red: a line in a padded wrapper stops short of its column edge (the flat build's 8 px)",
@@ -411,17 +454,18 @@ describe("measureV2Layout", () => {
   );
 
   test(
-    "red: text outside the four roles and three weights",
+    "red: text outside the four roles and three weights; a code field's 21 px lines only inside its grid",
     async () => {
       const page = await open(
         columns(
-          '<div class="row"><span style="font-size:11px">11 px</span> <b style="font-weight:700">bold</b></div><div class="k2-t-body" data-k2-prose><h3 style="font:600 16px/22px sans-serif">Prose heading</h3></div>',
+          '<div class="row"><span style="font-size:11px">11 px</span> <b style="font-weight:700">bold</b></div><div class="k2-codefield-grid"><span style="font:400 13px/21px monospace">SELECT</span></div><div><span style="font:400 13px/21px sans-serif">21 px</span></div><div class="k2-t-body" data-k2-prose><h3 style="font:600 16px/22px sans-serif">Prose heading</h3></div>',
         ),
       );
       try {
         expect((await measureV2Layout(page)).type).toEqual([
           "text outside the type roles: 11px/20px 400 in span",
           "text outside the type roles: 13px/20px 700 in b",
+          "text outside the type roles: 13px/21px 400 in span",
         ]);
       } finally {
         await page.close();

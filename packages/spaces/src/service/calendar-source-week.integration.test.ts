@@ -4,6 +4,7 @@ import { readCalendarEvents } from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { accounts, toPgUuidArray } from "@k2b/cloud/services";
+import { withAuthority } from "@/permissions.test-fixture";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import "../../../../scripts/fixtures/authorization-preload";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
@@ -132,7 +133,7 @@ suite("the all-Spaces week reads its visible period (integration)", () => {
     await sql`ANALYZE spaces.items, spaces.spaces, spaces.space_access, auth.access`;
     const account = await accounts.users.get({ id: reader });
     if (!account) throw new Error("Missing reader");
-    context = {
+    context = withAuthority({
       actor: { kind: "user", user: account },
       accessSubject: { type: "user", userId: reader },
       user: account,
@@ -140,7 +141,7 @@ suite("the all-Spaces week reads its visible period (integration)", () => {
       requestId: "calendar-week-test",
       origin: "app",
       signal: new AbortController().signal,
-    };
+    });
   });
 
   afterAll(async () => {

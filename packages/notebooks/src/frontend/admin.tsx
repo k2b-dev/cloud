@@ -1,6 +1,7 @@
-import { type AuthContext, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
 import { app, ssr } from "../config";
+import { type NotebookPermissions, notebookPermissions } from "../permissions";
 import { notebooksService } from "../service";
 import type { AdminNotebookDetail, AdminNotebookPrincipal } from "./_components/AdminNotebooksScreen";
 import AdminNotebooksScreen from "./_components/AdminNotebooksScreen.island";
@@ -16,7 +17,12 @@ type Window = { timeZone: string; now: Date };
 type Viewer = { userId: string | null; serviceAccountId: string | null };
 
 /** The open notebook (`?open=<short id>`) with what its detail shows; none when the address names no notebook. */
-const loadDetail = async (shortId: string | undefined, window: Window, viewer: Viewer): Promise<AdminNotebookDetail | undefined> => {
+const loadDetail = async (
+  shortId: string | undefined,
+  window: Window,
+  viewer: Viewer,
+  permissions: NotebookPermissions,
+): Promise<AdminNotebookDetail | undefined> => {
   if (!shortId) return undefined;
   const notebook = await notebooksService.notebook.getByShortId({ shortId });
   if (!notebook) return undefined;
@@ -27,7 +33,7 @@ const loadDetail = async (shortId: string | undefined, window: Window, viewer: V
     notebooksService.notebook.admin.activity({ notebookIds: [notebook.id], ...window }),
     notebooksService.notebook.admin.writers({ notebookId: notebook.id, ...window }),
     notebooksService.notebook.access.list({ notebookId: notebook.id, pagination: { page: 1, perPage: DETAIL_ACCESS } }),
-    notebooksService.notebook.permission.get({ notebookId: notebook.id, ...viewer }),
+    notebooksService.notebook.permission.get({ notebookId: notebook.id, permissions }),
   ]);
   const historyVisible = permission !== "none";
   const history = historyVisible
@@ -98,10 +104,15 @@ export default ssr<AuthContext>(async (c) => {
       ...window,
     }),
     notebooksService.notebook.admin.summary({ filter: { query: search || undefined }, ...window }),
-    loadDetail(c.req.query("open"), window, {
-      userId: accessSubject.type === "user" ? accessSubject.userId : null,
-      serviceAccountId: accessSubject.type === "service_account" ? accessSubject.serviceAccountId : null,
-    }),
+    loadDetail(
+      c.req.query("open"),
+      window,
+      {
+        userId: accessSubject.type === "user" ? accessSubject.userId : null,
+        serviceAccountId: accessSubject.type === "service_account" ? accessSubject.serviceAccountId : null,
+      },
+      notebookPermissions(auth.getAuthority(c), c.req.raw.signal),
+    ),
   ]);
   // the page's notebooks: their size, their last change and the first who have access, in one statement
   const activity = new Map(

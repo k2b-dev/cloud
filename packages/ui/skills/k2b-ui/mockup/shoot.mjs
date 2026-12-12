@@ -202,14 +202,14 @@ try {
                 }),
               );
             if (
-              innerWidth >= 768 &&
+              innerWidth >= 1024 &&
               innerWidth < 1280 &&
               marked("Nav", workspace).some((nav) => nav.dataset.v2.split(" ").includes("drawer")) &&
               !inHead("Nav.Primary")
             )
               findings.push("drawer create: no visible create action in the head row");
             if (
-              innerWidth < 768 &&
+              innerWidth < 1024 &&
               workspace.dataset.v2.split(" ").includes("standalone") &&
               (!inHead("Nav.Toggle") || !marked("Sheet", workspace).some((sheet) => sheet.dataset.v2.split(" ").includes("navigation")))
             )
@@ -224,19 +224,17 @@ try {
           const near = (a, b) => Math.abs(a - b) <= 1.1;
           const px = Number.parseFloat;
           for (const editor of document.querySelectorAll('[data-v2="RowBox"], [data-v2^="RowBox "]')) {
-            for (const row of editor.querySelectorAll(".zk-row")) {
+            for (const row of editor.querySelectorAll(".k2-rowbox-row")) {
               const line = getComputedStyle(row);
               if (px(line.borderTopWidth) + px(line.borderBottomWidth) > 0) findings.add("a line between rows; space parts them");
-              const box = row.querySelector(".zk-box");
+              const box = row.querySelector(".k2-rowbox-box");
               if (!box) continue;
-              if (
-                ["src", "need", "invalid", "locked"].some((state) => box.hasAttribute(`data-${state}`) || row.hasAttribute(`data-${state}`))
-              )
+              if (box.hasAttribute("data-state") || row.hasAttribute("data-state"))
                 findings.add("a state on the box or row; it stands on its cell");
               const at = box.getBoundingClientRect();
               const frame = getComputedStyle(box);
               const radius = px(frame.borderTopLeftRadius) - px(frame.borderTopWidth);
-              for (const cell of box.querySelectorAll(".zk-c")) {
+              for (const cell of box.querySelectorAll(".k2-rowbox-c")) {
                 const area = cell.getBoundingClientRect();
                 if (!area.width) continue;
                 const style = getComputedStyle(cell);
@@ -625,7 +623,7 @@ try {
                 'amount chip in a table row; default to a plain tabular number with sign, in the row font; approved money-direction language uses row type/weight and data-v2="Chip amount=out direction-language" or "Table direction-language"',
               );
           }
-          if (innerWidth < 768)
+          if (innerWidth < 1024)
             for (const workspace of document.querySelectorAll('[data-v2="Workspace"], [data-v2^="Workspace "]')) {
               if (!workspace.checkVisibility()) continue;
               const panes = [...workspace.querySelectorAll('[data-v2^="Pane"], main, [role="main"]')].filter((pane) =>

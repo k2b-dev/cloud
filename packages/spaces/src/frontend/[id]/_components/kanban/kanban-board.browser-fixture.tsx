@@ -1,6 +1,7 @@
 import { LocaleProvider } from "@k2b/ui";
 import type { SpaceColumn, SpaceTag, SpaceWormhole } from "@/contracts";
 import SpaceScreen from "../workspace/SpaceScreen.island";
+import { packWorkspaceState } from "../workspace/workspace-transport";
 import type { KanbanBucketInitial } from "./types";
 
 type Props = {
@@ -50,7 +51,7 @@ export default function KanbanFixture(props: Props) {
         }}
         people={[]}
         mailIntegrationAvailable={false}
-        state={{
+        state={packWorkspaceState({
           kind: "ok",
           title: [{ title: "Spaces", href: "/app/spaces" }, { title: space.name }],
           currentUserId: props.currentUserId,
@@ -75,7 +76,7 @@ export default function KanbanFixture(props: Props) {
           calendarTray: null,
           selectedItemDetail: null,
           wormholes: props.wormholes,
-        }}
+        })}
       />
     </LocaleProvider>
   );

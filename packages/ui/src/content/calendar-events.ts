@@ -38,8 +38,17 @@ export const normalizeEvents = (events: readonly CalendarEvent[], context?: Date
     const endDate = parsedEnd && validDate(parsedEnd) ? parsedEnd : new Date(startDate.getTime() + 60 * 60 * 1000);
     const duration = Math.max(60 * 60 * 1000, endDate.getTime() - startDate.getTime());
     const rangeEnd = endDate > startDate ? endDate : new Date(startDate.getTime() + duration);
+    // The last moment the entry covers decides its last day (#1007): an entry without a real end (a deadline, or no end)
+    // stays on the day it starts even when its hour of room runs past midnight, and a range that stops exactly at a
+    // midnight ends the day before it, as an all-day range always did.
+    const realEnd = parsedEnd !== null && validDate(parsedEnd) && parsedEnd > startDate;
+    const lastMoment = !realEnd
+      ? startDate
+      : rangeEnd.getTime() === calendar.startOfDay(rangeEnd, context).getTime()
+        ? new Date(rangeEnd.getTime() - 1)
+        : rangeEnd;
     const startKey = calendar.formatDateKey(startDate, context);
-    const endKey = calendar.formatDateKey(rangeEnd, context);
+    const endKey = calendar.formatDateKey(lastMoment, context);
     if (!event.allDay && startKey === endKey) {
       const moment = parsedEnd !== null && validDate(parsedEnd) && parsedEnd.getTime() <= startDate.getTime();
       return [
@@ -54,10 +63,7 @@ export const normalizeEvents = (events: readonly CalendarEvent[], context?: Date
         },
       ];
     }
-    const lastDay =
-      event.allDay && rangeEnd.getTime() === calendar.startOfDay(rangeEnd, context).getTime()
-        ? calendar.addDays(calendar.startOfDay(rangeEnd, context), -1, context)
-        : calendar.startOfDay(rangeEnd, context);
+    const lastDay = calendar.startOfDay(lastMoment, context);
     const days: NormalizedEvent[] = [];
     for (let day = calendar.startOfDay(startDate, context); day <= lastDay; day = calendar.addDays(day, 1, context)) {
       const segmentStart =

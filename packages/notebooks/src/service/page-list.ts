@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { escapeLikePattern } from "@k2b/cloud/services";
 import { buildPreview } from "./tags";
 
 /**
@@ -64,7 +65,7 @@ export const listPages = async (params: {
   limit: number;
 }): Promise<{ items: PageListEntry[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query ? `%${query}%` : null;
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
   const source =
     params.favorite === true
       ? sql`notebooks.note_favorites f JOIN notebooks.notes n ON n.id = f.note_id

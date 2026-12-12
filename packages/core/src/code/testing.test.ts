@@ -1,11 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { dirname, join, resolve } from "node:path";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { type CodeCheckHost, type CodeTestCase, checkCode, generateCodeSdk } from "@k2b/cloud/code";
 import { z } from "zod";
-import { getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
+import { CHECKER_TEST_TIMEOUT, getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
 import { type CodeTestingHost, simulateCode, testCode } from "./testing";
 
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 const isolate = await getCheckerIsolate();
 const checker: CodeCheckHost = {
   isolate,

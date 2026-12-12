@@ -69,7 +69,6 @@ export const appApprovalMessages = i18n.define({
       pairStep: "Connect the app",
       confirmAdminIdentity: "Confirm your own administrator identity to pair a device for this person.",
       refresh: "Refresh",
-      more: "Load more",
       cancel: "Cancel pairing",
       description:
         "These devices can approve sign-ins to your Cloud account. Once a device is paired, you approve pairing or revoking another one on a paired device.",
@@ -212,7 +211,6 @@ export const appApprovalMessages = i18n.define({
       pairStep: "App verbinden",
       confirmAdminIdentity: "Bestätige deine eigene Admin-Identität, um ein Gerät für diese Person zu koppeln.",
       refresh: "Aktualisieren",
-      more: "Weitere laden",
       cancel: "Kopplung abbrechen",
       description:
         "Diese Geräte können Anmeldungen an deinem Cloud-Account bestätigen. Sobald ein Gerät gekoppelt ist, bestätigst du weitere Kopplungen und Widerrufe auf einem gekoppelten Gerät.",

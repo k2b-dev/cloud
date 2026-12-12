@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { appIds } from "../../../../scripts/workspace";
-import { appColors } from "../ssr/app-color";
 
 const read = (path: string) => readFileSync(resolve(import.meta.dir, path), "utf8");
 const shell = read("global.css");
@@ -36,18 +35,6 @@ const token = (css: string, name: string, dark: boolean): string => {
   const variable = value.match(/^var\((--[\w-]+)\)$/)?.[1];
   return variable && declarations(css, variable).length ? token(css, variable, dark) : value;
 };
-const percent = (name: string, dark: boolean) => parseFloat(token(shell, name, dark)) / 100;
-// Percentages inside color-mix() are read from the owning rules, rather than
-// copying the current 45% into a second palette.
-const selectedBackground = declarations(shell, "--cloud-shell-selected");
-const weight = (value: string) => {
-  const match = value.match(/\)\s*(\d+)%/);
-  if (!match) throw new Error(`Cannot read color-mix weight: ${value}`);
-  return Number(match[1]) / 100;
-};
-const middleWeight = weight(
-  shell.match(/color-mix\(in srgb, var\(--app-canvas-from, var\(--color-zinc-400\)\) \d+%, var\(--app-canvas-to[^\n]+/)?.[0] ?? "",
-);
 
 // Follow the workspace app set, including newly added apps. Reading declarations
 // avoids starting each application's database/services just to inspect its colors.
@@ -93,30 +80,15 @@ const phoneCap = (dark: boolean) => {
 describe("shell gradient contrast for built-in and extreme app colors", () => {
   for (const appearance of [...appearances, ...extremes]) {
     for (const dark of [false, true]) {
-      test(`${appearance.id} ${dark ? "dark" : "light"}: labels, titles, icons and selected item meet WCAG`, () => {
+      test(`${appearance.id} ${dark ? "dark" : "light"}: header titles and controls meet WCAG`, () => {
         // The light canvas uses Tailwind zinc-50 (oklch in Tailwind's source);
         // its sRGB canvas is #fafafa. Other colors come from hex declarations.
         const canvasToken = token(tokens, "--ui-canvas", dark);
         const canvas = rgb(canvasToken === "var(--color-zinc-50)" ? "#fafafa" : canvasToken);
         const from = rgb(appearance.from);
         const to = rgb(appearance.to);
-        const stops = [
-          mix(from, percent("--cloud-shell-strength", dark), canvas),
-          mix(mix(from, middleWeight, to), percent("--cloud-shell-via-strength", dark), canvas),
-          mix(to, percent("--cloud-shell-strength", dark), canvas),
-        ];
         const secondary = rgb(token(ui, "--k2b-text-secondary", dark));
         const text = rgb(token(ui, "--k2b-text", dark));
-        // The open item is the surface in light and the accent over the muted surface in dark, labelled with
-        // the app ink; app-color.ts derives both as shellSelected.
-        expect(selectedBackground).toEqual([
-          "var(--k2b-surface)",
-          "color-mix(in srgb, var(--app-accent, var(--color-blue-500)) 17%, var(--ui-surface-muted))",
-        ]);
-        expect(declarations(shell, "--cloud-shell-selected-text")).toEqual(["var(--ui-app-accent-text)"]);
-        const colors = appColors(appearance.accent)[dark ? "dark" : "light"];
-        const selected = rgb(colors.shellSelected);
-        const selectedText = rgb(colors.ink);
         // The phone canvas behind the title row: the app's own gradient, capped.
         const strength = Math.min(dark ? Math.round(appearance.strength / 2) / 100 : appearance.strength / 100, phoneCap(dark));
         const phoneStops = [
@@ -124,17 +96,10 @@ describe("shell gradient contrast for built-in and extreme app colors", () => {
           dark ? canvas : mix(rgb(appearance.via), strength, canvas),
           mix(to, strength, canvas),
         ];
-        const ratios = [
-          ...stops.flatMap((stop, index) => [
-            { kind: `bar label at stop ${index}`, ratio: contrast(text, stop), minimum: 4.5 },
-            { kind: `rail icon at stop ${index}`, ratio: contrast(secondary, stop), minimum: 3 },
-          ]),
-          ...phoneStops.flatMap((stop, index) => [
-            { kind: `header title at phone stop ${index}`, ratio: contrast(text, stop), minimum: 4.5 },
-            { kind: `header control at phone stop ${index}`, ratio: contrast(secondary, stop), minimum: 4.5 },
-          ]),
-        ];
-        ratios.push({ kind: "selected item", ratio: contrast(selectedText, selected), minimum: 4.5 });
+        const ratios = phoneStops.flatMap((stop, index) => [
+          { kind: `header title at phone stop ${index}`, ratio: contrast(text, stop), minimum: 4.5 },
+          { kind: `header control at phone stop ${index}`, ratio: contrast(secondary, stop), minimum: 4.5 },
+        ]);
         expect(
           ratios.filter(({ ratio, minimum }) => !Number.isFinite(ratio) || ratio < minimum),
           `${appearance.id} ${dark ? "dark" : "light"}`,

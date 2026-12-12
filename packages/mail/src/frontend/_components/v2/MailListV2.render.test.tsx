@@ -69,6 +69,21 @@ describe("Mail's empty list", () => {
     expect(title(render({ kind: "all" }, { locale: "en" }))).toBe("No messages");
   });
 
+  // Mail v3, V7: once something was done today, the empty inbox says so once, as its success
+  test("an inbox emptied today says all is done and how much, also of all mail, and still offers the new message", () => {
+    const compose = { label: "Neue Nachricht", icon: "pencil", href: "/app/mail/compose", floats: true };
+    const html = render({ kind: "inbox", compose, done: { today: 12, automated: 5 } });
+    expect(motif(html)).toBe("inbox");
+    expect(title(html)).toBe("Alles erledigt");
+    expect(sentence(html)).toBe("Heute 12 erledigt, 5 davon automatisch.");
+    expect(buttons(html)).toEqual(["Neue Nachricht"]);
+    expect(sentence(render({ kind: "all", done: { today: 1, automated: 0 } }))).toBe("Heute 1 erledigt.");
+    const english = render({ kind: "inbox", done: { today: 12, automated: 5 } }, { locale: "en" });
+    expect([title(english), sentence(english)]).toEqual(["All done", "12 done today, 5 of them automatically."]);
+    // nothing done today: only that it is empty
+    expect(title(render({ kind: "inbox", done: { today: 0, automated: 0 } }))).toBe("Dein Posteingang ist leer");
+  });
+
   test("an inbox the person may only read has no way out", () => {
     const html = render({ kind: "inbox" });
     expect(motif(html)).toBe("inbox");
@@ -92,14 +107,18 @@ describe("Mail's empty list", () => {
     expect(sentence(html)).toBe("Conversations that fit this view appear here.");
   });
 
-  test("a search without a match names it and clears the search, back to where it started", () => {
-    const html = render({ kind: "search", query: "Angebot 2027" }, { path: "/app/mail/box1?q=Angebot+2027" });
+  test("a search without a match names it, and clears the search only where no head row does", () => {
+    const html = render({ kind: "search", query: "Angebot 2027", reset: true }, { path: "/app/mail/box1?q=Angebot+2027" });
     expect(motif(html)).toBe("search");
     expect(title(html)).toBe("Nichts gefunden für „Angebot 2027“");
     expect(sentence(html)).toBe("Prüf die Schreibweise oder such mit anderen Wörtern.");
     expect(buttons(html)).toEqual(["Suche zurücksetzen"]);
     expect(html).toContain('href="/app/mail/box1"');
-    const filtered = render({ kind: "search", query: "" }, { locale: "en" });
+    // a list of conversations clears the search in its head row: the empty place keeps its picture and words, no button
+    const headed = render({ kind: "search", query: "Angebot 2027", reset: false }, { path: "/app/mail/box1?q=Angebot+2027" });
+    expect(title(headed)).toBe("Nichts gefunden für „Angebot 2027“");
+    expect(buttons(headed)).toEqual([]);
+    const filtered = render({ kind: "search", query: "", reset: true }, { locale: "en" });
     expect(title(filtered)).toBe("Nothing found");
     expect(sentence(filtered)).toBe("No message matches these filters.");
   });

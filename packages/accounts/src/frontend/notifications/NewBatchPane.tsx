@@ -27,7 +27,7 @@ export default function NewBatchPane(props: { closeHref: string }) {
       head={
         <Bar
           start={<Text type="lead">{t().newNotificationBatch}</Text>}
-          end={<Button variant="ghost" icon="x" label={t().close} href={props.closeHref} />}
+          end={<Button variant="ghost" icon="x" closes label={t().close} href={props.closeHref} />}
         />
       }
     >

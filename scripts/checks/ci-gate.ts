@@ -35,14 +35,17 @@ type Job = Workflow["jobs"][string];
 const draftCondition = "github.event_name == 'pull_request' && github.event.pull_request.draft == true";
 const fullCiCondition = "github.event_name != 'pull_request' || github.event.pull_request.draft != true";
 const fullCiPrefix = `(${fullCiCondition}) && (`;
+const prIntegrationFilter = "github.event_name != 'pull_request' || needs.changes.outputs.integrationtests == 'true'";
+const prSkipStatement = 'if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi';
 const lightJobs = ["changes", "setup", "check"];
 const pathFilter =
   /^(?:needs\.changes\.outputs\.[a-z]+ == 'true'(?: \|\| needs\.changes\.outputs\.[a-z]+ == 'true')*|needs\.changes\.outputs\.bundles != '')$/;
 const hasDraftPrefix = (condition: string) => condition.startsWith(fullCiPrefix) && condition.endsWith(")");
-const isPathFiltered = (job: Job) =>
-  job.needs.includes("changes") &&
-  typeof job.if === "string" &&
-  pathFilter.test(hasDraftPrefix(job.if) ? job.if.slice(fullCiPrefix.length, -1) : job.if);
+const isPathFiltered = (job: Job) => {
+  if (!job.needs.includes("changes") || typeof job.if !== "string") return false;
+  const condition = hasDraftPrefix(job.if) ? job.if.slice(fullCiPrefix.length, -1) : job.if;
+  return pathFilter.test(condition) || condition === prIntegrationFilter;
+};
 const isDraftFiltered = (job: Job) =>
   typeof job.if === "string" && (job.if === fullCiCondition || (hasDraftPrefix(job.if) && isPathFiltered(job)));
 
@@ -100,8 +103,22 @@ export const rule: Rule = {
     const step = gateStep(workflow);
     if (!gate || !step?.env?.MAY_SKIP) return [{ file, message: "jobs.gate needs a step with a MAY_SKIP environment variable" }];
 
-    const maySkip = step.env.MAY_SKIP.split(" ").filter(Boolean);
+    const alwaysMaySkip = step.env.MAY_SKIP.split(" ").filter(Boolean);
+    const prMaySkip = (step.env.PR_MAY_SKIP ?? "").split(" ").filter(Boolean);
+    const maySkip = [...alwaysMaySkip, ...prMaySkip];
     const messages = [
+      ...(workflow.jobs.integration
+        ? [
+            ...differences("PR_MAY_SKIP", ["integration"], prMaySkip),
+            ...(alwaysMaySkip.includes("integration") ? ["integration may skip only through PR_MAY_SKIP"] : []),
+            ...(step.env.EVENT === "${{ github.event_name }}" && step.run?.includes(prSkipStatement)
+              ? []
+              : ["the gate must apply PR_MAY_SKIP only for a pull_request event"]),
+            ...(workflow.jobs.integration.if === `${fullCiPrefix}${prIntegrationFilter})`
+              ? []
+              : ["integration must run outside pull_request events, regardless of the selection"]),
+          ]
+        : []),
       ...(gate.if === "always()" ? [] : ["jobs.gate must run with `if: always()`"]),
       ...(step.env.RESULTS === "${{ toJSON(needs) }}" ? [] : ["the gate step must set RESULTS to `${{ toJSON(needs) }}`"]),
       ...(step.env.IS_DRAFT === "${{ " + draftCondition + " }}"

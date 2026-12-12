@@ -1,6 +1,7 @@
 import { query } from "@k2b/stdlib/solid";
 import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
-import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
+import { LocaleProvider } from "../src/intl/locale";
+import { Dialog, Menu, Pane, Row, type RowsHandle, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -33,11 +34,19 @@ export type VirtualScene = {
   sources?: boolean;
   /** The list's `restoreKey` is read from its rows and stays "entries" while they change, as a key from a model does. */
   keyFromRows?: boolean;
+  /** The list has no `restoreKey`: its rows exist only in the browser, and it keeps no place. */
+  noKey?: boolean;
+  /** A list draws its rows in its own markup, 57 px each (`rowHeight`), and its loading rows in their shape (`loadingRow`). */
+  own?: boolean;
+  /** Each `Row` is a person with a time, and the list gives its loading rows that shape (`loadingShape`). */
+  people?: boolean;
   /**
    * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
    */
   hideable?: boolean;
+  /** The list's own words in this language (`LocaleProvider`), such as the German failure at its end; English without. */
+  locale?: "de";
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -86,6 +95,13 @@ declare global {
       duplicate: () => void;
       remove: () => void;
       update: (index: number, name: string) => void;
+      /** The list's or the table's `reveal` (`RowsHandle`). */
+      reveal: (rowKey: string) => boolean;
+      /**
+       * Takes the rows with these IDs away and puts `added` new rows ("New 0" …) first, then reveals `rowKey`, all in
+       * one batch, as an app does when a refetch lands and it moves to the next row in the same update.
+       */
+      changeAndReveal: (ids: readonly string[], added: number, rowKey: string) => boolean;
       /** Takes the list's part out of the page (`display: none`) for details of `details` px, or shows it again. */
       hide: (hidden: boolean, details?: number) => void;
     };
@@ -94,6 +110,8 @@ declare global {
     __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
+    /** The scroller's height of content in the server markup, before the client measured a row. */
+    __virtualSSRScroll?: number;
   }
 }
 
@@ -116,6 +134,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const children = range(1, props.pastTree ? 101 : 1);
   const cursors: string[] = [];
   let release = () => {};
+  let rowsHandle: RowsHandle = { reveal: () => false };
   const state = {
     calls: 0,
     aborted: 0,
@@ -171,6 +190,19 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     refresh: () => setOverride(rows().map((row) => ({ ...row }))),
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
+    reveal: (rowKey: string) => rowsHandle.reveal(rowKey),
+    changeAndReveal: (ids: readonly string[], count: number, rowKey: string) =>
+      batch(() => {
+        const first = added;
+        added += count;
+        const fresh = Array.from({ length: count }, (_, offset) => ({
+          id: `new-${first + offset}`,
+          name: `New ${first + offset}`,
+          index: 100000 + first + offset,
+        }));
+        setOverride([...fresh, ...rows().filter((row) => !ids.includes(row.id))]);
+        return rowsHandle.reveal(rowKey);
+      }),
     remove: props.remove,
     hide: (hidden: boolean, details = 0) =>
       batch(() => {
@@ -271,6 +303,8 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     const made = () => (
       <Row
         lines={props.lines === 2 ? [row().name, props.showIndex ? `Place ${index()}` : "Second line"] : [row().name]}
+        avatar={props.people ? { name: row().name } : undefined}
+        time={props.people ? "12:00" : undefined}
         onOpen={() => {}}
         end={props.menus ? <Menu label={`${row().name} actions`} items={[{ label: "Rename", onClick: () => undefined }]} /> : undefined}
         select={
@@ -285,15 +319,34 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     );
     return props.contextMenus ? <Menu.Context items={[{ label: "Rename", onClick: () => undefined }]}>{made()}</Menu.Context> : made();
   };
-  const render: VirtualListRender<Entry> = props.rows
-    ? { row: (row, index) => listRow(row, index) }
-    : {
-        children: (row, index) =>
-          listRow(
-            () => row,
-            () => index,
-          ),
-      };
+  // the app's own row: a 32 px lead and the name, flush with the list's edge; its loading row is the same shape, empty
+  const ownRow = (name?: string) => (
+    <div
+      class="own-row"
+      style={{
+        display: "flex",
+        "align-items": "center",
+        gap: "12px",
+        height: "100%",
+        "box-sizing": "border-box",
+        "border-bottom": "1px solid #ddd",
+      }}
+    >
+      <span class="own-lead" style={{ width: "32px", height: "32px", background: "#eee", flex: "none" }} />
+      <span style={{ background: name ? undefined : "#eee", "min-width": "120px" }}>{name ?? " "}</span>
+    </div>
+  );
+  const render: VirtualListRender<Entry> = props.own
+    ? { row: (row) => ownRow(row().name) }
+    : props.rows
+      ? { row: (row, index) => listRow(row, index) }
+      : {
+          children: (row, index) =>
+            listRow(
+              () => row,
+              () => index,
+            ),
+        };
   const content = () => (
     <>
       <Show
@@ -304,11 +357,13 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             rowKey={rowKey()}
             label="Entries"
             restoreKey={
-              props.sources
-                ? `entries:${q.pages()[0]?.source ?? source()}`
-                : props.keyFromRows
-                  ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
-                  : placeKey()
+              props.noKey
+                ? undefined
+                : props.sources
+                  ? `entries:${q.pages()[0]?.source ?? source()}`
+                  : props.keyFromRows
+                    ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
+                    : placeKey()
             }
             lines={props.lines}
             marked={props.selectable}
@@ -333,10 +388,19 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                 : undefined
             }
             {...render}
+            rowHeight={props.own ? 57 : undefined}
+            loadingRow={props.own ? () => ownRow() : undefined}
+            loadingShape={props.people ? { lead: "avatar", time: true } : undefined}
+            ref={(handle) => {
+              rowsHandle = handle;
+            }}
           />
         }
       >
         <Table
+          ref={(handle) => {
+            rowsHandle = handle;
+          }}
           rows={rows()}
           rowKey={rowKey()}
           columns={[
@@ -352,7 +416,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           sticky={props.grid}
-          virtual={props.nonVirtual ? undefined : { restoreKey: placeKey(), lines: props.lines }}
+          virtual={props.nonVirtual ? undefined : { restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }}
           paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped
@@ -430,8 +494,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
 export const VirtualFixture = (props: VirtualScene) => {
   const [shown, setShown] = createSignal(true);
   return (
-    <Show when={shown()}>
-      <VirtualContent {...props} remove={() => setShown(false)} />
-    </Show>
+    <LocaleProvider locale={props.locale ?? "en"}>
+      <Show when={shown()}>
+        <VirtualContent {...props} remove={() => setShown(false)} />
+      </Show>
+    </LocaleProvider>
   );
 };

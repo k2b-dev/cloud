@@ -24,7 +24,7 @@
  *
  * Geometry mirrors Cloud's `.app-workspace` / `.app-overview` /
  * `.settings-modal` rules, expressed with the package's `--k2b-*` tokens.
- * Breakpoints follow Cloud: `md` = 48rem, `lg` = 64rem, `xl` = 80rem.
+ * Breakpoints follow Cloud: the phone below `lg` = 64rem, `xl` = 80rem.
  */
 
 /* Dialog viewport budget. Additive token declaration: several stylesheets
@@ -386,7 +386,7 @@
 
 /* Narrow surfaces stack one scrolling category row above the panel, with the
    close action in its own cell beside the row so it never covers the panel.
-   From 48rem the categories become the side rail (see the responsive block).
+   From 64rem the categories become the side rail (see the responsive block).
    Only the panel and the category list scroll. The frame, rail and content
    clip instead of hiding: a `hidden` box is still a scroll container, so
    focusing a control that lies beyond the frame scrolled the frame itself and
@@ -1512,7 +1512,7 @@ html {
   padding-inline-end: calc(var(--k2b-detail-panel-scroll-inset, 0rem) + 0.5rem);
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   /* `phone="page"`: the panel is a destination of its own, so it covers the
      window like a page instead of rising as a sheet: the page surface, the
      safe areas, no grabber, and no space reserved in `Main`. It lies above a
@@ -1580,7 +1580,7 @@ html {
   }
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   /* The workspace is the container its parts query, and its content box is
      the content region less `Main`'s extra minimum: the sidebar's column and
      the part of `Main`'s minimum above 20 rem lie in its end padding, and the
@@ -1759,7 +1759,7 @@ html {
   initial-value: transparent;
 }
 
-@media screen and (min-width: 48rem) {
+@media screen and (min-width: 64rem) {
   .k2b-ui .k2b-app-workspace__content::before,
   .k2b-ui .k2b-app-workspace__content::after,
   .k2b-ui .k2b-app-workspace__main.has-panes > [data-workspace-main-region]::before {
@@ -2026,7 +2026,7 @@ html {
   }
 }
 
-@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
   .k2b-ui .k2b-app-workspace[data-workspace-motion] .k2b-app-workspace__detail {
     transition:
       transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -2193,7 +2193,7 @@ html {
   }
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-settings {
     grid-template-columns: 11.5rem minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -2366,7 +2366,7 @@ html {
 /* From 48 rem the work area keeps its columns: panes side by side, the detail
    beside the main area, and resize handles. Only the sidebar track waits for
    64 rem of host width; in between the sidebar is an overlay (see the compact block below). */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-app-workspace__resize {
     display: block;
   }
@@ -2723,7 +2723,7 @@ html {
    padding. The lead's parts join the head's own rows here, so the strip keeps
    its compact views by the viewport. The primary action is a round button; a
    host with a bottom bar places it beside the bar (Cloud does). */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui
     .k2b-app-workspace__head.k2b-app-workspace__head.k2b-app-workspace__head.k2b-app-workspace__head.k2b-app-workspace__head[data-row][data-row][data-row]:is(
       [data-trail],
@@ -2957,7 +2957,7 @@ html {
    shared controller sets `data-sidebar-overlay="open"` on the workspace root
    while it is open. A stacked sidebar is an overview's object list and shows
    its items as chips above the content instead (see the stacked block below). */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   @container k2b-app-area (max-width: 63.999rem) {
     .k2b-ui .k2b-app-workspace {
       --k2b-workspace-sidebar-form: overlay;
@@ -3117,7 +3117,7 @@ html {
   }
 }
 
-@media (min-width: 48rem) and (prefers-reduced-motion: reduce) {
+@media (min-width: 64rem) and (prefers-reduced-motion: reduce) {
   @container k2b-app-area (max-width: 63.999rem) {
     .k2b-ui .k2b-app-workspace__sidebar:not([hidden]),
     .k2b-ui .k2b-app-workspace[data-sidebar-overlay="open"] > .k2b-app-workspace__sidebar:not([hidden]),
@@ -3135,7 +3135,7 @@ html {
 /* On a phone, an outer flush workspace puts its objects before the head's
    views. The host supplies the surface around this row; tablet and contained
    workspaces retain their existing order and frame. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui .k2b-app-workspace[data-mobile-surface="flush"]:not(.k2b-app-workspace *):has(
     > .k2b-app-workspace__sidebar[data-mobile="stacked"]:not([hidden]),
     > :is(solid-island, solid-client) > .k2b-app-workspace__sidebar[data-mobile="stacked"]:not([hidden])
@@ -3517,7 +3517,7 @@ html {
   gap: 0.125rem;
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-app-workspace__main.has-panes > [data-workspace-main-region] {
     display: none;
   }
@@ -3845,7 +3845,7 @@ html {
 /* The last shown level takes what is left. Its flex basis is 0, not its
    content: a long title or paragraph in the selected item would otherwise
    shrink the levels before it, away from their stored widths. */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-app-workspace__main[data-workspace-levels] > [data-workspace-level-shown]:not([data-workspace-level-shown~="1"]) {
     display: none;
   }
@@ -3861,7 +3861,7 @@ html {
   }
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   @container k2b-app-area (max-width: 79.999rem) {
     .k2b-ui .k2b-app-workspace {
       --k2b-workspace-level-class: 2;
@@ -4129,7 +4129,7 @@ html {
 
 /* The overlay's scrim, below and from 64 rem of host width. The controller
    opens the overlay only while the sidebar is one. */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-app-workspace[data-sidebar-overlay="open"]::after {
     position: absolute;
     z-index: 25;
@@ -4693,7 +4693,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
 
 /* ---------------------------------------------------- mobile shell sidebar */
 
-/* A touch app on a wide screen: from 48rem of window width the sidebar stands
+/* A touch app on a wide screen: from 64rem of window width the sidebar stands
    at the start edge, 15rem wide, and the footer goes. The server renders both;
    the width alone decides, so rotating or resizing rebuilds nothing. The
    sidebar is a muted surface beside the page's own, without a rule. */
@@ -4702,7 +4702,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
   display: none;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-mobile-shell:has(> .k2b-mobile-shell__sidebar) {
     display: grid;
     grid-template-columns: 15rem minmax(0, 1fr);
@@ -4985,7 +4985,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
       scrollbar-gutter: stable;
     }
 
-    @media (min-width: 48rem) {
+    @media (min-width: 64rem) {
       .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__main .k2b-app-workspace__level-body:not([data-scroll="false"]) {
         padding-inline-end: calc(max(1.25rem, env(safe-area-inset-right)) - 0.5rem);
       }
@@ -4998,7 +4998,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
   padding-bottom: calc(1rem + var(--k2b-mobile-shell-toast-inset, 0px));
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-mobile-shell:has(> .k2b-mobile-shell__sidebar) > .k2b-mobile-shell__main .k2b-app-workspace__level-body {
     padding-bottom: calc(1rem + env(safe-area-inset-bottom) + var(--k2b-mobile-shell-toast-inset, 0px));
   }
@@ -5024,7 +5024,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
   }
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__main .k2b-app-workspace__level-head,
   .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__main .k2b-app-workspace__level-body {
     padding-inline: 1.25rem max(1.25rem, env(safe-area-inset-right));
@@ -5303,7 +5303,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
   gap: 0.25rem;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-page-title {
     min-height: 2.25rem;
   }
@@ -5457,13 +5457,13 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
   flex: 0 0 auto;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-page-title__back {
     display: none;
   }
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .k2b-ui .k2b-page-title__trail {
     display: none;
   }
@@ -5798,7 +5798,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
    and its reader owns the object's Details control. Without an available
    object the shared control has nothing to open, so the list head neither
    shows nor reserves room for it. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui
     .k2b-app-workspace:has(> .k2b-app-workspace__head[data-workspace-head-pane]):has(
       > .k2b-app-workspace__content > .k2b-app-workspace__main.has-panes:not([data-workspace-levels]),

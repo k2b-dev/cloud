@@ -22,7 +22,7 @@ import { createCodeReviewNotificationOutbox } from "./code/review-notifications"
 import { startCodeScheduling } from "./code/scheduling-runtime";
 import { startCodeVersionApprovals } from "./code/versions";
 import { migrate as migrateAppEvents } from "./migrate/core/app-events";
-import { migrate as migrateCode } from "./migrate/core/code";
+import { buildCodeRunIndexesInBackground, migrate as migrateCode } from "./migrate/core/code";
 import { migrate as migrateCodeActivation } from "./migrate/core/code-activation";
 import { migrate as migrateCodeChatDrafts } from "./migrate/core/code-chat-drafts";
 import { migrate as migrateCodeJobs } from "./migrate/core/code-jobs";
@@ -59,6 +59,7 @@ import type { createAiNotificationService } from "./ai-notifications";
 import { appApprovalRuntime } from "./app-approval-runtime";
 import { rememberApps } from "./known-apps";
 import { migrateAccountAdmins } from "./migrate/core/account-admins";
+import { migrateAccountSourceWrites } from "./migrate/core/account-source-writes";
 import { migrate as migrateAnnouncements } from "./migrate/core/announcements";
 import { migrate as migrateAppApproval } from "./migrate/core/app-approval";
 import { migrate as migrateAppDomains } from "./migrate/core/app-domains";
@@ -81,6 +82,7 @@ import { migrate as migrateRailPreferences } from "./migrate/core/rail-preferenc
 import { migrate as migrateRailShortcuts } from "./migrate/core/rail-shortcuts";
 import { migrate as removeCapabilitiesApp } from "./migrate/core/remove-capabilities-app";
 import { migrate as removeFaqApp } from "./migrate/core/remove-faq-app";
+import { migrate as removeHelpSchema } from "./migrate/core/remove-help-schema";
 import { migrate as migrateRoomAccessEvents } from "./migrate/core/room-access-events";
 import { migrate as migrateScreenPreferences } from "./migrate/core/screen-preferences";
 import { migrate as migrateSearchRecent } from "./migrate/core/search-recent";
@@ -186,6 +188,7 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "settings", run: migrateSettings },
     { name: "passkey-rp", run: migratePasskeyRpIds },
     { name: "account-admins", run: migrateAccountAdmins },
+    { name: "account-source-writes", run: migrateAccountSourceWrites },
     { name: "storage-buckets", run: migrateStorageBuckets },
     { name: "app-domains", run: migrateAppDomains },
     { name: "outgoing-mail", run: migrateOutgoingMail },
@@ -202,11 +205,14 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "ai", run: migrateCloudAi },
     { name: "remove-capabilities-app", run: removeCapabilitiesApp },
     { name: "remove-faq-app", run: removeFaqApp },
+    { name: "remove-help-schema", run: removeHelpSchema },
   ];
   for (const step of steps) {
     console.log(`[setup] core:${step.name}`);
     await step.run();
   }
+  // After every step that changes code.runs: a build beside their table locks deadlocks. Startup never waits for it.
+  void buildCodeRunIndexesInBackground();
 };
 
 let codeReviewChats: ReturnType<typeof createCodeReviewChatOutboxes> = [];

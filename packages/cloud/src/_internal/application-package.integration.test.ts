@@ -14,7 +14,7 @@ suiteFor("database")("durable application package registration", () => {
     const first = `first-${suffix}`;
     const racer = `racer-${suffix}`;
     const ids = [orders, stock, other, owner, first, racer];
-    const group = `warenfluss-${suffix}`;
+    const group = `shop-${suffix}`;
     try {
       await registerApplicationPackage(orders, group, db);
       await registerApplicationPackage(stock, group, db);

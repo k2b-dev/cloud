@@ -42,21 +42,11 @@ export const calendarWindow = (view: "day" | "week" | "month", date: Date, dateC
   return { from: midnight(start, -7, dateConfig), to: midnight(start, 14, dateConfig) };
 };
 
-/** The block before or after the loaded days, or null past {@link CALENDAR_MAX_DAYS}. */
-export const calendarBlock = (
-  range: CalendarRange,
-  edge: "earlier" | "later",
-  days: number,
-  dateConfig?: DateContext,
-): CalendarRange | null => {
-  const block =
-    edge === "earlier"
-      ? { from: midnight(new Date(range.from), -days, dateConfig), to: range.from }
-      : { from: range.to, to: midnight(new Date(range.to), days, dateConfig) };
-  const from = edge === "earlier" ? block.from : range.from;
-  const to = edge === "earlier" ? range.to : block.to;
-  return Date.parse(to) - Date.parse(from) > CALENDAR_MAX_DAYS * DAY_MS ? null : block;
-};
+/** The block before or after the loaded days; {@link holdCalendarDays} keeps the range within its widest once it joins. */
+export const calendarBlock = (range: CalendarRange, edge: "earlier" | "later", days: number, dateConfig?: DateContext): CalendarRange =>
+  edge === "earlier"
+    ? { from: midnight(new Date(range.from), -days, dateConfig), to: range.from }
+    : { from: range.to, to: midnight(new Date(range.to), days, dateConfig) };
 
 const nextDayKey = (key: string) => {
   const [year = 1970, month = 1, day = 1] = key.split("-").map(Number);
@@ -82,7 +72,7 @@ export const calendarItemsEnd = (to: string, dateConfig?: DateContext): string =
  * Whether the calendar query placed an item in the range of a day or week view: events overlap it, tasks are due
  * inside it, and the night after its last day counts, as the server loads it.
  */
-const touches = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean => {
+export const touchesCalendarRange = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean => {
   const from = Date.parse(range.from);
   const to = Date.parse(calendarItemsEnd(range.to, dateConfig));
   const due = item.deadline
@@ -102,12 +92,32 @@ export const mergeCalendarItems = (
   dateConfig?: DateContext,
 ): CalendarRange & { items: CalendarItem[] } => {
   const fresh = new Set(incoming.items.map((item) => item.id));
-  const kept = current.items.filter((item) => !fresh.has(item.id) && !touches(item, incoming, dateConfig));
+  const kept = current.items.filter((item) => !fresh.has(item.id) && !touchesCalendarRange(item, incoming, dateConfig));
   return {
     from: Date.parse(incoming.from) < Date.parse(current.from) ? incoming.from : current.from,
     to: Date.parse(incoming.to) > Date.parse(current.to) ? incoming.to : current.to,
     items: [...kept, ...incoming.items],
   };
+};
+
+/**
+ * The days a view holds once a block joined at `edge`: past {@link CALENDAR_MAX_DAYS} the far edge lets go of `days`
+ * at a time, with the items only those days had, so the reader can go on in either direction (#1085).
+ */
+export const holdCalendarDays = (
+  loaded: CalendarRange & { items: CalendarItem[] },
+  edge: "earlier" | "later",
+  days: number,
+  dateConfig?: DateContext,
+): CalendarRange & { items: CalendarItem[] } => {
+  let { from, to } = loaded;
+  while (Date.parse(to) - Date.parse(from) > CALENDAR_MAX_DAYS * DAY_MS) {
+    if (edge === "later") from = midnight(new Date(from), days, dateConfig);
+    else to = midnight(new Date(to), -days, dateConfig);
+  }
+  if (from === loaded.from && to === loaded.to) return loaded;
+  const held = { from, to };
+  return { ...held, items: loaded.items.filter((item) => touchesCalendarRange(item, held, dateConfig)) };
 };
 
 /**

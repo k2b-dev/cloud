@@ -22,6 +22,7 @@ import {
   serviceAccountCredentials,
   serviceAccounts,
   toPgTextArray,
+  toPgUuidArray,
 } from "@k2b/cloud/services";
 import { z } from "zod";
 import type { Binding } from "../data/bases";
@@ -29,6 +30,7 @@ import { machineStorage } from "../data/machine-storage";
 import type { MachineOwner, MachineStorage } from "../machine-contracts";
 import { FilesError } from "./errors";
 import { relativePath } from "./paths";
+import { S3_ROOT } from "./s3-root";
 
 const requestIds = new WeakMap<RequestActor, string>();
 /** Each transport call gets its own actor object, so concurrent requests cannot share audit context. */
@@ -107,9 +109,51 @@ const principalCondition = (actor: RequestActor) =>
       authenticatedOnly: sql`a.authenticated_only`,
     },
   });
-export async function storageCandidates(actor: RequestActor): Promise<Binding[]> {
-  const [hasStorage] = await sql<{ exists: boolean }[]>`SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists`;
-  if (!hasStorage?.exists) return [];
+/**
+ * Which of the actor's own Cloud bases live in S3, as `kind:identity_id`. Every request reads the bases it may use from
+ * other storage anyway; this rides in that statement, so knowing the backend costs no statement of its own. Without own
+ * identities, as for a service account, there is nothing to look up.
+ */
+const s3Bases = (identityIds: readonly string[]) =>
+  identityIds.length
+    ? sql`ARRAY(SELECT o.kind || ':' || o.identity_id FROM filesv2.bases o
+      WHERE o.area = 'cloud' AND o.root = ${S3_ROOT} AND o.identity_id = ANY(${toPgUuidArray([...identityIds])}::uuid[]))`
+    : sql`'{}'::text[]`;
+type LookedUpStorage = Binding & { server_url: string; owner: MachineOwner };
+/** Search resolves only its requested storage bases, with presentation facts in the same statement. */
+export async function lookupStorageCandidates(
+  actor: RequestActor,
+  baseIds: string[],
+  ownIdentityIds: readonly string[] = [],
+): Promise<{ rows: LookedUpStorage[]; s3: Set<string> }> {
+  const principal = principalCondition(actor);
+  // One row at least, which carries the S3 bases even when no storage matches.
+  const rows = await sql<((LookedUpStorage | { [key in keyof LookedUpStorage]: null }) & { s3: string[] })[]>`
+    SELECT own.s3, granted.* FROM (SELECT ${s3Bases(ownIdentityIds)} AS s3) own
+    LEFT JOIN LATERAL (
+      SELECT b.*, m.server_url,
+        jsonb_build_object('id', m.owner_id, 'kind', m.owner_kind, 'name', COALESCE(sa.name, m.owner_name)) AS owner
+      FROM filesv2.bases b JOIN filesv2.machine_storage m ON m.base_id = b.id
+        LEFT JOIN auth.service_accounts sa ON sa.id = m.owner_id
+      WHERE b.lifecycle = 'active'
+        AND b.area || ':' || b.kind || ':' || b.identity_id = ANY(${toPgTextArray(baseIds)}::text[])
+        AND EXISTS(SELECT 1 FROM filesv2.storage_access s JOIN auth.access a ON a.id = s.access_id
+          WHERE s.base_id = b.id AND ${principal} AND a.permission IN ('read', 'write', 'admin'))
+    ) granted ON true
+  `;
+  return {
+    rows: rows.flatMap(({ s3: _s3, ...row }) => (row.id === null ? [] : [row])),
+    s3: new Set(rows[0]?.s3 ?? []),
+  };
+}
+export async function storageCandidates(
+  actor: RequestActor,
+  ownIdentityIds: readonly string[] = [],
+): Promise<{ rows: Binding[]; s3: Set<string> }> {
+  const [facts] = await sql<{ exists: boolean; s3: string[] }[]>`
+    SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists, ${s3Bases(ownIdentityIds)} AS s3`;
+  const s3 = new Set(facts?.s3 ?? []);
+  if (!facts?.exists) return { rows: [], s3 };
   const principal = principalCondition(actor);
   const result: Binding[] = [];
   let after: string | null = null;
@@ -123,7 +167,7 @@ export async function storageCandidates(actor: RequestActor): Promise<Binding[]>
     result.push(...rows);
     after = rows.length === 50 ? rows.at(-1)!.id : null;
   } while (after);
-  return result;
+  return { rows: result, s3 };
 }
 /** Trash retains the authority of its original path, rather than acquiring an unrelated grant. */
 export async function storageTrashPath(bindingId: string, path: string): Promise<string> {
@@ -147,6 +191,55 @@ export async function storagePermission(actor: RequestActor, binding: Binding, p
   const granted = await getEffectivePermission({ accessIds: grants.map((row) => row.id), subject: filesSubject(actor) });
   const cap = filesScope(actor);
   return hasPermission(granted, cap) ? cap : granted;
+}
+
+/** Current read grants for a search lookup, evaluated together rather than once per file. No transfer authority. */
+export async function readableStoragePaths(
+  actor: RequestActor,
+  paths: { id: string; bindingId: string; path: string }[],
+  machineCredentialCurrent = false,
+) {
+  if (!paths.length) return new Set<string>();
+  if (actor.kind === "service_account") {
+    if (machineActor(actor)) {
+      if (!machineCredentialCurrent) await currentMachine(actor);
+    } else if (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser) await currentCredential(actor);
+    else return new Set<string>();
+  }
+  if (!hasPermission(filesScope(actor), "read")) return new Set<string>();
+  for (const entry of paths) relativePath(entry.path);
+  const principal = principalCondition(actor);
+  const rows = await sql<{ id: string }[]>`
+    SELECT requested.id FROM jsonb_to_recordset(${JSON.stringify(paths)}::text::jsonb) AS requested(id text, "bindingId" uuid, path text)
+    JOIN filesv2.bases b ON b.id = requested."bindingId" AND b.lifecycle = 'active'
+    WHERE EXISTS (
+      SELECT 1 FROM filesv2.storage_access s JOIN auth.access a ON a.id = s.access_id
+      WHERE s.base_id = b.id AND ${principal} AND a.permission IN ('read', 'write', 'admin')
+        AND (s.path = '' OR s.path = requested.path OR left(requested.path, length(s.path) + 1) = s.path || '/')
+    )
+  `;
+  const allowed = new Set(rows.map((row) => row.id));
+  await audit.recordMany(
+    [...Map.groupBy(paths, (entry) => entry.bindingId)].map(([bindingId, entries]) => ({
+      action: "files.storage.read",
+      actor: filesAuditActor(actor),
+      target: { type: "filesv2.storage", id: bindingId },
+      outcome: entries.every((entry) => allowed.has(entry.id)) ? "allowed" : "denied",
+      requestId: requestIds.get(actor) ?? actor.delegation?.requestId,
+      metadata: {
+        ...principalMetadata(actor),
+        lookup: true,
+        checked: entries.length,
+        readable: entries.filter((entry) => allowed.has(entry.id)).length,
+        paths: entries.map((entry) => ({
+          pathHash: createHash("sha256").update(entry.path).digest("hex"),
+          depth: entry.path ? entry.path.split("/").length : 0,
+          outcome: allowed.has(entry.id) ? "allowed" : "denied",
+        })),
+      },
+    })),
+  );
+  return allowed;
 }
 export async function checkStorage(
   actor: RequestActor,

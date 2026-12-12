@@ -13,9 +13,9 @@ asserted in the test.
 The Grids baseline includes the separately reviewed, intentional application hard
 cut: compact GQL context and results, typed list columns, offset-aware timestamps,
 reviewed idempotent record creation, and table-scoped approval for updates and
-external upserts. See the [Grids upgrade notes](../../../docs-site/apps-content/en/grids.md#coordinated-capability-upgrade)
-for caller changes. Its database-backed provider tests validate permissions,
-query results, conflict protection, and durable issuance replay. The independent
+external upserts. The new Grids no longer offers these capabilities; see the
+[Grids cutover](../../../docs-site/docs/en/operations/grids-cutover.md). Its database-backed provider
+tests validate permissions, query results, conflict protection, and durable issuance replay. The independent
 required-idempotency inventory and normal evolution check remain active for
 future changes; this is not a blanket exemption for Grids.
 

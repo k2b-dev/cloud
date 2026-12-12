@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import { createMemo, type JSX } from "solid-js";
 import { createFieldMeta, Field, fieldDescribedBy } from "../internal/field";
 import { ChoiceGroups } from "./ChoiceGroups";
 import type { ValueFieldProps } from "./field-contract";
@@ -25,6 +25,7 @@ export type ChoiceChipsProps<T extends string = string> = Omit<ValueFieldProps<T
  */
 export function ChoiceChips<T extends string = string>(props: ChoiceChipsProps<T>): JSX.Element {
   const meta = createFieldMeta(props.id);
+  const options = createMemo(() => props.options);
   const value = () => resolveMaybeAccessor(props.value) ?? null;
   return (
     <Field
@@ -38,10 +39,10 @@ export function ChoiceChips<T extends string = string>(props: ChoiceChipsProps<T
       disabled={props.disabled}
     >
       <ChoiceGroups
-        choices={props.options}
+        choices={options()}
         value={value()}
         onValueChange={(next) => {
-          const option = props.options.find((candidate) => candidate.value === next);
+          const option = options().find((candidate) => candidate.value === next);
           if (!option) return;
           props.onValueChange?.(option.value);
           props.onValueCommit?.(option.value);

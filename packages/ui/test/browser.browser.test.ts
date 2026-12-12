@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, type BrowserContext, errors } from "playwright";
+import { type Browser, type BrowserContext, errors, type Route } from "playwright";
 import {
   browserName,
   hoverInPlace,
@@ -515,6 +515,35 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     }
   });
 
+  // Guard for #1016: a Kanban island whose module never arrived timed out with a bare "Timeout 15000ms exceeded".
+  test("waitInPage() names the scripts still loading and keeps to its own timeout", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const held: Route[] = [];
+      await page.route("http://boot.test/**", async (route) => {
+        if (new URL(route.request().url()).pathname === "/island.js") return void held.push(route);
+        // As a page loads its islands: a dynamic import. The wait starts at DOMContentLoaded, while the island is held.
+        return route.fulfill({ contentType: "text/html", body: "<!doctype html><script type=\"module\">import('/island.js')</script>" });
+      });
+      await page.goto("http://boot.test/", { waitUntil: "domcontentloaded" });
+      const started = performance.now();
+      const error = await waitInPage(page, "the island rendered", () => Reflect.get(window, "ready") === true, undefined, {
+        timeout: 500,
+      }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      if (!(error instanceof Error)) throw new Error(`waitInPage() did not fail: ${String(error)}`);
+      expect(performance.now() - started).toBeLessThan(5_000);
+      expect(error.message.startsWith("the island rendered: ")).toBe(true);
+      expect(error.message).toContain("\nscripts and documents still loading: GET http://boot.test/island.js");
+      for (const route of held) await route.abort().catch(() => {});
+    } finally {
+      await context.close();
+    }
+  });
+
   test("viewTransitionEnded() waits for a transition that stays active after its animations stopped", async () => {
     const context = await browser.newContext();
     try {
@@ -788,7 +817,9 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       let pid: number | undefined;
       try {
         const before = childPids();
+        const firstLaunching = performance.now();
         hung = await launchBrowser();
+        const firstLaunchMs = performance.now() - firstLaunching;
         const added = [...childPids()].filter((child) => !before.has(child));
         pid = added[0];
         const browserPid = pid;
@@ -825,7 +856,9 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
 
         const launching = performance.now();
         next = await launchBrowser();
-        expect(performance.now() - launching).toBeLessThan(4000);
+        // CI's ~25,000 measured launches reached 4.9 s (#3874). Allow a rounded 5 s of startup variation over
+        // this runner's first launch; a long wait left by the killed browser must still fail (#5955).
+        expect(performance.now() - launching).toBeLessThan(firstLaunchMs + 5_000);
         const nextPage = await next.newPage();
         await nextPage.setContent("<p>ready after the kill</p>");
         expect(await nextPage.locator("p").textContent()).toBe("ready after the kill");
@@ -901,6 +934,53 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     },
     20_000,
   );
+
+  test("a page cut off by teardown reports the delayed context setup and the pending step", async () => {
+    const subject = await launchBrowser();
+    try {
+      const raw = (await subject.newContext()).browser();
+      if (!raw) throw new Error("Expected a browser context");
+      const prepared = await raw.newContext();
+      raw.newContext = async () => prepared;
+      const install = prepared.addInitScript.bind(prepared);
+      let scripts = 0;
+      prepared.addInitScript = async (...args) => {
+        const installed = await install(...args);
+        // Delay the last init reply, as in the #6316 reproduction.
+        if (++scripts === 2) await Bun.sleep(50);
+        return installed;
+      };
+      const newPage = prepared.newPage.bind(prepared);
+      const disconnected = Promise.withResolvers<void>();
+      raw.once("disconnected", () => disconnected.resolve());
+      prepared.newPage = async () => {
+        await disconnected.promise;
+        return newPage();
+      };
+      const context = await subject.newContext();
+      const opening = context.newPage().catch((reason: unknown) => reason);
+      // Bun runs afterAll while the timed-out test is still awaiting its page.
+      const report = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await subject.close();
+        expect(report).toHaveBeenCalledWith(
+          expect.stringMatching(/context.newPage pending for \d+ ms[\s\S]*browser disconnected at \d+ ms/),
+        );
+      } finally {
+        report.mockRestore();
+      }
+      const error = await opening;
+      if (!(error instanceof Error)) throw new Error("Expected the interrupted opening to fail");
+      expect(error.message).toMatch(/context.newPage pending for \d+ ms/);
+      expect(error.message).toMatch(/browser.newContext took \d+ ms/);
+      const delay = /context.addInitScript\(ownerlessGuard\) took (\d+) ms/.exec(error.message);
+      expect(Number(delay?.[1])).toBeGreaterThanOrEqual(40);
+      expect(error.message).toContain("browser.close called");
+      expect(error.message).toContain("context closed");
+    } finally {
+      await subject.close();
+    }
+  }, 30_000);
 
   test("an unresponsive browser opening keeps one reason and never starts another opening", async () => {
     const subject = await launchBrowser();

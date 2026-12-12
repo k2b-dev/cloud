@@ -1,6 +1,7 @@
 import { objectStoreBackend } from "../_internal/object-store-config";
 import { validateObjectKey } from "../_internal/object-store-key";
 import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId } from "../contracts/storage-buckets";
+import { withRequestSql } from "../runtime/request-sql";
 import { get } from "../services/settings";
 import { clientIpBucket } from "./client-ip";
 import { ratelimit } from "./ratelimit";
@@ -8,7 +9,11 @@ import { ratelimit } from "./ratelimit";
 const notFound = () => new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
 
 /** Platform-owned anonymous delivery by stable bucket ID. Never accepts transport config, private prefixes or listings. */
-export const servePublicStorage = async (request: Request, clientAddress = "unknown"): Promise<Response> => {
+export const servePublicStorage = (request: Request, clientAddress = "unknown"): Promise<Response> =>
+  // The gateway serves this platform route without an application's app.start().
+  withRequestSql(request, () => serveObject(request, clientAddress));
+
+const serveObject = async (request: Request, clientAddress: string): Promise<Response> => {
   let path: string;
   let bucketId: StorageBucketId = DEFAULT_STORAGE_BUCKET_ID;
   try {

@@ -28,7 +28,7 @@ const screens = {
   mail: "mail",
   // the inbox while nothing is open: the phone's first page
   mailList: "mail-list",
-  // the inbox on a tablet (1024 px): the sidebar is a drawer (opened once the island is live)
+  // the inbox in a window of 1024 px: the sidebar is a drawer (opened once the island is live)
   mailTablet: "mail-tablet",
   record: "record",
   deliveries: "deliveries",
@@ -48,14 +48,16 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
       status: ['[data-k2-part="StatusRow"]', "250,57 432x52"],
       row: [".k2-list > .k2-row", "250,109 432x73"],
       readerHead: ['.k2-pane[data-detail] > [data-slot="head"] > .k2-bar', "683,57 692x52"],
-      notice: ['.k2-notice[data-tone="ai"]', "683,149 692x85"],
+      // A notice is a band from line to line with no line of its own (Valentin's rule of 08.12.): the mockup's line under
+      // it is gone, so the notice is 1 px shorter than the mockup's 85 and what follows stands 1 px higher.
+      notice: ['.k2-notice[data-tone="ai"]', "683,149 692x84"],
       // the first message 12 px below the framed composer, with no line between them (Valentin, v2 of ui-v2-bausteine)
-      message: [".k2-pane[data-detail] .k2-canvas + .k2-band", "683,456 692x285"],
+      message: [".k2-pane[data-detail] .k2-canvas + .k2-band", "683,455 692x285"],
       listGrip: [".k2-split .k2-grip", "677,460 11x20"],
     },
   },
   // the mockup's phone shows the list with nothing open
-  // the concept's drawer on a tablet; the mockup draws no tablet, so only the layout rules
+  // the concept's drawer in a window of 1024 px; the mockup draws none, so only the layout rules
   mailTablet: { 1024: {} },
   mailList: {
     390: {
@@ -68,13 +70,15 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     1440: {
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
       tabs: ['[data-slot="head"] > .k2-tabs-nav', "250,57 1125x44"],
-      notice: [".k2-notice", "250,101 1125x65"],
-      cells: [".k2-cells", "250,166 1125x117"],
-      section: [".k2-sec", "250,283 765x181"],
-      todo: [".k2-sec .k2-row", "250,335 765x60"],
+      // the notice's band has no line under it (Valentin's rule of 08.12.): 1 px shorter than the mockup's 65, and all
+      // below it 1 px higher
+      notice: [".k2-notice", "250,101 1125x64"],
+      cells: [".k2-cells", "250,165 1125x117"],
+      section: [".k2-sec", "250,282 765x181"],
+      todo: [".k2-sec .k2-row", "250,334 765x60"],
       // the mockup's 200 px and two rows of 32 px more: the kinds of the head ("Kundentyp", "Art") also stand in the
       // facts, since on the phone they give way to the name (decision of 27.11., #4465)
-      facts: [".k2-facts", "1016,499 359x264"],
+      facts: [".k2-facts", "1016,498 359x264"],
       // the rail of the shell beside the app: its logo and the open app (Kunden)
       railLogo: [".ui-v2-rail__logo", "-44,4 32x32"],
       railApp: [".ui-v2-rail__app[data-current]", "-48,92 40x36"],
@@ -82,10 +86,11 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     390: {
       head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x57"],
       tabs: ['[data-slot="head"] > .k2-tabs-nav', "0,57 390x44"],
-      notice: [".k2-notice", "0,101 390x137"],
-      cells: [".k2-cells", "0,238 390x279"],
-      section: [".k2-sec", "0,517 390x245"],
-      todo: [".k2-sec .k2-row", "0,569 390x92"],
+      // the band without its line (see 1440)
+      notice: [".k2-notice", "0,101 390x136"],
+      cells: [".k2-cells", "0,237 390x279"],
+      section: [".k2-sec", "0,516 390x245"],
+      todo: [".k2-sec .k2-row", "0,568 390x92"],
     },
   },
   // akte-einlieferungen.html
@@ -155,7 +160,7 @@ type Page = Awaited<ReturnType<Browser["newPage"]>>;
  * another container (CI's WebKit through `TEST_BROWSER_ENDPOINT`), which sees none of this machine's files.
  */
 const show = async (name: keyof typeof screens, width: number, scale = 1): Promise<Page> => {
-  const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 }, deviceScaleFactor: scale });
+  const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 }, deviceScaleFactor: scale });
   const html = renderToString(() => createComponent(V2ScreenPage, { name: screens[name] }));
   const markup =
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/onest.css">` +
@@ -192,7 +197,7 @@ describe("v2 demo screens keep the mockup", () => {
           try {
             // This frame already supplies the Cloud phone bar; the Workspace must not add another trigger.
             expect(await page.locator(".ui-v2-screen[data-k2-host-navigation]").count()).toBe(1);
-            if (width < 768) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
+            if (width < 1024) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
             expect(layout.problems).toEqual([]);
             const boxes = await page.evaluate((parts) => {
@@ -290,7 +295,7 @@ describe("v2 demo screens keep the mockup", () => {
     }
   }, 30_000);
 
-  // A tablet (1024 px, Mail's workspace 958 px): the sidebar does not fit beside the list and the reader, so it is a
+  // A window of 1024 px (Mail's workspace 958 px): the sidebar does not fit beside the list and the reader, so it is a
   // drawer, on the page the server sends. The workspace keeps room for the reader also while no message is open, so the
   // inbox with nothing open has the drawer too: opening a message never moves the sidebar.
   for (const name of ["mailTablet", "mailList", "mail"] as const)
@@ -325,7 +330,8 @@ describe("v2 demo screens keep the mockup", () => {
           top: box.top + Number.parseFloat(style.paddingTop),
           bottom: box.bottom - Number.parseFloat(style.paddingBottom),
         };
-        const things = [...bar.querySelectorAll(".k2-inline > *, .k2-bar-end > *")];
+        // what shows: the bar's own "…" stands hidden until something folds into it
+        const things = [...bar.querySelectorAll(".k2-inline > :not([hidden]), .k2-bar-end > :not([hidden])")];
         const cut = things
           .filter((thing) => {
             const r = thing.getBoundingClientRect();

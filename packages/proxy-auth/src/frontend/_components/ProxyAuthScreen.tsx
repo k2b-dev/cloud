@@ -1,5 +1,6 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -455,7 +456,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
                 placeholder={t().searchPlaceholder}
                 value={props.search}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   const text = input.value.trim();
                   if (event.key === "Enter") location.assign(text ? `${LIST}?${new URLSearchParams({ search: text })}` : LIST);

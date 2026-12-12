@@ -1,4 +1,5 @@
 import type { AccessEntry } from "@k2b/cloud/contracts";
+import type { RetentionSummary } from "../../../v2/retention-contracts";
 import type { BaseLink, BaseView } from "../bases/api";
 
 /** The moment the fixtures are read at: Monday, 30.11.2026, 10:40 in Berlin (the start of the week is today). */
@@ -11,7 +12,7 @@ const ANNA = { id: "account:11111111-1111-4111-8111-111111111111", name: "Anna R
 const CODE = { id: "service_account:66666666-6666-4666-8666-666666666666", name: "Code von Werkstatt", kind: "code" } as const;
 
 /**
- * Stored bases as `GET /api/grids/v2/bases/:id?since=` answers them, for the render and browser tests of the base
+ * Stored bases as `GET /api/grids/bases/:id?since=` answers them, for the render and browser tests of the base
  * pages: "Werkstatt" with the six tables and three groups of mockup v20 and the figures of the approved home
  * (w4-grids-home v3), an empty base, and the switcher's list.
  */
@@ -25,12 +26,55 @@ export const WERKSTATT_BASE: BaseView = {
   createdAt: "2026-11-02T08:00:00.000Z",
   updatedAt: "2026-11-30T09:28:00.000Z",
   tables: [
-    { name: "auftraege", label: "Aufträge", records: 128, createdSince: 14, changedAt: "2026-11-30T09:28:00.000Z", changedBy: JONAS },
-    { name: "kunden", label: "Kunden", records: 342, createdSince: 5, changedAt: "2026-11-29T15:40:00.000Z", changedBy: SAMI },
-    { name: "rechnungen", label: "Rechnungen", records: 214, createdSince: 11, changedAt: "2026-11-30T08:09:00.000Z", changedBy: CODE },
+    {
+      id: "a1111111-1111-4111-8111-111111111111",
+      name: "auftraege",
+      label: "Aufträge",
+      records: 128,
+      createdSince: 14,
+      changedAt: "2026-11-30T09:28:00.000Z",
+      changedBy: JONAS,
+    },
+    {
+      id: "a2222222-2222-4222-8222-222222222222",
+      name: "kunden",
+      label: "Kunden",
+      records: 342,
+      createdSince: 5,
+      changedAt: "2026-11-29T15:40:00.000Z",
+      changedBy: SAMI,
+    },
+    {
+      id: "a3333333-3333-4333-8333-333333333333",
+      name: "rechnungen",
+      label: "Rechnungen",
+      records: 214,
+      createdSince: 11,
+      recordName: "Rechnung",
+      // three invoices wait to be finalised, the oldest since Friday (mockup v3)
+      unfinalised: { records: 3, since: "2026-11-27T13:05:00.000Z" },
+      changedAt: "2026-11-30T08:09:00.000Z",
+      changedBy: CODE,
+    },
     { name: "zahlungen", label: "Zahlungen", records: 198, createdSince: 3, changedAt: "2026-11-30T06:00:00.000Z", changedBy: CODE },
-    { name: "ersatzteile", label: "Ersatzteile", records: 642, createdSince: 0, changedAt: "2026-11-29T15:31:00.000Z", changedBy: SAMI },
-    { name: "termine", label: "Termine", records: 56, createdSince: 0, changedAt: null, changedBy: null },
+    {
+      name: "ersatzteile",
+      label: "Ersatzteile",
+      records: 642,
+      createdSince: 0,
+      view: "tiles",
+      changedAt: "2026-11-29T15:31:00.000Z",
+      changedBy: SAMI,
+    },
+    {
+      name: "termine",
+      label: "Termine",
+      records: 56,
+      createdSince: 4,
+      view: "calendar",
+      changedAt: "2026-11-30T07:12:00.000Z",
+      changedBy: ANNA,
+    },
   ],
   groups: [
     { name: "Annahme", tables: ["auftraege", "kunden"] },
@@ -59,6 +103,25 @@ export const EMPTY_BASE: BaseView = {
   groups: [],
   activity: [],
 };
+
+/**
+ * A base with more than a screen holds: forty tables in no group, and its last changes with long titles, so its home
+ * must scroll to its last table and its last change at every width.
+ */
+export const crowded = (base: BaseView): BaseView => ({
+  ...base,
+  tables: Array.from({ length: 40 }, (_, i) => ({
+    ...base.tables[i % base.tables.length]!,
+    name: `tabelle_${i + 1}`,
+    label: `Tabelle ${i + 1}`,
+    unfinalised: undefined,
+  })),
+  groups: [],
+  activity: base.activity.map((change) => ({
+    ...change,
+    title: `${change.title ?? "Eintrag"}, ${"mit einem Titel, der über mehrere Zeilen läuft, ".repeat(3)}Ende`,
+  })),
+});
 
 export const SWITCHER: BaseLink[] = [
   { id: EMPTY_BASE.id, name: EMPTY_BASE.name, icon: EMPTY_BASE.icon, color: EMPTY_BASE.color },
@@ -95,3 +158,16 @@ export const WERKSTATT_ACCESS: AccessEntry[] = [
   }),
   grant("5", { principal: { type: "authenticated" }, permission: "read" }),
 ];
+
+/** What Werkstatt holds in rsql and its own budget, as the settings read them (mockup: "334 MB von 1 GB"). */
+export const WERKSTATT_STORAGE = { used: 334_000_000, limit: 1_000_000_000, files: 310_000_000 };
+
+/** What Werkstatt keeps: invoices and payments ten years, the other four tables without a period, and one hold. */
+export const WERKSTATT_RETENTION: RetentionSummary = {
+  periods: [{ days: 3650, tables: ["Rechnungen", "Zahlungen"] }],
+  without: 4,
+  holds: [
+    { id: "77777777-7777-4777-8777-777777777777", reason: "Betriebsprüfung 2026", since: "2026-11-27T08:15:00.000Z", by: "Anna Roth" },
+  ],
+  more: false,
+};

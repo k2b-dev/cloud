@@ -14,7 +14,7 @@
  */
 
 import { sql } from "@k2b/cloud";
-import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import { fileIcons } from "@k2b/stdlib";
 import { generateUniqueShortId } from "../lib/short-id";
@@ -193,7 +193,7 @@ export const searchPaginated = async (params: {
   pagination: { limit: number; offset: number };
 }): Promise<{ items: Attachment[]; total: number }> => {
   const q = params.search?.trim().toLowerCase();
-  const pattern = q && q.length > 0 ? `%${q}%` : null;
+  const pattern = q && q.length > 0 ? `%${escapeLikePattern(q)}%` : null;
 
   const rows = await sql<DbRow[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at

@@ -440,4 +440,27 @@ suite("application enforcement and revocation", () => {
     requests.delete(controller);
     sockets.delete(socket);
   });
+
+  test("an ended session closes a guarded socket with the code that leads to sign-in", async () => {
+    await changeGrant(true);
+    const own = await createTestSession(userId);
+    const socket = new BunWebSocket(new URL("/socket", server!.url).toString().replace("http:", "ws:"), {
+      headers: { cookie: `session_token=${own}` },
+    });
+    sockets.add(socket);
+    let closed = "",
+      ready = false;
+    socket.onmessage = (message) => {
+      if (message.data === "ready") ready = true;
+    };
+    socket.onclose = (event) => {
+      closed = event.reason;
+    };
+    await until(() => ready);
+    await session.revoke(own);
+    wakeAppAccessChanged();
+    await until(() => closed !== "");
+    expect(closed).toBe("SESSION_EXPIRED");
+    sockets.delete(socket);
+  });
 });

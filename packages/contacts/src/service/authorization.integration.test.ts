@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { LIVE_LIMITS, type LiveViewer } from "@k2b/cloud/events";
 import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { type ContactPermissions, contactBook } from "../permissions";
+import { createBookContext } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { type BookCaller, contactsService } from ".";
+import { contactsLiveChannels } from "./live-channels";
 import * as notes from "./notes";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -72,8 +77,12 @@ type Fixture = {
 type Operation = {
   name: string;
   level: "read" | "write" | "admin";
-  run: (caller: BookCaller, fixture: Fixture) => Promise<Result<unknown>>;
+  run: (caller: BookCaller & { permissions: ContactPermissions }, fixture: Fixture) => Promise<Result<unknown>>;
 };
+const entry = async (caller: BookCaller, _fixture: Pick<Fixture, "bookId" | "targetBookId">) => ({
+  ...caller,
+  permissions: createBookContext(caller),
+});
 const operations: Operation[] = [
   { name: "book.get", level: "read", run: (caller, f) => contactsService.book.get({ ...caller, id: f.bookId }) },
   {
@@ -307,6 +316,44 @@ const operations: Operation[] = [
     },
   },
 ];
+const denialOnly: Operation[] = [
+  { name: "tag.get", level: "read", run: (caller, f) => contactsService.tag.get({ ...caller, id: f.tagId, bookId: f.bookId }) },
+  {
+    name: "contact.notes.get",
+    level: "read",
+    run: (caller, f) => contactsService.contact.notes.get({ ...caller, id: f.noteId, bookId: f.bookId, contactId: f.contactId }),
+  },
+  {
+    name: "contact.moveContext",
+    level: "write",
+    run: (caller, f) => contactsService.contact.moveContext({ ...caller, id: f.contactId, bookId: f.bookId, targetBookId: f.targetBookId }),
+  },
+  {
+    name: "contact.locateAddress",
+    level: "read",
+    run: (caller, f) =>
+      contactsService.contact.locateAddress({
+        ...caller,
+        bookId: f.bookId,
+        contactId: f.contactId,
+        addressId: f.contactId,
+        geocode: async () => {
+          throw new Error("Denied geocoder ran");
+        },
+      }),
+  },
+  { name: "book.access.members", level: "read", run: (caller, f) => contactsService.book.access.members({ ...caller, bookId: f.bookId }) },
+  {
+    name: "book.access.update",
+    level: "admin",
+    run: (caller, f) => contactsService.book.access.update({ ...caller, bookId: f.bookId, accessId: f.tagId, permission: "read" }),
+  },
+  {
+    name: "book.access.remove",
+    level: "admin",
+    run: (caller, f) => contactsService.book.access.remove({ ...caller, bookId: f.bookId, accessId: f.tagId }),
+  },
+];
 const denied = (result: Result<unknown>, code: "FORBIDDEN" | "NOT_FOUND") => {
   expect(result).toMatchObject({ ok: false, error: { code, message: code === "FORBIDDEN" ? "Access denied" : "Book not found" } });
 };
@@ -389,22 +436,66 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     if (userIds.length) await sql`DELETE FROM auth.users WHERE id IN ${sql(userIds)}`;
   });
 
+  test("denials are shared across services and cannot authorize a different requested book", async () => {
+    const meter = await meterSql();
+    const permissions = createBookContext(stranger);
+    try {
+      expect(
+        await meter.during(async () => {
+          for (const operation of [...operations, ...denialOnly])
+            denied(await operation.run({ ...stranger, permissions }, fixture), "FORBIDDEN");
+        }),
+      ).toHaveLength(2);
+      expect(
+        await meter.during(async () => {
+          denied(await contactsService.book.get({ ...stranger, permissions, id: fixture.bookId }), "FORBIDDEN");
+        }),
+      ).toHaveLength(0);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("contexts resolve lazily and services reuse their decisions", async () => {
+    const meter = await meterSql();
+    try {
+      for (const resolve of [
+        () => createBookContext({ ...reader, bookId: fixture.bookId }),
+        () => createBookContext({ ...reader, bookId: fixture.bookId, targetBookId: fixture.targetBookId }),
+        () => createBookContext({ ...reader, bookId: fixture.bookId, members: true }),
+      ])
+        expect(await meter.during(async () => resolve())).toHaveLength(0);
+      const permissions = await createBookContext({ ...reader, bookId: fixture.bookId });
+      expect(
+        await meter.during(async () => {
+          expect((await contactsService.book.get({ ...reader, permissions, id: fixture.bookId })).ok).toBeTrue();
+        }),
+      ).toHaveLength(2);
+      expect(
+        await meter.during(async () => {
+          expect((await contactsService.book.list(reader)).ok).toBeTrue();
+        }),
+      ).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+  });
+
   for (const operation of operations) {
-    test(`${operation.name} checks existence, grants, and the required ${operation.level} level before domain work`, async () => {
+    test(`${operation.name} requires the entry snapshot at the required ${operation.level} level before domain work`, async () => {
       for (const caller of [stranger, cloudAdmin]) {
-        denied(await operation.run(caller, fixture), "FORBIDDEN");
-        denied(await operation.run(caller, { ...fixture, bookId: crypto.randomUUID() }), "NOT_FOUND");
+        denied(await operation.run(await entry(caller, fixture), fixture), "FORBIDDEN");
       }
-      if (operation.level !== "read") denied(await operation.run(reader, fixture), "FORBIDDEN");
-      if (operation.level === "admin") denied(await operation.run(writer, fixture), "FORBIDDEN");
+      if (operation.level !== "read") denied(await operation.run(await entry(reader, fixture), fixture), "FORBIDDEN");
+      if (operation.level === "admin") denied(await operation.run(await entry(writer, fixture), fixture), "FORBIDDEN");
       const fresh = await makeFixture();
       const caller = operation.level === "read" ? reader : operation.level === "write" ? writer : bookAdmin;
-      expect((await operation.run(caller, fresh)).ok).toBeTrue();
+      expect((await operation.run(await entry(caller, fresh), fresh)).ok).toBeTrue();
     });
   }
 
   for (const move of [contactsService.contact.move, contactsService.contact.bulk.move]) {
-    test(`${move === contactsService.contact.move ? "move" : "bulk.move"} checks source before target and requires write on both`, async () => {
+    test("moves require write on both exact books", async () => {
       const fresh = await makeFixture();
       await grant(fresh.bookId, sourceWriter, "write");
       const config = {
@@ -414,19 +505,40 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
         id: fresh.contactId,
         ids: [fresh.contactId],
       };
-      denied(await move(config), "FORBIDDEN");
-      denied(await move({ ...config, ...stranger, targetBookId: crypto.randomUUID() }), "FORBIDDEN");
-      denied(await move({ ...config, sourceBookId: crypto.randomUUID(), targetBookId: crypto.randomUUID() }), "NOT_FOUND");
-      denied(await move({ ...config, targetBookId: crypto.randomUUID() }), "NOT_FOUND");
+      denied(await move({ ...config, ...(await entry(sourceWriter, fresh)) }), "FORBIDDEN");
       await grant(fresh.targetBookId, sourceWriter, "write");
-      expect((await move(config)).ok).toBeTrue();
+      expect((await move({ ...config, ...(await entry(sourceWriter, fresh)) })).ok).toBeTrue();
     });
   }
 
   test("authorized nullable reads and export pages preserve their payloads", async () => {
-    expect(unwrap(await contactsService.contact.get({ ...reader, bookId: fixture.bookId, id: crypto.randomUUID() }))).toBeNull();
-    expect(unwrap(await contactsService.contact.tree({ ...reader, bookId: fixture.bookId, id: crypto.randomUUID() }))).toBeNull();
-    const exported = unwrap(await contactsService.contact.exportPages({ ...bookAdmin, bookId: fixture.bookId }));
+    expect(
+      unwrap(
+        await contactsService.contact.get({
+          permissions: (await entry(reader, fixture)).permissions,
+          ...reader,
+          bookId: fixture.bookId,
+          id: crypto.randomUUID(),
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      unwrap(
+        await contactsService.contact.tree({
+          permissions: (await entry(reader, fixture)).permissions,
+          ...reader,
+          bookId: fixture.bookId,
+          id: crypto.randomUUID(),
+        }),
+      ),
+    ).toBeNull();
+    const exported = unwrap(
+      await contactsService.contact.exportPages({
+        permissions: (await entry(bookAdmin, fixture)).permissions,
+        ...bookAdmin,
+        bookId: fixture.bookId,
+      }),
+    );
     expect(exported.book.id).toBe(fixture.bookId);
     const pages = exported.pages(new AbortController().signal);
     const ids: string[] = [];
@@ -473,7 +585,7 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     const delegatedAccount = unwrap(await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: limitedUser.id }));
     accountIds.push(delegatedAccount.id);
     const delegated: BookCaller = {
-      actor: { kind: "service_account", serviceAccount: delegatedAccount, delegatedUser: limitedUser, scopes: ["openid"] },
+      actor: { kind: "service_account", serviceAccount: delegatedAccount, delegatedUser: limitedUser, scopes: ["openid", "read"] },
       accessSubject: { type: "user", userId: limitedUser.id, delegatedByServiceAccountId: delegatedAccount.id },
     };
     for (const caller of [limited, bound, delegated]) {
@@ -508,10 +620,19 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     }
   });
   for (const [name, get, missing] of [
-    ["tag.get", (caller: BookCaller, id: string) => contactsService.tag.get({ ...caller, id }), "Tag not found"],
-    ["contact.notes.get", (caller: BookCaller, id: string) => contactsService.contact.notes.get({ ...caller, id }), "Note not found"],
+    [
+      "tag.get",
+      async (caller: BookCaller, id: string) => contactsService.tag.get({ ...(await entry(caller, fixture)), bookId: fixture.bookId, id }),
+      "Tag not found",
+    ],
+    [
+      "contact.notes.get",
+      async (caller: BookCaller, id: string) =>
+        contactsService.contact.notes.get({ ...(await entry(caller, fixture)), bookId: fixture.bookId, contactId: fixture.contactId, id }),
+      "Note not found",
+    ],
   ] as const) {
-    test(`${name} resolves its resource before checking the owning book`, async () => {
+    test(`${name} checks the book snapshot before loading its resource`, async () => {
       const id = name === "tag.get" ? fixture.tagId : fixture.noteId;
       expect((await get(reader, id)).ok).toBeTrue();
       const otherReader = await person(`${name} other reader`);
@@ -520,6 +641,165 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
       expect(await get(reader, crypto.randomUUID())).toMatchObject({ ok: false, error: { code: "NOT_FOUND", message: missing } });
     });
   }
+
+  test("authorized child reads stay inside the snapshot book and selected contact", async () => {
+    const permissions = await createBookContext({ ...reader, bookId: fixture.targetBookId });
+    const caller = { ...reader, permissions, bookId: fixture.targetBookId };
+    expect(await contactsService.tag.get({ ...caller, id: fixture.tagId })).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    expect(await contactsService.contact.notes.get({ ...caller, contactId: fixture.contactId, id: fixture.noteId })).toMatchObject({
+      ok: false,
+      error: { code: "NOT_FOUND" },
+    });
+    const source = await createBookContext({ ...reader, bookId: fixture.bookId });
+    expect(
+      await contactsService.contact.notes.get({
+        ...reader,
+        permissions: source,
+        bookId: fixture.bookId,
+        contactId: fixture.otherContactId,
+        id: fixture.noteId,
+      }),
+    ).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+  });
+
+  test("single and bulk contact reads never hydrate contacts outside the snapshot book", async () => {
+    const fresh = await makeFixture();
+    await sql`INSERT INTO contacts.contact_addresses (contact_id, line1, postal_code, city, country_code)
+      VALUES (${fresh.contactId}::uuid, 'Foreign address', '10115', 'Berlin', 'DE')`;
+    await sql`INSERT INTO contacts.contact_bank_accounts (contact_id, account_holder_name, iban)
+      VALUES (${fresh.contactId}::uuid, 'Foreign account', 'DE89370400440532013000')`;
+    const source = { ...reader, permissions: await createBookContext({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
+    const control = unwrap(await contactsService.contact.get({ ...source, id: fresh.contactId }));
+    expect(control?.addresses).toHaveLength(1);
+    expect(control?.bankAccounts).toHaveLength(1);
+    const target = {
+      ...reader,
+      permissions: await createBookContext({ ...reader, bookId: fresh.targetBookId }),
+      bookId: fresh.targetBookId,
+    };
+    await target.permissions.require(contactBook, fresh.targetBookId, "read");
+    const meter = await meterSql();
+    try {
+      const missing = async (caller: typeof source, id: string) => {
+        // Only the scoped base SELECT runs; none of the five child loaders run.
+        expect(
+          await meter.during(async () => {
+            expect(await contactsService.contact.get({ ...caller, id })).toEqual(ok(null));
+          }),
+        ).toHaveLength(1);
+        expect(
+          await meter.during(async () => {
+            expect(await contactsService.contact.getMany({ ...caller, ids: [id] })).toMatchObject({
+              ok: false,
+              error: { code: "NOT_FOUND" },
+            });
+          }),
+        ).toHaveLength(1);
+      };
+      await missing(target, fresh.contactId);
+      await sql`UPDATE contacts.contacts SET book_id = ${fresh.targetBookId}::uuid WHERE id = ${fresh.contactId}::uuid`;
+      await missing(source, fresh.contactId);
+      expect(await contactsService.contact.getMany({ ...source, ids: [fresh.otherContactId, fresh.contactId] })).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+    } finally {
+      await meter.close();
+    }
+  });
+
+  for (const mode of ["single", "bulk"] as const) {
+    test(`${mode} hydration excludes children moved after the base read`, async () => {
+      const fresh = await makeFixture();
+      await sql`INSERT INTO contacts.contact_phones (contact_id, phone) VALUES (${fresh.contactId}::uuid, '+4930123456')`;
+      await sql`INSERT INTO contacts.contact_websites (contact_id, url) VALUES (${fresh.contactId}::uuid, 'https://example.test')`;
+      await sql`INSERT INTO contacts.contact_addresses (contact_id, line1, postal_code, city, country_code)
+        VALUES (${fresh.contactId}::uuid, 'Address', '10115', 'Berlin', 'DE')`;
+      await sql`INSERT INTO contacts.contact_bank_accounts (contact_id, account_holder_name, iban)
+        VALUES (${fresh.contactId}::uuid, 'Account', 'DE89370400440532013000')`;
+      const caller = { ...reader, permissions: await createBookContext({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
+      const read = async () =>
+        mode === "single"
+          ? unwrap(await contactsService.contact.get({ ...caller, id: fresh.contactId }))
+          : unwrap(await contactsService.contact.getMany({ ...caller, ids: [fresh.contactId] }))[0];
+      const control = await read();
+      for (const key of ["emails", "phones", "websites", "addresses", "bankAccounts"] as const) expect(control?.[key]).toHaveLength(1);
+      const pending = await sql.begin(async (lock) => {
+        const [owner] = await lock<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        if (!owner) throw new Error("Missing lock owner");
+        await lock`LOCK TABLE contacts.contact_emails, contacts.contact_phones, contacts.contact_websites,
+          contacts.contact_addresses, contacts.contact_bank_accounts IN ACCESS EXCLUSIVE MODE`;
+        // Settle into a value so a failure cannot become an unhandled rejection while the locks are held.
+        const result = read().then(
+          (value) => ({ value }),
+          (error) => ({ error }),
+        );
+        const deadline = performance.now() + 5_000;
+        while (true) {
+          const [state] = await sql<{ blocked: boolean }[]>`SELECT EXISTS (
+            SELECT 1 FROM pg_locks waiter JOIN pg_locks owner ON owner.relation=waiter.relation
+            WHERE owner.pid=${owner.pid} AND owner.granted AND NOT waiter.granted
+              AND waiter.mode='AccessShareLock'
+          ) AS blocked`;
+          if (state?.blocked) break;
+          if (performance.now() >= deadline) throw new Error("Contact hydration did not reach the child-table lock");
+          await Bun.sleep(5);
+        }
+        // A blocked child SELECT proves the base SELECT completed; every child table is still locked.
+        await sql`UPDATE contacts.contacts SET book_id=${fresh.targetBookId}::uuid WHERE id=${fresh.contactId}::uuid`;
+        return { result };
+      });
+      const outcome = await pending.result;
+      if ("error" in outcome) throw outcome.error;
+      expect(outcome.value?.id).toBe(fresh.contactId);
+      for (const key of ["emails", "phones", "websites", "addresses", "bankAccounts"] as const)
+        expect(outcome.value?.[key]).toHaveLength(0);
+    });
+  }
+
+  test("live admission and mixed viewer batches use one grant statement", async () => {
+    const fresh = await makeFixture();
+    const agent = await account("agent");
+    await grant(fresh.bookId, agent, "read");
+    const boundElsewhere = await account("resource_bound", fresh.targetBookId);
+    await grant(fresh.bookId, boundElsewhere, "read");
+    const candidates = [reader, writer, bookAdmin, stranger, agent, scoped(agent, ["openid"]), boundElsewhere];
+    const viewers: LiveViewer[] = Array.from({ length: LIVE_LIMITS.viewersPerCall }, (_, index) => {
+      const caller = candidates[index % candidates.length];
+      if (!caller) throw new Error("Missing fixture caller");
+      return { id: String(index), ...caller, scopes: caller.actor.kind === "service_account" ? caller.actor.scopes : [] };
+    });
+    const deniedViewer: LiveViewer = { id: "denied", ...stranger, scopes: [] };
+    const [book] = await sql<{ short_id: string }[]>`SELECT short_id FROM contacts.books WHERE id = ${fresh.bookId}::uuid`;
+    if (!book) throw new Error("Missing fixture book");
+    const meter = await meterSql();
+    try {
+      expect(
+        await meter.during(async () => {
+          const keys = await contactsLiveChannels.book.keys({ book: book.short_id });
+          expect(keys).toEqual([fresh.bookId]);
+          expect(await contactsLiveChannels.book.authorize(fresh.bookId, [deniedViewer])).toEqual(new Set());
+        }),
+      ).toHaveLength(2);
+      for (const batch of [viewers.slice(0, 1), viewers]) {
+        expect(
+          await meter.during(async () => {
+            const allowed = await contactsLiveChannels.book.authorize(fresh.bookId, batch);
+            expect(allowed).toEqual(
+              new Set(batch.filter((_, index) => [0, 1, 2, 4].includes(index % candidates.length)).map((viewer) => viewer.id)),
+            );
+          }),
+        ).toHaveLength(1);
+      }
+      expect(
+        await meter.during(async () => {
+          expect(await contactsLiveChannels.book.authorize(crypto.randomUUID(), [deniedViewer])).toEqual(new Set());
+        }),
+      ).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+  });
 
   test("new service reads and writes share identity grants, credential ceilings, and exact bindings", async () => {
     const fresh = await makeFixture();
@@ -533,13 +813,17 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
       await grant(fresh.targetBookId, caller, "read");
     }
     for (const operation of reads) {
-      for (const caller of [reader, agent, standalone, bound]) expect((await operation.run(caller, fresh)).ok).toBeTrue();
-      denied(await operation.run(scoped(standalone, ["openid"]), fresh), "FORBIDDEN");
-      denied(await operation.run(bound, { ...fresh, bookId: fresh.targetBookId }), "FORBIDDEN");
+      for (const caller of [reader, agent, standalone, bound])
+        expect((await operation.run(await entry(caller, fresh), fresh)).ok).toBeTrue();
+      denied(await operation.run(await entry(scoped(standalone, ["openid"]), fresh), fresh), "FORBIDDEN");
+      denied(
+        await operation.run(await entry(bound, { ...fresh, bookId: fresh.targetBookId }), { ...fresh, bookId: fresh.targetBookId }),
+        "FORBIDDEN",
+      );
     }
     for (const operation of writes) {
-      denied(await operation.run(agent, fresh), "FORBIDDEN");
-      expect((await operation.run(writer, fresh)).ok).toBeTrue();
+      denied(await operation.run(await entry(agent, fresh), fresh), "FORBIDDEN");
+      expect((await operation.run(await entry(writer, fresh), fresh)).ok).toBeTrue();
     }
     if (cloudAdmin.actor.kind !== "user") throw new Error("Expected admin user");
     const serviceAccount = unwrap(
@@ -547,12 +831,12 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     );
     accountIds.push(serviceAccount.id);
     const delegated: BookCaller = {
-      actor: { kind: "service_account", serviceAccount, delegatedUser: cloudAdmin.actor.user, scopes: ["openid"] },
+      actor: { kind: "service_account", serviceAccount, delegatedUser: cloudAdmin.actor.user, scopes: ["openid", "read"] },
       accessSubject: { type: "user", userId: cloudAdmin.actor.user.id, delegatedByServiceAccountId: serviceAccount.id },
     };
-    for (const operation of reads) denied(await operation.run(delegated, fresh), "FORBIDDEN");
+    for (const operation of reads) denied(await operation.run(await entry(delegated, fresh), fresh), "FORBIDDEN");
     await grant(fresh.bookId, cloudAdmin, "read");
-    for (const operation of reads) expect((await operation.run(delegated, fresh)).ok).toBeTrue();
+    for (const operation of reads) expect((await operation.run(await entry(delegated, fresh), fresh)).ok).toBeTrue();
   });
 
   test("favorite.list and tag.listForBooks intersect requested data with the caller's readable books", async () => {

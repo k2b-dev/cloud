@@ -103,7 +103,7 @@ const overlaps = (page: Page) =>
 
 for (const width of [1440, 390])
   test(`${width}: entries chosen with long deeds: before the page is alive the bar shows whole deeds only, none over another`, async () => {
-    const phone = width < 768;
+    const phone = width < 1024;
     const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
     page.setDefaultTimeout(3000);

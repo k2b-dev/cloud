@@ -47,6 +47,11 @@ export function ProfileForm() {
 Portalled surfaces such as prompts, menus, and tooltips preserve the scope automatically.
 Use [Primary scope](./primary-scope) to give an AI area plum primary actions, selection, and focus.
 
+The phone is every window below 64rem (1024 px at the default font size): sheets, the floating main action, one
+pane at a time, and 44 px fields all switch there, and an iPad upright is a phone. A rule of your own that switches
+with the phone uses the same boundary, `@media not all and (min-width: 64rem)` or Tailwind's `max-lg:`; a rule at
+48rem or 768 px would lay out half a phone between 768 and 1023 px.
+
 ## Fonts and icons
 
 `global.css` includes Onest, Geist Mono and the supported Tabler icon font. Applications

@@ -321,6 +321,13 @@ describe("Cloud layouts SSR", () => {
       (await (await server.request(`/layout${query}`)).text()).match(/<main[^>]*class="([^"]*layout-content-main[^"]*)"/)?.[1] ?? "";
     expect((await main("?ui=v2")).split(" ")).toContain("k2-ui");
     expect((await main("")).split(" ")).not.toContain("k2-ui");
+    // A focus page has no shell around its content, and its area is the scope as well (#5779)
+    const focus = async (query: string) =>
+      (await (await server.request(`/layout?focusMode=true${query}`)).text()).match(
+        /<main[^>]*class="([^"]*)"[^>]*data-cloud-app-area/,
+      )?.[1] ?? "";
+    expect((await focus("&ui=v2")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1", "k2-ui"]);
+    expect((await focus("")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1"]);
     // The scope sets the v2 type and ink, so it never reaches the body, the shell or a v1 page.
     const html = await (await server.request("/layout?ui=v2")).text();
     expect(html.match(/<body[^>]*class="([^"]*)"/)?.[1]?.split(" ")).not.toContain("k2-ui");
@@ -368,7 +375,7 @@ describe("Cloud layouts SSR", () => {
     };
     const [page, fullWidth, fullPage] = await Promise.all([render("page"), render("fullWidth"), render("fullPage")]);
     // From md, `main` scrolls regular pages; fullWidth and fullPage work surfaces own their scrolling.
-    expect(page.main).toContain("md:overflow-auto md:[scrollbar-gutter:stable]");
+    expect(page.main).toContain("lg:overflow-auto lg:[scrollbar-gutter:stable]");
     for (const { main } of [fullWidth, fullPage]) {
       expect(main).toContain("flex flex-col");
       expect(main).not.toContain("scrollbar-gutter");
@@ -378,7 +385,7 @@ describe("Cloud layouts SSR", () => {
     expect(fullWidth.canvas).not.toContain("data-layout-full-page");
     expect(fullPage.canvas).toContain('data-layout-full-page="true"');
     const css = await Bun.file(new URL("../styles/global.css", import.meta.url)).text();
-    const mobileStart = css.indexOf("@media not all and (min-width: 768px) {");
+    const mobileStart = css.indexOf("@media not all and (min-width: 1024px) {");
     const mobileShell = css.slice(mobileStart, css.indexOf("\n}", mobileStart));
     expect(mobileShell).toMatch(
       /html:has\(> body > \.cloud-app-canvas:not\(\[data-layout-full-page\], \[data-layout-authenticated\]\)\) \{ scrollbar-gutter: stable; \}/,
@@ -498,6 +505,15 @@ describe("Cloud layouts SSR", () => {
       expect(main).toContain('data-k2-host-navigation=""');
       expect(main).toContain('data-k2-host-search=""');
       expect(html).toContain('class="layout-rail ');
+      // the bar's title is the host's button for that navigation, and the bar's "…" for the head's hosted "…"; a v1
+      // page's carry no such marks
+      expect(html.match(/<button\b[^>]*\blayout-header-title-menu\b[^>]*>/)?.[0]).toContain('data-k2-host-navigation-button=""');
+      expect(html.match(/<button\b[^>]*\bdata-k2-host-menu-button\b[^>]*>/)?.[0]).toBeDefined();
+      const v1 = await (await server.request("/signed-in")).text();
+      expect(v1).toContain("layout-header-title-menu");
+      expect(v1).toContain("layout-header-page-menu");
+      expect(v1).not.toContain("data-k2-host-navigation-button");
+      expect(v1).not.toContain("data-k2-host-menu-button");
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
@@ -516,10 +532,10 @@ describe("Cloud layouts SSR", () => {
       for (const spy of spies) spy.mockRestore();
     }
     // The header remains for phones only, and it never carries breadcrumbs or an avatar.
-    expect(html.match(/<header[^>]*class="(layout-header[^"]*)"/)?.[1]).toContain("md:hidden");
+    expect(html.match(/<header[^>]*class="(layout-header[^"]*)"/)?.[1]).toContain("lg:hidden");
     expect(html).not.toContain("min-w-0 items-center max-lg:hidden lg:flex");
     expect(html.split('class="layout-profile-preferences"').length - 1).toBe(1);
-    expect(html).toContain('class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex"');
+    expect(html).toContain('class="layout-rail w-14 shrink-0 flex-col max-lg:hidden lg:flex"');
     // Home stays in the rail. Phones have no bottom dock: their title row holds search, the panel and the app menu, which
     // leads with Start, and a panel button when a provider is available.
     const chrome = withoutIslands(html);
@@ -697,7 +713,7 @@ test("page swap replaces only the content column and its page data", async () =>
       canvasClass ??= canvas.getAttribute("class");
       expect(canvas.getAttribute("data-nav-shell")).toBe(signature);
       expect(canvas.getAttribute("class")).toBe(canvasClass);
-      expect(canvasClass).toBe("cloud-app-canvas relative flex w-full min-h-dvh md:h-dvh md:overflow-hidden");
+      expect(canvasClass).toBe("cloud-app-canvas relative flex w-full min-h-dvh lg:h-dvh lg:overflow-hidden");
       expect(canvas.querySelectorAll("[data-nav-root]")).toHaveLength(1);
       expect(column.hasAttribute("data-nav-root")).toBe(true);
       expect(column.firstElementChild?.id).toBe("cloud-shell-data");

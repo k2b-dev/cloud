@@ -1,0 +1,6 @@
+### A v2 chip drew two marks, its symbol sat low, and a chosen last row stopped short of its section's line
+
+- **What happened:** A `Chip` with a `status` and an `icon` drew the state's dot beside the symbol. The 13 px symbol stood up to 0.8 px below the chip's centre in Chromium and WebKit. In a `Section` that ends with a list or table, the fill of an open or chosen last row stopped 8 px above the section's line, leaving a white strip.
+- **Root cause:** `Chip` rendered the dot for every `status` without checking for an `icon`. The centred 13 px icon box stood on a half pixel, and both engines rounded the glyph's baseline down. The section keeps 8 px under its last content; only a notice at the end gave that space to its tint, so a row's fill ended above it.
+- **Error class:** A rule written for one ending part (a notice) and not for the others that paint a fill, and an odd-sized glyph box centred in an even-sized mark.
+- **Guard:** `packages/ui/src/v2/chip-status-icon.browser.test.ts` measures the painted ink of symbols in every chip kind against the chip's centre and counts the marks. `packages/ui/src/v2/section-end-fill.browser.test.ts` reads the pixels above the section's line for a list, a table and a grid table, directly and in an island, and checks that nothing moves.

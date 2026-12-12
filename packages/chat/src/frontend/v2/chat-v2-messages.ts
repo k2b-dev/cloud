@@ -7,7 +7,6 @@ export const chatV2Messages = i18n.define({
     en: {
       sidebarWidth: "Width of the sidebar",
       infoPane: "Chat info",
-      noneOpen: "No chat open",
       moreDiscussions: "Show more discussions",
       newCount: ({ count }: { count: string }) => `${count} new`,
       openDiscussion: "Open",
@@ -27,7 +26,6 @@ export const chatV2Messages = i18n.define({
     de: {
       sidebarWidth: "Breite der Seitenleiste",
       infoPane: "Chatinfo",
-      noneOpen: "Kein Chat geöffnet",
       moreDiscussions: "Weitere Diskussionen anzeigen",
       newCount: ({ count }: { count: string }) => `${count} neu`,
       openDiscussion: "Öffnen",

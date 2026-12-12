@@ -139,7 +139,7 @@ export const changeSourceAdminOwner = async (
       async (tx) => {
         await requireSourceAdminBrowser(tx, authority);
         const preview = enabled ? await readPreview(tx, source) : { granted: [], revoked: [] };
-        const [owner] = await tx<{ may_set_admin: boolean }[]>`SELECT may_set_admin FROM auth.sources WHERE id=${source} FOR UPDATE`;
+        const [owner] = await tx<{ may_set_admin: boolean }[]>`SELECT may_set_admin FROM auth.sources WHERE id=${source} FOR NO KEY UPDATE`;
         if (!owner || source === "core") throw new HTTPException(404, { message: "Account source not found" });
         if (enabled && (!confirmed || JSON.stringify(preview) !== JSON.stringify(confirmed)))
           return {

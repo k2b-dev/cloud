@@ -30,7 +30,7 @@ const actions = new Set([
 ]);
 /** Shared helpers from packages/ui/test/browser.ts that act like the Playwright call they replace. */
 const actionHelpers = new Set(["hoverInPlace"]);
-const settles = new Set(["settled", "waitForFunction", "waitFor", "keptThrough", "mostAtOnce"]);
+const settles = new Set(["settled", "waitForFunction", "waitFor", "waitInPage", "keptThrough", "mostAtOnce"]);
 const readApis = new Set(["getComputedStyle", "getBoundingClientRect", "getClientRects", "checkVisibility", "elementFromPoint"]);
 const devices = new Set(["mouse", "keyboard", "touchscreen"]);
 

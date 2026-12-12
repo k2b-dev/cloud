@@ -1,6 +1,7 @@
 import { EditorView } from "@codemirror/view";
+import PanelRuntime from "@k2b/cloud/ssr/PanelRuntime.island";
 import { LocaleProvider, type PanesLayout } from "@k2b/ui";
-import { createSignal } from "solid-js";
+import { type ComponentProps, createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { z } from "zod";
 import {
@@ -16,6 +17,7 @@ import {
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
 import MailComposer from "./MailComposer";
 import MailComposerEditor from "./MailComposerEditor";
+import MailDraftPanel, { type MailDraftPanelDelivery } from "./MailDraftPanel.island";
 import { readMailDraftSeed, storeMailDraftSeed } from "./mail-draft-seed-store";
 
 export type MailComposerEditorHarnessOptions = {
@@ -33,6 +35,13 @@ export type MailComposerHarnessOptions = {
   split?: boolean;
   serverTransport?: boolean;
   serverDraft?: MailDraft;
+  panel?: boolean;
+  /** The panel's send as its page loaded it; a sent draft is not edited there. */
+  delivery?: MailDraftPanelDelivery | null;
+  /** The server's clock when the panel page rendered; the browser's own by default. */
+  now?: number;
+  /** The operator set up the calendar: the bar offers an invitation. */
+  calendar?: boolean;
 };
 
 declare global {
@@ -41,6 +50,8 @@ declare global {
     composerEditorState: () => { source: string; focused: boolean; caret: number };
     setComposerCaret: (position: number) => void;
     mountComposer: (options: MailComposerHarnessOptions) => void;
+    /** Removes the mounted composer, as leaving the page does. */
+    unmountComposer: () => void;
     mountComposerEditor: (options: MailComposerEditorHarnessOptions) => void;
     /** Replaces the preview, as a new compose preview response does. */
     setFormattingWarnings: (warnings: ComposeFormattingWarning[]) => void;
@@ -282,10 +293,25 @@ window.mountComposer = (options) => {
   const seedStorage = openMailUserDraftStorage(localStorage, "Usr001");
   const restoredSeed = options.seed ? (readMailDraftSeed(seedStorage, "Box001", seed.id) ?? seed) : undefined;
   if (restoredSeed) storeMailDraftSeed(seedStorage, restoredSeed);
-  render(
+  const Composer = options.panel
+    ? (props: ComponentProps<typeof MailComposer>) => (
+        <MailDraftPanel
+          {...props}
+          editable={!options.delivery}
+          delivery={options.delivery ?? null}
+          // real clock: without a given server time the server and this browser agree, as the option says
+          now={options.now ?? Date.now()}
+          contactDirectory={{ suggest: null, resolve: null, read: null, listWritableBooks: null, create: null }}
+        />
+      )
+    : MailComposer;
+  const dispose = render(
     () => (
       <LocaleProvider locale={options.locale}>
-        <MailComposer
+        <Show when={options.panel}>
+          <PanelRuntime provider="mail" />
+        </Show>
+        <Composer
           mailboxId="Box001"
           currentActor={{ kind: "user", id: "Usr001" }}
           identities={[identity("Send01", "Support", "Sign01"), identity("Send02", "Sales", "Sign01")]}
@@ -317,9 +343,11 @@ window.mountComposer = (options) => {
           }
           returnHref="/app/mail/Box001"
           dateConfig={{ locale: options.locale, timeZone: "UTC" }}
+          calendarIntegrationAvailable={options.calendar}
         />
       </LocaleProvider>
     ),
     host,
   );
+  window.unmountComposer = dispose;
 };

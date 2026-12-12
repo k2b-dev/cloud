@@ -72,11 +72,30 @@ Rule 3, fixed places. A wrapper element in a `Pane`, `List`, `Section`,
 <Pane><div><h2>Kontakt</h2><p>+49 30 5550 142</p></div></Pane>
 // right
 <Pane>
-  <Section icon="phone" title="Kontakt">
+  <Section title="Kontakt">
     <Facts items={[{ label: "Telefon", value: "+49 30 5550 142" }]} />
   </Section>
 </Pane>
 ```
+
+### `app wrapper without box: div… breaks a v2 spacing selector` (layout and browser outline)
+
+A plain wrapper between v2 parts stops the library’s child and sibling
+spacing rules. Even `display: contents` on an app wrapper does not make
+selectors see through it. Remove it, or use the v2 part for the group.
+
+```tsx
+// wrong: the div interrupts the Section’s rules for its rows
+<Section title="Contacts"><Row title="First" /><div><Row title="Second" /></div></Section>
+// right
+<Section title="Contacts"><Row title="First" /><Row title="Second" /></Section>
+```
+
+`measureV2Layout` and `describeV2Page` name the wrapper and affected parts
+using the spacing selectors in the loaded v2 stylesheet. A wrapper with
+its own border, background, padding or layout is outside this finding;
+that does not exempt it from the app layout rule. SSR island elements are
+transparent to the shipped selectors and need no replacement.
 
 ### `loose text "…" in Pane` (outline)
 
@@ -87,7 +106,7 @@ Text needs a type role: `<Text>`, `<Text type="body" weight="strong">`, or a
 
 A button has a place: `Bar end` (a head or a footer bar of a form), `Row
 action`, `Section actions`, `Group actions`, `Notice actions`, `Tiles
-more`. A form's buttons go in a `Bar` at the end of the pane.
+more`. A form's buttons go in its pane's `foot`.
 
 ### `Group "…" stands in another Group` (outline)
 
@@ -116,8 +135,9 @@ then holds nothing but its path and search gives way.
 ### `the floating main action … covers "Speichern" at this width` (outline at 390 px)
 
 On the phone `Workspace primary` floats at the bottom right. A form at the
-end of a pane slides under it. A form or dialog is its own route on the
-phone; beside a list it is a `Pane detail`, which leaves at that width.
+end of a pane slides under it. Put the form's buttons in its pane's `foot`
+and mark it `footFixed`: the floating main action gives way to it. A form or dialog is its own route
+on the phone; beside a list it is a `Pane detail`, which leaves at that width.
 
 ### `Table "…" is 312 px wider than its column at this width` (outline at 390 px)
 

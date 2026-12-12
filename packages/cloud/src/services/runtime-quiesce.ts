@@ -16,6 +16,7 @@ import type {
   TopicProcessOptions,
   Worker,
 } from "@k2b/sync";
+import { withoutRequestSql } from "../runtime/request-sql";
 
 /**
  * Quiesce: background work of one process goes quiet without the process
@@ -151,7 +152,7 @@ const supervised = new AsyncLocalStorage<true>();
  * Runs `run` as supervised work: a worker it creates retries its resume
  * without a limit, as `superviseRuntimeTask()` retries the work itself.
  */
-export const runSupervised = <T>(run: () => T): T => supervised.run(true, run);
+export const runSupervised = <T>(run: () => T): T => withoutRequestSql(() => supervised.run(true, run));
 
 export const createQuiesceController = ({
   timeoutMs = QUIESCE_DRAIN_TIMEOUT_MS,
@@ -664,7 +665,7 @@ export const withQuiesce = (sync: Sync, controller: QuiesceController = processQ
       lineage = createWorkerLineage(name);
       lineages.set(name, lineage);
     }
-    return quiesceWorker(start, { controller, signal: options?.signal, lineage });
+    return withoutRequestSql(() => quiesceWorker(start, { controller, signal: options?.signal, lineage }));
   };
   const named = (kind: string, config: { id: string; owner?: string }) => `${kind} ${config.owner ? `${config.owner}/` : ""}${config.id}`;
   const consumer = (options: TopicProcessOptions) =>

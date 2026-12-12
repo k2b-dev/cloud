@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import "../../_components/ssr-test-plugin";
+import "../_harness/ssr-test-plugin";
 
 const { default: FieldsScreen } = await import("./FieldsScreen.island.tsx");
 const { default: ConfigPending } = await import("./ConfigPending.island.tsx");
@@ -89,4 +89,30 @@ test("a tab gives the head its own facts in place of the table's", () => {
   expect(html).toContain("18,2 MB");
   expect(html).toContain("ti-database");
   expect(html).not.toContain("<dt>Datensätze</dt>");
+});
+
+test("an option named like an inherited property shows as plain words, without a colour it was never given", () => {
+  const kunden = TABLE_CONFIGS.kunden!;
+  const config = {
+    ...kunden,
+    fields: kunden.fields.map((field) =>
+      field.id === "zahlungsart" ? { ...field, options: ["constructor", "toString", "Karte"], colors: { Karte: "blue" as const } } : field,
+    ),
+  };
+  const html = text(
+    renderToString(() =>
+      createComponent(LocaleProvider, {
+        locale: "de",
+        get children() {
+          return createComponent(FieldsScreen, { base: WERKSTATT, config, field: "zahlungsart" });
+        },
+      }),
+    ),
+  );
+  // under "Farben" one chip, Karte's; "constructor" and "toString" stand as words, and no colour reads "undefined"
+  const colours = html.slice(html.indexOf("gv-ef-colors"), html.indexOf("Pflichtfeld"));
+  expect(colours.match(/data-k2-part="Chip"/g)?.length).toBe(1);
+  expect(colours).toContain("Karte");
+  expect(html).toContain("Farbe von constructor");
+  expect(html).not.toContain("undefined");
 });

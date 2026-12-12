@@ -26,7 +26,7 @@ const RefusalSchema = z
   .catch({});
 
 const client = (base: string, table: string) =>
-  hc<typeof v2RecordsApi>(`/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/records`);
+  hc<typeof v2RecordsApi>(`/api/grids/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/records`);
 
 const failed = async (response: { status: number; statusText: string; json: () => Promise<unknown> }): Promise<never> => {
   const body = RefusalSchema.parse(await response.json().catch(() => ({})));
@@ -109,7 +109,7 @@ export const recordsApi = {
   ): Promise<{ ref: string; name: string; type: string; size: number }> => {
     // the body is the file itself, read by the server as it arrives; its name and field stand in the address
     // a plain address: the typed client's `$url` needs an absolute origin, which a page's relative API path has not
-    const url = `/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files?${new URLSearchParams({ field, name: file.name })}`;
+    const url = `/api/grids/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files?${new URLSearchParams({ field, name: file.name })}`;
     const response = await fetch(url, {
       method: "POST",
       body: file,

@@ -1,6 +1,7 @@
 import { api } from "@k2b/cloud/browser";
 import type { TraceSuccessMinutes } from "@k2b/cloud/services";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -1121,7 +1122,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                   placeholder={t().searchShort}
                   value={state().search ?? ""}
                   onKeyDown={(event) => {
-                    if (event.isComposing) return;
+                    if (isComposingKey(event)) return;
                     const input = event.currentTarget as HTMLInputElement;
                     if (event.key === "Enter") search(input.value);
                     if (event.key === "Escape" && input.value) {

@@ -14,7 +14,7 @@ import { CODE_DATABASE_MESSAGES, CODE_KV_LIMITS } from "./database-contract";
 import { hasFileInput } from "./file-ref";
 import { CodeChartDescriptionSchema } from "./page-contract";
 import { CODE_REQUEST_LIMITS } from "./request-limits";
-import { CODE_SDK_RUNTIME } from "./runtime-source";
+import { codeSdkRuntime } from "./runtime-source";
 import { schemaTypes } from "./schema-types";
 import { codeSdkExportName as exportName, sdkPath as path, validateCodeSdkNames } from "./sdk-names";
 import { CODE_SDK_APP_PHASES, type CodeSdkManifest, type CodeSdkOperation, type CodeSdkOptions, type GeneratedCodeSdk } from "./types";
@@ -95,7 +95,7 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
       ["query", app.queries],
       ["action", app.actions],
     ] as const) {
-      for (const operation of byId(entries)) {
+      for (const operation of byId<(typeof entries)[number]>(entries)) {
         const capability = `${app.appId}.${operation.localId}`;
         const rawPath =
           operation.target && operation.localId.startsWith(`${operation.target}.`)
@@ -315,7 +315,7 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
 };`,
       `export type CodeEvents = { ${events.join("; ")} };`,
       `/** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check; \`scripts: true\` lets its pages run their own scripts, which needs approval like any other policy row. */
-export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true };`,
+export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true; title?: string };`,
       `export type CodeApp<Variables extends object = {}> = {
   /** Applies to later HTTP routes, optionally within a literal path prefix. Capture the return to type variables. */
   use<Added extends object = {}>(middleware: CodeMiddleware<Variables & Added>): CodeApp<Variables & Added>;
@@ -323,7 +323,9 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   schedule(when: ({ cron: string; at?: never } | { at: string; cron?: never }) & { timeZone?: string; name: string; title?: string }, handler: CodeScheduleHandler): CodeApp<Variables>;
   /** Without a handle, the checked event is scoped to this resource Code owner. An explicit handle binds a readable place. */
   on<Event extends keyof CodeEvents>(event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   get(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
   get(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
   post(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
@@ -377,7 +379,13 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   // attribute every helper to its ordinary versioned capability and stream.
   const core = manifest.apps.find((app) => app.appId === "core");
   if (core && options.mode !== "code_run") {
-    for (const name of ["pdf", "sheet", "finance", "chart"]) {
+    for (const [name, group] of [
+      ["pdf", "pdf"],
+      ["sheet", "sheet"],
+      ["finance", "finance"],
+      ["chart", "chart"],
+      ["files", "text"],
+    ] as const) {
       const helpers = manifest.operations.filter(
         (op) =>
           op.appId === "core" &&
@@ -386,7 +394,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
           op.stream?.direction === "read" &&
           op.methodPath.length === 4 &&
           op.methodPath[0] === "file" &&
-          op.methodPath[1] === name &&
+          op.methodPath[1] === group &&
           op.methodPath[3] === "v1",
       );
       if (!helpers.length || manifest.apps.some((app) => app.exportName === name)) continue;
@@ -421,7 +429,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   };
   return {
     declarations: `${declarations.join("\n")}\n`,
-    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\n${CODE_SDK_RUNTIME}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
+    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\n${codeSdkRuntime(manifest.events.length > 0)}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
     manifest,
   };
 }

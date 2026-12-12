@@ -19,6 +19,7 @@ export function codeCheckHostSource(entries: CodeVersionManifest["entrypoints"],
                 path: route.path,
                 public: route.public,
                 ...(route.layout === undefined ? {} : { layout: route.layout }),
+                ...(route.audience === undefined ? {} : { audience: route.audience }),
               },
             }
           : {}),

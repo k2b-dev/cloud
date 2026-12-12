@@ -4,10 +4,19 @@ import { type ToasterParts, type ToastKind, useToaster } from "./behavior/toast"
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
 import { hostKey, pageToaster } from "./toast-host";
-import { measureToasts } from "./tray-stack";
+import { liftAboveColumnBars, measureToasts } from "./tray-stack";
 
 export type ToastOptions = {
-  /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
+  /**
+   * A short head over the sentence, 1–4 words without a full stop, such as "2 Paare zugeordnet", where the sentence then
+   * says what follows from it ("Ein Rest steht oben."). Assistive technology reads the head first, then the sentence.
+   * Without it the toast is its one sentence.
+   */
+  title?: string;
+  /**
+   * Takes the deed back: the toast offers "Undo" and runs this when pressed. While it stands, Ctrl+Z (⌘Z) presses the
+   * Undo of the newest such toast too, unless the person types in a field or works in a dialog.
+   */
   undo?: () => unknown;
   /** `ok` for a deed that worked, `bad` for one that failed (announced at once). Without it the toast only reports. */
   status?: "ok" | "bad";
@@ -19,6 +28,13 @@ export type ToastOptions = {
    * toast. A toast has one button: `retry` comes first, then `undo`, then this.
    */
   action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
+  /**
+   * With `retry` or `undo`: stays until it is closed (its close button, Escape, a swipe) or its button is pressed,
+   * instead of five seconds, for a deed that carries input the person would otherwise lose, such as a text whose dialog
+   * has closed. Closing it runs nothing. Without one of them it is ignored. It still goes with the page's Workspace or
+   * the caller that owns it.
+   */
+  keep?: boolean;
 };
 
 /** Shows a toast; returns its id. */
@@ -65,13 +81,39 @@ const openWhileShowing = (region: HTMLElement) => {
 /** An action's address as something `Show` holds: an empty address is one too (this page), so it never becomes a button. */
 const linkOf = (href: string | undefined) => (href === undefined ? undefined : { href });
 
+/**
+ * Ctrl+Z (⌘Z on a Mac) presses the Undo of the newest toast that offers one (the region lists it first) while it
+ * stands; not where the person types or in a dialog, where their own Undo answers.
+ */
+const undoByKey = (region: HTMLElement) => (event: KeyboardEvent) => {
+  const target = event.target;
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+  if (event.key.toLowerCase() !== "z" || !(event.ctrlKey || event.metaKey)) return;
+  if (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target.closest("input,textarea,select,[role=textbox],[role=combobox],dialog,[role=dialog],[role=alertdialog]"))
+  )
+    return;
+  const undo = region.querySelector<HTMLElement>("[data-undo] button");
+  if (!undo) return;
+  event.preventDefault();
+  undo.click();
+};
+
 /** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
-  const { Region, Toast, Title, Action } = props.parts;
+  const { Region, Toast, Title, Description, Action, Close } = props.parts;
   let region: HTMLElement | undefined;
-  // its height is room the phone's tray leaves above itself (tray-stack.ts)
+  // its height is room the phone's tray leaves above itself; on a wide screen it rises above the bars at the bottom of
+  // a column (tray-stack.ts)
   onMount(() => {
-    if (region) onCleanup(measureToasts(region));
+    if (!region) return;
+    onCleanup(measureToasts(region));
+    onCleanup(liftAboveColumnBars(region));
+    const onKey = undoByKey(region);
+    document.addEventListener("keydown", onKey);
+    onCleanup(() => document.removeEventListener("keydown", onKey));
   });
   return (
     <Region
@@ -87,11 +129,30 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
       align="center"
       maxVisible={3}
       toast={(view) => (
-        <Toast id={view().id} class="k2-toast" data-type={view().type}>
+        <Toast
+          id={view().id}
+          class="k2-toast"
+          data-type={view().type}
+          data-titled={view().description !== undefined ? "" : undefined}
+          data-undo={view().undo ? "" : undefined}
+        >
           <Show when={statusIcon(view().type)}>{(icon) => <Icon name={icon().name} tone={icon().tone} />}</Show>
-          <Title id={view().id} class="k2-toast-text">
-            {view().title}
-          </Title>
+          {/* with a head (`title`) the sentence is the toast's description: both are read, the head first */}
+          <Show
+            when={view().description !== undefined}
+            fallback={
+              <Title id={view().id} class="k2-toast-text">
+                {view().title}
+              </Title>
+            }
+          >
+            <div class="k2-toast-text">
+              <Title id={view().id} class="k2-toast-title">
+                {view().title}
+              </Title>
+              <Description id={view().id}>{view().description}</Description>
+            </div>
+          </Show>
           <Show when={view().actionLabel}>
             {(label) => (
               <Show
@@ -111,6 +172,14 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
               </Show>
             )}
           </Show>
+          {/* a kept toast (`keep`) closes by pointer and touch too, not only by Escape or a swipe; closing runs nothing */}
+          <Show when={view().cancelLabel}>
+            {(label) => (
+              <Close id={view().id} class="k2-btn" data-variant="text" data-icon-only="" aria-label={label()} title={label()}>
+                <Icon name="x" />
+              </Close>
+            )}
+          </Show>
         </Toast>
       )}
     />
@@ -126,12 +195,14 @@ const showOf =
     const other = options.action;
     return parts.toaster.show({
       id,
-      title: message,
+      ...(options.title ? { title: options.title, description: message } : { title: message }),
       type: options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default",
+      // only a toast with Retry or Undo is kept: a report alone never stays on the page; a kept one has a close button
+      ...(options.keep && (retry || undo) ? { duration: Number.POSITIVE_INFINITY, cancel: { label: t().close } } : {}),
       action: retry
         ? { label: t().retry, onAction: retry }
         : undo
-          ? { label: t().undo, onAction: undo }
+          ? { label: t().undo, onAction: undo, undo: true }
           : other && ("href" in other ? { label: other.label, href: other.href } : { label: other.label, onAction: other.onClick }),
     });
   };
@@ -148,9 +219,9 @@ export const Toasts = () => {
 };
 
 /**
- * The toast of the page: one sentence at the bottom for five seconds; hovering or focusing it pauses the time, a swipe
- * or Escape closes it. `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of its own. A toast reports
- * a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
+ * The toast of the page: one sentence (`title` puts a short head over it) at the bottom for five seconds (`keep`: until closed); hovering or focusing it
+ * pauses the time, a swipe or Escape closes it (a kept one also has a close button). `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of
+ * its own. A toast reports a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
  * `Notice`).
  *
  * It shows in the region of the page's `Workspace`. Without one, the caller owns a toaster of its own, and its

@@ -5,7 +5,7 @@ section: Automation
 order: 680
 description: Build a workflow definition and publish a version that can be executed.
 tags: [workflows, authoring, publication]
-updated: 2026-10-26
+updated: 2026-12-08
 ---
 
 # Author and publish workflows
@@ -237,8 +237,8 @@ steps:
 ```
 
 Both resolved operands must be finite JSON numbers. Numeric strings are not
-converted. This includes Grids decimal inputs and record number fields, which
-resolve to decimal strings. A missing reference or a non-number value makes a
+converted, including decimal values that an application resolves to decimal
+strings. A missing reference or a non-number value makes a
 number comparison `false`, without failing the run. A reference waiting for an application-owned
 dependency still waits. These rules apply specifically to number comparisons;
 other operators retain their own type and missing-value behavior.
@@ -322,4 +322,4 @@ Mail no longer accepts guided rules or YAML workflows. Use the mailbox’s
 [Code page](/en/docs/platform/mail-code-automations) to preview one real message,
 review handlers, and choose an explicit catch-up range. Before upgrading an
 existing installation, follow the [Mail cutover guide](/en/docs/operations/mail-automation-upgrade).
-The shared workflow engine and Grids workflows remain supported.
+The shared workflow engine remains supported.

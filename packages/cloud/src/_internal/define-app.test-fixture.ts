@@ -50,6 +50,8 @@ export const publishedEntry = async (
   inspect?: (server: StartResult) => Promise<void>,
   configure?: (app: AppDefinition) => void,
   startOptions?: Partial<StartOptions>,
+  /** Runs when startup first writes this instance to the registry. */
+  onRegister?: () => Promise<void>,
 ): Promise<AppRegistryEntry> => {
   const signals = ["SIGTERM", "SIGINT"] as const;
   const previousListeners = signals.map((signal) => new Set(process.listeners(signal)));
@@ -67,7 +69,9 @@ export const publishedEntry = async (
     // Startup registers the instance and obtains its workload credential before lifecycle work.
     spyOn(heartbeat, "createRegistryMembership").mockReturnValue({
       instanceId: "0123456789abcdef",
-      register: async () => {},
+      register: async () => {
+        await onRegister?.();
+      },
       leave: async () => {},
       join: async () => {},
       publish: async () => {},

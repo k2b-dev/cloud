@@ -1,4 +1,5 @@
 import { openCommand, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -272,7 +273,7 @@ function InvitationDialog(props: {
                   else setTyping(value);
                 }}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     commit(typing());

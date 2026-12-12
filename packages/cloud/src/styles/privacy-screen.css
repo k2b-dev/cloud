@@ -213,7 +213,7 @@
 
 /* The app bar hidden: the countdown floats as a pill above the floating avatar. Its window-dependent corner follows
    the avatar's in global.css. */
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .cloud-app-canvas[data-layout-authenticated][data-shell-focus] > .layout-rail .layout-rail-actions > .cloud-privacy-countdown[aria-hidden] {
     position: absolute;
     z-index: 15;

@@ -39,7 +39,7 @@ const groupWords = (entry: PeopleEntry, ctx: PortContext) =>
   entry.groupCount > 1
     ? ctx.t.groupCount({ count: ctx.number(entry.groupCount) })
     : entry.group
-      ? groupDisplayName(entry.group.name, ctx.clock.locale)
+      ? groupDisplayName(entry.group, ctx.clock.locale)
       : "";
 
 /** The hero: the one figure that matters, what it counts, and what stands beside it. */

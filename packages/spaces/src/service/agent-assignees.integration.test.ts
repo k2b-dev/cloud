@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { CreateItemTemplateSchema, ItemFilterSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { testAuthority, testRequest } from "../permissions.test-fixture";
 import type { WorkActor } from "../work-contracts";
 import * as templates from "./item-templates";
 import { create, get, listAssignableUsers, listFiltered, setAssignees, update } from "./items";
@@ -77,10 +78,11 @@ const createFixture = async (spaceIds: string[], userId: string, accountIds: str
     itemId,
     spaceId,
     actor,
-    subject:
+    authority: testAuthority(
       actor.kind === "user"
-        ? { type: "user" as const, userId: actor.id, groupIds: [] }
+        ? { type: "user" as const, userId: actor.id }
         : { type: "service_account" as const, serviceAccountId: actor.id },
+    ),
   });
   const claim = async (itemId: string) => {
     const claimId = crypto.randomUUID();
@@ -400,7 +402,7 @@ suite("Spaces service-account assignees", () => {
       expect(
         await setAssignees({ id: itemId, actor: f.person, userIds: [f.agent.id, removed.id, boundToSource.id, f.userId] }),
       ).toMatchObject({ ok: true });
-      const actor = wormholes.actorForUser({ id: f.userId });
+      const actor = testRequest(f.userId);
       const created = await wormholes.create({
         sourceSpaceId: f.spaceId,
         actor,

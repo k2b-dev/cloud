@@ -333,7 +333,7 @@ for (const [width, height] of [
         // On a phone the sheet slides in from below the edge first.
         await settled(page);
         const bounds = (await dialog.boundingBox())!;
-        if (width < 768) expect(bounds.y + bounds.height).toBeCloseTo(height, 0);
+        if (width < 1024) expect(bounds.y + bounds.height).toBeCloseTo(height, 0);
         else {
           expect(bounds.y + bounds.height).toBeLessThan(height - 20);
           expect(bounds.x + bounds.width / 2).toBeCloseTo(width / 2, 0);

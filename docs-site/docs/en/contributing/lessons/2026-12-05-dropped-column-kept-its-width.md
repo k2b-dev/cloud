@@ -1,0 +1,6 @@
+### A table column that dropped on the phone gave its width to the next column
+
+- **What happened:** In a narrow pane, a `Table` with column widths hid its `drop` column, but the cells after it took the widths one column to their left. In a table of a 120 px code, a 200 px name and an amount, the name got 120 px and was cut, the amount got 200 px, and the table stayed as wide as all three columns, so it scrolled sideways for a column nobody saw.
+- **Root cause:** The narrow form hid the dropped column's head and cells (`[data-drop]`), but not its `<col>` in `packages/ui/src/v2/content.tsx`. With `table-layout: fixed`, the widths come from the `<col>` elements in order, so the remaining cells moved one column to the left. The table's least width (`--k2-table-least`) also still counted the dropped column.
+- **Error class:** A part of a table that hides in one form while the parts that set its layout stay. The layout then belongs to something that is not shown.
+- **Guard:** `packages/ui/src/v2/table-drop.browser.test.ts` renders a table with a dropped code column at 390 and 1440 px in Chromium and WebKit. It checks that each shown cell has its own column's width and that the table does not scroll sideways.

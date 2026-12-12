@@ -8,33 +8,17 @@ import {
   capabilityResultSchema,
   type User,
 } from "@k2b/cloud/contracts";
+import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { testFor } from "../../../scripts/fixtures/test-infra";
 import { venueCapabilities } from "./capabilities";
 import { VenueListDataSchema } from "./capability-contracts";
 import { newShortId } from "./lib/short-id";
+import * as venuePermissions from "./permissions";
+import { testUser, venueTestPermissions, withAuthority } from "./permissions.test-fixture";
 import { venueService } from "./service";
 
-const testUser = (id: string, suffix: string): User => ({
-  id,
-  uid: `venue-capability-${suffix}`,
-  roles: ["user", "local", "local/user"],
-  provider: "local",
-  profile: "user",
-  givenname: "Venue",
-  sn: "Capability",
-  displayName: "Venue Capability",
-  mail: `venue-capability-${suffix}@example.test`,
-  avatarHash: null,
-  accountExpires: null,
-  lastLoginLocal: null,
-  memberofGroup: [],
-  memberofGroupIds: [],
-  manages: [],
-  managesGroupIds: [],
-  ipa: null,
-});
-
 const userContext = (user: User): CapabilityExecutionContext => ({
+  authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, credentialKind: "session", scopes: [] },
   actor: { kind: "user", user },
   accessSubject: { type: "user", userId: user.id },
   user,
@@ -56,7 +40,7 @@ const invokeQuery = (localId: string, input: unknown, context: CapabilityExecuti
   if (!operation) throw new Error(`Missing Venue query ${localId}`);
   const parsed = operation.input.safeParse(input);
   if (!parsed.success) throw new Error(`Invalid test input for ${localId}: ${parsed.error.message}`);
-  return Promise.resolve(operation.run(parsed.data, context)).then((result) => {
+  return Promise.resolve(operation.run(parsed.data, withAuthority(context))).then((result) => {
     if (result.ok) {
       const validated = capabilityResultSchema(operation.data).safeParse(result.data);
       if (!validated.success) throw new Error(`Invalid test result for ${localId}: ${validated.error.message}`);
@@ -70,7 +54,7 @@ const invokeAction = (localId: string, input: unknown, context: CapabilityExecut
   if (!operation) throw new Error(`Missing Venue action ${localId}`);
   const parsed = operation.input.safeParse(input);
   if (!parsed.success) throw new Error(`Invalid test input for ${localId}: ${parsed.error.message}`);
-  return Promise.resolve(operation.run(parsed.data, context)).then((result) => {
+  return Promise.resolve(operation.run(parsed.data, withAuthority(context))).then((result) => {
     if (result.ok) {
       const validated = capabilityResultSchema(operation.data).safeParse(result.data);
       if (!validated.success) throw new Error(`Invalid test result for ${localId}: ${validated.error.message}`);
@@ -271,6 +255,43 @@ describe("Venue capabilities", () => {
         const hiddenList = await invokeQuery("venue.list", { limit: 25 }, otherContext);
         expect(hiddenList.ok && hiddenList.data.data).toEqual([]);
 
+        const meter = await meterSql();
+        try {
+          const counts: Record<string, number> = {};
+          counts.read = (
+            await meter.during(async () => {
+              expect((await invokeQuery("venue.read", { id: venueShortId }, context)).ok).toBe(true);
+            })
+          ).length;
+          counts.publicRead = (
+            await meter.during(async () => {
+              expect((await invokeQuery("venue.read", { id: publicVenueShortId }, otherContext)).ok).toBe(true);
+            })
+          ).length;
+          counts.status = (
+            await meter.during(async () => {
+              expect((await invokeQuery("venue.status", { venueId: venueShortId }, context)).ok).toBe(true);
+            })
+          ).length;
+          counts.shifts = (
+            await meter.during(async () => {
+              expect(
+                (await invokeQuery("shift.list", { venueId: venueShortId, startDate: shiftDate, days: 1, limit: 25 }, context)).ok,
+              ).toBe(true);
+            })
+          ).length;
+          counts.shift = (
+            await meter.during(async () => {
+              expect(
+                (await invokeQuery("shift.read", { venueId: venueShortId, templateId: templateShortId, date: shiftDate }, context)).ok,
+              ).toBe(true);
+            })
+          ).length;
+          expect(counts).toEqual({ read: 3, publicRead: 3, status: 7, shifts: 7, shift: 8 });
+        } finally {
+          await meter.close();
+        }
+
         const publicVenue = await invokeQuery("venue.read", { id: publicVenueShortId }, otherContext);
         expect(publicVenue.ok && publicVenue.data.data).toMatchObject({
           id: publicVenueShortId,
@@ -418,7 +439,60 @@ describe("Venue capabilities", () => {
 
         const mine = await invokeQuery("assignment.mine", { venueId: venueShortId, days: 366, limit: 25 }, context);
         expect(mine.ok && mine.data.links).toEqual([{ rel: "open", href: `/app/venue/${venueShortId}/my-shifts` }]);
-        if (signup.ok) expect((await invokeQuery("assignment.read", { id: signup.data.data.id }, context)).ok).toBe(true);
+        const assignmentMeter = await meterSql();
+        try {
+          const readable = await assignmentMeter.during(async () => {
+            expect(await invokeQuery("assignment.read", { id: signup.data.data.id }, context)).toMatchObject({
+              ok: true,
+              data: { data: { id: signup.data.data.id, venueId: venueShortId, venueName: "Agent Venue" } },
+            });
+          });
+          expect(readable).toHaveLength(6);
+          const notOwned = await assignmentMeter.during(async () => {
+            expect(await invokeQuery("assignment.read", { id: signup.data.data.id }, otherContext)).toMatchObject({
+              ok: false,
+              error: { status: 404, message: "Shift assignment not found" },
+            });
+          });
+          expect(notOwned).toHaveLength(1);
+          const [assignment] = await sql<{ id: string }[]>`
+            SELECT id FROM venue.shift_assignments WHERE short_id = ${signup.data.data.id}
+          `;
+          if (!assignment) throw new Error("Missing owned assignment fixture");
+          await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${publicVenueId}::uuid, ${access.id}::uuid)`;
+          try {
+            const permissions = venueTestPermissions(user.id);
+            expect(await venueService.venues.read({ id: publicVenueId, permissions })).toMatchObject({ ok: true });
+            expect(await venueService.assignments.getPersonalById(venueId, permissions, assignment.id, user.id)).toMatchObject({
+              ok: true,
+              data: { id: assignment.id, venueId, userId: user.id },
+            });
+            const wrongParent = await assignmentMeter.during(async () => {
+              expect(await venueService.assignments.getPersonalById(publicVenueId, permissions, assignment.id, user.id)).toMatchObject({
+                ok: false,
+                error: { code: "NOT_FOUND", message: "Shift assignment not found" },
+              });
+            });
+            expect(wrongParent).toHaveLength(1);
+          } finally {
+            await sql`DELETE FROM venue.venue_access WHERE venue_id = ${publicVenueId}::uuid AND access_id = ${access.id}::uuid`;
+          }
+          await sql`DELETE FROM venue.venue_access WHERE venue_id = ${venueId}::uuid AND access_id = ${access.id}::uuid`;
+          try {
+            const denied = await assignmentMeter.during(async () => {
+              expect(await invokeQuery("assignment.read", { id: signup.data.data.id }, context)).toMatchObject({
+                ok: false,
+                error: { status: 404, message: "Venue not found" },
+              });
+            });
+            expect(denied).toHaveLength(2);
+            expect(denied[0]).toStartWith("SELECT id, venue_id FROM venue.shift_assignments");
+          } finally {
+            await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venueId}::uuid, ${access.id}::uuid)`;
+          }
+        } finally {
+          await assignmentMeter.close();
+        }
         expect(mine.ok && mine.data.data).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ id: signup.data.data.id, venueId: venueShortId }),
@@ -641,132 +715,149 @@ describe("Venue capabilities", () => {
   });
 });
 
-test("Venue review and execution reject a template or assignment outside the target", async () => {
-  const venue = {
-    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    slug: "harbor",
-    name: "Harbor Cafe",
-    icon: "ti ti-building",
-    description: null,
-    timezone: "Europe/Berlin",
-    openMode: "regular" as const,
-    signupMode: "both" as const,
-    publicEnabled: false,
-    feedbackEnabled: false,
-    accentColor: "#123456",
-    logoBase64: null,
-    bannerBase64: null,
-    permission: "write" as const,
-    createdAt: "2026-10-01T10:00:00Z",
-    updatedAt: "2026-10-01T10:00:00Z",
-  };
-  const resolve = spyOn(venueService.venues, "resolve").mockResolvedValue({ ok: true, data: venue });
-  const owned = spyOn(venueService.publicResources, "resolveOwned").mockResolvedValue(null);
-  const context = {
-    ...userContext(testUser("11111111-1111-4111-8111-111111111111", "target")),
-    target: { type: "venue.venue", id: "VenueA" },
-  };
-  try {
-    for (const localId of ["assignment.signup", "assignment.cancel"] as const) {
-      const action: CapabilityActionDefinition = venueCapabilities.actions[localId];
-      const input = localId === "assignment.signup" ? { templateId: "FromB1", date: "2026-11-02" } : { assignmentId: "FromB2" };
-      expect(await action.review!(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-      expect(await action.run(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+describe("Venue capability entry", () => {
+  testFor("database")("Venue review and execution reject a template or assignment outside the target", async () => {
+    const venue = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      slug: "harbor",
+      name: "Harbor Cafe",
+      icon: "ti ti-building",
+      description: null,
+      timezone: "Europe/Berlin",
+      openMode: "regular" as const,
+      signupMode: "both" as const,
+      publicEnabled: false,
+      feedbackEnabled: false,
+      accentColor: "#123456",
+      logoBase64: null,
+      bannerBase64: null,
+      permission: "write" as const,
+      createdAt: "2026-10-01T10:00:00Z",
+      updatedAt: "2026-10-01T10:00:00Z",
+    };
+    await sql`INSERT INTO venue.venues (id,short_id,slug,name) VALUES (${venue.id}::uuid,'VenueA','venue-permission-test','Fixture')`;
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(permission) VALUES ('write') RETURNING id`;
+    if (!grant) throw new Error("Missing grant");
+    await sql`INSERT INTO venue.venue_access(venue_id,access_id) VALUES (${venue.id}::uuid,${grant.id}::uuid)`;
+    const permissions = venueTestPermissions("11111111-1111-4111-8111-111111111111");
+    const resolve = spyOn(venuePermissions, "resolveVenuePermissions").mockResolvedValue({ ok: true, data: { id: venue.id, permissions } });
+    const read = spyOn(venueService.venues, "read").mockResolvedValue({ ok: true, data: venue });
+    const owned = spyOn(venueService.publicResources, "resolveOwned").mockResolvedValue(null);
+    const context = {
+      ...userContext(testUser("11111111-1111-4111-8111-111111111111", "target")),
+      target: { type: "venue.venue", id: "VenueA" },
+    };
+    try {
+      for (const localId of ["assignment.signup", "assignment.cancel"] as const) {
+        const action: CapabilityActionDefinition = venueCapabilities.actions[localId];
+        const input = localId === "assignment.signup" ? { templateId: "FromB1", date: "2026-11-02" } : { assignmentId: "FromB2" };
+        expect(await action.review!(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+        expect(await action.run(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      }
+      expect(owned.mock.calls.map(([table, id, resource]) => [table, id, resource])).toEqual([
+        ["templates", venue.id, "FromB1"],
+        ["templates", venue.id, "FromB1"],
+        ["assignments", venue.id, "FromB2"],
+        ["assignments", venue.id, "FromB2"],
+      ]);
+      expect(resolve.mock.calls.every(([id]) => id === "VenueA")).toBe(true);
+    } finally {
+      await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;
+      await sql`DELETE FROM venue.venues WHERE id=${venue.id}::uuid`;
+      resolve.mockRestore();
+      read.mockRestore();
+      owned.mockRestore();
     }
-    expect(owned.mock.calls.map(([table, id, resource]) => [table, id, resource])).toEqual([
-      ["templates", venue.id, "FromB1"],
-      ["templates", venue.id, "FromB1"],
-      ["assignments", venue.id, "FromB2"],
-      ["assignments", venue.id, "FromB2"],
-    ]);
-    expect(resolve.mock.calls.every(([id]) => id === "VenueA")).toBe(true);
-  } finally {
-    resolve.mockRestore();
-    owned.mockRestore();
-  }
-});
-
-test("a Code account may read a public Venue but no non-public Venue without its own grant", async () => {
-  setSystemTime(new Date("2026-11-04T12:00:00Z"));
-  const id = "Venue1";
-  const venue = {
-    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    slug: "public-fixture",
-    name: "Public fixture",
-    icon: "ti ti-building",
-    description: null,
-    timezone: "Europe/Berlin",
-    openMode: "regular" as const,
-    signupMode: "both" as const,
-    publicEnabled: true,
-    feedbackEnabled: false,
-    accentColor: "#123456",
-    logoBase64: null,
-    bannerBase64: null,
-    permission: "none" as const,
-    createdAt: "2026-10-01T10:00:00Z",
-    updatedAt: "2026-10-01T10:00:00Z",
-  };
-  const serviceAccountId = "11111111-1111-4111-8111-111111111111";
-  const context: CapabilityExecutionContext = {
-    actor: {
-      kind: "service_account",
-      serviceAccount: {
-        id: serviceAccountId,
-        name: "Code fixture",
-        kind: "code",
-        status: "active",
-        delegatedUserId: null,
-        appId: null,
-        resourceType: null,
-        resourceId: null,
-        createdBy: null,
-        createdAt: "2026-10-01T10:00:00Z",
-      },
-      delegatedUser: null,
-      scopes: ["read", "write"],
-    },
-    accessSubject: { type: "service_account", serviceAccountId },
-    user: null,
-    locale: "en",
-    requestId: "code-public-venue",
-    origin: "app",
-    signal: new AbortController().signal,
-  };
-  const resolve = spyOn(venueService.venues, "resolve").mockResolvedValue({ ok: true, data: venue });
-  const status = spyOn(venueService, "status").mockResolvedValue({
-    venue,
-    open: false,
-    spontaneousOpen: false,
-    statusLabel: "Closed",
-    todayLabel: "Closed today",
-    nextOpeningLabel: null,
-    activeWindowLabel: null,
-    upcomingOpenings: [],
-    upcomingExceptions: [],
-    now: { date: "2026-08-11", state: "closed", until: null, today: [], tomorrow: [], next: null, exception: null, regular: [] },
-    openingRules: [],
-    sections: [],
   });
-  try {
-    for (const localId of ["venue.read", "venue.status"] as const) {
-      const input = localId === "venue.read" ? { id } : { venueId: id };
-      expect((await invokeQuery(localId, input, context)).ok).toBe(true);
-      resolve.mockResolvedValueOnce({ ok: true, data: { ...venue, publicEnabled: false } });
-      const denied = await invokeQuery(localId, input, context);
-      expect(denied).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-      expect(denied).not.toHaveProperty("data");
+
+  testFor("database")("a Code account may read a public Venue but no non-public Venue without its own grant", async () => {
+    setSystemTime(new Date("2026-11-04T12:00:00Z"));
+    const id = "Venue1";
+    const venue = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      slug: "public-fixture",
+      name: "Public fixture",
+      icon: "ti ti-building",
+      description: null,
+      timezone: "Europe/Berlin",
+      openMode: "regular" as const,
+      signupMode: "both" as const,
+      publicEnabled: true,
+      feedbackEnabled: false,
+      accentColor: "#123456",
+      logoBase64: null,
+      bannerBase64: null,
+      permission: "none" as const,
+      createdAt: "2026-10-01T10:00:00Z",
+      updatedAt: "2026-10-01T10:00:00Z",
+    };
+    const serviceAccountId = "11111111-1111-4111-8111-111111111111";
+    const context: CapabilityExecutionContext = {
+      actor: {
+        kind: "service_account",
+        serviceAccount: {
+          id: serviceAccountId,
+          name: "Code fixture",
+          kind: "code",
+          status: "active",
+          delegatedUserId: null,
+          appId: null,
+          resourceType: null,
+          resourceId: null,
+          createdBy: null,
+          createdAt: "2026-10-01T10:00:00Z",
+        },
+        delegatedUser: null,
+        scopes: ["read", "write"],
+      },
+      accessSubject: { type: "service_account", serviceAccountId },
+      user: null,
+      locale: "en",
+      requestId: "code-public-venue",
+      origin: "app",
+      signal: new AbortController().signal,
+    };
+    const permissions = venueTestPermissions("11111111-1111-4111-8111-111111111111");
+    const resolve = spyOn(venuePermissions, "resolveVenuePermissions").mockResolvedValue({ ok: true, data: { id: venue.id, permissions } });
+    const read = spyOn(venueService.venues, "read").mockResolvedValue({ ok: true, data: venue });
+    const status = spyOn(venueService, "status").mockResolvedValue({
+      ok: true,
+      data: {
+        venue,
+        open: false,
+        spontaneousOpen: false,
+        statusLabel: "Closed",
+        todayLabel: "Closed today",
+        nextOpeningLabel: null,
+        activeWindowLabel: null,
+        upcomingOpenings: [],
+        upcomingExceptions: [],
+        now: { date: "2026-08-11", state: "closed", until: null, today: [], tomorrow: [], next: null, exception: null, regular: [] },
+        openingRules: [],
+        sections: [],
+      },
+    });
+    try {
+      for (const localId of ["venue.read", "venue.status"] as const) {
+        const input = localId === "venue.read" ? { id } : { venueId: id };
+        expect((await invokeQuery(localId, input, context)).ok).toBe(true);
+        read.mockResolvedValueOnce({ ok: true, data: { ...venue, publicEnabled: false } });
+        const denied = await invokeQuery(localId, input, context);
+        expect(denied).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+        expect(denied).not.toHaveProperty("data");
+      }
+      expect(status).toHaveBeenCalledTimes(1);
+      expect(
+        resolve.mock.calls.every(
+          ([, scope]) =>
+            "subject" in scope && scope.subject?.type === "service_account" && scope.subject.serviceAccountId === serviceAccountId,
+        ),
+      ).toBe(true);
+    } finally {
+      resolve.mockRestore();
+      read.mockRestore();
+      status.mockRestore();
+      setSystemTime();
     }
-    expect(status).toHaveBeenCalledTimes(1);
-    expect(
-      resolve.mock.calls.every(
-        ([, scope]) =>
-          "subject" in scope && scope.subject?.type === "service_account" && scope.subject.serviceAccountId === serviceAccountId,
-      ),
-    ).toBe(true);
-  } finally {
-    resolve.mockRestore();
-    status.mockRestore();
-    setSystemTime();
-  }
+  });
 });

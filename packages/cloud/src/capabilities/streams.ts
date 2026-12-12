@@ -1,4 +1,4 @@
-import { type CapabilityStream, CapabilityStreamSchema } from "../contracts/capabilities";
+import { type CapabilityStream, CapabilityStreamSchema } from "../contracts/capability-streams";
 import type { CapabilityHttpOptions } from "./types";
 
 export type CapabilityStreamVerb = "read" | "write" | "status" | "abort";

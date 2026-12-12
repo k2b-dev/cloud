@@ -105,7 +105,7 @@ for (const width of [390, 1024, 1440])
       const found = await paths(page);
       // on the phone the head's path gives way to the phone bar of the shell, which names the page
       expect(found.map((path) => path.name)).toEqual([
-        ...(width < 768 ? [] : ["Ort im Kopf"]),
+        ...(width < 1024 ? [] : ["Ort im Kopf"]),
         "Ort lang",
         "Ort tief",
         "Seite lang 3",
@@ -129,7 +129,7 @@ for (const width of [390, 1024, 1440])
         expect(byName["Seite lang 3"]).toMatchObject({ places: ["Spaces", space], more: [], whole: false });
         expect(byName["Seite lang 5"]).toMatchObject({ more: [], whole: false });
       }
-      if (width < 768) {
+      if (width < 1024) {
         // no room for every place at its least: the places fold into "…"; the first and the parent stay while they have room
         expect(byName["Ort tief"]?.more).toEqual(["Weitere Orte"]);
         expect(byName["Ort mittel"]).toMatchObject({ places: ["Spaces", "Küche"], more: ["Weitere Orte"], whole: true });

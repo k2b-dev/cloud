@@ -1,4 +1,5 @@
 import type { AiProject } from "@k2b/cloud/ai";
+import { type CloudResourceRef, CloudResourceRefSchema } from "@k2b/cloud/contracts/resource-reference";
 import type { JSX } from "solid-js";
 import type { ContextCategory } from "../frontend/AssistantChatContext";
 import { isWebAddress } from "../web-address";
@@ -6,12 +7,22 @@ export type WorkspaceTab =
   | { key: string; kind: "context"; conversationId: string; category: ContextCategory; title: string; project?: AiProject | null }
   | { key: string; kind: "view"; title: string; render: () => JSX.Element }
   | { key: string; kind: "file"; conversationId: string; path: string; title: string }
+  | { key: string; kind: "resource"; conversationId: string; ref: CloudResourceRef; title: string }
   | { key: string; kind: "web"; conversationId: string; url: string; title: string };
 
 export function contextTab(conversationId: string, category: ContextCategory, title: string, project?: AiProject | null): WorkspaceTab {
   return { key: JSON.stringify(["context", conversationId, category]), kind: "context", conversationId, category, title, project };
 }
 export type WorkspaceState = { tabs: WorkspaceTab[]; active: string | null };
+export function resourceTab(conversationId: string, ref: CloudResourceRef, title: string): WorkspaceTab {
+  return {
+    key: JSON.stringify(["resource", conversationId, ref.type, ref.id]),
+    kind: "resource",
+    conversationId,
+    ref: { type: ref.type, id: ref.id },
+    title,
+  };
+}
 export function fileTab(conversationId: string, path: string): WorkspaceTab {
   return { key: JSON.stringify(["file", conversationId, path]), kind: "file", conversationId, path, title: path.split("/").pop() || path };
 }
@@ -56,6 +67,10 @@ export function workspaceSelectionFromHref(href: string): WorkspaceTab | null {
     if (!Array.isArray(value) || value.length < 2 || !value.every((part) => typeof part === "string")) return null;
     const [kind, id, path] = value;
     if (typeof id !== "string" || !id || id.length > 80) return null;
+    if (kind === "resource" && value.length === 4) {
+      const ref = CloudResourceRefSchema.safeParse({ type: path, id: value[3] });
+      return ref.success ? resourceTab(id, ref.data, "") : null;
+    }
     if (typeof path !== "string" || !path || path.length > 500 || value.length !== 3) return null;
     if (kind === "context" && (path === "files" || path === "sources" || path === "knowledge" || path === "context"))
       return contextTab(id, path, path);
@@ -80,5 +95,5 @@ export function workspaceTabId(key: string): string {
 /** A tab from its stored key, or null for a key this version cannot open again. */
 export function workspaceTabFromKey(key: string, title: string): WorkspaceTab | null {
   const tab = workspaceSelectionFromHref(`/?workspace=${encodeURIComponent(key)}`);
-  return tab ? { ...tab, title: tab.kind === "context" ? tab.title : title || tab.title } : null;
+  return tab ? { ...tab, title: tab.kind === "context" || tab.kind === "resource" ? tab.title : title || tab.title } : null;
 }

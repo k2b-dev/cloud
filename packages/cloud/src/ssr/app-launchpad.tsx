@@ -1,5 +1,5 @@
 import { IconButton, useLocale } from "@k2b/ui";
-import { createEffect } from "solid-js";
+import { createEffect, createMemo } from "solid-js";
 import { importOnDemand } from "../browser/reload";
 import type { AppLaunchpadApp, AppLaunchpadContext, AppLaunchpadLegalLink } from "./AppLaunchpadPanel";
 import { createBusyAction } from "./busy-action";
@@ -74,15 +74,24 @@ export function AppLaunchpadProvider(props: AppLaunchpadContext) {
   return <span class="hidden" data-cloud-app-launchpad-provider />;
 }
 
-export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail" | "header" | "title" | "menu"; label?: string }) {
+export function AppLaunchpadButton(
+  props: AppLaunchpadContext & {
+    variant: "rail" | "header" | "title" | "menu";
+    label?: string;
+    /** The title stands for a v2 page's navigation on the phone (`data-k2-host-navigation`); only for `"title"`. */
+    hostsNavigation?: boolean;
+  },
+) {
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   const action = createBusyAction();
+  // The loaded launchpad reads this after an async boundary, outside a Solid owner.
+  const profile = createMemo(() => props.profile);
   const open = () =>
     action.run(
       () => importOnDemand(() => import("./launchpad-surface")),
       (loaded) => {
-        const context = { apps: props.apps, legalLinks: props.legalLinks, profile: props.profile };
+        const context = { apps: props.apps, legalLinks: props.legalLinks, profile: profile() };
         window.__cloudAppLaunchpad = context;
         loaded.openLaunchpadSurface(context);
       },
@@ -116,6 +125,8 @@ export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail
         type="button"
         class="layout-header-title-menu"
         aria-haspopup="dialog"
+        // the host's button for a v2 page's navigation: a drawer that closes because this bar took it hands its focus here
+        data-k2-host-navigation-button={props.hostsNavigation ? "" : undefined}
         onClick={open}
         aria-busy={action.busy() ? "true" : undefined}
       >

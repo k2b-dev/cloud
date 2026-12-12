@@ -75,6 +75,8 @@ export const platformMessages = i18n.define({
       /** The phone bar's "…" with the page's own menu, until the page names it. */
       pageMenu: "More actions",
       appMenu: "Menu",
+      /** The phone bar's way up to the page above, named by that page. */
+      backTo: ({ page }: { page: string }) => `Back to ${page}`,
       findApps: "Find an app…",
       noAppsFound: "No matching apps.",
       allApps: "All apps",
@@ -184,6 +186,7 @@ export const platformMessages = i18n.define({
       backgroundJobs: "Hintergrundaufgaben",
       apps: "Apps",
       appMenu: "Menü",
+      backTo: ({ page }) => `Zurück zu ${page}`,
       findApps: "App finden…",
       noAppsFound: "Keine passenden Apps.",
       allApps: "Alle Apps",

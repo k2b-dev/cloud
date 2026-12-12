@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { suppressTextSelection } from "../internal/text-selection";
 
 export type ResizeSeparatorOptions = {
@@ -92,7 +93,7 @@ export function attachResizeSeparator(element: HTMLElement, options: ResizeSepar
     if (!drag) options.onReset?.();
   };
   const key = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || drag) return;
+    if (event.defaultPrevented || isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey || drag) return;
     if (event.key === "Enter" && options.onReset) {
       event.preventDefault();
       reset();

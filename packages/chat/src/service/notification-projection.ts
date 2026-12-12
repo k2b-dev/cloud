@@ -1,13 +1,25 @@
 import type { sql } from "bun";
-import { type AuthorizedConversation, type ChatContext, subjectPrincipal } from "./access";
-import { type NotificationChoice, resolveNotifications } from "./notification-levels";
+import { type ChatContext, type ConversationRow, principalCondition, subjectPrincipal } from "./access";
+import { type NotificationChoice, type NotificationContext, resolveNotifications } from "./notification-levels";
 import { threadResource } from "./thread-access";
 
-export const notificationProjection = async (db: typeof sql, context: ChatContext, conversation: AuthorizedConversation) => {
+export const notificationProjection = async (db: typeof sql, context: ChatContext, conversation: ConversationRow) => {
   const self = subjectPrincipal(context.accessSubject);
-  const [row] = await db<{ notify: NotificationChoice; notify_until: Date | null; channel: boolean; now: Date }[]>`
+  // Delivery uses the participant's membership, even when the current credential only permits reading.
+  const [row] = await db<
+    {
+      notify: NotificationChoice;
+      notify_until: Date | null;
+      channel: boolean;
+      member_permission: NotificationContext["permission"] | null;
+      now: Date;
+    }[]
+  >`
     SELECT p.notify, p.notify_until, now() AS now,
-      EXISTS(SELECT 1 FROM chat.conversation_access ca WHERE ca.conversation_id = p.conversation_id AND ca.role = 'discoverable') AS channel
+      EXISTS(SELECT 1 FROM chat.conversation_access ca WHERE ca.conversation_id = p.conversation_id AND ca.role = 'discoverable') AS channel,
+      (SELECT max(a.permission) FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
+        WHERE ca.conversation_id = p.conversation_id AND ca.role = 'member' AND ${principalCondition(context.accessSubject, db)}
+          AND a.permission IN ('read', 'write', 'admin')) AS member_permission
     FROM chat.participants p WHERE p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid AND p.conversation_id = ${conversation.id}::uuid`;
   if (!row) return null;
   let following: { count: number; first: { id: string; name: string } | null } | null = null;
@@ -28,7 +40,7 @@ export const notificationProjection = async (db: typeof sql, context: ChatContex
       {
         kind: conversation.kind,
         channel: row.channel,
-        permission: conversation.permission,
+        permission: row.member_permission ?? "read",
         memberCount: conversation.member_count,
         notify: row.notify,
         notifyUntil: row.notify_until,

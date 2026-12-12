@@ -7,6 +7,7 @@ import { createSync } from "@k2b/sync";
 import { connectTestNats, suiteFor, testInfra, testSyncNamespace } from "../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
 import { notebooksCapabilities } from "./capabilities";
+import { withAuthority } from "./permissions.test-fixture";
 import { notebooksService } from "./service";
 
 // A note's current text comes through its shared document topic; the installation's zone is a cached Core setting.
@@ -54,7 +55,7 @@ const context = (id: string): CapabilityExecutionContext => {
     manages: [],
     managesGroupIds: [],
   };
-  return {
+  return withAuthority({
     user,
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId: id },
@@ -62,7 +63,7 @@ const context = (id: string): CapabilityExecutionContext => {
     origin: "http",
     locale: "de",
     signal: new AbortController().signal,
-  };
+  });
 };
 
 suite("Notebooks note preview", () => {

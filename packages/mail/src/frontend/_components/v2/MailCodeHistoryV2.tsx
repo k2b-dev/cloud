@@ -65,7 +65,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
     return run && !("failed" in run) ? run : null;
   };
   const retry = (title: string) => (
-    <Notice tone="bad" inset actions={[{ label: t().tryAgain, icon: "refresh", onClick: () => navigateTo(href(current())) }]}>
+    <Notice tone="bad" actions={[{ label: t().tryAgain, icon: "refresh", onClick: () => navigateTo(href(current())) }]}>
       {title}
     </Notice>
   );

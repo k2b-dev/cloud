@@ -1353,12 +1353,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
           </>
         }
       >
-        <Canvas label={deleting()?.title ?? ""}>
-          <div class="fa fa-dlg">
-            <p>{deleting()?.text}</p>
-            <div class="fa-pathbox">{deleting()?.path}</div>
-          </div>
-        </Canvas>
+        <Text>{deleting()?.text}</Text>
+        <Facts items={[{ label: t().path, value: deleting()?.path ?? "", mono: true }]} />
         <Input label={t().typePath} value={typed()} onInput={setTyped} spellcheck={false} autocomplete="off" />
         <Show when={typed() && typed() !== deleting()?.path}>
           <Text tone="bad">{t().pathMismatch}</Text>

@@ -272,6 +272,7 @@ Drop targets and other control states keep the platform fill.
 | Files over a page or region | `FileDropTarget` | `k2b-file-drop` |
 | Item over a folder | `FileTree` | `k2b-content-file-tree` |
 | Event over a day while it moves | `Calendar` | `k2b-calendar-month` |
+| All-day entry over a day of the day view while it moves | `Calendar` | `k2b-calendar-days` |
 
 `SortableList` uses the same platform blue without a fill on the rows: the
 line where a moved row lands is `--k2b-action-solid`, and the head of the
@@ -321,6 +322,14 @@ the palette into that pair and leaves any other color as it is. Use the mark
 color in CSS only; a fill behind white text, such as initials or a caret's
 label, keeps `personColor`.
 
+Other stored data colors, such as a tag, a status or a priority, follow the
+same rule for marks. `markColorOf(hex)` returns a `light-dark()` pair. Its
+light side keeps 4.5:1 against the light surface, and its dark side keeps 4.5:1
+against the dark one, so a dot also keeps 3:1 on a tinted fill, such as a
+calendar event. A side that already has that contrast keeps the stored color, a
+person hue takes its person pair, and any other value stays as it is.
+`Calendar` draws its month dots and year indicators this way.
+
 ## App color in Cloud
 
 A Cloud app declares one six-digit `accent`. Cloud derives the app ink and
@@ -334,8 +343,8 @@ six-digit accent works. See
 Each app's icon in the app bar carries a third derived color, the color on
 the canvas. It lies directly on the open app's tinted gradient, so Cloud
 darkens the accent in light mode and lightens it in dark mode only until it
-keeps 3:1 (WCAG 1.4.11) against every stop of that gradient, the tablet bar's
-gradient, and the hover fill on them. An app that declares `iconColor` uses it
+keeps 3:1 (WCAG 1.4.11) against every stop of that gradient and the hover fill
+on them. An app that declares `iconColor` uses it
 for its icon instead of the accent; the icon color changes nothing else. An app
 without either uses the same palette tone as its tile in the app grid. The app
 bar editor's tiles keep the same 3:1 for their glyphs. Names, counts, and the

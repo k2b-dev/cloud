@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,8 +89,8 @@ const grow = async (round: number) => {
     );
   }
   for (const [index, person] of people.entries())
-    await sql`INSERT INTO ai.inference_calls(id,user_id,model_profile_id,provider_model,kind,task,app_id,started_at,finished_at,lease_expires_at,input,output,pricing,cost,status)
-      SELECT gen_random_uuid(),${person}::uuid,${`pins-nord-${round}-klein`},'klein:latest',CASE WHEN n%3=0 THEN 'background' ELSE 'chat' END,
+    await sql`INSERT INTO ai.inference_calls(id,user_id,model_profile_id,provider_model,requested_class,kind,task,app_id,started_at,finished_at,lease_expires_at,input,output,pricing,cost,status)
+      SELECT gen_random_uuid(),${person}::uuid,${`pins-nord-${round}-klein`},'klein:latest',CASE WHEN n%2=0 THEN 'fast' ELSE 'balanced' END,CASE WHEN n%3=0 THEN 'background' ELSE 'chat' END,
         'pins-' || n%4,${index === 0 ? "mail" : "spaces"},now()-n*interval '1 hour',now()-n*interval '1 hour'+interval '2 seconds',now(),
         800,200,'{"inputPerMillion":1,"outputPerMillion":2}',0.0012,'ok' FROM generate_series(1,20) n`;
   for (const name of ["rechnungen-pruefen", "protokoll-schreiben", "angebot-entwerfen"])
@@ -221,8 +221,9 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     const fixed = {
       "overview without variants": 5,
       overview: 6,
-      "class open": 2,
-      classes: 0,
+      // the calls and cost of every class in 14 days are one statement, and the accounting unit one more
+      "class open": 4,
+      classes: 2,
       providers: 0,
       "provider open": 0,
       "model open": 21,
@@ -248,7 +249,57 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     const headers = (report: Record<string, string[]>) =>
       report.overview!.filter((statement) => statement.includes("FROM ai.provider_request_headers")).length;
     expect([headers(before), headers(after)]).toEqual([1, 1]);
+    // the 14 days of every class come from one read of the calls, never one per class
+    const calls = (report: Record<string, string[]>) =>
+      // The meter retains 120 characters; the aggregation projection may extend beyond that.
+      report.classes!.filter((statement) => statement.startsWith("SELECT requested_class AS class,count(*)::int AS calls,")).length;
+    expect([calls(before), calls(after)]).toEqual([1, 1]);
   }, 180_000);
+
+  test("the classes read the calls and cost of every class in 14 days at once", async () => {
+    const { index, overview: read } = await overview();
+    const data = await loadAiClasses(index, read, parseAiAreaQuery({}));
+    const [counted] = await sql<{ fast: number; balanced: number; cost: number }[]>`SELECT
+      count(*) FILTER (WHERE requested_class='fast')::int AS fast,count(*) FILTER (WHERE requested_class='balanced')::int AS balanced,
+      sum(cost)::float8 AS cost FROM ai.inference_calls WHERE started_at>=now()-interval '14 days'`;
+    const byClass = Object.fromEntries((data.classUsage ?? []).map((entry) => [entry.class, entry.calls]));
+    expect(byClass).toEqual({ fast: counted!.fast, balanced: counted!.balanced });
+    expect((data.classUsage ?? []).reduce((sum, entry) => sum + (entry.cost ?? 0), 0)).toBeCloseTo(counted!.cost, 9);
+    expect(data.unit).toBe("EUR");
+  }, 60_000);
+
+  test("class totals mark unknown costs and exclude calls beyond the 14-day boundary", async () => {
+    // A transaction fixes now() for both the fixtures and the production query, including the exact boundary.
+    await sql
+      .begin(async (db) => {
+        await db`DELETE FROM ai.inference_calls`;
+        await db`INSERT INTO ai.inference_calls(id,user_id,model_profile_id,provider_model,requested_class,kind,task,started_at,lease_expires_at,cost,status)
+        SELECT gen_random_uuid(),${admin}::uuid,'pins-nord-1-klein','klein:latest','fast','chat','boundary',
+          now()-age,now(),cost,'ok' FROM (VALUES
+          (interval '14 days',9.75::numeric),(interval '1 hour',NULL::numeric),
+          (interval '14 days 1 second',100::numeric)) AS fixture(age,cost)`;
+        expect(await aiModelCatalog.classUsage(db)).toEqual([{ class: "fast", calls: 2, cost: 9.75, unknownCosts: 1 }]);
+        // Roll back fixture changes without depending on the wall-clock date.
+        throw new Error("rollback boundary fixture");
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== "rollback boundary fixture") throw error;
+      });
+  });
+
+  test("an accounting unit that cannot be read stays unknown, never a guessed currency", async () => {
+    const { index, overview: read } = await overview();
+    const config = spyOn(aiQuotas, "config").mockRejectedValue(new Error("cost_config unreadable"));
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const data = await loadAiClasses(index, read, parseAiAreaQuery({}));
+      // the calls are still read; only the unit is missing, so the page can show the calls and no amounts
+      expect({ unit: data.unit, calls: data.classUsage !== null }).toEqual({ unit: null, calls: true });
+    } finally {
+      config.mockRestore();
+      logged.mockRestore();
+    }
+  }, 60_000);
 });
 
 // Imported fixtures may clean up at file scope; keep the database until they have finished.

@@ -1,0 +1,6 @@
+### A list test ran into its timeout and did not say where the list stood
+
+- **What happened:** After #6039, the `VirtualList` test "near the end loads one page" timed out once more in WebKit CI (#6053). It waited for row 80 after the scroll to the list's end. The other tests in the shard took under a second each, so the list was stuck again, not slow. The timeout named only the line, not where the list stood.
+- **Root cause:** Suspected: a scroll after the retried page that still moves the list away from its end, as in #6026. On the test VM it did not happen in 50 separate WebKit runs and 3 full-file runs under load. Row 80 stood there 5 to 26 ms after the scroll settled, and the test took 1.2 to 1.7 s.
+- **Error class:** A test's last wait runs into the test's timeout, so a failure shows neither the state nor whether the code was slow or stuck.
+- **Guard:** The test waits for its end state on its own: the list at its end with entry 80 drawn, within 2.5 s. If that never happens, it fails with the list's offsets, the entries drawn, the focused element, whether the end row still stands and the page calls. A forced miss on the VM failed after 3.9 s with that message, inside the 5 s budget. The next red run names the cause; Pending in #6053 for the fix of that cause.

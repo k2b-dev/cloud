@@ -15,7 +15,7 @@ import { createSignal } from "solid-js";
 import { Button, NoticeCard, NoticeRow } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
 const button = (variant, children) => createComponent(Button, { variant, size: "sm", children });
-const notices = [
+const notices = () => [
   { tone: "info", icon: "ti ti-file-import", title: "Import ready", detail: "12 rows validated.", actions: button("primary", "Start import") },
   {
     tone: "warning",
@@ -43,7 +43,7 @@ render(() => createComponent(NoticeRow, {
 }), document.getElementById("summary"));
 const grid = document.getElementById("grid");
 render(
-  () => createComponent(NoticeCard.Grid, { items: notices, children: (notice) => createComponent(NoticeCard, { ...notice, layout: "card" }) }),
+  () => createComponent(NoticeCard.Grid, { items: notices(), children: (notice) => createComponent(NoticeCard, { ...notice, layout: "card" }) }),
   grid,
 );
 render(

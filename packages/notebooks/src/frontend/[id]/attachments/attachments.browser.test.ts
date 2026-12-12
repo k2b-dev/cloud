@@ -154,6 +154,36 @@ const expectOutlineClean = async (tab: Page) => {
 };
 
 describe("the attachments page on v2", () => {
+  for (const view of [wide, phone])
+    test(`${view.width}: a delete confirmation after the usage request owns Escape and returns focus`, async () => {
+      const { context, tab, errors, deleted } = await open(view, PATH);
+      try {
+        const trigger = tab.getByRole("button", { name: "Aktionen für Lageplan_Halle_2.pdf" });
+        await trigger.click();
+        await tab.getByRole("menuitem", { name: "Anhang löschen" }).waitFor();
+        await tab.evaluate(() => {
+          const focus = HTMLElement.prototype.focus;
+          HTMLElement.prototype.focus = function (...args) {
+            if (this.closest('[role="alertdialog"]')) return;
+            focus.apply(this, args);
+          };
+        });
+        await tab.getByRole("menuitem", { name: "Anhang löschen" }).click();
+        await tab
+          .getByRole("alertdialog")
+          .getByText(/2 Notizen/)
+          .waitFor();
+        expect(await trigger.getAttribute("aria-expanded")).toBe("false");
+        await tab.keyboard.press("Escape");
+        await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+        await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Aktionen für Lageplan_Halle_2.pdf");
+        expect(deleted).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("delete: the row's menu asks first, names the notes that show the file, and the row leaves", async () => {
     const { context, tab, errors, deleted } = await open(wide, PATH);
     try {

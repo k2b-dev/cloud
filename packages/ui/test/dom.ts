@@ -85,6 +85,8 @@ const globalBindings = (window: Window): Record<string, unknown> => ({
   HTMLSelectElement: window.HTMLSelectElement,
   HTMLTextAreaElement: window.HTMLTextAreaElement,
   HTMLMeterElement: window.HTMLMeterElement,
+  // `VirtualTableBody` marks the one <tr> a row returns with its place, as in a browser.
+  HTMLTableRowElement: window.HTMLTableRowElement,
   HTMLOutputElement: window.HTMLOutputElement,
   HTMLProgressElement: window.HTMLProgressElement,
   SVGElement: window.SVGElement,

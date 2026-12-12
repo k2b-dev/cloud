@@ -1,0 +1,6 @@
+### A timed-out cap test deleted the conversation its body was still checking
+
+- **What happened:** The Chat cap test found no existing conversation after refusing an oversized creation (#5720). CI reported the assertion as an unhandled error between tests and then reported the test's 30-second timeout.
+- **Root cause:** The bulk directory fixture outran PostgreSQL's automatic statistics collection. CI plans still estimated one person after loading about 5,000, repeatedly scanning memberships: two reads took over seven seconds each, and individual group resolutions took about 1.7 seconds. The body exceeded 30 seconds; Bun started its own `afterEach`, which deleted the existing conversation while the body continued. The refused creation rolled back its own writes.
+- **Error class:** Bulk fixture writes leave stale planner statistics, making a request exceed its deadline and race timeout cleanup.
+- **Guard:** The fixture explicitly analyzes its directory and access tables after loading them. Integration assertions require PostgreSQL's row estimates to cover the loaded people and memberships, and the setup's SQL budget includes that analysis. The original pagination and cap assertions keep their 30-second budget. The rollback assertion also requires the existing conversation beforehand and unchanged access grants afterwards.

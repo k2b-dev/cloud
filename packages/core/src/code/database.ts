@@ -2,16 +2,18 @@ import { sql } from "@k2b/cloud";
 import { type CodeBridgeCall, CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS, type CodeDatabaseRequest } from "@k2b/cloud/code";
 import type { CodeRunTokenClaims } from "@k2b/cloud/code/run-token";
-import { canRepairAppAccess } from "@k2b/cloud/services";
+import { canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import type { SQL } from "bun";
-import { type CodeContext, codePerson } from "./access";
+import { codePerson } from "./access";
 import { codeAllowsTrigger } from "./admission";
+import { readCodeAiDay } from "./ai-budget";
 import { authorizeCodeCall } from "./bridge";
 import { CodeIdSchema } from "./contracts";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
 import { CODE_RSQL_BUDGETS, createCodeDatabaseClient } from "./database-client";
 import { readDatabaseDeadline } from "./database-deadline";
+import type { CodeResourceContext } from "./permissions";
 import { codeSettings } from "./settings";
 import { readCode } from "./store";
 
@@ -42,6 +44,7 @@ export async function dispatchCodeDatabase(
   const namespace = `${codeDatabaseNamespace(input.claims.codeId)}_${crypto.randomUUID().replaceAll("-", "")}`;
   const bytes = await codeSettings.get("core.code.database_bytes");
   const ownerLimit = await codeSettings.get("core.code.database_owner_bytes");
+  const wallMs = await codeSettings.get("core.code.wall_clock_ms");
   const prepared = await sql.begin(async (tx) => {
     await authorizeCodeCall(call, tx);
     const capacity = await reserveCodeDatabaseCapacity(tx, input.claims.codeId, bytes, ownerLimit, input.request.operation !== "db.query");
@@ -69,7 +72,6 @@ export async function dispatchCodeDatabase(
     if (mapping.connected && mapping.needs_adoption)
       await tx`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
         VALUES('core',${mapping.namespace},${mapping.namespace},${mapping.server_url}) ON CONFLICT DO NOTHING`;
-    const wallMs = await codeSettings.get("core.code.wall_clock_ms");
     const [run] = await tx<{ remaining_ms: number }[]>`SELECT GREATEST(1, EXTRACT(EPOCH FROM
       (started_at + ${wallMs} * interval '1 millisecond' - clock_timestamp())) * 1000)::double precision AS remaining_ms
       FROM code.runs WHERE id=${input.claims.runId}::uuid`;
@@ -177,7 +179,7 @@ export async function readCodeDatabaseUsage(
   }
 }
 
-export async function readCodeDetails(codeId: string, context: CodeContext) {
+export async function readCodeDetails(codeId: string, context: CodeResourceContext) {
   const result = await readCode(codeId, context);
   const database = await readCodeDatabaseUsage(codeId, createCodeDatabaseClient, context.signal);
   // Export follows the same service guard on both surfaces; Core admins can export without an editor share.
@@ -189,5 +191,13 @@ export async function readCodeDetails(codeId: string, context: CodeContext) {
     delete database.owner;
     delete database.unused;
   }
-  return { ...result, code: { ...result.code, database } };
+  const ai = await readCodeAiDay(
+    codeId,
+    {
+      code: await codeSettings.get("core.code.ai_daily_budget_usd"),
+      timeZone: (await coreSettings.get<string>("app.timezone")) || "UTC",
+    },
+    sql,
+  );
+  return { ...result, code: { ...result.code, database, ai } };
 }

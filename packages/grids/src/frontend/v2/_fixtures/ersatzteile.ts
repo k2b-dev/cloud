@@ -50,7 +50,7 @@ export const ersatzteileQuery = defineListQuery({
   },
 });
 
-const href = (id: string) => `/app/grids/v2/werkstatt/ersatzteile/${id}`;
+const href = (id: string) => `/app/grids/werkstatt/ersatzteile/${id}`;
 const tile = (
   id: string,
   title: string,
@@ -66,7 +66,7 @@ const tile = (
   meta: { text: code, mono: true },
   foot: [{ text: stock, tone: stock.startsWith("0 ") ? "bad" : undefined }, { text: price }],
   picture,
-  choice: ordered ? { label: "Bestellt", tone: "warn" } : undefined,
+  choice: ordered ? { label: "Bestellt", color: "amber" } : undefined,
 });
 
 const plain: TileRecord[] = [
@@ -100,7 +100,7 @@ const worst: TileRecord[] = [
     meta: { text: "https://lieferant.example.org/katalog/ersatzteile/ventiladapter/sclaverand-auf-autoventil" },
     foot: [{ text: "5 Stück" }],
     picture: { color: "#1f2937", icon: "tool" },
-    choice: { label: "Nachbestellung dringend erforderlich", tone: "bad" },
+    choice: { label: "Nachbestellung dringend erforderlich", color: "red" },
   },
 ];
 

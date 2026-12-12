@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
-import type { User } from "@k2b/cloud/contracts";
+import type { PendingAccessEntry } from "@k2b/cloud/access/v2";
+import type { CloudResourceRef, CodeOwnerAccount, User } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
@@ -7,17 +8,34 @@ import {
   auth,
   err,
   fail,
-  getEffectivePermission,
   getEffectivePermissions,
-  hasPermission,
+  getLocale,
   ok,
   type PermissionLevel,
+  type PermissionSet,
   type RequestActor,
   type ResourceAccessAdapter,
   type Result,
+  readCodeOwnerAccount,
+  requirePermission,
+  resolvePermissionSet,
 } from "@k2b/cloud/server";
 import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+
+export function ownerCodeAccount(c: Context, owner: CloudResourceRef) {
+  return readCodeOwnerAccount(owner, {
+    cookie: c.req.header("cookie"),
+    authorization: c.req.header("authorization"),
+    locale: getLocale(c),
+    requestId: c.req.header("x-request-id"),
+    signal: c.req.raw.signal,
+  });
+}
+
+export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccessEntry[] {
+  return account?.status === "active" ? [{ principal: account.principal, permission: "write", display: account.display }] : [];
+}
 
 type AccessRepository = {
   list(itemId: string): Promise<AccessEntry[]>;
@@ -39,22 +57,12 @@ export const readPermissionsInTransaction = async (accessIds: string[], subjects
     return levels;
   });
 
-const PERMISSION_RANK: Record<PermissionLevel, number> = {
-  none: 0,
-  read: 1,
-  write: 2,
-  admin: 3,
-};
-
 const permissionFromScopes = (scopes: readonly string[]): PermissionLevel => {
   if (scopes.includes("admin")) return "admin";
   if (scopes.includes("write")) return "write";
   if (scopes.includes("read")) return "read";
   return "none";
 };
-
-const lowerPermission = (permission: PermissionLevel, cap: PermissionLevel): PermissionLevel =>
-  PERMISSION_RANK[permission] <= PERMISSION_RANK[cap] ? permission : cap;
 
 // Call this from the application's serialized resource lifecycle.
 export const provisionItemServiceAccount = async (input: {
@@ -91,13 +99,13 @@ export const requireItemPermission = async (input: {
   actor: RequestActor;
   accessSubject: AccessSubject;
   access: Pick<ResourceAccessAdapter, "list">;
-}): Promise<Result<PermissionLevel>> => {
+}): Promise<Result<PermissionSet<"item">>> => {
   const resourceCredential = input.actor.kind === "service_account" && input.actor.delegatedUser === null ? input.actor : null;
 
   if (
     resourceCredential &&
-    (resourceCredential.serviceAccount.kind !== "resource_bound" ||
-      resourceCredential.serviceAccount.appId !== "inventory" ||
+    resourceCredential.serviceAccount.kind === "resource_bound" &&
+    (resourceCredential.serviceAccount.appId !== "inventory" ||
       resourceCredential.serviceAccount.resourceType !== "item" ||
       resourceCredential.serviceAccount.resourceId !== input.itemId)
   ) {
@@ -105,13 +113,12 @@ export const requireItemPermission = async (input: {
   }
 
   const entries = await input.access.list(input.itemId);
-  const granted = await getEffectivePermission({
-    accessIds: entries.map((entry) => entry.id),
-    subject: input.accessSubject,
-  });
-  const effective = resourceCredential ? lowerPermission(granted, permissionFromScopes(resourceCredential.scopes)) : granted;
-
-  return hasPermission(effective, input.required) ? ok(effective) : fail(err.forbidden("Access denied"));
+  const resolved = await resolvePermissionSet(
+    { accessSubject: input.accessSubject, ceiling: resourceCredential ? permissionFromScopes(resourceCredential.scopes) : "admin" },
+    { item: entries.map((entry) => entry.id) },
+  );
+  const allowed = requirePermission(resolved, "item", input.required);
+  return allowed.ok ? ok(resolved) : allowed;
 };
 
 export const createItemApiKey = async (input: {

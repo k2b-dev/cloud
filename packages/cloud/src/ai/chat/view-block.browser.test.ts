@@ -663,6 +663,7 @@ const boxes = async (page: Page) => {
   );
 };
 
+// 20 full-file WebKit runs (4 concurrent): cold p95 5044 ms; round up to seconds, then add one default 5 s step.
 for (const view of [
   { name: "desktop", width: 1280, height: 900, touch: false },
   { name: "phone", width: 390, height: 844, touch: true },
@@ -677,6 +678,7 @@ for (const view of [
       });
       try {
         const page = await context.newPage();
+        page.setDefaultTimeout(5_000);
         await page.goto(`http://127.0.0.1:${server.port}/?lang=${theme === "dark" ? "de" : "en"}&theme=${theme}`);
         const filesReady = blocks.map((block) => hold(block.id));
         await page.evaluate((value) => window.show(value), blocks);
@@ -710,7 +712,7 @@ for (const view of [
       } finally {
         await context.close();
       }
-    });
+    }, 11_000);
 
 for (const view of [
   { name: "desktop", width: 1280, height: 900, touch: false },
@@ -1652,11 +1654,13 @@ for (const locale of ["en", "de"])
     });
 
 // Hold both independent arrivals: downloading table code must not move the frame any more than loading its rows.
+// 20 full-file WebKit runs (4 concurrent): worst p95 1605 ms; round up to seconds, then add one default 5 s step.
 for (const width of [1280, 390])
   test(`a deferred table module preserves the first frame and loads only for a table (${width})`, async () => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     try {
       const page = await context.newPage();
+      page.setDefaultTimeout(5_000);
       const requested: string[] = [];
       page.on("request", (request) => requested.push(new URL(request.url()).pathname));
       await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
@@ -1677,24 +1681,24 @@ for (const width of [1280, 390])
       await page.waitForSelector(
         phone ? "[data-view-path] .cloud-table-search-toggle" : "[data-view-path] .k2b-data-table-tools .k2b-skeleton",
       );
-      await settled(page);
       const first = await boxes(page);
+      const field = page.getByRole("searchbox", { name: "Search table", includeHidden: true });
+      expect(await field.count()).toBe(0);
       code();
-      const search = phone ? page.getByRole("button", { name: "Search table" }) : page.getByRole("searchbox", { name: "Search table" });
-      await search.waitFor();
+      // The phone's placeholder also has a search button; only the loaded module has the (folded) field.
+      await field.waitFor({ state: phone ? "attached" : "visible" });
+      const search = phone ? page.getByRole("button", { name: "Search table" }) : field;
       expect(await search.isDisabled()).toBe(true);
-      await settled(page);
       expect(await boxes(page)).toEqual(first);
       file();
       await page.waitForSelector("[data-view-path] table");
-      await settled(page);
       expect(await boxes(page)).toEqual(first);
       expect(requested).toContain(tableModulePath);
       if (process.env.VIEW_SHOTS) await page.screenshot({ path: `${process.env.VIEW_SHOTS}/table-light-${width}.png`, fullPage: true });
     } finally {
       await context.close();
     }
-  });
+  }, 7_000);
 
 test("a failed table module keeps its frame and offers a reload", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 900 }, reducedMotion: "reduce" });

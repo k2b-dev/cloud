@@ -4,6 +4,8 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { z } from "zod";
+import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
+import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
@@ -151,6 +153,41 @@ suiteFor(
     expect((await set(outsider, hidden.shortId, { level: "all" })).status).toBe(404);
   });
 
+  test("a channel writer's notification default stays the same through read-only credentials", () =>
+    withAdminOAuth(
+      async ({ userId, sessionHeaders, readHeaders }) => {
+        const owner = await f.person();
+        const chat = await f.fixture(owner);
+        const invited = await f.request(owner.headers, `/${chat.shortId}/members`, "POST", { members: [{ type: "user", userId }] });
+        expect(invited.status).toBe(200);
+        const grant = await createAccess({ principal: { type: "authenticated" }, permission: "read" });
+        if (!grant.ok) throw new Error(grant.error.message);
+        await sql`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
+          VALUES (${chat.id}::uuid, ${grant.data.id}::uuid, 'discoverable', 'user', ${owner.id}::uuid)`;
+        await sql`UPDATE chat.conversations SET member_count = 21 WHERE id = ${chat.id}::uuid`;
+        const token = sessionHeaders.cookie?.replace("session_token=", "");
+        if (!token) throw new Error("Missing session");
+        const keys = await personalApiKeys(userId, token);
+        try {
+          for (const [headers, permission] of [
+            [sessionHeaders, "write"],
+            [readHeaders, "read"],
+            [keys.read, "read"],
+          ] as const) {
+            const detail = ConversationSchema.parse(await (await f.request(headers, `/${chat.shortId}`)).json());
+            const list = ConversationPageSchema.parse(await (await f.request(headers, "")).json());
+            const settings = NotificationsSchema.parse(await (await f.request(headers, `/${chat.shortId}/notifications`)).json());
+            expect(settings).toMatchObject({ defaultLevel: "mentions", level: "mentions", choice: null });
+            expect(detail).toMatchObject({ permission, notifications: settings });
+            expect(list.items.find((item) => item.id === chat.shortId)).toMatchObject({ permission, notifications: settings });
+          }
+        } finally {
+          await sql`DELETE FROM auth.service_accounts WHERE id = ${keys.accountId}::uuid`;
+        }
+      },
+      { admin: false },
+    ));
+
   test("capabilities read and set the same subject-owned state", async () => {
     const owner = await f.person(),
       outsider = await f.person(),
@@ -159,6 +196,7 @@ suiteFor(
     if (actor.kind !== "user") throw new Error("Expected user fixture");
     const context: CapabilityExecutionContext = {
       actor,
+      authority: owner.context.authority,
       accessSubject: owner.context.accessSubject,
       user: actor.user,
       locale: "en",
@@ -175,7 +213,7 @@ suiteFor(
     });
     const denied = await chatCapabilities.queries["notifications.read"].run(
       { conversation: chat.shortId },
-      { ...context, actor: outsider.context.actor, accessSubject: outsider.context.accessSubject },
+      { ...context, actor: outsider.context.actor, authority: outsider.context.authority, accessSubject: outsider.context.accessSubject },
     );
     expect(denied).toMatchObject({ ok: false, error: { status: 404 } });
   });
@@ -302,6 +340,7 @@ suiteFor(
     const otherChat = await f.fixture(owner);
     const capabilityContext: CapabilityExecutionContext = {
       actor: owner.context.actor,
+      authority: owner.context.authority,
       accessSubject: owner.context.accessSubject,
       user: owner.context.actor.kind === "user" ? owner.context.actor.user : null,
       locale: "en",

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
@@ -398,18 +399,45 @@ suite("system chats use caller-authorized readers", () => {
     expect((await thread(owner, chat.id, note, "notebooks.note")).resource?.typeTitle).toBe("Inventory item");
   });
   test("standalone and agent credentials use their own reader and retain read-only scope caps", async () => {
+    const expectReader = (authorization: string) => {
+      const reads = calls.splice(0);
+      expect(reads.length).toBeGreaterThan(0);
+      expect(reads.every((call) => call.capability === "spaces.space.read" && call.caller === authorization)).toBeTrue();
+    };
     const headers = await f.credential();
     const id = testShortId();
     replies.set(`${headers.authorization}:spaces.space:${id}`, {
       data: standardData("spaces.space", { name: "For credential", permission: "manage" }),
       links: [{ rel: "open", href: "/space" }],
     });
-    const response = await api({ headers }, `/system-chats/spaces.space/${id}/open`, "POST");
+    expect((await api({ headers }, `/system-chats/spaces.space/${id}/open`, "POST")).status).toBe(403);
+    expect(calls.length).toBe(0);
+    expect(await sql`SELECT id FROM chat.conversations WHERE resource_id = ${id}`).toHaveLength(0);
+    const identity = await serviceAccountCredentials.authenticateApiToken(headers.authorization.slice("Bearer ".length));
+    if (!identity) throw new Error("Missing credential identity");
+    const writer = await serviceAccountCredentials.createApiToken({
+      serviceAccountId: identity.serviceAccount.id,
+      name: "System creation",
+      scopes: ["openid", "read", "write"],
+    });
+    if (!writer.ok) throw new Error(writer.error.message);
+    const writerHeaders = { authorization: `Bearer ${writer.data.token}` };
+    replies.set(`${writerHeaders.authorization}:spaces.space:${id}`, {
+      data: standardData("spaces.space", { name: "For credential", permission: "manage" }),
+      links: [{ rel: "open", href: "/space" }],
+    });
+    const response = await api({ headers: writerHeaders }, `/system-chats/spaces.space/${id}/open`, "POST");
     expect(response.status).toBe(200);
+    expectReader(writerHeaders.authorization);
     const chat = ConversationSchema.parse(await response.json());
     f.trackChat(chat.id);
-    expect(chat.permission).toBe("read");
+    expect(chat.permission).toBe("write");
+    const read = await f.request(headers, `/${chat.id}`);
+    expect(read.status).toBe(200);
+    expect(ConversationSchema.parse(await read.json()).permission).toBe("read");
+    expectReader(headers.authorization);
     expect((await f.request(headers, `/${chat.id}/messages`, "POST", { clientId: "read-only", body: "forbidden" })).status).toBe(403);
+    expect(calls.length).toBe(0);
     const [account] = await sql<{ created_by_id: string }[]>`SELECT created_by_id FROM chat.conversations WHERE short_id = ${chat.id}`;
     expect(account).toBeDefined();
     const cacheKey = accessKey(`service_account:${account!.created_by_id}:scopes=openid,read`, { type: "spaces.space", id });
@@ -417,12 +445,11 @@ suite("system chats use caller-authorized readers", () => {
     await sql`UPDATE auth.service_accounts SET kind = 'agent' WHERE id = ${account!.created_by_id}::uuid`;
     await redis.send("DEL", [cacheKey]);
     expect((await f.request(headers, `/${chat.id}`)).status).toBe(200);
+    expectReader(headers.authorization);
     expect(
       (await f.request(headers, `/${chat.id}/threads/for-resource`, "POST", { ref: { type: "spaces.item", id: testShortId() } })).status,
     ).toBe(403);
-    expect(
-      calls.filter((call) => call.capability === "spaces.space.read").every((call) => call.caller === headers.authorization),
-    ).toBeTrue();
+    expect(calls.length).toBe(0);
   });
 
   test("item revocation expires in Valkey and metadata/filter results follow the reader", async () => {

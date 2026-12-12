@@ -28,7 +28,7 @@ const image: ImageEntry = {
 /** The DOM of a wide window: v2's dialogs and the stage ask `matchMedia` for the phone layout. */
 const harness = () => {
   const dom = createDomTestHarness();
-  // a wide window: "(min-width: …)" holds, so the phone query ("not all and (min-width: 768px)") does not
+  // a wide window: "(min-width: …)" holds, so the phone query ("not all and (min-width: 1024px)") does not
   const media = (query: string) => ({
     matches: !query.startsWith("not "),
     addEventListener: () => {},

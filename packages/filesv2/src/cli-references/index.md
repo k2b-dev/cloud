@@ -318,8 +318,8 @@ extension. `-env:UserInstallation` gives the conversion its own LibreOffice
 profile: a LibreOffice that is already open holds the default profile, and a
 conversion that shares it is handed to that instance and can end without
 writing a file. Check that the output file exists before you upload it.
-Convert a CSV that is not UTF-8 with `iconv` first, as in `cld grids
-reference`, section "Import a CSV file".
+Convert a CSV that is not UTF-8 first, for example with
+`iconv -f WINDOWS-1252 -t UTF-8 input.csv > participants.csv`.
 
 Without LibreOffice, Python writes `.xlsx` with `openpyxl` and `.docx` with
 `python-docx`; `.ods` and `.odt` need LibreOffice. Install the libraries into a

@@ -78,7 +78,7 @@ const focusedRing = () => {
 
 for (const width of [1440, 390])
   test(`${width} px: the focus ring of every control in a line of things stands whole, also in a line inside a line`, async () => {
-    const phone = width < 768;
+    const phone = width < 1024;
     const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
     page.setDefaultTimeout(2000);
@@ -91,14 +91,16 @@ for (const width of [1440, 390])
       await page.waitForFunction(() => window.__k2Mounted === true);
       await settled(page);
       const seen: NonNullable<ReturnType<typeof focusedRing>>[] = [];
-      // the keyboard's way through the line, once: the chip's ×, "Hinzufügen" and "Freigeben"
-      for (let step = 0; step < 3; step++) {
+      // the keyboard's way through the lines, once: the chip's ×, "Hinzufügen", "Freigeben" and "Gruppe hinzufügen",
+      // which starts its line with its surface and ring past the edge (`flush`)
+      for (let step = 0; step < 4; step++) {
         await page.keyboard.press("Tab");
         await settled(page);
         const ring = await page.evaluate(focusedRing);
         if (ring) seen.push(ring);
       }
       expect(seen.map((ring) => ring.at)).toContain("Hinzufügen");
+      expect(seen.map((ring) => ring.at)).toContain("Gruppe hinzufügen");
       expect(seen.filter((ring) => ring.reach <= 0).map((ring) => ring.at)).toEqual([]);
       expect(seen.filter((ring) => ring.cuts.length > 0).map((ring) => `${ring.at}: ${ring.cuts.join(", ")}`)).toEqual([]);
       expect(errors).toEqual([]);

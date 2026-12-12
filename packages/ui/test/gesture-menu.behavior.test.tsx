@@ -471,7 +471,7 @@ else
         Object.defineProperty(dom.window, "matchMedia", {
           configurable: true,
           writable: true,
-          value: (query: string) => ({ matches: query === "(min-width: 48rem)", media: query }),
+          value: (query: string) => ({ matches: query === "(min-width: 64rem)", media: query }),
         });
       });
 
@@ -597,7 +597,7 @@ else
         view.pointer("pointerdown", view.text, 120, 40);
         Object.defineProperty(dom.window, "matchMedia", {
           configurable: true,
-          value: (query: string) => ({ matches: query === "(min-width: 48rem)", media: query }),
+          value: (query: string) => ({ matches: query === "(min-width: 64rem)", media: query }),
         });
         await settle(LONG_PRESS);
         expect(menu()).not.toBeNull();

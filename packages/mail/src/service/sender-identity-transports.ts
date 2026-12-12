@@ -15,7 +15,9 @@ import { requireMailboxPermission } from "./access";
 import { auditActorFromRequest, type MailRequestContext } from "./auth";
 import { imapSmtpConnector } from "./connectors";
 import type { SmtpConnectionConfig } from "./connectors/contract";
+import { EndpointPolicyError } from "./connectors/endpoint-policy";
 import { logDatabaseFailure } from "./database-errors";
+import { endpointPolicyReason, type ProviderConnectionReason, providerConnectionFailure } from "./provider-connection-errors";
 import { providerErrorDetail } from "./provider-errors";
 
 const log = logger("mail:sender-identity-transports");
@@ -77,18 +79,21 @@ const mailboxTransport = (limitSnapshot: unknown): SenderIdentityTransport => {
   };
 };
 
-const safeTransportError = (error: unknown, secret: ProviderSecret): string => {
+const transportFailure = (error: unknown, secret: ProviderSecret) => {
+  // A refused server name: Mail's own sentence is no answer of a mail server.
+  if (error instanceof EndpointPolicyError)
+    return providerConnectionFailure(`SMTP endpoint policy rejected the server: ${error.message}`, endpointPolicyReason(error));
   const code = String((error as { code?: unknown } | null)?.code ?? "").toUpperCase();
-  const message =
+  const [message, reason]: [string, ProviderConnectionReason] =
     code === "EAUTH" || code.includes("AUTH")
-      ? "SMTP authentication failed"
+      ? ["SMTP authentication failed", "authentication"]
       : code.includes("CERT") || code.includes("TLS")
-        ? "SMTP TLS verification failed"
+        ? ["SMTP TLS verification failed", "tls"]
         : code.includes("ENDPOINT")
-          ? "SMTP endpoint policy rejected the server"
-          : "SMTP server could not be verified";
+          ? ["SMTP endpoint policy rejected the server", "endpoint"]
+          : ["SMTP server could not be verified", "verification"];
   const detail = providerErrorDetail(error, [secret.password]);
-  return detail ? `${message}: ${detail}` : message;
+  return providerConnectionFailure(detail ? `${message}: ${detail}` : message, reason, detail);
 };
 
 export const upsertSenderIdentityTransport = async (params: {
@@ -145,7 +150,7 @@ export const upsertSenderIdentityTransport = async (params: {
   try {
     capabilities = await imapSmtpConnector.verifySmtp(runtime);
   } catch (error) {
-    return fail(err.badInput(safeTransportError(error, secret)));
+    return fail(transportFailure(error, secret));
   }
 
   let encryptedSecret: string;

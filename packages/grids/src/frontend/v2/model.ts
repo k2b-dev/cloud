@@ -1,3 +1,5 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
+
 /**
  * What the v2 screens of Grids show, before the engine (slice 1) and its API (slices 5b and 6b) deliver it. The field
  * shapes follow the engine model of the SQLite proof (`experiments/grids-sqlite/model.ts`: scaled decimals, money with
@@ -66,7 +68,8 @@ export type Field = FieldBase &
     | { type: "text"; maxLength?: number }
     | { type: "longtext" }
     | { type: "boolean" }
-    | { type: "select"; options: string[]; default?: string }
+    /** `colors`: a choice's colour of the platform palette, by choice; a choice without one shows as plain words. */
+    | { type: "select"; options: string[]; default?: string; colors?: Record<string, CapabilityResourceColor> }
     | { type: "integer" }
     | { type: "decimal"; scale: number; unit?: string }
     | { type: "money"; currency: string; scale?: number }
@@ -98,8 +101,15 @@ export type Base = {
   /** The base's own colour; without one its sign takes the app's colour. */
   color?: string;
   groups: { label: string; places: Place[] }[];
-  pages: Place[];
+  /** The base's Code as the sidebar's group "Seiten" shows it; absent when the person does not see it. */
+  code?: BaseCode;
 };
+
+/**
+ * A base's Code in the sidebar: its pages (Core's selection, home first, at most 50) and "Automationen", the Code page,
+ * with a dot while the Code needs someone.
+ */
+export type BaseCode = { attention: boolean; pages: { title: string; href: string }[] };
 
 /** A saved view of a table: its kind, its name, how many records it shows. */
 export type View = { id: string; name: string; kind: "table" | "tiles" | "calendar"; count: number };
@@ -130,7 +140,15 @@ export type TableConfig = {
   rules: number;
   fields: Field[];
   versions: SchemaVersion[];
+  /** Stored rows a formula column of a list multiplies, by list and column ("positionen/netto"). */
+  examples: Record<string, FormulaExample>;
 };
+
+/**
+ * A list's formula column `a × b` with the newest stored rows of its two columns: the editor works them out with the
+ * column's current places and rounding while its formula still reads `expression`.
+ */
+export type FormulaExample = { expression: string; factors: [string, string]; pairs: [string, string][] };
 
 /**
  * What a dry run of a change to one field found: how many values convert, are empty or fail, a few of them as an

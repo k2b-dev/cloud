@@ -242,6 +242,15 @@ export const StructureFixture = () =>
                     </>
                   ),
                 },
+                {
+                  icon: "package",
+                  color: "#c2410c",
+                  date: "22. Sept.",
+                  title: "EL-2609-00031",
+                  href: "#el-2609-00031",
+                  state: { icon: "check", label: "Abgerechnet", tone: "ok" },
+                  text: "Ausgezahlt am 15. Okt.",
+                },
               ]}
             />
           </Section>

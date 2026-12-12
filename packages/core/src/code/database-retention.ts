@@ -1,10 +1,10 @@
 import { sql } from "@k2b/cloud";
-import { audit, canRepairAppAccess, logger } from "@k2b/cloud/services";
+import { audit, logger } from "@k2b/cloud/services";
 import { createPgOutbox, type OutboxRow } from "@k2b/cloud/services/outbox";
 import type { SQL } from "bun";
 import { z } from "zod";
 import type { CoreNotificationSender } from "../notifications";
-import { type CodeContext, CodeDataError, codePerson, requireCodePermission } from "./access";
+import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { CodeIdSchema } from "./contracts";
 import { lockNamespaceChange, readCodeDatabaseConfig } from "./database";
 import {
@@ -13,12 +13,12 @@ import {
   refreshDatabaseDeadline,
   refreshDatabaseDeadlines,
 } from "./database-deadline";
+import { type CodeResourceContext, codeDatabase, withCodeWrite } from "./permissions";
 
 export { databaseDeletionDate, readUnusedDatabaseDays } from "./database-deadline";
 
 import { createCodeDatabaseClient } from "./database-client";
 import { requireCodePolicyAdmin } from "./policy";
-import { findCode } from "./store";
 
 export const unusedDatabaseInput = z
   .object({
@@ -89,22 +89,16 @@ async function detach(db: SQL, codeId: string, now: Date, days: number, expected
   return true;
 }
 
-export async function deleteUnusedCodeDatabase(raw: z.input<typeof unusedDatabaseInput>, context: CodeContext) {
+export async function deleteUnusedCodeDatabase(raw: z.input<typeof unusedDatabaseInput>, context: CodeResourceContext) {
   const input = unusedDatabaseInput.parse(raw);
   const person = codePerson(context, true);
-  const code = await findCode(input.codeId);
-  if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  const admin = person.roles.includes("admin") && canRepairAppAccess(context.authority);
-  // Admin management requires an admin-capable credential; editors retain the live owner check.
-  if (!admin) await requireCodePermission(code, context, true);
-  const removed = await sql.begin(async (tx) => {
-    await tx`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
-    if (!admin) await requireCodePermission(code, context, true, tx);
+  const removed = await withCodeWrite(context, codeDatabase, input.codeId, async (codeId, tx) => {
+    await tx`SELECT id FROM code.codes WHERE id=${codeId} FOR UPDATE`;
     // A repeated confirmation for an already detached incarnation is a successful no-op.
-    const [old] = await tx`SELECT id FROM code.database_deletions WHERE code_id=${input.codeId} AND namespace=${input.namespace}`;
-    const [current] = await tx<{ namespace: string }[]>`SELECT namespace FROM code.databases WHERE code_id=${input.codeId}`;
+    const [old] = await tx`SELECT id FROM code.database_deletions WHERE code_id=${codeId} AND namespace=${input.namespace}`;
+    const [current] = await tx<{ namespace: string }[]>`SELECT namespace FROM code.databases WHERE code_id=${codeId}`;
     if (!current || (old && current.namespace !== input.namespace)) return true;
-    return detach(tx, input.codeId, new Date(), 0, input, person.id);
+    return detach(tx, codeId, new Date(), 0, input, person.id);
   });
   if (!removed) throw new CodeDataError("CONFLICT", "The database is in use, has changed, or is busy. Reload before trying again.");
   return { deleted: true as const };
@@ -166,7 +160,7 @@ export async function processDatabaseDeletion(row: DeletionRow, factory: typeof 
       if (mapped) throw new Error("code_database_namespace_mapped");
       const config = await readCodeDatabaseConfig();
       if (config.serverUrl !== job.server_url) throw new Error("code_database_server_changed");
-      // The five-second effect stays below the outbox lease; RSQL treats 404 as success.
+      // The five-second effect stays below the outbox lease; only an explicitly absent namespace counts as removed.
       await factory(config, AbortSignal.timeout(5000)).remove(job.namespace);
     });
     await sql.begin(async (tx) => {

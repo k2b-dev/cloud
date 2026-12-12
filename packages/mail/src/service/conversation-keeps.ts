@@ -6,6 +6,7 @@ import { isCurrentPlatformAdmin, requireMailboxAccess, requireVisibleConversatio
 import { actorRefFromRequest, auditActorFromRequest, capByCredentialScopes, type MailRequestContext } from "./auth";
 import { insertActivity } from "./collaboration";
 import { isKeptConversation } from "./conversation-keep-rules";
+import { mailLimitFailure } from "./limit-errors";
 import { mailLive } from "./live";
 import { enqueueMessageHydration } from "./sync-runtime";
 
@@ -213,7 +214,7 @@ export const releaseConversationKeep = async (
     return fail(err.forbidden(LIFT_KEEP_FORBIDDEN));
   }
   const reason = params.reason?.trim().toWellFormed() || null;
-  if (reason && reason.length > 500) return fail(err.badInput("Reason must be at most 500 characters"));
+  if (reason && reason.length > 500) return fail(mailLimitFailure("keepReasonLength", 500));
   const result = await sql.begin(async (db) => {
     // Match the keep/command lock order, including soft-deleted mailboxes. No mailbox grant is required.
     await db`SELECT id FROM mail.mailboxes WHERE id = ${params.mailboxId}::uuid FOR UPDATE`;

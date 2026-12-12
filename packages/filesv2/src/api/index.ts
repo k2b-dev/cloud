@@ -3,6 +3,7 @@ import {
   type AuthContext,
   auth,
   getLocale,
+  hasCredentialScope,
   jsonResponse,
   middleware,
   REQUEST_IDLE_TIMEOUT_MAX_SECONDS,
@@ -14,6 +15,7 @@ import {
   setRequestTimeout,
   v,
 } from "@k2b/cloud/server";
+import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
 import { logger } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -74,6 +76,7 @@ import { machineStorageApi } from "./machine-storage";
 import { errorMessage } from "./messages";
 import { pdfApi } from "./pdf";
 import { previewApi } from "./previews";
+import { s3SessionApi } from "./s3-sessions";
 import { templateApi } from "./templates";
 import { wopiApi } from "./wopi";
 
@@ -87,6 +90,8 @@ const api = new Hono<AuthContext>()
   .use("/bases/:baseId/shares/*", middleware.noTransform())
   // Collabora reaches these routes with an editor token instead of a session; they must answer before the role check.
   .route("/wopi", wopiApi)
+  // Browsers upload to S3 storage with a sealed session lease instead of a Cloud session.
+  .route("/s3-sessions", s3SessionApi)
   .use(rateLimit())
   .use("*", auth.requireRole("authenticated"))
   .onError((error, c) => {
@@ -220,9 +225,21 @@ const api = new Hono<AuthContext>()
   )
   .post(
     "/bases/:baseId/editor",
+    oauthScopeByOperation,
+    auth.requireOAuthScope("write", "admin"),
     middleware.openapi({ summary: "Prepare a Collabora editor session for one file", ...requiresAuth }),
     v("json", EntryQuerySchema),
-    async (c) => respond(c, ok(await filesService.editor(requestCall(c), { baseId: c.req.param("baseId") ?? "", ...c.req.valid("json") }))),
+    async (c) =>
+      respond(
+        c,
+        ok(
+          await filesService.editor(requestCall(c), {
+            baseId: c.req.param("baseId") ?? "",
+            ...c.req.valid("json"),
+            canWrite: hasCredentialScope(auth.getAuthority(c), "filesv2", "write", "admin"),
+          }),
+        ),
+      ),
   )
   .post(
     "/bases/:baseId/uploads",

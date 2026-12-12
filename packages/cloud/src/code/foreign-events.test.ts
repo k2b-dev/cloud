@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { resolve } from "node:path";
+import { CHECKER_TEST_TIMEOUT } from "../../../../scripts/fixtures/checker-isolate";
 import { acceptanceChecker } from "../../../core/src/code/acceptance.test-fixture";
 import { CapabilityManifestSchema } from "../contracts/capabilities";
 import { generateCodeSdk } from "./generator";
+
+setDefaultTimeout(CHECKER_TEST_TIMEOUT);
 
 // App manifests compile in their owning package so their @/ aliases retain the right scope.
 const compile = Bun.spawnSync(

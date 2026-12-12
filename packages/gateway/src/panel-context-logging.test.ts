@@ -14,7 +14,7 @@ for (const outcome of ["success", "failure"])
     try {
       const response = await proxyRequest(
         new Request(url),
-        buildRouteTable([{ prefix: "/app/fixture", appId: "fixture", baseUrl: "http://upstream.test" }]),
+        buildRouteTable([{ prefix: "/app/fixture", appId: "fixture", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (message, metadata) => {
           entries.push({ message, metadata });

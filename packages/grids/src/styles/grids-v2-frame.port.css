@@ -71,13 +71,3 @@
   border-radius: 11px;
   background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
 }
-
-/* the base home's "Neu" in its head (bases/BaseHome.tsx): on the v2 phone the Workspace's floating "Neu" takes its place */
-.gv-head-new {
-  display: contents;
-}
-@media not all and (min-width: 768px) {
-  .gv-head-new {
-    display: none;
-  }
-}

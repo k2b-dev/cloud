@@ -13,7 +13,7 @@ const partFields: Field[] = [
   { id: "einheit", name: "Einheit", type: "select", options: ["Stück", "Pack", "Meter"] },
   { id: "preis", name: "Preis", type: "money", currency: "EUR", scale: 2 },
   { id: "lagerort", name: "Lagerort", type: "select", options: ["Regal A", "Regal B", "Regal C", "Keller"] },
-  { id: "bestellstatus", name: "Bestellstatus", type: "select", options: ["Vorrätig", "Bestellt"] },
+  { id: "bestellstatus", name: "Bestellstatus", type: "select", options: ["Vorrätig", "Bestellt"], colors: { Bestellt: "amber" } },
   { id: "lieferung", name: "Lieferung erwartet", type: "date" },
   { id: "lieferant", name: "Lieferant", type: "reference", table: "Lieferanten" },
   { id: "notiz", name: "Notiz", type: "longtext" },
@@ -47,6 +47,7 @@ export const DISPLAY_CONFIGS: Record<string, TableConfig> = {
     rules: 2,
     fields: partFields,
     versions: [],
+    examples: {},
   },
   auftraege: {
     id: "auftraege",
@@ -59,6 +60,7 @@ export const DISPLAY_CONFIGS: Record<string, TableConfig> = {
     rules: 3,
     fields: orderFields,
     versions: [],
+    examples: {},
   },
 };
 
@@ -67,14 +69,14 @@ export const DISPLAY_SETTINGS: Record<string, DisplaySettings> = {
     recordName: "Ersatzteil",
     title: "name",
     facts: ["bestand", "preis"],
-    tiles: { picture: "foto", fields: ["artnr", "bestand", "preis"], choice: "bestellstatus" },
+    tiles: { picture: "foto", fields: ["artnr", "bestand", "preis"], choice: "bestellstatus", sum: null },
     calendar: { start: "lieferung", end: null, color: "lagerort" },
   },
   auftraege: {
     recordName: "Auftrag",
     title: "fahrrad",
     facts: ["status", "monteur"],
-    tiles: { picture: "rad-foto", fields: ["kontakt", "wunschtermin"], choice: "status" },
+    tiles: { picture: "rad-foto", fields: ["kontakt", "wunschtermin"], choice: "status", sum: null },
     calendar: { start: "annahme", end: "abholung", color: "status" },
   },
 };

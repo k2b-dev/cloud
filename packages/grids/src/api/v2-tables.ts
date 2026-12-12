@@ -1,13 +1,15 @@
-import { ErrorResponseSchema } from "@k2b/cloud/contracts";
+import { CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { STORED_TABLE_FIELDS_MAX, TableRulesSchema } from "../engine/schema";
+import { baseCaller } from "../v2/access";
 import {
   addTable,
   changeFields,
   changeRules,
+  FORMULA_EXAMPLES,
   previewFields,
   previewRules,
   removeTable,
@@ -17,6 +19,7 @@ import {
 } from "../v2/tables";
 import v2FilesApi from "./v2-files";
 import v2RecordsApi from "./v2-records";
+import v2ViewsApi from "./v2-views";
 import { v } from "./validator";
 
 /** The fields of a table as the v2 screens edit them (`frontend/v2/model.ts`); names are labels, not identifiers. */
@@ -54,7 +57,16 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("text"), maxLength: z.number().int().min(1).max(1_000_000).optional() }).strict(),
   z.object({ ...field, type: z.literal("longtext") }).strict(),
   z.object({ ...field, type: z.literal("boolean") }).strict(),
-  z.object({ ...field, type: z.literal("select"), options, default: z.string().max(200).optional() }).strict(),
+  z
+    .object({
+      ...field,
+      type: z.literal("select"),
+      options,
+      default: z.string().max(200).optional(),
+      // a choice's colour of the platform palette, by choice (the engine refuses one for a choice the field lacks)
+      colors: z.record(z.string().min(1).max(200), z.enum(CAPABILITY_RESOURCE_COLORS)).optional(),
+    })
+    .strict(),
   z.object({ ...field, type: z.literal("integer") }).strict(),
   z.object({ ...field, type: z.literal("decimal"), scale, unit: z.string().max(20).optional() }).strict(),
   z.object({ ...field, type: z.literal("money"), currency, scale: scale.optional() }).strict(),
@@ -77,11 +89,13 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("sum"), from: label, of: label }).strict(),
 ]);
 const Version = z.number().int().min(0);
-const FieldsChangeSchema = z
+/** A change of a table's fields as the screens send it: every field the v2 model knows passes (`v2-tables.test.ts`). */
+export const FieldsChangeSchema = z
   .object({ version: Version, fields: z.array(FieldSchema).max(STORED_TABLE_FIELDS_MAX), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
-const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
+/** A change of a table's rules as the screens send it (also the test fixture's request check). */
+export const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
 const RulesConfigSchema = z.object({ id: z.string(), schemaVersion: z.number(), rules: TableRulesSchema });
 
 const StepKind = z.enum([
@@ -116,6 +130,15 @@ const TableConfigSchema = z.object({
       backup: z.boolean(),
     }),
   ),
+  // newest stored rows of each list column that multiplies two others, by `list/column`, as plain decimals
+  examples: z.record(
+    z.string(),
+    z.object({
+      expression: z.string(),
+      factors: z.tuple([z.string(), z.string()]),
+      pairs: z.array(z.tuple([z.string(), z.string()])).max(FORMULA_EXAMPLES),
+    }),
+  ),
 });
 const PreviewSchema = z.object({
   issues: z.array(
@@ -133,6 +156,8 @@ const PreviewSchema = z.object({
       destructive: z.boolean(),
       blocked: z.array(z.object({ table: z.string(), field: z.string().optional(), finalised: z.number() })),
       trashed: z.array(z.object({ table: z.string(), records: z.number() })),
+      trashReferences: z.array(z.object({ table: z.string(), field: z.string(), records: z.number() })),
+      references: z.array(z.object({ table: z.string(), field: z.string(), target: z.string(), missing: z.number() })),
       conversions: z.array(
         z.object({
           table: z.string(),
@@ -144,7 +169,15 @@ const PreviewSchema = z.object({
         }),
       ),
       violations: z.array(z.object({ table: z.string(), rows: z.number(), ids: z.array(z.number()) })),
-      duplicates: z.array(z.object({ table: z.string(), field: z.string(), values: z.number() })),
+      duplicates: z.array(
+        z.object({
+          table: z.string(),
+          field: z.string().optional(),
+          values: z.number(),
+          rule: z.string().optional(),
+          fields: z.array(z.string()).optional(),
+        }),
+      ),
     })
     .nullable(),
 });
@@ -153,20 +186,23 @@ const TableParam = z.object({ id: z.string().uuid(), table: z.string().regex(/^[
 const errors = {
   400: jsonResponse(ErrorResponseSchema, "Invalid input, or a field the engine cannot build"),
   403: jsonResponse(ErrorResponseSchema, "Needs Manage"),
-  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
-  409: jsonResponse(ErrorResponseSchema, "The schema changed meanwhile, or stored records or preservation holds refuse the change"),
+  404: jsonResponse(ErrorResponseSchema, "Not found"),
+  409: jsonResponse(
+    ErrorResponseSchema,
+    "The schema changed meanwhile, stored records or preservation holds refuse the change, or BASE_BACKUP_CAPACITY means unpublished work fills the backup budget; BASE_STORAGE_QUOTA needs more storage from a Cloud administrator",
+  ),
   503: jsonResponse(ErrorResponseSchema, "The base or the schema Hold guard is unavailable"),
 };
 
 /**
- * Tables and their fields in a Grids v2 base, mounted at `/api/grids/v2/bases/:id/tables` behind the bases router's
+ * Tables and their fields in a Grids v2 base, mounted at `/api/grids/bases/:id/tables` behind the bases router's
  * switch. Reading needs Read; every change needs Manage and names the schema version it is based on.
  */
 const v2TablesApi = new Hono<AuthContext>()
   .post(
     "/",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Add an empty table (Manage)",
       responses: { 200: jsonResponse(TableConfigSchema, "The new table"), ...errors },
     }),
@@ -179,7 +215,7 @@ const v2TablesApi = new Hono<AuthContext>()
         await addTable(
           c.req.valid("param").id,
           { version: body.version, name: body.name, recordName: body.recordName ?? undefined },
-          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
+          baseCaller(auth.getAuthority(c)),
         ),
       );
     },
@@ -187,20 +223,20 @@ const v2TablesApi = new Hono<AuthContext>()
   .get(
     "/:table",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "A table's fields, counts and versions",
       responses: { 200: jsonResponse(TableConfigSchema, "The table"), ...errors },
     }),
     v("param", TableParam),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(c, await tableConfig(id, table, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }));
+      return respond(c, await tableConfig(id, table, baseCaller(auth.getAuthority(c))));
     },
   )
   .patch(
     "/:table",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Rename a table or what one record is called (Manage)",
       responses: { 200: jsonResponse(TableConfigSchema, "The table"), ...errors },
     }),
@@ -208,16 +244,13 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", TableNameSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await renameTable(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await renameTable(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .delete(
     "/:table",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Remove a table and its records; the base's backup keeps them until the next destructive change (Manage)",
       responses: { 200: jsonResponse(z.null(), "Removed"), ...errors },
     }),
@@ -225,16 +258,13 @@ const v2TablesApi = new Hono<AuthContext>()
     v("query", z.object({ version: z.coerce.number().int().min(0) })),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await removeTable(id, table, c.req.valid("query"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await removeTable(id, table, c.req.valid("query"), baseCaller(auth.getAuthority(c))));
     },
   )
   .post(
     "/:table/fields/preview",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "What changing the fields would do to the stored records (Manage)",
       responses: { 200: jsonResponse(PreviewSchema, "Fields that cannot be translated, or the dry run"), ...errors },
     }),
@@ -242,16 +272,13 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", FieldsChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await previewFields(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await previewFields(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .put(
     "/:table/fields",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Change the fields as one new schema version; a destructive change takes a backup first (Manage)",
       responses: { 200: jsonResponse(TableConfigSchema, "The table after the change"), ...errors },
     }),
@@ -259,30 +286,27 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", FieldsChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await changeFields(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await changeFields(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .get(
     "/:table/rules",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Read table rules (Read)",
       responses: { 200: jsonResponse(RulesConfigSchema, "The rules and schema version"), ...errors },
     }),
     v("param", TableParam),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(c, await tableRules(id, table, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }));
+      return respond(c, await tableRules(id, table, baseCaller(auth.getAuthority(c))));
     },
   )
   .post(
     "/:table/rules/preview",
     auth.readOnly,
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Preview table rules against stored records (Manage)",
       responses: { 200: jsonResponse(PreviewSchema.shape.preview.unwrap(), "The schema dry run"), ...errors },
     }),
@@ -290,16 +314,13 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", RulesChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await previewRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await previewRules(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c)), c.req.raw.signal));
     },
   )
   .put(
     "/:table/rules",
     describeRoute({
-      tags: ["Grids v2:Table"],
+      tags: ["Grids:Table"],
       summary: "Save table rules as a new schema version (Manage)",
       responses: { 200: jsonResponse(RulesConfigSchema, "The saved rules and schema version"), ...errors },
     }),
@@ -307,13 +328,11 @@ const v2TablesApi = new Hono<AuthContext>()
     v("json", RulesChangeSchema),
     async (c) => {
       const { id, table } = c.req.valid("param");
-      return respond(
-        c,
-        await changeRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
-      );
+      return respond(c, await changeRules(id, table, c.req.valid("json"), baseCaller(auth.getAuthority(c))));
     },
   )
   .route("/:table/records", v2RecordsApi)
-  .route("/:table/files", v2FilesApi);
+  .route("/:table/files", v2FilesApi)
+  .route("/:table", v2ViewsApi);
 
 export default v2TablesApi;

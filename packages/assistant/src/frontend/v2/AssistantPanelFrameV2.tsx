@@ -100,7 +100,6 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
               onJump={(question) => void w.jumpToQuestion(question)}
               initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
               timeZone={w.props.timeZone}
-              total={() => w.waiting().total}
             />
           </Match>
           <Match when={codeOpen()}>
@@ -112,6 +111,8 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
               userId={w.props.userId}
               timeZone={w.props.timeZone}
               initial={w.codeRendered() ? w.props.code?.page : undefined}
+              managed={w.codeRendered() ? w.props.code?.managed : undefined}
+              stats={w.codeRendered() ? w.props.code?.stats : undefined}
             />
           </Match>
         </Switch>

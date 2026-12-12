@@ -1,0 +1,221 @@
+---
+title: Write accounts and groups from an account source
+navTitle: Account sources
+section: Platform services
+order: 552
+description: Let an application own a directory of accounts and groups, such as FreeIPA, and keep Core's identities current through one write contract with handle reservations, flat memberships, and destruction limits.
+tags: [identity, accounts, groups, contracts]
+updated: 2026-12-06
+---
+
+# Write accounts and groups from an account source
+
+An account source is an application that owns people and groups outside
+Core, such as a directory. Core keeps the identity that sign-in, grants,
+sessions, and every other application use. The source tells Core what its
+directory contains; Core applies it with the same rules for every source.
+
+The contract is `accountSource` from `@k2b/cloud/services`, with input
+schemas from `@k2b/cloud/contracts`. It runs in your application's process.
+Each call writes accounts, groups, and memberships in one transaction;
+administrator claims apply in a second transaction after that commit.
+
+Today the only source Core accepts is `freeipa`: Core's storage knows only
+that source, and destruction limits exist only for it. The contract is
+written for every source; a further source needs a Core release that adds it.
+
+## Declare the source
+
+1. Declare the permission in `defineApp`:
+
+   ```ts
+   export const app = defineApp({
+     id: "freeipa",
+     platformPermissions: ["accounts:source"],
+     // ...
+   });
+   ```
+
+2. The application ID is the source ID. Core accepts writes only after the
+   operator made the application the owner of that source. Until then every
+   call returns `account_source_not_owner`, and Core's built-in directory
+   sync stays the only writer.
+
+Ownership is enforced in the database. While an application owns the
+source, a write of its accounts, groups, or memberships by any other writer
+fails, also by an older Core release. Handing the source over waits until
+writes that already started have committed. Administrator decisions stay
+with Core: while the source may not set administrators, Core's
+administrators still grant and withdraw them for your accounts.
+
+Each call returns a `Result`. Errors carry a fixed `code`; Core never says in
+a public response whether an account exists.
+
+| Code | Meaning |
+| --- | --- |
+| `account_source_not_declared` | The application does not declare `accounts:source` |
+| `account_source_not_owner` | The application does not own its source in Core |
+| `invalid_input` | The input does not match the schema, or repeats an ID or handle |
+| `stale_generation` | Core already applied a newer snapshot |
+| `destruction_limit` | A final snapshot would remove or downgrade too much at once |
+| `handle_taken` | The handle belongs to someone else; `suggestion` names a free one |
+| `not_found` | No account of this source has that external ID |
+| `account_source_unavailable` | Core could not store the write; retry later |
+
+## Reserve handles
+
+Core is the only issuer of usernames and group handles, one namespace for
+every source. Before your source creates a directory entry with a new name,
+reserve it:
+
+```ts
+const reserved = await accountSource.reserveHandle({ kind: "account", handle: "ada" });
+if (!reserved.ok && reserved.error.code === "handle_taken") offer(reserved.error.suggestion);
+```
+
+A handle is taken when an account or group of that kind uses it, another
+source or account reserved it, or another source reports it as a known
+name. Core itself obeys the same rule: it cannot create a Core account or
+group with a name your source knows or reserved. A group's handle is its
+name: a group of another source holds it, so a Core group `staff` makes
+your directory group `staff` a `handle_taken` conflict, and the other way
+round. Every handle write,
+reservation, and known-name change takes one lock, so two writers can never
+both take the same name.
+
+To move an existing Core account into your source, reserve its own username
+with `account: <account ID>`.
+
+A reservation ends when the entry is created, when your final snapshot
+reports the name, or when it is still unused one full snapshot cycle later.
+
+## Send snapshots
+
+`accountSource.sync()` applies one snapshot:
+
+```ts
+await accountSource.sync({
+  generation: run.number, // increases with every snapshot
+  observedAt: run.startedAt, // when the source started reading
+  final: true,
+  accounts: [{ externalId, handle, profile: "user", givenName, familyName, displayName,
+    email, expiresAt: null, locked: false, admin: false }],
+  groups: [{ externalId, handle: "staff", label: "Staff", description: null }],
+  memberships: [{ group: groupExternalId, account: externalId }],
+  knownNames: ["ada", "staff", "retired-user"],
+  idRanges: [{ first: 100000, last: 299999 }],
+});
+```
+
+- **External IDs identify entries.** Core finds an account or group by its
+  external ID, and by its handle only while it has none yet. A renamed group
+  keeps its ID, members, and grants. Email never selects an account.
+- **Groups are flat.** Resolve nesting in your source and send every
+  effective (group, account) pair. Core keeps no nesting and no managers for
+  source groups.
+- **Order.** Core refuses a snapshot whose `generation` is not above the
+  last one. Within an account, a newer `observedAt` always wins; a lock
+  applies at once and signs the account out everywhere.
+- **Final snapshots** are complete. Accounts they omit can no longer sign
+  in (`status` `removed`) and lose their sessions; groups they omit are
+  deleted with their grants. Their `knownNames` and `idRanges` replace the
+  stored ones. Core refuses the whole snapshot when it would remove or
+  downgrade more than the operator's destruction limits allow.
+- **Partial snapshots** (`final: false`) add and update only what they carry.
+- **Administrators.** `admin` is the source's claim. It applies only while
+  the operator lets the source set administrators; Core never removes the
+  last usable administrator this way.
+
+Each call accepts at most 2,000 accounts, 1,000 groups, 20,000 memberships,
+4,000 known names, and 32 ID ranges. A final snapshot must fit these bounds,
+so they also limit the size of a source.
+
+A call that fails after the account commit, while it applies administrator
+claims, returns `account_source_unavailable`. The accounts are already
+stored, so the same snapshot again returns `stale_generation`; send the
+next snapshot with a higher `generation` instead.
+
+Entries Core cannot apply come back in `conflicts` with a code such as
+`handle_taken` or `email_taken`; the rest of the snapshot still applies.
+Show them to your administrators.
+
+## Change one account
+
+Use `accountSource.upsert()` after a change in your source, for example a
+new account from an approved request. `groups`, when present, is the
+account's complete list of group external IDs.
+
+```ts
+await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
+```
+
+`accountSource.endSessions({ externalId })` signs the account out
+everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
+`purge: true` Core deletes the account and records it as deleted.
+
+## Declare sign-in checks
+
+When people sign in with the password of your source, Core asks your
+application to check it. Declare the source and its sign-in Actions in
+`defineCapabilities`:
+
+```ts
+import { AccountSourceVerifyDataSchema, AccountSourceVerifyInputSchema } from "@k2b/cloud/contracts";
+
+export const capabilities = defineCapabilities({
+  protocolVersion: 2,
+  actions: {
+    "verify-sign-in": {
+      title: "Check a sign-in", description: "Checks a password in the directory.",
+      input: AccountSourceVerifyInputSchema, data: AccountSourceVerifyDataSchema,
+      openWorld: false, destructive: false, idempotency: "none",
+      run: async () => ({ ok: false, error: { code: "FORBIDDEN", message: "Core only", status: 403 } }),
+      app: { permission: "accounts:sign-in", callers: ["core"], run: verifySignIn },
+    },
+  },
+  accountSource: {
+    title: "FreeIPA",
+    signIn: { verify: "verify-sign-in" },
+    manageHref: "/app/freeipa/me",
+    adminHref: "/app/freeipa/accounts/{accountId}",
+  },
+});
+```
+
+- `signIn.verify` names the Action that checks a password;
+  `signIn.changeExpired` optionally names the Action that replaces an
+  expired one (`AccountSourceChangeExpiredInputSchema` and
+  `AccountSourceChangeExpiredDataSchema`).
+- Both Actions take app authority with `permission: "accounts:sign-in"` and
+  `callers: ["core"]`. Only Core may call them; people, Code, mandates, and
+  other applications get 403, and their `run` never executes. They have no
+  stream and are not destructive.
+- `manageHref` is the page where people manage their own account of your
+  source; `adminHref` is an account's administration page, where
+  `{accountId}` stands for Core's account ID. Both are paths of your
+  application.
+
+Core refuses to start your application when a declaration does not match
+these rules. A registry that receives a non-matching declaration ignores
+only `accountSource` and logs it once.
+
+The check is complete, not only the password: verify that the directory
+entry with `externalId` exists and accepts this password, is not locked, and
+has not expired. Return one fixed `outcome`:
+
+| Outcome | Meaning |
+| --- | --- |
+| `ok` | The password is right; `externalId` names the verified entry |
+| `invalid` | Wrong password, unknown name, or another entry than `externalId` |
+| `password_expired` | Right password, but it expired; offer `changeExpired` |
+| `locked` | The entry is locked in the source |
+| `expired` | The account expired in the source |
+| `unavailable` | The source cannot check now |
+
+`changeExpired` returns `ok`, `invalid`, `rejected` (your password policy
+refused the new password), `locked`, or `unavailable`.
+
+Each call carries `attempt`, an ID Core chooses per sign-in attempt. Retries
+are new attempts, so the Actions declare no idempotency. Passwords travel
+only in Core's signed application call. Execution history stores input
+field names, never values.

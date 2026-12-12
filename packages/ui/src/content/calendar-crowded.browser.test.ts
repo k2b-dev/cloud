@@ -73,7 +73,7 @@ afterAll(async () => {
 });
 
 const open = async (view: "week" | "day", width: number, dir: "ltr" | "rtl" = "ltr", time = "2026-11-05T06:30:00+01:00"): Promise<Page> => {
-  const touch = width < 768;
+  const touch = width < 1024;
   const page = await browser.newPage({
     viewport: { width, height: 900 },
     timezoneId: "Europe/Berlin",

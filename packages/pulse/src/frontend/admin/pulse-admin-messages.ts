@@ -124,7 +124,6 @@ export const pulseAdminMessages = i18n.define({
       delete: "Delete",
       deleteOrphanTitle: (p: { database: string }) => `Delete ${p.database}?`,
       deleteOrphanText: "The database and its read access go for good. No base uses it.",
-      loadMore: "Show more",
       // Targets tab
       targetsIntro: "Internal servers are released per base; public addresses need no release.",
       targetsTitle: "Released internal targets",
@@ -277,7 +276,6 @@ export const pulseAdminMessages = i18n.define({
       delete: "Löschen",
       deleteOrphanTitle: (p: { database: string }) => `${p.database} löschen?`,
       deleteOrphanText: "Die Datenbank und ihr Lese-Zugang sind danach weg. Keine Basis nutzt sie.",
-      loadMore: "Mehr anzeigen",
       targetsIntro: "Interne Server gibst du pro Basis frei; öffentliche Adressen brauchen keine Freigabe.",
       targetsTitle: "Freigegebene interne Ziele",
       targetsCount: ({ count }) => `${count} ${count === 1 ? "freigegebenes Ziel" : "freigegebene Ziele"}`,

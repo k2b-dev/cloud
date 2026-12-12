@@ -27,7 +27,7 @@ if (!Number.isSafeInteger(rows) || rows < 96 || !Number.isSafeInteger(samples) |
   throw new Error("Use at least 96 rows and 20 samples for p50/p95.");
 const client = createRsqlClient({ url: requireInfraUrl("rsql"), token: process.env.RSQL_API_TOKEN ?? "cloud-code-test-token" });
 const prefix = `grids_fts_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-const quota = 1_073_741_824; // Default grids.v2_base_bytes.
+const quota = 1_073_741_824; // Default grids.base_bytes.
 const schema: BaseSchema = {
   version: 1,
   tables: [{ name: "note", label: "Notes", fields: [{ name: "text", type: "text" }], rules: { search: ["text"] } }],

@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { type Authorized, authorizedId, createPermissionContext, type RequestAuthority } from "@k2b/cloud/server";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import {
   attachmentMediaType,
@@ -8,6 +9,7 @@ import {
   type SpaceItemAttachment,
 } from "@/contracts";
 import { withShortId } from "../lib/short-id";
+import { spaceRule } from "../permissions";
 import { record, type SpaceActivityIdentity } from "./activity";
 import { publishSpaceChange, spacesLive } from "./live";
 
@@ -128,11 +130,17 @@ export const getByShortId = async (params: { shortId: string }): Promise<StoredS
  */
 const CONTENT_SLICE_BYTES = 256 * 1024;
 
-const readSlice = async (shortId: string, start: number, length: number): Promise<Uint8Array<ArrayBuffer> | null> => {
+const readSlice = async (
+  proof: Authorized<typeof spaceRule, "read">,
+  itemId: string,
+  shortId: string,
+  start: number,
+  length: number,
+): Promise<Uint8Array<ArrayBuffer> | null> => {
   const [row] = await sql<{ content: Uint8Array }[]>`
     SELECT substring(content FROM ${start + 1}::int FOR ${length}::int) AS content
-    FROM spaces.item_attachments
-    WHERE short_id = ${shortId}
+    FROM spaces.item_attachments a JOIN spaces.items i ON i.id = a.item_id
+    WHERE a.short_id = ${shortId} AND a.item_id = ${itemId}::uuid AND i.space_id = ${authorizedId(proof, spaceRule, "read")}::uuid
   `;
   return row ? new Uint8Array(row.content) : null;
 };
@@ -142,27 +150,42 @@ const readSlice = async (shortId: string, start: number, length: number): Promis
  * attachment deleted while it streams ends the stream with an error, so the client sees a broken answer instead of a
  * short one.
  */
-export const streamContent = async (params: {
+export const streamContent = async ({
+  proof,
+  authority,
+  itemId,
+  shortId,
+  start,
+  endExclusive,
+}: {
+  proof: Authorized<typeof spaceRule, "read">;
+  authority: RequestAuthority;
+  itemId: string;
   shortId: string;
   start: number;
   endExclusive: number;
 }): Promise<ReadableStream<Uint8Array<ArrayBuffer>> | null> => {
-  const slice = (offset: number) => readSlice(params.shortId, offset, Math.min(CONTENT_SLICE_BYTES, params.endExclusive - offset));
-  const first = await slice(params.start);
+  const spaceId = authorizedId(proof, spaceRule, "read");
+  const slice = (access: Authorized<typeof spaceRule, "read">, offset: number) =>
+    readSlice(access, itemId, shortId, offset, Math.min(CONTENT_SLICE_BYTES, endExclusive - offset));
+  const first = await slice(proof, start);
   if (!first) return null;
-  let offset = params.start + first.byteLength;
+  let offset = start + first.byteLength;
   return new ReadableStream<Uint8Array<ArrayBuffer>>(
     {
       start(controller) {
         if (first.byteLength > 0) controller.enqueue(first);
-        if (offset >= params.endExclusive) controller.close();
+        if (offset >= endExclusive) controller.close();
       },
       async pull(controller) {
-        const next = await slice(offset);
+        // A slow reader may resume after its access was revoked.
+        const current = await createPermissionContext(authority).require(spaceRule, spaceId, "read");
+        if (!current.ok) return controller.error(new Error("Access denied"));
+        const next = await slice(current.data, offset);
         if (!next?.byteLength) return controller.error(new Error("The attachment was deleted while it was read"));
         offset += next.byteLength;
         controller.enqueue(next);
-        if (offset >= params.endExclusive) controller.close();
+        if (offset >= endExclusive) controller.close();
       },
     },
     // Read the next slice only once the client has taken the last one.

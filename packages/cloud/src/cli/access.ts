@@ -129,7 +129,7 @@ const entryDisplayName = (entry: AccessEntry, locale?: string): string => princi
 
 const formatEntityCandidate = (item: EntityListItem): string => {
   if (item.kind === "user") return `${item.user.displayName} (${item.user.uid}${item.user.mail ? `, ${item.user.mail}` : ""})`;
-  if (item.kind === "group") return `${item.group.name} (${item.group.id})`;
+  if (item.kind === "group") return `${item.group.label ?? item.group.name} (${item.group.id})`;
   return `${item.serviceAccount.name} (${item.serviceAccount.id})`;
 };
 
@@ -139,7 +139,7 @@ const exactEntityMatches = (items: EntityListItem[], kind: (typeof PRINCIPAL_KIN
     if (kind === "user" && item.kind === "user") {
       return item.user.id === ref || item.user.uid === ref || item.user.mail === ref || item.user.displayName === ref;
     }
-    if (kind === "group" && item.kind === "group") return item.group.id === ref || item.group.name === ref;
+    if (kind === "group" && item.kind === "group") return item.group.id === ref || item.group.name === ref || item.group.label === ref;
     if (kind === "service_account" && item.kind === "service_account") {
       return item.serviceAccount.id === ref || item.serviceAccount.handle === ref || item.serviceAccount.name === ref;
     }
@@ -328,7 +328,7 @@ const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse)
       return {
         kind: "group",
         id: item.group.id,
-        name: item.group.name,
+        name: item.group.label ?? item.group.name,
         handle: item.group.provider,
         detail: item.group.description ?? "",
       };
@@ -355,7 +355,7 @@ const principalFlags = (options: {
   includeServiceAccountFlag: boolean;
 }) => ({
   user: flag.string({ description: "User id, uid, email, or exact display name" }),
-  group: flag.string({ description: "Group id or exact name" }),
+  group: flag.string({ description: "Group id, exact identifier or display label" }),
   ...(options.includeServiceAccountFlag
     ? {
         serviceAccount: flag.string({

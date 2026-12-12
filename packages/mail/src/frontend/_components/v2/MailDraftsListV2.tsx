@@ -130,7 +130,9 @@ export default function MailDraftsListV2(props: {
                 );
                 return (
                   <Show when={props.canWrite} fallback={row()}>
-                    <Menu.Context items={menu(item)}>{row()}</Menu.Context>
+                    <Menu.Context items={menu(item)} title={item.subject || t().noSubject} label={names()[0] ?? t().noRecipients}>
+                      {row()}
+                    </Menu.Context>
                   </Show>
                 );
               }}

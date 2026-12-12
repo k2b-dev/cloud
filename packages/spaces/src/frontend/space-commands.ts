@@ -2,7 +2,7 @@ import { consumeCommandLink, registerCommandHandler } from "@k2b/cloud/browser/c
 import { invokeCapabilityWithDataSchema, listCapabilityCatalog } from "@k2b/cloud/capabilities";
 import { type CloudResourceRef, resolveCapabilityResourceReader } from "@k2b/cloud/contracts";
 import type { DateContext } from "@k2b/stdlib";
-import { prompts, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { z } from "zod";
 import { apiClient } from "../api/client";
@@ -74,34 +74,42 @@ export const createSpaceCommands = (options: { current?: () => SpaceDetail | und
             try {
               let spaceId = input.spaceId ?? options.current?.()?.id;
               if (!spaceId) {
-                const choice = await prompts.search<{ id: string }>(
-                  async ({ query, abortSignal }) => {
+                // the picker's dialog comes with the first use, not with the page
+                const { chooseSpace } = await import("./space-picker");
+                if (!active) return;
+                const choice = await chooseSpace({
+                  locale: locale(),
+                  title: t().chooseSpace,
+                  label: t().spaces,
+                  placeholder: t().findSpace,
+                  cancel: t().cancel,
+                  load: async (query, { signal, limit }) => {
                     const result = await invokeCapabilityWithDataSchema(
                       {
                         appId: "spaces",
                         capabilityId: "space.browse",
                         kind: "query",
-                        input: { query, minimumPermission: "write", limit: 100 },
-                        signal: abortSignal,
+                        input: { query, minimumPermission: "write", limit },
+                        signal,
                       },
                       SpaceBrowseDataSchema,
                     );
                     if (!result.ok) throw new Error(result.error.message);
-                    return result.data.data.map((space) => ({
-                      id: space.id,
-                      value: { id: space.id },
-                      label: space.name,
-                      icon: "ti ti-layout-kanban",
-                    }));
+                    return {
+                      items: result.data.data.map((space) => ({
+                        value: space.id,
+                        label: space.name,
+                        face: { mark: { icon: "layout-kanban" } },
+                      })),
+                    };
                   },
-                  { title: t().chooseSpace, placeholder: t().findSpace, minQueryLength: 0, noResultsText: t().noSpaces, size: "small" },
-                );
+                });
                 if (!active) return;
-                if (!choice?.value) {
+                if (!choice) {
                   if (commandOptions.returnTo) window.location.assign(commandOptions.returnTo);
                   return;
                 }
-                spaceId = choice.value.id;
+                spaceId = choice;
               }
               const response = await apiClient[":id"]["settings-context"].$get(
                 { param: { id: spaceId } },

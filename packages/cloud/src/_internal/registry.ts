@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Ephemeral, EphemeralConfig, EphemeralEntry, MutexConfig } from "@k2b/sync";
 import { codeSdkExportName, validateCodeSdkNames } from "../code/sdk-names";
+import { accountSourceIssues } from "../contracts/account-source";
 import type { AppAppearanceColor } from "../contracts/app";
 import { appStatusIssues } from "../contracts/app-status";
 import { calendarSourceIssues } from "../contracts/calendar-source";
 import type { CapabilityManifest, CapabilityPresentationCatalog } from "../contracts/capabilities";
 import { discussionsIssues } from "../contracts/discussions";
 import { fileProviderIssues } from "../contracts/file-provider";
+import { messageDraftsIssues } from "../contracts/message-drafts";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
 import { resourcePageIssue } from "../contracts/resource-pages";
 import { type Role, RoleSchema } from "../contracts/shared";
@@ -407,9 +409,11 @@ const reportLeftOutEntries = (sent: unknown, manifest: CapabilityManifest): void
     });
   });
   if (groups.calendarSource !== undefined && !manifest.calendarSource) leftOut.push("calendarSource");
+  if (groups.accountSource !== undefined && !manifest.accountSource) leftOut.push("accountSource");
   if (groups.fileProvider !== undefined && !manifest.fileProvider) leftOut.push("fileProvider");
   if (groups.appStatus !== undefined && !manifest.appStatus) leftOut.push("appStatus");
   if (groups.discussions !== undefined && !manifest.discussions) leftOut.push("discussions");
+  if (groups.messageDrafts !== undefined && !manifest.messageDrafts) leftOut.push("messageDrafts");
   if (leftOut.length === 0) return;
   console.warn(
     JSON.stringify({
@@ -493,6 +497,36 @@ const withValidCalendarSource = (manifest: CapabilityManifest): CapabilityManife
   return rest;
 };
 
+const checkedAccountSources = new Map<string, { manifestHash: string; valid: boolean }>();
+/** Ignores an account source whose sign-in Actions do not match the contract or accept other callers. */
+const withValidAccountSource = (manifest: CapabilityManifest): CapabilityManifest => {
+  if (!manifest.accountSource) return manifest;
+  const checked = checkedAccountSources.get(manifest.appId);
+  let valid = checked?.manifestHash === manifest.manifestHash ? checked.valid : undefined;
+  if (valid === undefined) {
+    const issues = accountSourceIssues(manifest);
+    valid = issues.length === 0;
+    checkedAccountSources.set(manifest.appId, { manifestHash: manifest.manifestHash, valid });
+    if (!valid) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          source: "capability-registry",
+          message: "Ignored an account source that does not match the account-source contract",
+          appId: manifest.appId,
+          manifestHash: manifest.manifestHash,
+          issues: issues
+            .slice(0, 10)
+            .map(({ function: name, localId, code, path, message }) => ({ function: name, localId, code, path, message })),
+        }),
+      );
+    }
+  }
+  if (valid) return manifest;
+  const { accountSource: _ignored, ...rest } = manifest;
+  return rest;
+};
+
 const checkedDiscussions = new Map<string, { manifestHash: string; valid: boolean }>();
 const withValidDiscussions = (manifest: CapabilityManifest): CapabilityManifest => {
   if (!manifest.discussions) return manifest;
@@ -516,6 +550,35 @@ const withValidDiscussions = (manifest: CapabilityManifest): CapabilityManifest 
   }
   if (valid) return manifest;
   const { discussions: _ignored, ...rest } = manifest;
+  return rest;
+};
+
+const checkedMessageDrafts = new Map<string, { manifestHash: string; valid: boolean }>();
+/** Ignores a message-draft provider that does not match the contract; the app's other capabilities stay available. */
+const withValidMessageDrafts = (manifest: CapabilityManifest): CapabilityManifest => {
+  if (!manifest.messageDrafts) return manifest;
+  const checked = checkedMessageDrafts.get(manifest.appId);
+  let valid = checked?.manifestHash === manifest.manifestHash ? checked.valid : undefined;
+  if (valid === undefined) {
+    const issues = messageDraftsIssues(manifest);
+    valid = issues.length === 0;
+    checkedMessageDrafts.set(manifest.appId, { manifestHash: manifest.manifestHash, valid });
+    if (!valid)
+      console.error(
+        JSON.stringify({
+          level: "error",
+          source: "capability-registry",
+          message: "Ignored a message-draft provider that does not match the message-drafts contract",
+          appId: manifest.appId,
+          manifestHash: manifest.manifestHash,
+          issues: issues
+            .slice(0, 10)
+            .map(({ function: name, localId, code, path, message }) => ({ function: name, localId, code, path, message })),
+        }),
+      );
+  }
+  if (valid) return manifest;
+  const { messageDrafts: _ignored, ...rest } = manifest;
   return rest;
 };
 
@@ -559,7 +622,9 @@ export const resolveLiveCapabilityRegistryEntry = (
   if (!endpoint) return null;
   try {
     const read = parseCapabilityManifest(record.manifest, app.id);
-    const supported = withValidAppStatus(withValidDiscussions(withValidCalendarSource(withValidFileProvider(read))));
+    const supported = withValidAppStatus(
+      withValidMessageDrafts(withValidDiscussions(withValidAccountSource(withValidCalendarSource(withValidFileProvider(read))))),
+    );
     const manifest = supported.resourcePages
       ? {
           ...supported,

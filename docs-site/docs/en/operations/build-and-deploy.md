@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-02
+updated: 2026-12-08
 ---
 
 # Build and deploy
@@ -18,6 +18,27 @@ optional application-specific build output.
 The build and development preload scripts preserve every `color-mix()` value
 in application CSS, including multiple variable-based mixes in one rule.
 See [Mix semantic colors](/en/docs/frontend/styling-and-accessibility#mix-semantic-colors).
+
+## Remove the retired Help catalog
+
+Core setup now permanently removes the unused `help.corpora` and
+`help.documents` tables and the empty `help` schema. Keep your normal database
+backup before upgrading and retire application versions from before
+`cloud-v0.87.0`. No manual SQL is required. See
+[In-app Help removal](/en/docs/operations/in-app-help-removal#remove-the-unused-catalog)
+for rollback requirements and recovery if a dependency or lock blocks setup.
+
+## Present resources in Assistant
+
+Resource results add an optional provider revision and a `frame` semantic link
+to the capability contract. Deploy Core and Assistant with the matching Cloud
+package before enabling providers that return these new fields; older strict
+consumers may reject them. Deploy Mail's matching image to expose its authorized
+draft composer frame. This feature needs no new configuration, grant, database
+conversion or send endpoint. Existing `.eml` files remain previews; drafts keep
+their existing Mail identity, permissions and send/undo behavior. `PanelLayout`
+now passes the registered app accent to v1 provider pages too; v2 scope and inks
+remain opt-in. No application-owned accent wrapper is needed.
 
 ## Roll out account sources
 
@@ -119,15 +140,6 @@ and agent accounts. Group coverage includes these members.
 Existing memberships and grants are preserved. IPA groups, directory
 visibility, human group management, resource bindings, and credential scope
 limits keep their existing rules.
-
-### Update Grids principal fields and app sharing
-
-Rebuild and deploy Grids to use machine accounts in principal fields and
-published-app sharing. Grids App `@auth.subjects` includes local group memberships
-for active standalone and agent accounts; Core must have applied the membership
-migration described above. Existing field values and grants keep their meaning.
-Previous images do not accept the new `service_account` principal field
-values; use a compatible image once records contain those values.
 
 ## Build a standalone application
 
@@ -620,7 +632,7 @@ for validation limits, provider mappings and CLI commands.
 
 Apps now ship their own Assistant Skills; Core no longer contains built-in
 Skill templates. The first Core start of this release links the installed
-built-in Skills to their apps: `cloud-grids` to Grids, `cloud-mail` to Mail,
+built-in Skills to their apps: `cloud-mail` to Mail,
 `cloud-notebooks` to Notebooks, `cloud-contacts` to Contacts, `cloud-spaces` to
 Spaces, `cloud-weather` to Weather, and `cloud-assistant`,
 `skill-creator`, `assistant-code-mode`, and `assistant-data-analysis` to
@@ -648,7 +660,7 @@ no Skills. Afterwards, open **Administration > AI Skills**:
 
 App Skills are offered only to people who may open the app, by the same rule
 as app access. Guests no longer see the Skills of apps that require a full account,
-such as Grids, Mail, Contacts, Spaces, and Weather. See
+such as Mail, Contacts, Spaces, and Weather. See
 [Ship Assistant Skills](/en/docs/platform/assistant-skills#who-can-use-an-app-skill).
 
 ### Update Project and Skill service callers

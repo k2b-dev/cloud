@@ -4,10 +4,10 @@ import { isServer } from "solid-js/web";
 // Its own module, so a part that only asks whether the window is a phone loads nothing else with it.
 
 /**
- * The phone of v2: every width below 768 px, the one query v2.css lays out the phone with. A width between 767 and
- * 768 px at a zoom is no gap: there is no second query that could miss it.
+ * The phone of v2: every width below 1024 px, the one query v2.css lays out the phone with. A width between 1023 and
+ * 1024 px at a zoom is no gap: there is no second query that could miss it.
  */
-export const phoneQuery = "not all and (min-width: 768px)";
+export const phoneQuery = "not all and (min-width: 1024px)";
 
 /**
  * Whether the window is the v2 phone, following it as the window changes. False on the server; in the browser it is

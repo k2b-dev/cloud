@@ -8,7 +8,9 @@ import { createTestSession } from "@k2b/cloud/services/session/session.test-fixt
 import { dates } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { withAuthority } from "./permissions.test-fixture";
 import "../../../scripts/fixtures/authorization-preload";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import apiRoutes from "./api";
@@ -104,7 +106,7 @@ const capabilityContext = (person: Person): CapabilityExecutionContext => {
     managesGroupIds: [],
     ipa: null,
   };
-  return {
+  return withAuthority({
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId: person.id },
     user,
@@ -112,7 +114,7 @@ const capabilityContext = (person: Person): CapabilityExecutionContext => {
     requestId: "req-venue-notices",
     origin: "app",
     signal: new AbortController().signal,
-  };
+  });
 };
 
 type EventRow = { title: string; target_href: string | null; idempotency_key: string; id: string };
@@ -278,8 +280,17 @@ suite("Venue shift notices", () => {
   });
 
   test("a scan reminds each person with access once, reports the gap to every admin once, and repeats nothing", async () => {
-    const first = await runShiftNotices({ now: new Date() });
-    expect(first.failed).toBe(0);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const first = await runShiftNotices({ now: new Date() });
+        expect(first.failed).toBe(0);
+      });
+      // The active venue has several due recipients; authorization is one query for the entire batch.
+      expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
 
     // The colleague's sign-ups for the paused and the deleted shift get no reminder.
     const reminders = await eventsFor(app.notifications.shiftReminder.id, colleague);

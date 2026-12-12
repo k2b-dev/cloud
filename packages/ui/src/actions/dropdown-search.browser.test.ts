@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
 
 // A searchable menu keeps the focus in its field and marks entries as the field's active descendant, and a menu can
 // adopt a server-rendered link as its trigger. Both need real focus, keys, and popovers, so the shipped build runs here.
@@ -10,10 +10,24 @@ const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const entry = resolve(import.meta.dir, "dropdown-search.fixture.ts");
 const fixture = `
+import { createMemo, createRenderEffect, createSignal, onCleanup } from "solid-js";
 import { createComponent, render } from "solid-js/web";
 import { Dropdown } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
 globalThis.chosen = [];
+globalThis.disposedSlots = [];
+let slotId = 0;
+const [slotText, setSlotText] = createSignal("initial");
+globalThis.setSlotText = setSlotText;
+function Slot(props) {
+  const text = createMemo(() => props.kind + ": " + slotText());
+  const span = document.createElement("span");
+  span.dataset.slot = props.kind;
+  span.dataset.slotId = String(++slotId);
+  createRenderEffect(() => { span.textContent = text(); });
+  onCleanup(() => globalThis.disposedSlots.push(span.dataset.slotId));
+  return span;
+}
 const choose = (name) => () => globalThis.chosen.push(name);
 const templates = ["Weekly report", "Goods receipt", "Complaint", "Inventory", "Route plan", "Check invoice", "Forklift service", "Order labels"];
 const items = [
@@ -24,6 +38,16 @@ const items = [
 
 render(
   () => [
+    createComponent(Dropdown.Root, {
+      label: "Slot menu",
+      phone: "sheet",
+      get items() {
+        return [{ label: "Comments", trailing: createComponent(Slot, { kind: "badge" }), action: choose("comments") },
+          { label: "Symbol", trailing: createComponent(Slot, { kind: "glyph" }), action: choose("symbol") }];
+      },
+      get note() { return createComponent(Slot, { kind: "note" }); },
+      get children() { return createComponent(Dropdown.Trigger, { children: "Slot menu" }); },
+    }),
     createComponent(Dropdown.Root, {
       items,
       label: "New task",
@@ -118,6 +142,40 @@ const state = (page: Page) =>
 const chosen = (page: Page) => page.evaluate(() => (globalThis as unknown as { chosen: string[] }).chosen);
 
 describe("Dropdown search", () => {
+  test("JSX slots belong to their sheet and survive closing it and opening the desktop menu", async () => {
+    const page = await load({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const errors = pageErrors(page);
+    try {
+      await page.getByRole("button", { name: "Slot menu" }).tap();
+      const sheet = page.getByRole("dialog", { name: "Slot menu" }).last();
+      await sheet.waitFor();
+      await settled(page);
+      for (const kind of ["badge", "glyph", "note"]) {
+        expect(await sheet.locator(`[data-slot="${kind}"]`).textContent()).toBe(`${kind}: initial`);
+      }
+      const sheetSlots = await sheet
+        .locator("[data-slot-id]")
+        .evaluateAll((slots) => slots.map((slot) => slot.getAttribute("data-slot-id")));
+      await sheet.locator(".k2b-bottom-sheet__handle").tap();
+      await sheet.waitFor({ state: "hidden" });
+      await page.waitForFunction(
+        (ids) => ids.every((id) => (globalThis as unknown as { disposedSlots: string[] }).disposedSlots.includes(id!)),
+        sheetSlots,
+      );
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.evaluate(() => (globalThis as unknown as { setSlotText: (text: string) => void }).setSlotText("updated"));
+      await page.getByRole("button", { name: "Slot menu" }).click();
+      const menu = page.getByRole("menu", { name: "Slot menu" });
+      await menu.waitFor();
+      for (const kind of ["badge", "glyph", "note"]) {
+        expect(await page.locator(`.k2b-dropdown__menu:popover-open [data-slot="${kind}"]`).textContent()).toBe(`${kind}: updated`);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   test("Enter opens with the first entry marked, and Enter again chooses it", async () => {
     const page = await load();
     try {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fixtureApps } from "./AdminApps.fixture-data";
-import { type AppInput, appsHref, countStatuses, deriveApp, hasProblem, matchesSearch, parseAppsQuery, sortApps } from "./model";
+import { type AppInput, appsHref, deriveApp, hasProblem, matchesSearch, parseAppsQuery, sortApps } from "./model";
 
 const app = (id: string): AppInput => fixtureApps().find((candidate) => candidate.id === id)!;
 
@@ -29,7 +29,8 @@ test("each app gets one status in words and its hints, most severe first", () =>
   expect(derived.get("tools")!.hints.map((hint) => hint.kind)).toEqual(["accessUnmanaged"]);
   expect(derived.get("pulse")!.removable).toBe(true);
   expect(derived.get("mail")!.removable).toBe(false);
-  expect(countStatuses([...derived.values()])).toEqual({ ok: 6, warn: 2, error: 2, idle: 1 });
+  const statuses = [...derived.values()].map((app) => app.status);
+  expect(["ok", "warn", "error", "idle"].map((kind) => statuses.filter((status) => status === kind).length)).toEqual([6, 2, 2, 1]);
 });
 
 test("a provider with many quiet requests does not hide another provider's failures", () => {

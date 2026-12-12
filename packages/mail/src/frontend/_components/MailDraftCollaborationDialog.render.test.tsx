@@ -49,10 +49,11 @@ describe("MailDraftCollaborationDialog", () => {
     expect(copy.takeoverLabel).toBe("Take over");
   });
 
-  test("after takeover, names the writer and explains that local input remains recoverable", () => {
+  test("after takeover, explains recovery before offering reading or taking over", () => {
     const copy = mailDraftCollaborationCopy({ lease, reason: "lost" }, { kind: "user", id: "20000000-0000-4000-8000-000000000002" });
     expect(copy.status).toContain("Ada Lovelace");
-    expect(copy.description).toContain("Your input stays here for copying or recovery");
+    expect(copy.description).toContain("Your input stays here for copying or recovery.");
+    expect(copy.description).toContain("You can keep reading or take over again.");
     expect(copy.takeoverLabel).toBe("Take over");
   });
 

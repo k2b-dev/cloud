@@ -5,7 +5,7 @@ section: Operations
 order: 1155
 description: Configure, scale, and stop the stateless workerd runner for Code.
 tags: [code, runner, scaling, shutdown]
-updated: 2026-11-18
+updated: 2026-12-06
 ---
 
 # Scaling runners
@@ -112,6 +112,25 @@ configuration lives in a bounded `/tmp` tmpfs; bundles never go to disk.
 Before upgrading an existing production deployment, enroll and mount the
 runner key. Production starts the runner by default; Compose cannot create
 it when the secret file is missing. Core and runner must use the same runner protocol version.
+
+The runner image also supplies Code's allowed
+[stdlib entries](/en/docs/platform/code-sdk#standard-library). The image build
+prepares their JavaScript and declaration graph from the platform's lockfile,
+including optional peers. The checker uses only those staged files and embeds
+each imported entry in the checked bundle. Upgrade the runner image to
+change these library versions; existing checked bundles keep their embedded
+code. No package download occurs during checking or execution, and the
+existing bundle-size and checker budgets still apply.
+
+Measured on 2026-12-04 with the checked SDK example: `money` with `einvoice`
+bundles to 968,498 bytes (about 946 KiB). Finance contributes 877,984 bytes
+(about 857 KiB), including `pdf-lib` through `einvoice.parsePdf`'s dynamic
+import. This leaves 80,078 bytes (about 78 KiB) under the default 1 MiB bundle
+limit for that example. The finance checker test pins this measurement so
+dependency or SDK growth requires review. Other imports and project sources
+change the result. A `code_bundle_limit` diagnostic reports the actual bytes,
+the configured limit and input contributions, largest first; remove unused
+imports or split the Code before checking again.
 
 The image pins workerd to `1.20261028.1`. Its
 Compose cgroup memory budget is 1 GiB with 256 process slots. These are host
@@ -322,6 +341,27 @@ The pinned OSS workerd build accepts Loader `limits.cpuMs` but does not
 enforce it: a bounded 100-million-iteration CPU probe completed despite a
 1 ms limit on both the worker and entrypoint. The supervisor watchdog remains
 the stall control; a native per-attempt CPU budget is not claimed.
+
+## Probe real Core and the production runner
+
+Maintainers can run the explicit container probe from `packages/core`:
+
+```bash
+bun --no-env-file test --timeout 240000 ./test/code-runtime.acceptance.ts
+```
+
+Provide the existing `CLOUD_TEST_DATABASE_URL`, `CLOUD_TEST_NATS_SERVERS`,
+`CLOUD_TEST_VALKEY_URL` and `CLOUD_TEST_RSQL_URL` test infrastructure. This
+requires Docker and the production `cloud-code-runner` AppArmor profile in
+enforce mode. It is separate from the infrastructure-only Core suite.
+
+The probe builds the checkout's production image, enrolls a public fixture key,
+and connects it to real Core routes on its own internal Docker network. It
+checks, approves, activates and executes Code using `money` and `einvoice`,
+including a database read through the signed bridge. It measures bundles with
+and without finance, checks forbidden imports, verifies runner exit code zero,
+and removes its container, network and database fixtures. This proves the
+runtime path; application workflows need their own acceptance cases.
 
 ## Verify the isolation boundary
 
@@ -743,3 +783,28 @@ set. Terminal settlement retries if its snapshot cannot be frozen. Monitor
 `code_output_live_unavailable`, `code_output_replay_unavailable`, `code_output_busy` and
 `code_call_hint_unavailable`; the authorized snapshot repairs missed live
 notifications. Saved output follows the run's 30-day deletion policy.
+
+## Code FileRef call snapshots
+
+Core keeps Code stream call inputs encrypted in Valkey until the run deadline.
+Upload reservations can be retried after a run ends; their call snapshots last
+until the provider reservation expires, for at most 24 hours. FileRefs carry a
+bounded reference instead of the generating call input. This allows invoice
+XML and other valid large call inputs without exceeding the FileRef size limit.
+A missing live snapshot refuses the transfer with `code_file_unavailable` (503)
+before bytes move. Expired grants return `STREAM_EXPIRED` (410) before Core
+looks up their snapshots. Prepare a fresh file in a new attempt; reauthorisation
+is never skipped. Snapshot inputs cannot exceed the existing 256 KiB capability call
+budget. Previously issued inline Code references remain readable until their
+existing deadlines, including upload reservations that can live for 24 hours.
+Existing run deadlines, one-use redemption and target grants still apply.
+Providers accept retained references and older Core versions without resource
+coordinates, preserving their previous handler context. Each handler still
+resolves and authorises its reservation. New transfers carry the original
+resource coordinates when both sides support them.
+
+If Core cannot cache a prepared stream, it returns a retry-safe 503 and releases
+the platform idempotency claim. A fresh FileRef can retry the same business key;
+the provider reconciles the existing upload reservation. Core rejects an opaque
+reference that exceeds 8192 characters during preparation with
+`STREAM_REFERENCE_TOO_LARGE` (400). No new setting or migration is required.

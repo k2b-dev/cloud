@@ -7,6 +7,7 @@ import { createTestSession } from "@k2b/cloud/services/session/session.test-fixt
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { withAuthority } from "./permissions.test-fixture";
 import "../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import { venueCapabilities } from "./capabilities";
@@ -77,18 +78,19 @@ const insertUser = async (label: string): Promise<User> => {
   };
 };
 
-const capabilityContext = (actor: CapabilityExecutionContext["actor"], user: User | null): CapabilityExecutionContext => ({
-  actor,
-  accessSubject:
-    actor.kind === "service_account"
-      ? { type: "service_account", serviceAccountId: actor.serviceAccount.id }
-      : { type: "user", userId: user!.id },
-  user,
-  locale: "en",
-  requestId: "req-test",
-  origin: "app",
-  signal: new AbortController().signal,
-});
+const capabilityContext = (actor: CapabilityExecutionContext["actor"], user: User | null): CapabilityExecutionContext =>
+  withAuthority({
+    actor,
+    accessSubject:
+      actor.kind === "service_account"
+        ? { type: "service_account", serviceAccountId: actor.serviceAccount.id }
+        : { type: "user", userId: user!.id },
+    user,
+    locale: "en",
+    requestId: "req-test",
+    origin: "app",
+    signal: new AbortController().signal,
+  });
 
 const userContext = (user: User) => capabilityContext({ kind: "user", user }, user);
 

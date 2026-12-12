@@ -9,7 +9,7 @@ import type { BaseSchema } from "../src/engine/model";
 import { rebuildTransferFile } from "../src/v2/transfer-rebuild";
 import { withTransferFiles } from "../src/v2/transfer-scratch";
 
-const DEFAULT_BYTES = 1024 ** 3; // grids.v2_base_bytes default; use --bytes for a smaller diagnostic run.
+const DEFAULT_BYTES = 1024 ** 3; // grids.base_bytes default; use --bytes for a smaller diagnostic run.
 const schema: BaseSchema = {
   version: 1,
   tables: [{ name: "entry", label: "Entries", fields: [{ name: "body", type: "text" }], rules: {} }],

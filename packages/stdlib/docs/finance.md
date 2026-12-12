@@ -471,12 +471,11 @@ await Bun.build({
 
 This setting does not supply a browser polyfill. The import occurs only in the
 validator's Node branch. Other bundlers must handle that conditional import too.
-Applications own memory/input budgets; Grids' 10,000-row and 5 MiB limits are not
+Applications own memory/input budgets, such as row or byte limits; these are not
 format rules and are not imposed by this serializer. Both serializers build the
 whole file in memory.
 
-See the runnable [two-format example](../examples/finance.ts) and the
-[Grids integration proposal](./finance-grids-integration.md).
+See the runnable [two-format example](../examples/finance.ts).
 
 For CII E-Invoice XML generation and XML/PDF reading, see [E-Invoices](./einvoice.md).
 
@@ -503,4 +502,4 @@ runtime metadata and run `validate` or `serialize` again. Unknown fields fail;
 project application configuration to the public header shape first.
 
 See [finance conformance and migration](./finance-conformance.md) for independent
-checks, supported boundaries, and the Grids replacement contract.
+checks and supported boundaries.

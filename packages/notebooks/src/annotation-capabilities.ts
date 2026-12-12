@@ -20,6 +20,7 @@ import {
   AnnotationReplyDataSchema,
   AnnotationReplySchema,
 } from "./lib/annotation-contracts";
+import { capabilityPermissions } from "./permissions";
 import * as annotations from "./service/annotations";
 import * as notebooks from "./service/notebooks";
 
@@ -65,7 +66,8 @@ const review = async (
 };
 const reviewOperation =
   (kind: "accept" | "undo") =>
-  async (input: { noteId: string; annotationId: string; expectedText?: string; replyId?: string }, context: CapabilityExecutionContext) => {
+  async (input: { noteId: string; annotationId: string; expectedText?: string; replyId?: string }, entry: CapabilityExecutionContext) => {
+    const context = { ...entry, permissions: capabilityPermissions(entry) };
     const base = await review(input, context);
     if (!base.ok) return base;
     const preview = await annotations.previewOperation(input.noteId, input.annotationId, kind, input.expectedText, context, input.replyId);
@@ -113,7 +115,8 @@ export const annotationQueries = {
     input: z.object({ id: z.uuid().describe("notebooks.annotation ref.id from annotation.list or annotation.create.") }).strict(),
     data: AnnotationDataSchema,
     openWorld: false,
-    run: async (input: { id: string }, context: CapabilityExecutionContext) => {
+    run: async (input: { id: string }, entry: CapabilityExecutionContext) => {
+      const context = { ...entry, permissions: capabilityPermissions(entry) };
       const result = await annotations.readResource(input.id, context);
       if (!result.ok) return result;
       const access = await annotations.authorize(result.data.noteId, context);

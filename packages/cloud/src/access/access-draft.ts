@@ -1,5 +1,6 @@
 import type { AccessEntry, PermissionLevel, Principal, ServiceAccountKind } from "../contracts/shared";
 import { isManagerEntry } from "./managers";
+import type { GrantableLevel } from "./permission-levels";
 import { principalKey } from "./principal-key";
 
 /**
@@ -11,12 +12,21 @@ export type DraftLevel = { permission: PermissionLevel; scope?: string };
 /** Display facts the server returns with an entry, kept for a principal that is only in the draft. */
 export type DraftDisplay = {
   displayName: string;
+  groupLabel?: string;
   avatarHash?: string | null;
   serviceAccountKind?: ServiceAccountKind;
   /** The server's line under a service account's name, such as "Service account of a mailbox". */
   serviceAccountDescription?: string;
   /** Where the name of a service account leads, when the server offers it to this viewer. */
   serviceAccountHref?: string;
+};
+
+/** A proposed grant, never a stored entry. Only the dialog's Save applies it. */
+export type PendingAccessEntry = {
+  principal: Principal;
+  permission: GrantableLevel;
+  scope?: string;
+  display: DraftDisplay;
 };
 
 /** A row the dialog shows: a stored entry with its pending change, or a principal only the draft adds. */
@@ -50,15 +60,47 @@ export type AccessDraft = {
   base: readonly AccessEntry[];
   levels: ReadonlyMap<string, DraftLevel>;
   removed: ReadonlySet<string>;
-  added: readonly { principal: Principal; display: DraftDisplay; level: DraftLevel }[];
+  /** A new row's key stays stable when its level or scope changes. */
+  added: readonly { key: string; principal: Principal; display: DraftDisplay; level: DraftLevel }[];
 };
 
 const sameLevel = (a: DraftLevel | null, b: DraftLevel | null) => a?.permission === b?.permission && a?.scope === b?.scope;
 const levelOf = (entry: AccessEntry): DraftLevel => ({ permission: entry.permission, ...(entry.scope ? { scope: entry.scope } : {}) });
 const storedKey = (entry: AccessEntry) => `e:${entry.id}`;
-const addedKey = (principal: Principal) => `n:${principalKey(principal)}`;
+const addedKey = (principal: Principal, scope?: string) => `n:${principalKey(principal)}${scope ? `:${scope}` : ""}`;
 
 export const emptyDraft = (base: readonly AccessEntry[]): AccessDraft => ({ base, levels: new Map(), removed: new Set(), added: [] });
+
+/** Seed once over the authoritative baseline: same principal/scope merges, stronger grants are never lowered. */
+export const seedAccessDraft = (base: readonly AccessEntry[], pending: readonly PendingAccessEntry[]): AccessDraft => {
+  let draft = emptyDraft(base);
+  for (const entry of pending) {
+    // A server proposal never reverses a deliberate stored denial, even if a separate grant exists.
+    if (
+      base.some(
+        (stored) =>
+          principalKey(stored.principal) === principalKey(entry.principal) && stored.scope === entry.scope && stored.permission === "none",
+      )
+    )
+      continue;
+    const matches = draftRows(draft).filter(
+      (row) => principalKey(row.principal) === principalKey(entry.principal) && row.next?.scope === entry.scope,
+    );
+    if (matches.some((row) => row.next && strength[row.next.permission] >= strength[entry.permission])) continue;
+    const row = matches[0];
+    const level = { permission: entry.permission, ...(entry.scope ? { scope: entry.scope } : {}) };
+    draft = row
+      ? setLevel(draft, row, level)
+      : {
+          ...draft,
+          added: [
+            ...draft.added,
+            { key: addedKey(entry.principal, entry.scope), principal: entry.principal, display: entry.display, level },
+          ],
+        };
+  }
+  return draft;
+};
 
 /** Every row in the order the person sees it: stored entries first, then the ones the draft adds. */
 export const draftRows = (draft: AccessDraft): DraftRow[] => [
@@ -70,6 +112,7 @@ export const draftRows = (draft: AccessDraft): DraftRow[] => [
       principal: entry.principal,
       display: {
         displayName: entry.displayName ?? "",
+        groupLabel: entry.groupLabel,
         avatarHash: entry.avatarHash,
         serviceAccountKind: entry.serviceAccountKind,
         serviceAccountDescription: entry.serviceAccountDescription,
@@ -80,7 +123,7 @@ export const draftRows = (draft: AccessDraft): DraftRow[] => [
     };
   }),
   ...draft.added.map((added) => ({
-    key: addedKey(added.principal),
+    key: added.key,
     principal: added.principal,
     display: added.display,
     previous: null,
@@ -140,7 +183,10 @@ export const lastManagerKeys = (
 
 export const setLevel = (draft: AccessDraft, row: DraftRow, level: DraftLevel): AccessDraft => {
   if (!row.entry)
-    return { ...draft, added: draft.added.map((added) => (addedKey(added.principal) === row.key ? { ...added, level } : added)) };
+    return {
+      ...draft,
+      added: draft.added.map((added) => (added.key === row.key ? { ...added, level } : added)),
+    };
   const levels = new Map(draft.levels);
   if (sameLevel(levelOf(row.entry), level)) levels.delete(row.entry.id);
   else levels.set(row.entry.id, level);
@@ -155,11 +201,11 @@ export const addPrincipal = (draft: AccessDraft, principal: Principal, display: 
   // Adding a principal the draft removes brings its stored row back with the chosen level.
   if (stored) return setLevel(draft, draftRows(draft).find((row) => row.entry?.id === stored.id)!, level);
   if (draft.added.some((added) => principalKey(added.principal) === key)) return draft;
-  return { ...draft, added: [...draft.added, { principal, display, level }] };
+  return { ...draft, added: [...draft.added, { key: addedKey(principal), principal, display, level }] };
 };
 
 export const removeRow = (draft: AccessDraft, row: DraftRow): AccessDraft => {
-  if (!row.entry) return { ...draft, added: draft.added.filter((added) => addedKey(added.principal) !== row.key) };
+  if (!row.entry) return { ...draft, added: draft.added.filter((added) => added.key !== row.key) };
   const removed = new Set(draft.removed);
   removed.add(row.entry.id);
   const levels = new Map(draft.levels);
@@ -184,7 +230,7 @@ export const applied = (draft: AccessDraft, change: DraftChange, saved?: AccessE
     return {
       ...draft,
       base: [...draft.base, saved],
-      added: draft.added.filter((added) => addedKey(added.principal) !== change.row.key),
+      added: draft.added.filter((added) => added.key !== change.row.key),
     };
   }
   const id = change.row.entry!.id;

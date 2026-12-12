@@ -99,12 +99,13 @@ const trigger = ".k2b-sidebar-switcher__trigger";
 const panel = ".k2b-sidebar-switcher__panel";
 const search = 'input[type="search"]';
 const option = (id: string) => `[data-switcher-option][href="#${id}"]`;
-const load = async (width = 1366, params = "", touch = false, height = 800) => {
+// A `host` narrower than 64 rem in a desktop window turns the sidebar into the overlay.
+const load = async (width = 1366, params = "", touch = false, height = 800, host?: number) => {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
   await page.setContent(
     `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style>` +
       `<style>*,*::before,*::after{transition:none!important;animation:none!important}</style></head>` +
-      `<body class="k2b-ui" data-fixture-params="${params}" data-theme="light" style="margin:0;${params.includes("accent=1") ? "--app-accent:#16a34a;--k2b-app-workspace-active:var(--app-accent)" : ""}"><div id="app" style="height:40rem"></div>` +
+      `<body class="k2b-ui" data-fixture-params="${params}" data-theme="light" style="margin:0;${params.includes("accent=1") ? "--app-accent:#16a34a;--k2b-app-workspace-active:var(--app-accent)" : ""}"><div id="app" style="height:40rem${host ? `;container:k2b-app-area / inline-size;width:${host}px` : ""}"></div>` +
       '<button id="outside">Outside</button></body></html>',
   );
   await page.addScriptTag({ content: script });
@@ -483,9 +484,9 @@ describe("AppWorkspace.SidebarSwitcher in the browser", () => {
   );
 
   test(
-    "the compact overlay stays open when Escape closes the switcher above it",
+    "the overlay stays open when Escape closes the switcher above it",
     async () => {
-      const page = await load(900);
+      const page = await load(1024, "", false, 800, 900);
       try {
         await page.locator("[data-app-workspace-sidebar-toggle]").click();
         await page.locator(trigger).click();

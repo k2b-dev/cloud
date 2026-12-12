@@ -33,7 +33,7 @@ Start with the reference named here; it holds the exact syntax and the safe work
 
 | Task | Start with |
 | --- | --- |
-| Develop Code in local files, check permissions, test or submit a version | `cld code reference`, then `cld code help`; pull into a new directory when updating, preserve `baseVersionId`, and use CI credentials only for checks/tests/pushes |
+| Develop Code in local files, check permissions, test or submit a version | `cld code reference`, then `cld code help`; start resource Code with `cld code init <app>/<owner>` where supported, resolve ambiguous names with a listed ID command or explicit owner flags, pull into a new directory when updating, preserve `baseVersionId`, and use CI credentials only for checks/tests/pushes |
 | Write a note with callouts, tasks, tables, formulas, charts, or data | `cld notebooks reference markdown.md`, then `cld notebooks write "<notebook>:<path>" --from note.md` |
 | Change part of an existing note | `cld notebooks reference`, then `cld notebooks cat <note> --json` and `cld notebooks edit` |
 | Review comments on a note's text, reply with suggestions, or accept them | `cld notebooks reference comments.md`, then `cld notebooks comments list <note> --state open`; the page discussion is `cld notebooks discussion` |
@@ -41,8 +41,8 @@ Start with the reference named here; it holds the exact syntax and the safe work
 | Find a file when you do not know its area | `cld filesv2 reference`, section "Find a file in every area" |
 | Put a spreadsheet or document (`.ods`, `.xlsx`, `.odt`, `.docx`) with content into Files | Build it locally first with LibreOffice; without it, build `.xlsx` and `.docx` with Python. `cld filesv2 reference` shows both. Then `cld filesv2 put` |
 | Write or send mail | `cld mail reference compose.md` |
-| Read or change table records and fields | `cld grids reference` and `cld grids reference schema.md` |
-| Import a CSV file into a table, including Windows-1252 files, decimal commas, and `dd.mm.yyyy` dates | `cld grids reference`, section "Import a CSV file"; there is no CSV import command |
+| Read or change table records, or change who may open a base | `cld grids reference` |
+| Import rows from a CSV file into a table | There is no import command: turn each row into a JSON object keyed by field name and write it with `cld grids records create` (see `cld grids reference`) |
 | Plan tasks in Spaces, write task descriptions and comments, or link a note or file to a task | `cld spaces reference` |
 | Import or export contacts | `cld contacts reference` |
 | Query Pulse measurements or save SQL | `cld pulse reference sql.md`; `cld pulse sql --base <id> --file <path>` and `cld pulse queries --help`; one base per query |

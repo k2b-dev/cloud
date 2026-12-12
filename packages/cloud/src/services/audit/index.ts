@@ -204,55 +204,45 @@ const outcomeForError = (error: { status: number } | null | undefined): AuditOut
   return error.status === 401 || error.status === 403 ? "denied" : "failed";
 };
 
-const record = async (params: AuditRecordParams, db: AuditDb = sql): Promise<void> => {
+/** Write a caller-bounded set of events atomically, with the same sanitization as a single event. */
+const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sql): Promise<void> => {
+  if (!params.length) return;
+  const rows = params.map((entry) => ({
+    action: entry.action,
+    outcome: entry.outcome,
+    actor_user_id: asString(entry.actor?.userId),
+    actor_uid: asString(entry.actor?.uid),
+    actor_provider: asString(entry.actor?.provider),
+    actor_roles: asRoleArray(entry.actor?.roles),
+    target_type: asString(entry.target?.type),
+    target_id: asString(entry.target?.id),
+    target_label: asString(entry.target?.label),
+    target_provider: asString(entry.target?.provider),
+    reason: sanitizeAuditText(entry.reason),
+    error_code: asString(entry.error?.code ?? null),
+    error_message: sanitizeAuditText(entry.error?.message ?? null),
+    request_id: asString(entry.requestId),
+    metadata: sanitizeAuditMetadata(entry.metadata ?? {}) ?? {},
+  }));
   try {
-    const actorRoles = asRoleArray(params.actor?.roles);
-    const metadata = (sanitizeAuditMetadata(params.metadata ?? {}) as Record<string, unknown>) ?? {};
-    await db`
-      INSERT INTO audit.events (
-        action,
-        outcome,
-        actor_user_id,
-        actor_uid,
-        actor_provider,
-        actor_roles,
-        target_type,
-        target_id,
-        target_label,
-        target_provider,
-        reason,
-        error_code,
-        error_message,
-        request_id,
-        metadata
-      )
-      VALUES (
-        ${params.action},
-        ${params.outcome},
-        ${asString(params.actor?.userId)}::uuid,
-        ${asString(params.actor?.uid)},
-        ${asString(params.actor?.provider)},
-        ${toPgTextArray(actorRoles)}::text[],
-        ${asString(params.target?.type)},
-        ${asString(params.target?.id)},
-        ${asString(params.target?.label)},
-        ${asString(params.target?.provider)},
-        ${sanitizeAuditText(params.reason)},
-        ${asString(params.error?.code ?? null)},
-        ${sanitizeAuditText(params.error?.message ?? null)},
-        ${asString(params.requestId)},
-        ${JSON.stringify(metadata)}::text::jsonb
-      )
-    `;
+    await db`INSERT INTO audit.events (
+      action, outcome, actor_user_id, actor_uid, actor_provider, actor_roles,
+      target_type, target_id, target_label, target_provider, reason, error_code, error_message, request_id, metadata
+    ) SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS event(
+      action text, outcome text, actor_user_id uuid, actor_uid text, actor_provider text, actor_roles text[],
+      target_type text, target_id text, target_label text, target_provider text, reason text,
+      error_code text, error_message text, request_id text, metadata jsonb
+    )`;
   } catch (error) {
     log.error("Audit write failed", {
-      action: params.action,
-      outcome: params.outcome,
+      actions: params.map((entry) => entry.action),
       error: error instanceof Error ? error.message : String(error),
     });
     throw error;
   }
 };
+
+const record = (params: AuditRecordParams, db: AuditDb = sql): Promise<void> => recordMany([params], db);
 
 const recordResult = async <R extends AuditableResult>(params: {
   action: string;
@@ -493,6 +483,7 @@ const listSelfServiceActivity = async (config: {
 
 export const audit = {
   record,
+  recordMany,
   recordResult,
   recordResultAfterSideEffect,
   deny,

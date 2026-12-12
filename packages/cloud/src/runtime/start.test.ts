@@ -24,6 +24,23 @@ const run = async (source: string, env: Record<string, string> = {}) => {
   }
 };
 
+test("startup rejects unsupported Bun before binding clients or loading application code", async () => {
+  const result = await run(`
+    import { startPlatform } from ${JSON.stringify(start)};
+    import { hasConnections } from ${JSON.stringify(state)};
+    Bun.semver.satisfies = () => false;
+    let loaded = false, message;
+    try { await startPlatform({ appId: "inventory", load: async () => { loaded = true } }); }
+    catch (error) { message = error.message; }
+    console.log(JSON.stringify({ loaded, bound: hasConnections(), message }));
+  `);
+  expect(result).toEqual({
+    loaded: false,
+    bound: false,
+    message: `Cloud requires Bun >=1.4.4 for bounded SQL pool acquisition; running ${Bun.version}`,
+  });
+});
+
 test("every handle access before start fails clearly, including calls and setters", async () => {
   const errors = await run(`
     import { sql, redis, createSql, createRedis } from ${JSON.stringify(clients)};

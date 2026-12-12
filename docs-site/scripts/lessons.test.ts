@@ -9,7 +9,12 @@ import { checkDocumentation } from "./check-documentation";
 import { withoutFencedCode } from "./markdown";
 
 const temporary: string[] = [];
+// A test that times out runs on; its fixture stays until it settles, so a slow run fails with the timeout and not with
+// a git error about a directory removed under it (#6184).
+let running: Promise<unknown> | undefined;
 afterEach(async () => {
+  await running?.catch(() => {});
+  running = undefined;
   for (const directory of temporary.splice(0)) await rm(directory, { recursive: true, force: true });
 });
 
@@ -96,28 +101,38 @@ test("frontmatter is rejected consistently and fenced examples do not become hea
   ).toThrow("missing Guard");
 });
 
-test("independent Git additions merge cleanly and reach every Fibel content surface", async () => {
+test("independent Git additions merge cleanly and reach every Fibel content surface", () => {
+  running = gitAdditions();
+  return running;
+});
+
+const gitAdditions = async () => {
   const { root, entries, docsRoot } = await fixture();
-  const git = async (...args: string[]) => {
-    const result =
-      await Bun.$`git -C ${root} -c user.name=Fixture -c user.email=fixture@example.com -c commit.gpgsign=false ${args}`.quiet();
+  // Synchronous: in CI a `Bun.$` git step ended only when the 5 s test timeout fired, in a test that takes about
+  // 130 ms (#6184). A synchronous spawn waits for git itself, not for the event loop to notice that it exited.
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(
+      ["git", "-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", ...args],
+      { stderr: "pipe" },
+    );
+    if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`);
     return result.stdout.toString().trim();
   };
-  await git("init", "-b", "main");
-  await git("add", ".");
-  await git("commit", "-m", "Initial source page");
-  await git("checkout", "-b", "fix/first");
+  git("init", "-b", "main");
+  git("add", ".");
+  git("commit", "-m", "Initial source page");
+  git("checkout", "-b", "fix/first");
   await writeFile(join(entries, "2026-10-23-first.md"), lesson("First independent fix"));
-  await git("add", ".");
-  await git("commit", "-m", "First lesson");
-  await git("checkout", "-b", "fix/second", "main");
+  git("add", ".");
+  git("commit", "-m", "First lesson");
+  git("checkout", "-b", "fix/second", "main");
   // Git removes the first branch's directory: empty directories are not tracked.
   await mkdir(entries, { recursive: true });
   await writeFile(join(entries, "2026-10-24-second.md"), lesson("Second independent fix"));
-  await git("add", ".");
-  await git("commit", "-m", "Second lesson");
-  await git("merge", "--no-edit", "fix/first");
-  expect(await git("diff", "main", "--", "docs/en/contributing/lessons-learned.md")).toBe("");
+  git("add", ".");
+  git("commit", "-m", "Second lesson");
+  git("merge", "--no-edit", "fix/first");
+  expect(git("diff", "main", "--", "docs/en/contributing/lessons-learned.md")).toBe("");
 
   const app = await createFibelApp({
     root,
@@ -159,4 +174,4 @@ test("independent Git additions merge cleanly and reach every Fibel content surf
   );
   const broken = await checkDocumentation({ docsRoot, requestedPaths: [join(entries, "2026-10-24-second.md")] });
   expect(broken.errors.some((error) => error.includes("broken documentation link"))).toBe(true);
-});
+};

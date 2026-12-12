@@ -28,11 +28,13 @@ export {
   createRuntimeTaskTracker,
   stopRuntimeJobs,
   startRuntimeInterval,
+  startRuntimeHeartbeat,
   stopRuntimeResources,
   superviseRuntimeTask,
 } from "./runtime-lifecycle";
 export { isScheduleConfigurationError } from "./schedule-configuration";
 export { backgroundWork } from "./runtime-quiesce";
+export { withoutRequestSql } from "../runtime/request-sql";
 export type { RuntimeTaskFailure, RuntimeTaskTracker } from "./runtime-lifecycle";
 export type {
   LogEntry,
@@ -249,6 +251,8 @@ export { railShortcuts } from "./rail-shortcuts";
 
 export type { WebVitalsOverview, WebVitalsQuery, WebVitalMetric, WebVitalName } from "./logging/web-vitals";
 
+/** Write side of an account source; the calling application declares "accounts:source". */
+export { accountSource } from "./account-source";
 export { mail } from "./outgoing-mail";
 export type {
   MailContent,
@@ -311,12 +315,21 @@ import { storage as platformStorage } from "./object-store";
 export const storage = platformStorage;
 export type {
   ObjectStoreFile,
+  ObjectUpload,
   ObjectVisibility,
   ObjectWriteData,
   ObjectWriteOptions,
+  ObjectReadOptions,
+  ObjectCopyOptions,
+  ObjectWriteOutcome,
+  ObjectWriteErrorCode,
   ObjectPresignOptions,
   ObjectListOptions,
   ObjectListResult,
+  ObjectVerifyEntry,
+  ObjectVerifyFinding,
+  ObjectVerifyOptions,
+  ObjectVerifyResult,
 } from "./object-store";
 
 export { links } from "./links";

@@ -43,6 +43,11 @@ const actor = (scopes: string[], kind = account.kind): RequestActor => ({
 });
 
 describe("conversation credential authority", () => {
+  test("caps user OAuth grants for lists and live delivery", () => {
+    expect(capPermission("admin", { kind: "user", user: person, oauthScopes: ["read"] })).toBe("read");
+    expect(capPermission("admin", { kind: "user", user: person, oauthScopes: [] })).toBe("none");
+  });
+
   test("caps every undelegated service account by scopes; scopes never grant access", () => {
     for (const kind of ["standalone", "agent", "resource_bound"] as const) {
       expect(capPermission("admin", actor(["read"], kind))).toBe("read");
@@ -51,7 +56,7 @@ describe("conversation credential authority", () => {
       expect(capPermission("read", actor(["openid"], kind))).toBe("none");
     }
   });
-  test("uses the same grants for sessions and user-delegated credentials regardless of scopes", () => {
+  test("retains session grants and caps inherited delegated grants by credential scope", () => {
     const session: RequestActor = { kind: "user", user: person };
     const delegated: RequestActor = {
       kind: "service_account",
@@ -61,8 +66,9 @@ describe("conversation credential authority", () => {
     };
     for (const permission of ["none", "read", "write", "admin"] as const) {
       expect(capPermission(permission, session)).toBe(permission);
-      expect(capPermission(permission, delegated)).toBe(permission);
+      expect(capPermission(permission, delegated)).toBe(permission === "none" ? "none" : "read");
     }
+    expect(capPermission("admin", { ...delegated, scopes: [] })).toBe("none");
     expect(actingPrincipal(delegated)).toEqual({ type: "service_account", id: account.id });
     expect(subjectPrincipal({ type: "user", userId: id, delegatedByServiceAccountId: account.id })).toEqual({ type: "user", id });
   });

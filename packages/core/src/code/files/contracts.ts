@@ -1,5 +1,5 @@
 import { CODE_FILE_LIMITS, CodeChartDescriptionSchema } from "@k2b/cloud/code";
-import { CAPABILITY_MAX_REQUEST_BYTES } from "@k2b/cloud/contracts";
+import { CAPABILITY_MAX_REQUEST_BYTES, CapabilityFileMetadataSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 
 const text = z.string().max(CAPABILITY_MAX_REQUEST_BYTES).describe("Finance text; validated by stdlib.");
@@ -12,6 +12,13 @@ const name = z
   .describe("Output filename without directories or control characters.");
 const scalar = z.union([z.string().max(CAPABILITY_MAX_REQUEST_BYTES), z.number().finite(), z.boolean(), z.null()]);
 const margin = z.number().nonnegative().describe("Margin in millimetres.");
+export const textInput = z.strictObject({
+  name,
+  mediaType: CapabilityFileMetadataSchema.shape.mediaType.describe(
+    "text/plain, text/csv, text/markdown, application/xml or application/json; optional charset=utf-8. The file is UTF-8 encoded.",
+  ),
+  text: z.string().max(CAPABILITY_MAX_REQUEST_BYTES).describe("Valid Unicode text to encode as UTF-8, unchanged and without an added BOM."),
+});
 export const pdfInput = z.strictObject({
   name,
   html: text.min(1).describe("Offline HTML document. Scripts and remote resources are disabled."),

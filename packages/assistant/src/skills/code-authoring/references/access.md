@@ -85,15 +85,18 @@ export default app;
 
 ## Zugriff prüfen
 
-Every non-public route admits every signed-in person. Put shared access checks
-in `app.use()` before the routes they protect; add handler checks for rules
-specific to one route. SDK calls use the Code account's grants, including
+Every non-public route admits every signed-in person. Check access in each
+protected handler before SDK calls. Shared checks may use `app.use()` before
+the routes they protect; prefer handler checks to path-prefix exceptions.
+SDK calls use the Code account's grants, including
 shares given to resource Code's service account. The visitor's permissions
 do not limit those calls. Public routes have `c.user === null`.
 
-Start with middleware for a private path prefix. Returning a Response stops
-before the handler; `return next()` continues. This check also covers later
-POST, PUT, DELETE and ALL routes under the prefix:
+When several private handlers share a rule, scope it with `app.use("/private", …)`
+before their registrations. Declared middleware prefixes share the routing
+contract; avoid hand-written `c.req.path` checks that exempt public paths.
+Returning a Response stops before the handler; `return next()` continues.
+This check also covers later POST, PUT, DELETE and ALL routes under the prefix:
 
 <!-- check: personal -->
 ```ts
@@ -110,8 +113,8 @@ export default app;
 ```
 
 Without a prefix, middleware runs on **every** later HTTP route, including
-public routes. A global access check must explicitly let intended public
-routes through; a private prefix, as above, keeps the rule local. Public
+public routes. Scope access rules with a private prefix instead of exempting
+public paths. Public
 routes still run through matching middleware with `c.user === null`, even
 when the visitor is signed in. Registration order matters: earlier routes,
 schedules and event handlers are unaffected. Middleware changes neither the
@@ -174,29 +177,25 @@ app.get("/by-group-id", c => {
 export default app;
 ```
 
-A Grids allowlist can hold separate text columns for a user ID, username,
-group ID and group name. Discover the real Base, Table and Field IDs through
-Grids before writing the query. Give the Code account read access to this
+A Grids allowlist can hold separate text fields for a user ID, username,
+group ID and group name. Look up the real Base ID and the table's field names
+in Grids before writing the code. Give the Code account read access to this
 Base; allow only trusted editors to change the allowlist. Each non-empty
-cell below grants access through its matching identity field. Keep this
-allowlist within one complete page (at most 100 rows); an incomplete or
-failed result refuses access. The example IDs are fictional.
+field below grants access through its matching identity field. Keep this
+allowlist within one complete page (at most 50 records); an incomplete or
+failed result refuses access. The example ID is fictional.
 
 <!-- check: personal -->
 ```ts
 import { app, grids } from "@sdk";
-const allowlist = grids.base("Base01");
+const allowlist = grids.base("00000000-0000-4000-8000-0000000000b1");
 app.get("/", async c => {
   const user = c.user;
   if (!user) return c.json({ error: "forbidden" }, 403);
-  const { data: result, page } = await allowlist.gql.execute({
-    query: "from table {Table01}\nselect {Field01} as uid, {Field02} as username, {Field03} as groupId, {Field04} as groupName\nlimit 100",
-    pageSize: 100,
-  });
-  if (!result.ok || result.truncated || page?.hasMore)
-    return c.json({ error: "forbidden" }, 403);
-  const allowed = result.rows.some(row => {
-    const { uid, username, groupId, groupName } = row.values;
+  const { data } = await allowlist.records.list({ table: "zugang", limit: 50 });
+  if (data.matching > data.rows.length) return c.json({ error: "forbidden" }, 403);
+  const allowed = data.rows.some(row => {
+    const { uid, username, group_id: groupId, group_name: groupName } = row;
     return (typeof uid === "string" && uid !== "" && uid === user.id)
       || (typeof username === "string" && username !== "" && username === user.username)
       || (typeof groupId === "string" && groupId !== "" && user.groupIds.includes(groupId))
@@ -352,8 +351,8 @@ belongs to the outgoing service request, never to the incoming webhook:
 ```
 
 Give the Code account access to the destination Space and obtain the public-route
-and internet approvals. Keep the `/hooks/` exception before the global
-access check, or scope access middleware to a private prefix.
+and internet approvals. Check access inside each private handler; the public
+webhook validates its input and the service's state below.
 
 <!-- check: personal -->
 ```ts
@@ -362,11 +361,6 @@ import { app, http, secrets, spaces } from "@sdk";
 http.allow(["https://events.example.com"]);
 const team = spaces.space("Spc001");
 
-app.use(async (c, next) => {
-  if (new URL(c.req.raw.url).pathname.startsWith("/hooks/")) return next();
-  if (!c.user) return c.json({ error: "forbidden" }, 403);
-  return next();
-});
 app.post("/hooks/events", async c => {
   // Only the ID comes from the untrusted notification.
   const notification: unknown = await c.req.json();

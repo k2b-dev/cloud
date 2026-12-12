@@ -290,6 +290,51 @@ export const getScheduledSend = async (params: {
   }
 };
 
+/**
+ * A draft's newest delivery as the draft's own page shows it after a send. `undoUntil` is the deadline Undo keeps;
+ * `scheduledAt` is the planned time of an explicitly scheduled send. `waiting` says the send can still be called back.
+ * A newest send that stopped (failed, cancelled, unknown or in need of attention) is none: the draft has no delivery.
+ */
+export type DraftDelivery = { submissionId: string; scheduledAt: string | null; undoUntil: string | null; waiting: boolean };
+
+export const getDraftDelivery = async (params: {
+  context: MailRequestContext;
+  mailboxId: string;
+  draftId: string;
+}): Promise<Result<DraftDelivery | null>> => {
+  const allowed = await requireMailboxAccess(params.context, params.mailboxId, "read");
+  if (!allowed.ok) return allowed;
+  try {
+    const [row] = await sql<
+      { id: string; planned_at: Date | string | null; undo_until: Date | string | null; waiting: boolean; stopped: boolean }[]
+    >`
+      SELECT
+        outbox.id,
+        CASE WHEN command.payload ->> 'scheduledAt' IS NOT NULL THEN outbox.requested_at END AS planned_at,
+        outbox.undo_until,
+        (outbox.state IN ('scheduled', 'undo_window') AND command.state = 'queued') AS waiting,
+        outbox.state IN ('failed', 'cancelled', 'unknown', 'reconciled_unsent', 'needs_attention') AS stopped
+      FROM mail.outbox_submissions outbox
+      JOIN mail.commands command ON command.id = outbox.command_id
+      JOIN mail.drafts draft ON draft.id = outbox.draft_id
+      WHERE outbox.mailbox_id = ${params.mailboxId}::uuid
+        AND outbox.draft_id = ${params.draftId}::uuid
+        AND ${scheduledSendVisibleTo(allowed.data)}
+      ORDER BY outbox.created_at DESC, outbox.id DESC
+      LIMIT 1
+    `;
+    if (!row || row.stopped) return ok(null);
+    return ok({
+      submissionId: row.id,
+      scheduledAt: row.planned_at === null ? null : toIso(row.planned_at),
+      undoUntil: row.undo_until === null ? null : toIso(row.undo_until),
+      waiting: row.waiting === true,
+    });
+  } catch {
+    return fail(err.internal("Failed to load the draft's delivery"));
+  }
+};
+
 export const countScheduledSends = async (params: { context: MailRequestContext; mailboxId: string }): Promise<Result<number>> => {
   const allowed = await requireMailboxAccess(params.context, params.mailboxId, "read");
   if (!allowed.ok) return allowed;

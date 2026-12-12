@@ -289,6 +289,7 @@ describe("Mailbox logo settings", () => {
     edit(altInput(), "My pending text");
     button("Save").click();
     await waitFor(() => text().includes("Load current logo"));
+    expect(text()).toContain("your width and alt text stay here");
     expect(widthInput().value).toBe("300");
     expect(altInput().value).toBe("My pending text");
     // The conflict shows once, as the notice with its action, not again as an alt text error.

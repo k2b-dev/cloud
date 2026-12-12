@@ -1073,6 +1073,20 @@ describe("@k2b/ui feedback runtime", () => {
     dom.cleanup();
   });
 
+  test("a toast that arrives under a resting pointer does not pause the timers until the pointer moves", async () => {
+    const dom = createDomTestHarness();
+    dom.root.className = "k2b-ui";
+    const { toast } = await import("../src/feedback/toast");
+    toast.success("Message archived", { duration: 100 });
+    const [card] = Array.from(dom.document.querySelectorAll<HTMLElement>("[data-k2b-toast]"));
+    // the browser reports the card under the pointer that has not moved since it came: no hover
+    card!.dispatchEvent(new dom.window.PointerEvent("pointerenter") as unknown as Event);
+    await Bun.sleep(200);
+    expect(dom.document.querySelectorAll("[data-k2b-toast]:not([data-closing])")).toHaveLength(0);
+    await Bun.sleep(220);
+    dom.cleanup();
+  });
+
   test("pauses every toast while one is under the pointer or holds focus, so none slides away", async () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
@@ -1086,7 +1100,10 @@ describe("@k2b/ui feedback runtime", () => {
     toast.error("Could not save the file", { duration: 400 });
     toast.success("Message archived", { duration: 100 });
     const [error] = Array.from(dom.document.querySelectorAll<HTMLElement>("[data-k2b-toast]"));
+    // The pointer counts once it moves on the card (two places, so at least one is new to the document).
     error!.dispatchEvent(new dom.window.PointerEvent("pointerenter") as unknown as Event);
+    for (const clientX of [31, 32])
+      error!.dispatchEvent(new dom.window.PointerEvent("pointermove", { bubbles: true, clientX, clientY: 47 }) as unknown as Event);
     await Bun.sleep(200);
     expect(open()).toEqual(["Could not save the file", "Message archived"]);
     error!.dispatchEvent(new dom.window.PointerEvent("pointerleave") as unknown as Event);

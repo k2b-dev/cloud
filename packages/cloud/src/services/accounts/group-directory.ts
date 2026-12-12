@@ -35,7 +35,8 @@ export const isGroupsCursor = (text: string): boolean => decodeCursor(text) !== 
 
 /** One name and a count from `rows`, a subquery of a `name` column. */
 const firstOf = (rows: SQLQuery): SQLQuery =>
-  sql`(SELECT json_build_object('count', COUNT(*)::int, 'first', MIN(d.name)) FROM (${rows}) d)`;
+  sql`(SELECT jsonb_build_object('count', COUNT(*)::int, 'first', MIN(d.name))
+    || jsonb_strip_nulls(jsonb_build_object('label', CASE WHEN COUNT(*) = 1 THEN MAX(d.label) END)) FROM (${rows}) d)`;
 
 /**
  * One page of groups in one statement: Core's first, then FreeIPA's, each by name, personal Linux groups left out.
@@ -49,11 +50,11 @@ export const listGroupDirectory = async (scope: GroupDirectoryScope, search?: st
   const pattern = search ? `%${escapeLikePattern(search.toLowerCase())}%` : null;
   const where = sql`
     ${groupInScope(scope)}
-    AND ${pattern ? sql`(LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')` : sql`TRUE`}`;
+    AND ${pattern ? sql`((LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\') OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')` : sql`TRUE`}`;
   const rank = sql`CASE g.source WHEN 'core' THEN 0 ELSE 1 END`;
   const rows = await sql<DbRow[]>`
     WITH listed AS (
-      SELECT g.id, g.name, g.description, g.source, ${rank} AS rank, LEFT(LOWER(g.name), 200) AS sort_name
+      SELECT g.id, g.name, g.label, g.description, g.source, ${rank} AS rank, LEFT(LOWER(COALESCE(g.label, g.name)), 200) AS sort_name
       FROM auth.groups g WHERE ${where}
     ), page AS (
       SELECT * FROM listed l
@@ -64,14 +65,14 @@ export const listGroupDirectory = async (scope: GroupDirectoryScope, search?: st
     )
     SELECT p.*, COALESCE(c.members, 0) AS members,
       ${cursor ? sql`NULL::json` : sql`(SELECT json_build_object('core', COUNT(*) FILTER (WHERE rank = 0), 'freeipa', COUNT(*) FILTER (WHERE rank = 1)) FROM listed)`} AS totals,
-      ${firstOf(sql`SELECT child.name FROM auth.group_groups_v2 gg JOIN auth.groups child ON child.id = gg.child_group_id AND child.source = p.source WHERE gg.parent_group_id = p.id`)} AS inside,
+      ${firstOf(sql`SELECT child.name, child.label FROM auth.group_groups_v2 gg JOIN auth.groups child ON child.id = gg.child_group_id AND child.source = p.source WHERE gg.parent_group_id = p.id`)} AS inside,
       ${firstOf(sql`
-        SELECT COALESCE(NULLIF(u.display_name, ''), u.mail, u.uid) AS name
+        SELECT COALESCE(NULLIF(u.display_name, ''), u.mail, u.uid) AS name, NULL::text AS label
         FROM auth.group_manager_users_v2 gmu JOIN auth.users u ON u.id = gmu.user_id WHERE gmu.group_id = p.id
         UNION ALL
-        SELECT mg.name FROM auth.group_manager_groups_v2 gmg JOIN auth.groups mg ON mg.id = gmg.manager_group_id WHERE gmg.group_id = p.id
+        SELECT mg.name, mg.label FROM auth.group_manager_groups_v2 gmg JOIN auth.groups mg ON mg.id = gmg.manager_group_id WHERE gmg.group_id = p.id
         UNION ALL
-        SELECT s.name FROM auth.group_manager_service_accounts gms JOIN auth.service_accounts s ON s.id = gms.service_account_id WHERE gms.group_id = p.id
+        SELECT s.name, NULL::text FROM auth.group_manager_service_accounts gms JOIN auth.service_accounts s ON s.id = gms.service_account_id WHERE gms.group_id = p.id
       `)} AS managers,
       ${
         everything
@@ -91,6 +92,7 @@ export const listGroupDirectory = async (scope: GroupDirectoryScope, search?: st
       (row): GroupDirectoryEntry => ({
         id: row.id as string,
         name: row.name as string,
+        ...(typeof row.label === "string" ? { label: row.label } : {}),
         description: (row.description as string | null) || null,
         source: row.source as "core" | "freeipa",
         members: Number(row.members),

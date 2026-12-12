@@ -3,6 +3,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { type CatalogSubscription, projectAppEventCatalog, readCatalogSubscriptions } from "../_internal/app-event-catalog";
+import { isOwnAppPath } from "../_internal/app-path";
 import { readBoundedJson } from "../_internal/bounded-json";
 import {
   isPersonVisibleCapabilityAction,
@@ -78,6 +79,7 @@ import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLeve
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
+import { hasCredentialScope } from "../server/credential-scope";
 import { getLocale, LOCALE_HEADER, preferredLocale } from "../server/locale";
 import {
   type AuthContext,
@@ -91,7 +93,6 @@ import {
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
 import { oauthScopeByOperation } from "../server/middleware/auth";
 import { noTransform } from "../server/middleware/no-transform";
-import { hasOAuthScope } from "../server/oauth-scope";
 import { ratelimit } from "../server/ratelimit";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "../server/request-timeout";
 import { AppAccessUnavailableError, appAccessAuthority, canUseApp } from "../services/app-access";
@@ -118,7 +119,13 @@ import * as settings from "../services/settings";
 import { resolveAppPresentation } from "../shared/app-presentation";
 import { capabilityMessages } from "../shared/capability-messages";
 import { authenticateSignedAppRequest } from "./authenticate-app-request";
-import { dispatchCapabilityStream, inspectCodeStream, rebindCodeWriteStream, sealCapabilityStream } from "./capability-streams";
+import {
+  CapabilityStreamReferenceLimitError,
+  dispatchCapabilityStream,
+  inspectCodeStream,
+  rebindCodeWriteStream,
+  sealCapabilityStream,
+} from "./capability-streams";
 import { acceptLegacyPresentation, LEGACY_PRESENTATION_REMOVED_IN } from "./legacy-presentation";
 
 // Approved reader-check budget, shared across targets for each calling application.
@@ -434,6 +441,9 @@ const runCapabilityDispatch = async (
     return errorResponse("FORBIDDEN", "This Action cannot execute unattended", 403);
   if ("appOnly" in operation && operation.appOnly !== undefined && !params.workload)
     return errorResponse("FORBIDDEN", "App authority required for this query", 403);
+  // An operation with listed callers runs only for those applications, never for people, Code, mandates or other apps.
+  if (operation.appCallers && !operation.appCallers.includes(params.appCaller?.appId ?? ""))
+    return errorResponse("APP_CAPABILITY_NOT_ADMITTED", "Only the listed applications may call this capability", 403);
   if (params.appCaller) {
     if (
       params.authority ||
@@ -891,7 +901,10 @@ const runCapabilityDispatch = async (
             expiresAt: params.deadline,
           });
           return { body: body.data, status: claim.status, replayed: true };
-        } catch {
+        } catch (error) {
+          if (error instanceof CodeBridgeRefusal) return errorResponse(error.code, messages.cloudUnavailable, 503, { retrySafe: true });
+          if (error instanceof CapabilityStreamReferenceLimitError)
+            return errorResponse(error.code, error.message, 400, { retrySafe: true });
           return errorResponse("STREAM_EXPIRED", "Upload reservation unavailable; inspect the provider receipt", 410);
         }
       }
@@ -1107,6 +1120,32 @@ const runCapabilityDispatch = async (
         ? ["Queries cannot return a receipt"]
         : capabilityActionReceiptIssues(receipt, links);
   if (reviewRegistryUnavailable) reviewIssues.push("Review app registration unavailable");
+  // Reader navigation belongs to its provider, including a resource's embedded page. Check here
+  // so server tools and browser hosts share the same live registry boundary, without a second catalog.
+  if (
+    !params.review &&
+    params.kind === "queries" &&
+    entry.manifest.types.some((type) => type.reader === params.capabilityId) &&
+    Array.isArray(links)
+  ) {
+    const navigation = links.filter((link) => field(link, "rel") === "open" || field(link, "rel") === "frame");
+    if (navigation.length) {
+      try {
+        const app = await deadline.wait(() => (params.dependencies?.getApp ?? getApp)(params.appId));
+        if (
+          !app ||
+          app.id !== params.appId ||
+          navigation.some((link) => {
+            const href = field(link, "href");
+            return typeof href !== "string" || !isOwnAppPath(href, app.routes);
+          })
+        )
+          reviewIssues.push("Reader route outside its app registration");
+      } catch {
+        reviewIssues.push("Reader app registration unavailable");
+      }
+    }
+  }
   const nestedReceipt = field(field(upstreamBody.data, "data"), "receipt");
   if (
     !params.review &&
@@ -1170,6 +1209,8 @@ const runCapabilityDispatch = async (
           capabilityId: params.capabilityId,
           schemaHash: operation.schemaHash,
           authority,
+          target: call.target,
+          refs: call.refs,
           requestId,
           origin: params.origin,
           continuation: params.continuation,
@@ -1179,8 +1220,14 @@ const runCapabilityDispatch = async (
         });
       body.stream = params.kind === "queries" ? await deadline.wait(seal) : await seal();
       if (Buffer.byteLength(JSON.stringify(body)) > CAPABILITY_MAX_RESULT_BYTES) throw new Error("Stream result too large");
-    } catch {
+    } catch (error) {
       if (params.kind === "queries") deadline.check();
+      // The provider prepared an idempotent reservation; no transfer has begun.
+      // Releasing this claim lets its own idempotency reconcile the retry.
+      if (error instanceof CodeBridgeRefusal)
+        return settle(errorResponse(error.code, messages.cloudUnavailable, 503, { retrySafe: true }), "nothing_happened");
+      if (error instanceof CapabilityStreamReferenceLimitError)
+        return settle(errorResponse(error.code, error.message, 400, { retrySafe: true }), "nothing_happened");
       return settle(errorResponse("INVALID_APP_RESPONSE", "Invalid stream offer", 502), "uncertain");
     }
   }
@@ -1236,9 +1283,9 @@ export const dispatchCapability = async (params: CapabilityDispatchParams): Prom
     const startedAt = new Date();
     let outcome: CapabilityDispatchOutcome;
     try {
-      outcome = hasOAuthScope(params.authority, params.review || params.kind === "queries" ? "read" : "write", "admin")
+      outcome = hasCredentialScope(params.authority, params.appId, params.review || params.kind === "queries" ? "read" : "write", "admin")
         ? await runCapabilityDispatch(params, requestId, observed, deadline)
-        : errorResponse("FORBIDDEN", "Insufficient OAuth scope", 403);
+        : errorResponse("FORBIDDEN", "Insufficient credential scope", 403);
     } catch (error) {
       if (!deadline.signal.aborted) throw error;
       const cancelled = params.request.signal.aborted;
@@ -1378,7 +1425,7 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
     )
     .post(
       "/capabilities/v1/commands/:appId/:capabilityId",
-      auth.readOnly,
+      oauthScopeByOperation,
       describeRoute({
         tags: ["Capabilities"],
         summary: "Resolve an interactive Command link",
@@ -1393,6 +1440,8 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
       }),
       requireReadScope,
       async (c) => {
+        if (!hasCredentialScope(auth.getAuthority(c), c.req.param("appId"), "read", "admin"))
+          return c.json({ code: "FORBIDDEN", message: "Insufficient credential scope" }, 403);
         const body = await readBoundedJson(c.req.raw, CAPABILITY_MAX_REQUEST_BYTES);
         const request = body.ok ? CommandRequestSchema.safeParse(body.data) : null;
         if (!request?.success) return c.json({ code: "VALIDATION_FAILED", message: capabilityMessages(getLocale(c)).requestBodyJson }, 400);
@@ -1434,7 +1483,7 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
     )
     .post(
       "/capabilities/v1/actions/:appId/:capabilityId/review",
-      auth.readOnly,
+      oauthScopeByOperation,
       describeRoute({
         tags: ["Capabilities"],
         summary: "Review one live app Action",
@@ -1747,7 +1796,8 @@ export async function dispatchCodeSdkCall({
           source.stream.name !== file.data.name
         )
           return codeBridgeError("code_file_invalid");
-      } catch {
+      } catch (error) {
+        if (error instanceof CodeBridgeRefusal) return codeBridgeError(error.code, error.status);
         return codeBridgeError("code_file_invalid");
       }
       if (source.stream.size > operation.stream.maxBytes) return codeBridgeError("code_file_size_limit");

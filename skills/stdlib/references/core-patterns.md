@@ -33,6 +33,13 @@ const user = result.data;
 
 `tryCatch` catches everything. If the thrown value is already a `ServiceError` (like `err.notFound`), it wraps it directly via `fail()`. Otherwise, the `onError` mapper converts it. If `onError` is omitted, an `err.internal()` is created from the error message.
 
+When the application translates errors before sending a response, return a
+catalog key and any parameters the message needs.
+
+```ts
+if (label.length > 100) return fail(err.badInput({ key: "common.labelLength", params: { max: 100 } }));
+```
+
 ---
 
 ## 2. Cache + onMiss for API Responses

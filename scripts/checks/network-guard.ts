@@ -4,7 +4,7 @@ import { packageIds } from "../workspace";
 import { isTestFile, listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
-/** The one module that resolves host names for outbound requests and checks every answer. */
+/** The shared module that resolves person-chosen outbound hosts and checks every answer. */
 const owner = "packages/cloud/src/services/network-security.ts";
 
 // Any route to the system resolver: static, dynamic, or required imports of node:dns, and Bun's dns.
@@ -83,8 +83,17 @@ export const rule: Rule = {
     const roots = packageIds(workspaceRoot).map((id) => join(workspaceRoot, "packages", id));
     for (const file of roots.flatMap((root) => listFiles(root, sourceFilePattern)).sort()) {
       const path = relative(workspaceRoot, file);
-      // Standalone, explicit CLI diagnostics run on the caller's machine, without Cloud credentials.
-      if (path === owner || path === "packages/speedtest/src/udp-client.ts" || isTestFile(path)) continue;
+      // The gateway routes registry-owned internal service origins, which must
+      // resolve private addresses. proxyRequest supplies the declared baseUrl;
+      // request Host, path and query never supply the hostname (proxy-upstream.test.ts).
+      // Standalone UDP CLI diagnostics also resolve on the caller's machine.
+      if (
+        path === owner ||
+        path === "packages/gateway/src/upstream.ts" ||
+        path === "packages/speedtest/src/udp-client.ts" ||
+        isTestFile(path)
+      )
+        continue;
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(dnsAccess)) {
         if (allowedDnsImport(match[1])) continue;

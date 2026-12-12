@@ -95,6 +95,30 @@ suiteFor(
       await database.remove();
     }
   });
+  test("removal preserves placement for endpoint 404 and clears it only for authoritative namespace absence", async () => {
+    let code = "not_found";
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ error: code, message: "Fixture absence" }, { status: 404 }),
+    });
+    try {
+      await writeKey("rsql.url", server.url.toString());
+      await writeKey("rsql.allowed_targets", ["127.0.0.1"]);
+      const app = connection("rsql-delete-evidence");
+      const database = await app.database(objectId);
+      await sql`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
+        VALUES('rsql-delete-evidence',${objectId},${database.name},${server.url.toString().replace(/\/+$/, "")})`;
+      expect(await database.remove()).toMatchObject({ ok: false, status: 404, error: { error: "not_found" } });
+      expect(await app.objects(objectId)).toEqual([objectId]);
+      code = "namespace_not_found";
+      expect(await database.remove()).toMatchObject({ ok: false, status: 404, error: { error: "namespace_not_found" } });
+      expect(await app.objects(objectId)).toEqual([]);
+    } finally {
+      await sql`DELETE FROM rsql.namespaces WHERE app_id='rsql-delete-evidence'`;
+      await server.stop(true);
+    }
+  });
   test("purge stays app-scoped and refuses FTS databases without storage protection", async () => {
     const app = connection("rsql-purge-disabled");
     const database = await app.database(objectId);

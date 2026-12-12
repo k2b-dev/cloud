@@ -95,6 +95,7 @@ describe("Spaces unavailable-view reloads", () => {
               items: [],
               tray: null,
             },
+            retryToast: () => {},
           });
           return dom.document.createTextNode("");
         }, dom.root),

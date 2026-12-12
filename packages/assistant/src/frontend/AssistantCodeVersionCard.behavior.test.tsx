@@ -307,7 +307,7 @@ test("withdrawal refreshes the receipt and a failed mutation stays visible and r
 for (const state of ["changes", "rejected"] as const)
   test(`${state} sends the existing conversation request`, async () => {
     const card = await mount({ initial: approvalSnapshot(state, "en") });
-    button(card.dom.root, state === "changes" ? "revise" : "differently")!.click();
+    button(card.dom.root, state === "changes" ? "Revise" : "differently")!.click();
     expect(card.asked).toHaveLength(1);
     expect(card.asked[0]).toContain("1");
     expect(card.reads()).toHaveLength(0);

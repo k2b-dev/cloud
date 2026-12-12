@@ -146,7 +146,7 @@ const visiblyDifferentBlocks = (a: Buffer, b: Buffer) =>
   );
 
 const open = async (width: number): Promise<Page> => {
-  const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 768, hasTouch: true });
+  const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 1024, hasTouch: true });
   const page = await context.newPage();
   // Every document counts its layout shifts and keeps the transition it shows itself with.
   await page.addInitScript(() => {
@@ -222,7 +222,7 @@ describe("MobileShell in a view transition", () => {
         try {
           const { content, ...frameBefore } = await layout(page);
           const names = Object.keys(frameBefore).sort();
-          expect(names).toEqual(width < 768 ? ["footer", "header"] : ["header", "sidebar"]);
+          expect(names).toEqual(width < 1024 ? ["footer", "header"] : ["header", "sidebar"]);
           if (navigation.withinDocument) await page.evaluate(() => ((window as unknown as Probe).withinDocument = true));
           await page.getByRole("link", { name: navigation.link, exact: true }).tap();
           await page.waitForURL(navigation.url);

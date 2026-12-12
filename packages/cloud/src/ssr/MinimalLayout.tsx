@@ -34,7 +34,7 @@ export type MinimalLayoutProps = {
    */
   ui?: "v2";
   /**
-   * With `ui="v2"`: from 768 px the content stands as a centred card on the page's canvas, at most 1200 px wide for a
+   * With `ui="v2"`: from 1024 px the content stands as a centred card on the page's canvas, at most 1200 px wide for a
    * page (`"page"`, a venue's programme) or 560 px for one task (`"task"`, a feedback form), as tall as its content. On
    * the phone it keeps the full width and the text edge. Without it the content spans the window.
    */

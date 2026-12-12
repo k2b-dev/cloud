@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { User } from "@k2b/cloud/contracts";
 import type { ServiceAccount } from "@k2b/cloud/services";
+import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { decodeNotePdfOmissions, NOTE_PDF_OMISSIONS_HEADER, type NotePdfOmission } from "../lib/pdf-omissions";
 import type { Notebook } from "../service/notebooks";
 
@@ -18,6 +19,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
   }, 30_000);
 } else {
   await import("../frontend/[id]/_components/detail/ssr-test-plugin");
+  useUnitClients();
   const server = await import("@k2b/cloud/server");
   const { oauthTokens, settings } = await import("@k2b/cloud/services");
   const pdfService = await import("@k2b/cloud/services/pdf");
@@ -90,7 +92,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
   };
   const token = spyOn(oauthTokens, "verifyAccessToken");
   const getNotebook = spyOn(notebooksService.notebook, "getByShortId");
-  const permission = spyOn(notebooksService.notebook.permission, "get");
+  const permission = spyOn(server, "getEffectivePermissions");
   const loadRoute = spyOn(routes, "loadBookRoute");
   const loadPreview = spyOn(book, "loadBookBlockPreview");
   const getNote = spyOn(notebooksService.note, "getByShortId");
@@ -107,7 +109,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
   beforeEach(() => {
     token.mockReset().mockResolvedValue({ kind: "user", payload: {}, user, scopes: ["read"] });
     getNotebook.mockReset().mockResolvedValue(notebook);
-    permission.mockReset().mockResolvedValue("read");
+    permission.mockReset().mockResolvedValue(["read", "read"]);
     loadRoute.mockReset().mockResolvedValue({ kind: "ok", snapshot });
     loadPreview.mockReset().mockResolvedValue({
       kind: "ok",
@@ -154,7 +156,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
 
   describe("Book HTTP boundary", () => {
     test("a request body cannot grant the trusted admin override", async () => {
-      permission.mockResolvedValue("none");
+      permission.mockResolvedValue(["none", "none"]);
       const response = await preview({ markdown: "# Private", bypassAccess: true });
       expect([400, 403]).toContain(response.status);
       expect(loadPreview).not.toHaveBeenCalled();
@@ -162,7 +164,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
 
     test("derives the platform-admin override from the authenticated actor", async () => {
       token.mockResolvedValue({ kind: "user", payload: {}, user: { ...user, roles: ["admin"] }, scopes: ["read"] });
-      permission.mockResolvedValue("none");
+      permission.mockResolvedValue(["none", "none"]);
       expect((await refresh()).status).toBe(200);
       expect(loadRoute.mock.calls[0]?.[0].bypassAccess).toBe(true);
       expect((await preview({ markdown: "# Draft" })).status).toBe(200);
@@ -186,7 +188,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
     });
 
     test("denies both endpoints before service rendering when notebook access is absent", async () => {
-      permission.mockResolvedValue("none");
+      permission.mockResolvedValue(["none", "none"]);
       expect((await refresh()).status).toBe(403);
       expect((await preview()).status).toBe(403);
       expect(loadRoute).not.toHaveBeenCalled();
@@ -198,6 +200,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       expect(saved.status).toBe(200);
       expect(saved.headers.get("Cache-Control")).toBe("private, no-store");
       expect(loadPreview).toHaveBeenCalledWith({
+        permissions: expect.objectContaining({ context: expect.anything() }),
         bypassAccess: false,
         notebookId: notebook.id,
         notebookShortId: "book01",
@@ -219,7 +222,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
     });
 
     test("write grants submit drafts; locked or vanished notes map to 403 and 404", async () => {
-      permission.mockResolvedValue("write");
+      permission.mockResolvedValue(["write", "write"]);
       expect((await preview({ markdown: "# Draft" })).status).toBe(200);
       expect(loadPreview).toHaveBeenCalledWith(expect.objectContaining({ markdown: "# Draft", locale: "de" }));
       loadPreview.mockResolvedValue({ kind: "denied" });
@@ -229,7 +232,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
     });
 
     test("malformed and oversized input is rejected before rendering", async () => {
-      permission.mockResolvedValue("write");
+      permission.mockResolvedValue(["write", "write"]);
       for (const body of [{ markdown: null }, { markdown: 3 }, { content: "unknown field" }])
         expect((await preview(body)).status).toBe(400);
       expect((await preview({ markdown: "x".repeat(8_000_001) })).status).toBe(413);
@@ -265,7 +268,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
         { config: gotenbergConfig, maxAttachmentBytes: 10 * 1024 * 1024, signal: expect.any(AbortSignal) },
       );
 
-      permission.mockResolvedValue("none");
+      permission.mockResolvedValue(["none", "none"]);
       expect((await pdf({ markdown })).status).toBe(403);
       expect(renderPdf).toHaveBeenCalledTimes(1);
     });

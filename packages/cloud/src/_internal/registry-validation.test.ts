@@ -34,7 +34,7 @@ describe("validateAppRegistryEntry", () => {
     expect(validateAppRegistryEntry({ ...valid, description: 42 })).toContain("description");
   });
   test("accepts a package declaration and rejects unsafe package metadata", () => {
-    expect(validateAppRegistryEntry({ ...valid, package: "warenfluss" })).toBeNull();
+    expect(validateAppRegistryEntry({ ...valid, package: "shop" })).toBeNull();
     for (const packageName of ["../mail", "a/b", "", "Mail", 42, "a".repeat(81)]) {
       expect(validateAppRegistryEntry({ ...valid, package: packageName })).toContain("package");
     }

@@ -1,10 +1,10 @@
 import { CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
-import { err, fail, type Result } from "@k2b/stdlib";
+import type { Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { app } from "../config";
+import { baseCaller } from "../v2/access";
 import { getTrashedBase, purgeBase, restoreTrashedBase } from "../v2/bases";
 import { getTrashedRecord, listTrashedRecords, purgeRecord, type RecordRefusal, restoreRecord } from "../v2/records";
 import { trashBasesPage } from "../v2/trash-views";
@@ -55,8 +55,8 @@ const errors = {
   503: jsonResponse(ErrorResponseSchema, "Storage or hold/retention guard unavailable; permanent deletion is refused without a guard"),
 };
 const info = (summary: string, schema: z.ZodType) =>
-  describeRoute({ tags: ["Grids v2:Trash"], summary, responses: { 200: jsonResponse(schema, "Result"), ...errors } });
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+  describeRoute({ tags: ["Grids:Trash"], summary, responses: { 200: jsonResponse(schema, "Result"), ...errors } });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 /** Preserve rule messages and conflict snapshots just as the normal record API does. */
 const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
   !result.ok && (result.error.current || result.error.details)
@@ -73,10 +73,6 @@ const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
 
 /** Dedicated explicit trash readers; ordinary base/record reads remain active-only. */
 const v2TrashApi = new Hono<AuthContext>()
-  .use("*", async (c, next) => {
-    if (!(await app.settings.get("grids.v2_preview"))) return respond(c, fail(err.notFound("Not found")));
-    await next();
-  })
   .use(auth.requireRole("authenticated"))
   .get(
     "/bases",
@@ -108,7 +104,12 @@ const v2TrashApi = new Hono<AuthContext>()
     "/bases/:id/tables/:table/records",
     info(
       "List trashed drafts in a base's selected table (Read), paginated",
-      z.object({ entries: z.array(TrashedRecord), next: z.string().nullable() }),
+      z.object({
+        entries: z.array(TrashedRecord),
+        next: z.string().nullable(),
+        total: z.number().int().min(0).max(1000).describe("Count across all pages, capped at the platform pagination limit (1000)"),
+        totalCapped: z.boolean().describe("True when more drafts exist than the reported total"),
+      }),
     ),
     v("param", Table),
     v("query", Page),

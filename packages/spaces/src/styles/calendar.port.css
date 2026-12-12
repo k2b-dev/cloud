@@ -370,7 +370,8 @@
   width: 11px;
   height: 11px;
   flex: none;
-  border: 1.5px solid var(--k2b-calendar-accent, var(--k2-n400));
+  /* the ring is a mark: its color keeps 3:1 against the surface in either theme (`calendarMarkColor`) */
+  border: 1.5px solid var(--sp-cal-mark, var(--k2-n400));
   border-radius: var(--k2-r-round);
   background: var(--k2-surface);
 }
@@ -533,7 +534,7 @@
   display: none;
 }
 /* the phone, by the viewport as the calendar's own phone rules: a desktop pane beside an open item keeps the grid */
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .sp-cal[data-view="month"] > .sp-cal-main,
   .sp-cal[data-view="week"] > .sp-cal-main {
     flex: none;
@@ -675,10 +676,8 @@
   font-weight: 500;
   line-height: 14px;
 }
-.sp-cal-pd.sp-cal-out > b {
-  color: var(--k2-n400);
-}
-.sp-cal-pd.sp-cal-past > b {
+/* Days outside the month and past days share one quiet tone that still reads at 4.5:1, as in the approved v7 strip. */
+.sp-cal-pd:is(.sp-cal-out, .sp-cal-past) > b {
   color: var(--k2-n500);
 }
 .sp-cal-pd.sp-cal-today > b {

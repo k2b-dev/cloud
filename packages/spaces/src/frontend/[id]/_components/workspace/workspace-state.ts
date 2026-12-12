@@ -13,7 +13,9 @@ import {
   type SpaceWormhole,
   type User,
 } from "@/contracts";
+import { openSpace, type SpaceRequest, spaceMember } from "@/permissions";
 import { spacesService } from "@/service";
+import { authorizedSpace } from "@/service/authorized-space";
 import { spacesLive } from "@/service/live";
 import type { MailIntegrationRequest } from "@/service/mail-integration";
 import { spacesPublicResources } from "@/service/public-resources";
@@ -22,6 +24,7 @@ import { resolveRecurringOccurrence } from "@/service/recurrence";
 import { resolveReferenceViews } from "@/service/resource-reference-views";
 import { spaceMessages } from "../../messages";
 import { type CalendarFilter, parseCalendarFilter } from "../calendar/filter";
+import { planFirstPicture } from "../calendar/first-picture";
 import { type CalendarRange, calendarItemsEnd, calendarWindow, isBlockLoadingCalendarView } from "../calendar/range";
 import { TASK_TRAY_SIZE, taskTrayFilters } from "../calendar/tray";
 import type { CalendarView } from "../calendar/types";
@@ -29,13 +32,21 @@ import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFi
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { isValidView, parseSpaceSettings, type SpaceUserSettings, type ViewType } from "../settings/SpaceSettingsStore";
-import type { CalendarOverdue, CalendarTray, SpaceItemDetail, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
+import type {
+  CalendarFirstPicture,
+  CalendarOverdue,
+  CalendarTray,
+  SpaceItemDetail,
+  SpacesViewSnapshot,
+  SpacesWorkspaceState,
+} from "./workspace-types";
 
 type AuthUser = Pick<User, "id" | "roles">;
 
 const log = logger("spaces:workspace-state");
 
 type InvitationReadRequest = {
+  request: SpaceRequest;
   mailIntegrationAvailable?: boolean | Promise<boolean>;
   mailRequest?: MailIntegrationRequest;
 };
@@ -98,22 +109,21 @@ const resolveRouteState = (params: WorkspaceRequest): RouteState => {
           : defaultFilter,
     selectedItemId: url.searchParams.get("item") ?? "",
     selectedOccurrenceId: url.searchParams.get("occurrence"),
-    calendarViewParam: url.searchParams.get("cv") as CalendarView | null,
+    // The address names the calendar's view; without one the calendar opens in the view the Space was left in (#1177).
+    calendarViewParam: (url.searchParams.get("cv") as CalendarView | null) ?? settings.calendarView ?? null,
     calendarDateParam: url.searchParams.get("cd") ?? undefined,
     calendarFilter: parseCalendarFilter(url),
   };
 };
 
-const resolvePermissions = async (params: { spaceId: string; user: AuthUser }) => {
-  const userPermission = await spacesService.space.permission.get({
-    spaceId: params.spaceId,
-    subject: { type: "user", userId: params.user.id },
-  });
-  if (userPermission === "none") return null;
-
+const resolvePermissions = async ({ spaceId, request }: { spaceId: string; request: SpaceRequest }) => {
+  const access = await openSpace(request.permissions, spaceId, "read");
+  if (!access) return null;
   return {
-    isAdmin: userPermission === "admin",
-    canWrite: userPermission === "write" || userPermission === "admin",
+    spaceId: access.spaceId,
+    proof: access.proof,
+    isAdmin: access.permission === "admin",
+    canWrite: access.permission === "write" || access.permission === "admin",
   };
 };
 
@@ -341,6 +351,8 @@ const loadCalendarState = async (params: {
   dateConfig?: DateContext;
   calendarRange?: CalendarRange;
   includeTray?: boolean;
+  /** The page's first HTML: only the days the view shows, and of a crowded day in the month only what it can draw (#4487). */
+  firstPicture?: boolean;
 }): Promise<{
   calendarView: CalendarView;
   calendarDate: Date;
@@ -348,6 +360,7 @@ const loadCalendarState = async (params: {
   calendarItems: CalendarItem[];
   calendarTray: CalendarTray | null;
   calendarOverdue: CalendarOverdue | null;
+  calendarFirstPicture?: CalendarFirstPicture;
 }> => {
   const calendarView = resolveCalendarView(params.calendarViewParam);
   const calendarDate = calendar.parseCalendarDate(params.calendarDateParam, params.dateConfig);
@@ -405,13 +418,19 @@ const loadCalendarState = async (params: {
       : Promise.resolve(null),
   ]);
 
+  // The range stays the whole window, so the view scrolls as before; the browser loads the window's other entries.
+  const firstPicture =
+    params.firstPicture && isBlockLoadingCalendarView(calendarView)
+      ? planFirstPicture(accessibleItems, calendarView, calendarDate, params.dateConfig)
+      : null;
   return {
     calendarView,
     calendarDate,
     calendarRange,
-    calendarItems: accessibleItems,
+    calendarItems: firstPicture ? firstPicture.items : accessibleItems,
     calendarTray,
     calendarOverdue,
+    ...(firstPicture ? { calendarFirstPicture: firstPicture.omittedByDay ? { omittedByDay: firstPicture.omittedByDay } : {} } : {}),
   };
 };
 
@@ -540,7 +559,7 @@ const loadInvitationContext = async (
     const result = await spacesService.calendarInvitations.getEventInvitationContext({
       spaceId: params.spaceId,
       itemId: params.item.id,
-      subject: params.authority?.accessSubject ?? { type: "user", userId: params.userId },
+      requestAccess: params.request,
       request: {
         cookie: params.cookieHeader,
         authorization: params.authorizationHeader,
@@ -646,16 +665,16 @@ const loadSelectedItemState = async (
   });
 };
 
-const loadWormholes = async (params: { canWrite: boolean; spaceId: string; user: AuthUser }): Promise<SpaceWormhole[]> => {
+const loadWormholes = async (params: { canWrite: boolean; spaceId: string; request: SpaceRequest }): Promise<SpaceWormhole[]> => {
   if (!params.canWrite) return [];
-  const actor = spacesService.wormhole.actorForUser(params.user);
+  const actor = params.request;
   return spacesService.wormhole.listUsable({ sourceSpaceId: params.spaceId, actor });
 };
 
 const loadWorkspaceData = async (params: {
   route: RouteState;
   space: SpaceDetail;
-  permissions: { isAdmin: boolean; canWrite: boolean };
+  permissions: NonNullable<Awaited<ReturnType<typeof resolvePermissions>>>;
   request: WorkspaceRequest;
   calendarFilter: CalendarFilter;
 }) => {
@@ -663,7 +682,7 @@ const loadWorkspaceData = async (params: {
     loadWormholes({
       canWrite: params.permissions.canWrite,
       spaceId: params.request.spaceId,
-      user: params.request.user,
+      request: params.request.request,
     }),
     loadListItems({
       currentView: params.route.currentView,
@@ -688,6 +707,7 @@ const loadWorkspaceData = async (params: {
       spaceId: params.request.spaceId,
       user: params.request.user,
       dateConfig: params.request.dateConfig,
+      firstPicture: true,
     }),
   ]);
 
@@ -715,13 +735,13 @@ const loadEventCursor = async (spaceId: string): Promise<string | null> => {
 type WorkspaceError = Extract<SpacesWorkspaceState, { kind: "notFound" | "accessDenied" }>;
 type AuthorizedWorkspaceContext = {
   route: RouteState;
-  permissions: { isAdmin: boolean; canWrite: boolean };
+  permissions: NonNullable<Awaited<ReturnType<typeof resolvePermissions>>>;
 };
 type WorkspaceContext = {
   route: RouteState;
   space: SpaceDetail;
   publicSpace: SpaceDetail;
-  permissions: { isAdmin: boolean; canWrite: boolean };
+  permissions: NonNullable<Awaited<ReturnType<typeof resolvePermissions>>>;
   calendarFilter: CalendarFilter;
   publicCalendarFilter: CalendarFilter;
   columnIds: Map<string, string>;
@@ -732,11 +752,9 @@ const authorizeWorkspace = async (
 ): Promise<{ ok: true; value: AuthorizedWorkspaceContext } | { ok: false; error: WorkspaceError }> => {
   const { t } = spaceMessages.resolve(params.dateConfig?.locale ? [params.dateConfig.locale] : []);
   const route = resolveRouteState(params);
-  const [existingSpace, permissions] = await Promise.all([
-    spacesService.space.get({ id: params.spaceId }),
-    resolvePermissions({ spaceId: params.spaceId, user: params.user }),
-  ]);
+  const existingSpace = await spacesService.space.get({ id: params.spaceId });
   if (!existingSpace) return { ok: false, error: { kind: "notFound", title: t.notFound, message: t.spaceNotFound } };
+  const permissions = await resolvePermissions({ spaceId: existingSpace.id, request: params.request });
   if (!permissions) {
     return { ok: false, error: { kind: "accessDenied", title: t.accessDenied, message: t.spaceAccessDenied } };
   }
@@ -751,7 +769,7 @@ const loadWorkspaceContext = async (
   const access = authorized ? { ok: true as const, value: authorized } : await authorizeWorkspace(params);
   if (!access.ok) return access;
 
-  const space = await spacesService.space.getDetail({ id: params.spaceId });
+  const space = await authorizedSpace.detail(access.value.permissions.proof);
   if (!space) return { ok: false, error: { kind: "notFound", title: t.notFound, message: t.spaceNotFound } };
   const publicSpace = await spacesPublicResources.projectSpaceDetail(space);
   const tagIds = new Map(publicSpace.tags.map((tag, index) => [tag.id, space.tags[index]!.id]));
@@ -826,7 +844,7 @@ export const loadSpacesViewSnapshot = async (
   const [itemsResult, kanbanBuckets, calendarState, wormholes] = await Promise.all([
     loadListItems({
       currentView: route.currentView,
-      spaceId: params.spaceId,
+      spaceId: permissions.spaceId,
       filter: route.filter,
       userId: params.user.id,
       dateConfig: params.dateConfig,
@@ -834,7 +852,7 @@ export const loadSpacesViewSnapshot = async (
     loadKanbanBuckets({
       currentView: route.currentView,
       space,
-      spaceId: params.spaceId,
+      spaceId: permissions.spaceId,
       filter: route.filter,
       userId: params.user.id,
       dateConfig: params.dateConfig,
@@ -844,7 +862,7 @@ export const loadSpacesViewSnapshot = async (
       calendarViewParam: route.calendarViewParam,
       calendarDateParam: route.calendarDateParam,
       calendarFilter,
-      spaceId: params.spaceId,
+      spaceId: permissions.spaceId,
       user: params.user,
       dateConfig: params.dateConfig,
       calendarRange: params.calendarRange,
@@ -853,8 +871,8 @@ export const loadSpacesViewSnapshot = async (
     route.currentView === "kanban"
       ? loadWormholes({
           canWrite: permissions.canWrite,
-          spaceId: params.spaceId,
-          user: params.user,
+          spaceId: permissions.spaceId,
+          request: params.request,
         })
       : Promise.resolve([]),
   ]);
@@ -882,21 +900,19 @@ export const loadSpaceItemDetail = async (
   },
 ): Promise<{ kind: "ok"; detail: SpaceItemDetail } | Extract<SpacesWorkspaceState, { kind: "notFound" | "accessDenied" }>> => {
   const { t } = spaceMessages.resolve(params.dateConfig?.locale ? [params.dateConfig.locale] : []);
-  const [space, permissions] = await Promise.all([
-    spacesService.space.get({ id: params.spaceId }),
-    resolvePermissions({ spaceId: params.spaceId, user: params.user }),
-  ]);
+  const space = await spacesService.space.get({ id: params.spaceId });
   if (!space) return { kind: "notFound", title: t.notFound, message: t.spaceNotFound };
+  const permissions = await resolvePermissions({ spaceId: space.id, request: params.request });
   if (!permissions) return { kind: "accessDenied", title: t.accessDenied, message: t.spaceAccessDenied };
 
   const item = await spacesService.item.get({ id: params.itemId, viewer: { kind: "user", id: params.user.id } });
-  if (!item || item.spaceId !== params.spaceId) return { kind: "notFound", title: t.notFound, message: t.itemNotFound };
+  if (!item || item.spaceId !== permissions.spaceId) return { kind: "notFound", title: t.notFound, message: t.itemNotFound };
   const recurringDetail = params.occurrenceId
     ? await resolveRecurringDetail({
         item,
         viewer: { kind: "user", id: params.user.id },
         occurrenceId: params.occurrenceId,
-        spaceId: params.spaceId,
+        spaceId: permissions.spaceId,
         dateConfig: params.dateConfig,
       })
     : null;
@@ -919,13 +935,14 @@ export const loadSpaceItemDetail = async (
     }),
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve(undefined) : spacesService.item.work.read(detailItem.id),
     spacesService.item.references.list({ itemId: detailItem.id }),
-    spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: params.spaceId, mode: "fill" }),
+    spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: permissions.spaceId, mode: "fill" }),
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve([]) : spacesService.item.attachments.list({ itemId: detailItem.id }),
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve([]) : spacesService.item.checklist.list({ itemId: detailItem.id }),
     spacesService.item.dependencies.list({ itemId: detailItem.id }),
     spacesService.item.dependencies.listBlocks({ blockerItemId: detailItem.id }),
     loadInvitationContext({
       ...params,
+      spaceId: permissions.spaceId,
       userId: params.user.id,
       canWrite: permissions.canWrite && !(recurringContext && !recurringContext.isOverride),
       item: detailItem,
@@ -965,8 +982,8 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
   // event already reflected below is harmless; starting after it can miss one.
   // Who has access is shown only to people with access of their own; public access alone never shows it.
   const [eventCursor, memberPermission] = await Promise.all([
-    loadEventCursor(params.spaceId),
-    spacesService.space.permission.member({ spaceId: params.spaceId, subject: { type: "user", userId: params.user.id } }),
+    loadEventCursor(authorized.value.permissions.spaceId),
+    params.request.permissions.require(spaceMember, authorized.value.permissions.spaceId, "read"),
   ]);
   const snapshotTime = new Date();
   const snapshotDay = calendar.formatDateKey(snapshotTime, params.dateConfig);
@@ -978,18 +995,19 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     route,
     space,
     permissions,
-    request: params,
+    request: { ...params, spaceId: permissions.spaceId },
     calendarFilter,
   });
 
   const selectedItemDetail = await loadSelectedItemState({
+    request: params.request,
     mailIntegrationAvailable: params.mailIntegrationAvailable,
     mailRequest: params.mailRequest,
     selectedItemId: route.selectedItemId,
     canWrite: permissions.canWrite,
     selectedOccurrenceId: route.selectedOccurrenceId,
     itemsResult,
-    spaceId: params.spaceId,
+    spaceId: permissions.spaceId,
     userId: params.user.id,
     dateConfig: params.dateConfig,
     cookieHeader: params.cookieHeader,
@@ -1004,8 +1022,8 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
       projectCalendarTray(calendarState.calendarTray),
       spacesPublicResources.projectWormholes(wormholes),
       // The open item shows who has access to the space; its first picture carries the list instead of loading it.
-      selectedItemDetail && memberPermission !== "none"
-        ? spacesService.access.list({ spaceId: params.spaceId }).then((entries) => entries.items.map(toAccessMember))
+      selectedItemDetail && memberPermission.ok
+        ? authorizedSpace.members(memberPermission.data).then((entries) => entries.items.map(toAccessMember))
         : Promise.resolve(null),
     ]);
 
@@ -1019,7 +1037,7 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     hasOverride: route.hasOverride,
     isAdmin: permissions.isAdmin,
     canWrite: permissions.canWrite,
-    accessVisible: memberPermission !== "none",
+    accessVisible: memberPermission.ok,
     query: route.url.searchParams.toString(),
     icalBaseUrl: `${route.url.protocol}//${route.url.host}`,
     eventCursor,
@@ -1032,6 +1050,7 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     calendarFilter: publicCalendarFilter,
     calendarRange: serializeRange(calendarState.calendarRange),
     calendarItems: publicCalendarItems,
+    ...(calendarState.calendarFirstPicture ? { calendarFirstPicture: calendarState.calendarFirstPicture } : {}),
     calendarTray: publicCalendarTray,
     // only the month and the week carry it, so the other views' first HTML stays as it was
     ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),

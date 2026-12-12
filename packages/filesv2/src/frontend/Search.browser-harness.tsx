@@ -75,26 +75,41 @@ const result = ({ state, search }: ReturnType<typeof address>): DirectoryView =>
   };
 };
 const [current, setCurrent] = createSignal(address(location.hash));
-window.addEventListener("hashchange", () => setCurrent(address(location.hash)));
+/** Ends the navigation the Browser asked for, as the workspace does: with the next list it shows, or a newer request. */
+let settle: (() => void) | null = null;
+window.addEventListener("hashchange", () => {
+  setCurrent(address(location.hash));
+  if (current().state === "loading") return;
+  settle?.();
+  settle = null;
+});
 render(() => {
   const uploads = createFilesUploads();
-  // A loading search keeps the previous results underneath, as the workspace does while it navigates.
-  const [shown, setShown] = createSignal(result(current()));
+  // A loading search keeps the previous results and their address underneath, as the workspace does while it
+  // navigates: its committed snapshot brings both together.
+  const committed = (shown: ReturnType<typeof address>) => ({ directory: result(shown), source: `/app/filesv2?${shown.filters}` });
+  const [shown, setShown] = createSignal(committed(current()));
   createEffect(() => {
-    if (current().state !== "loading") setShown(result(current()));
+    if (current().state !== "loading") setShown(committed(current()));
   });
   return (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       <AppWorkspace mobileSurface="flush">
         <AppWorkspace.Content>
           <Browser
-            directory={shown()}
+            directory={shown().directory}
             bases={[base]}
-            source={`/app/filesv2?${current().filters}`}
+            source={shown().source}
             pending={current().state === "loading"}
             pendingSearch={current().state === "loading"}
             uploads={uploads}
-            onSearch={(next) => host.setAttribute("data-search", JSON.stringify(next))}
+            onSearch={(next) => {
+              host.setAttribute("data-search", JSON.stringify(next));
+              settle?.();
+              return new Promise<void>((resolve) => {
+                settle = resolve;
+              });
+            }}
             onRetry={() => host.setAttribute("data-retried", "true")}
             onNavigate={async (event) => host.setAttribute("data-navigated", `${event.url.pathname}${event.url.search}`)}
           />

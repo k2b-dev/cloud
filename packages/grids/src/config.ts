@@ -1,6 +1,4 @@
 import { appAccess, defineApp } from "@k2b/cloud";
-import { NOTIFICATIONS } from "./notifications";
-import { SKILLS } from "./skills";
 
 export const app = defineApp({
   id: "grids",
@@ -29,10 +27,10 @@ export const app = defineApp({
   cli: { grids: { module: "src/cli.ts", references: "src/cli-references" } },
   name: "Grids",
   icon: "ti ti-table",
-  description: "Flexible tables: bases, fields, records, views, forms.",
+  description: "Flexible tables: bases, tables, records and views.",
   presentation: {
     baseLocale: "en",
-    translations: { de: { description: "Flexible Tabellen mit Bases, Feldern, Datensätzen, Ansichten und Formularen." } },
+    translations: { de: { description: "Flexible Tabellen mit Basen, Tabellen, Datensätzen und Ansichten." } },
   },
   appearance: {
     accent: "#008f4c",
@@ -45,62 +43,43 @@ export const app = defineApp({
   },
   basePath: "/app/grids",
   baseUrl: "http://app-grids:3000",
-  notifications: NOTIFICATIONS,
-  skills: SKILLS,
-  adminHref: "/admin/grids",
   nav: {
-    href: "/app/grids?recent=true",
+    href: "/app/grids",
     match: "/app/grids",
     section: "primary",
     requiresAuth: true,
     requiresRoles: ["user"],
   },
   settings: {
-    "grids.v2_preview": {
-      kind: "boolean",
-      default: false,
-      label: "Grids v2 (preview)",
-      description:
-        "Shows the new Grids under /app/grids/v2 while it is being built. Off: every page and interface of the new Grids answers “not found”. Existing bases are not affected.",
+    "grids.retained_bytes": {
+      kind: "number",
+      label: "Retained storage per Grids base (bytes)",
+      default: 2_147_483_648,
+      min: 1_048_576,
+      integer: true,
+      description: "The combined storage budget of backups and old generations per base. Increase it to allow more retained history.",
       presentation: {
         translations: {
           de: {
-            label: "Grids v2 (Vorschau)",
+            label: "Aufbewahrter Speicher je Grids-Base (Bytes)",
             description:
-              "Zeigt das neue Grids unter /app/grids/v2, solange es entsteht. Aus: Alle Seiten und Schnittstellen des neuen Grids antworten mit „nicht gefunden“. Bestehende Basen bleiben unverändert.",
+              "Gemeinsames Speicherbudget für Sicherungen und alte Generationen je Base. Erhöhe es für mehr aufbewahrte Historie.",
           },
         },
       },
     },
-    "grids.v2_base_bytes": {
+    "grids.base_bytes": {
       kind: "number",
-      label: "Storage per Grids v2 base (bytes)",
+      label: "Storage per Grids base (bytes)",
       default: 1_073_741_824,
       min: 1_048_576,
       integer: true,
-      description: "The rsql storage budget a new Grids v2 base gets. Existing bases keep their budget.",
+      description: "The rsql storage budget a new Grids base gets. Existing bases keep their budget.",
       presentation: {
         translations: {
           de: {
-            label: "Speicher je Grids-v2-Base (Bytes)",
-            description: "So viel rsql-Speicher bekommt eine neue Grids-v2-Base. Bestehende Basen behalten ihr Budget.",
-          },
-        },
-      },
-    },
-    "grids.workflow_concurrency": {
-      kind: "number",
-      label: "Concurrent workflow runs",
-      default: 10,
-      min: 1,
-      integer: true,
-      description: "Shared by executions and dry runs per Grids process. Changes take effect after restarting all Grids instances.",
-      presentation: {
-        translations: {
-          de: {
-            label: "Parallele Workflow-Runs",
-            description:
-              "Gemeinsam für Ausführungen und Testläufe pro Grids-Prozess. Änderungen werden nach Neustart aller Grids-Instanzen wirksam.",
+            label: "Speicher je Grids-Base (Bytes)",
+            description: "So viel rsql-Speicher bekommt eine neue Grids-Base. Bestehende Basen behalten ihr Budget.",
           },
         },
       },

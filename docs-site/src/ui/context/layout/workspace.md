@@ -7,7 +7,7 @@ The application owns the content and which regions are open.
 For browser printing, mark the complete readable content with `data-print-region`, or provide an export hint through Cloud Layout `printHint`. See [Browser printing](/en/ui/layout/print) for the region and fallback contract.
 
 The sidebar and `Main` share one base surface, white in the light theme. A
-Detail column is part of that surface, with no fill or frame. From 48 rem, every
+Detail column is part of that surface, with no fill or frame. From 64 rem, every
 column boundary (after the sidebar, between panes and levels, and before
 Detail) has the same quiet shadow and no line. The bottom drawer uses the
 subtle surface.
@@ -65,7 +65,7 @@ The head follows these rules as well:
   shows its title and back link with the sidebar collapsed or hidden, on
   focus pages that the sidebar does not mark (such as Compose or Preview),
   beside the overlay sidebar, and on the phone. A page without a page above
-  it shows no title in the head at any width from 48 rem. Where the title
+  it shows no title in the head at any width from 64 rem. Where the title
   hides, a page without its own `h1` keeps a visually hidden one.
 - Beside the overlay sidebar the head holds its button. A page whose first
   row is its own toolbar puts `AppWorkspace.SidebarToggle` at the start of
@@ -95,11 +95,11 @@ object navigation precedes view controls in both reading and keyboard order.
 Callers without an explicit slot retain the automatic head. Individual parts may be islands.
 
 For a split list/reader page, set `Head.mobilePane` to the list region's ID.
-Below 48rem, the head appears only while that region is active; while no
+Below 64rem, the head appears only while that region is active; while no
 object is available it shows neither the shared Details control nor room for
 it. `Main.mobilePane` remains
 the single selection source; the server and hydrated page use the same region
-markers. Unsplit Mains, desktop, and tablet keep their head. A reader must
+markers. Unsplit Mains and wider windows keep their head. A reader must
 provide its own visible way back and a Details control with
 `aria-controls={appWorkspaceDetailElementId(detailId)}`; closing details
 returns focus to that control while the head is hidden.
@@ -265,18 +265,18 @@ controls visibility, so local state and SSR DOM identity remain stable.
 
 A host that places the workspace on the window's bottom edge sets
 `--k2b-workspace-inset-bottom` on it, for example to
-`env(safe-area-inset-bottom, 0px)` in an installed app on a tablet. The default
+`env(safe-area-inset-bottom, 0px)` in an installed app. The default
 is 0. The surfaces on that edge still reach it and fill the inset with their
 own background: the sidebar, `Main` or each of its panes, and an open
 `BottomDrawer`. Their content ends above the inset, so the last row clears the
 home indicator. A scrolling `Main` or pane fades its last rows above the
 inset, and the inset keeps the end of that fade. A Detail column keeps its 0.5 rem inset above it. Cloud
-sets the property on the outermost workspace of its tablet and laptop shell, so
+sets the property on the outermost workspace of its card shell, so
 applications need nothing.
 
 ### Column boundaries
 
-From 48 rem, every boundary between two columns has the same quiet shadow: after
+From 64 rem, every boundary between two columns has the same quiet shadow: after
 the sidebar, between MainPanes, between shown levels, and before a Detail
 column. The column on the right lies slightly higher, so the shadow lies on the
 column before the boundary. It is 24 px wide, darkest at the boundary
@@ -329,10 +329,10 @@ around the app area:
 The nearest named container wins. Its width selects the sidebar column from
 64 rem and the two or three level classes at 80 rem. Even in a wide host, the
 sidebar becomes an overlay when its column plus Main's minimum do not fit.
-From a 48 rem viewport, Detail fit follows the content region beside the
+From a 64 rem viewport, Detail fit follows the content region beside the
 sidebar at every host width. A narrowed host such as Cloud's panel column
 therefore follows the same rule without a host marker
-([#1381](https://github.com/k2b-dev/cloud/issues/1381)). The 48 rem phone split
+([#1381](https://github.com/k2b-dev/cloud/issues/1381)). The 64 rem phone split
 and phone sheet still follow the viewport. CSS decides the first frame;
 no browser measurement chooses the initial layout.
 
@@ -348,7 +348,7 @@ fractional widths can fall between ranges. Hide below a threshold with base
 display. Dialogs, floating windows, and toasts mount outside the app's host,
 so their CSS follows the window; decide such chrome in script with
 `watchAppHostWidth` on an element inside the app. Keep viewport rules for the
-48 rem phone split and for pointer capabilities.
+64 rem phone split and for pointer capabilities.
 
 Because the document root is a container, an unnamed `@container` query in
 application CSS without a nearer container now follows the window. Name the
@@ -377,8 +377,8 @@ The viewport keeps one level on phones. Above that, the host decides:
 
 | Class | Width | Levels shown |
 | --- | --- | --- |
-| 1 | Viewport below 48 rem (768 px) | 1 |
-| 2 | Viewport from 48 rem; host below 80 rem (1280 px) | Up to 2 |
+| 1 | Viewport below 64 rem (1024 px) | 1 |
+| 2 | Viewport from 64 rem; host below 80 rem (1280 px) | Up to 2 |
 | 3 | Host from 80 rem (1280 px) | Up to 3 |
 
 The window rule is: **the deepest levels that fit, the selection decides**.
@@ -389,7 +389,7 @@ or 1–3 at those widths. An unknown id selects the first level.
 
 A level that needs more room, such as a wide log list, declares it with
 `minSize` in px. A class shows its levels only while their minimum widths fit
-its narrowest host (768 px for class 2, 1280 px for class 3); otherwise the
+its narrowest host (1024 px for class 2, 1280 px for class 3); otherwise the
 shallowest of them gives way, and its back step moves to the next level. A
 first level with `minSize={280}` beside a log list with `minSize={900}` and a
 240 px middle level therefore shows levels 2–3 at 1440 px and the log list
@@ -507,7 +507,7 @@ head; `scroll={false}` lets a bounded child own scrolling instead.
 
 ## Detail and panel
 
-From a 48 rem viewport, Detail and a host panel follow six rules:
+From a 64 rem viewport, Detail and a host panel follow six rules:
 
 1. Main keeps its minimum width.
 2. When Detail fits beside Main, it is a column.
@@ -632,7 +632,7 @@ Set `openOnChoice={false}` when Main shows the chosen item, as in Mail's reader
 beside a list. The waiting drawer then opens only from **Details** or a toggle
 in Main with `aria-pressed`, `aria-expanded`, or `aria-controls`. Give a toggle
 `aria-controls={appWorkspaceDetailElementId(id)}` to target its Detail. From a
-48 rem viewport, when that Detail is open and waiting, a click opens or parks
+64 rem viewport, when that Detail is open and waiting, a click opens or parks
 its drawer and leaves the application's `open` state true. This also works
 for a control inside Detail. The application's click handler does not run in
 that case. Keyboard activation focuses the Detail title; pointer activation
@@ -643,12 +643,12 @@ controller sets `aria-expanded` to the drawer's state. When Detail becomes a
 column, the application's rendered attribute is restored; when it closes, a
 control that rendered `aria-expanded` reads `false`. `aria-pressed` remains
 application-owned, so a toggle that controls a Detail uses `aria-expanded`
-alone. For a column, a closed Detail, or a phone sheet below 48 rem, the
+alone. For a column, a closed Detail, or a phone sheet below 64 rem, the
 application's handler runs as usual.
 
 Escape parks the drawer and returns focus to **Details**, without calling
 `onClose`. The button also parks it. A rightward touch swipe parks an open
-waiting drawer from 48 rem, returning focus only if it was inside the drawer.
+waiting drawer from 64 rem, returning focus only if it was inside the drawer.
 Dialogs, popovers, text entry, and consumed keys keep their own behavior.
 Escape does nothing to a Detail that only waits, and F6 skips it. Widening
 restores the column and clears drawer state; narrowing again starts waiting.
@@ -692,7 +692,7 @@ radius. Put it directly in Main's content box with `scroll={false}` on Main
 and no vertical scroller around it. A reserved scrollbar gutter would add a
 second gap before Detail.
 
-Below 48 rem, the default sheet covers the lower 55% of the window. Main
+Below 64 rem, the default sheet covers the lower 55% of the window. Main
 reserves space at its end and reveals the selected row above the sheet.
 Tap the grabber to switch half/full height. Drag the grabber or header up to
 expand, down to return to half, and down from half to close a closable sheet.
@@ -701,9 +701,9 @@ editable text, canvases, draggable elements, and elements that own the gesture
 keep their own input. A frame embedding a workspace in a longer page sets
 `contain: layout` to keep the sheet inside it.
 
-Use `phone="page"` for a destination such as chat info. Below 48 rem it fills
+Use `phone="page"` for a destination such as chat info. Below 64 rem it fills
 the window with the page surface and safe-area padding, without sheet gestures,
-detents, or extra Main space. The rest of the workspace is inert. From 48 rem
+detents, or extra Main space. The rest of the workspace is inert. From 64 rem
 it follows the same column/waiting rules as every Detail.
 
 The first server-rendered or newly inserted Detail appears without motion.
@@ -715,21 +715,21 @@ hides it at once.
 ## Navigation
 
 `Sidebar` with `SidebarDesktop` supplies the workspace navigation. Its form
-follows the host width above the viewport’s 48 rem phone split:
+follows the host width above the viewport’s 64 rem phone split:
 
 | Width | Navigation | Work area |
 | --- | --- | --- |
-| Viewport below 48 rem (768 px) | Hidden; the host renders its mobile navigation | One pane at a time; Detail is a sheet over the lower 55% of the window, and Main scrolls its rows above it; full height covers Main |
-| Viewport from 48 rem; host below 64 rem | An overlay that a button in the head opens; a `mobile="stacked"` sidebar stays above the content | Panes side by side; Detail is a column if it fits, otherwise waits behind Details |
+| Viewport below 64 rem (1024 px) | Hidden; the host renders its mobile navigation | One pane at a time; Detail is a sheet over the lower 55% of the window, and Main scrolls its rows above it; full height covers Main |
+| Viewport from 64 rem; host below 64 rem, such as beside a panel | An overlay that a button in the head opens; a `mobile="stacked"` sidebar stays above the content | Panes side by side; Detail is a column if it fits, otherwise waits behind Details |
 | Host from 64 rem (1024 px) | A column if sidebar + Main minimum fit, otherwise an overlay | Detail is a column if it fits beside Main, otherwise waits behind Details |
 
-Below 48 rem the host renders its mobile navigation using
+Below 64 rem the host renders its mobile navigation using
 [createNavigation and Navigation](/en/ui/layout/navigation), usually inside a
 [BottomSheet](/en/ui/layout/bottom-sheet). AppWorkspace adds no mobile
 launcher or second application title there. Sidebar items with an `href`
 remain real links.
 
-From a 48 rem viewport, an overlay sidebar makes the workspace show its head above the content: a
+From a 64 rem viewport, an overlay sidebar makes the workspace show its head above the content: a
 button labeled **Show navigation** and, if the host provides a page trail, the
 page title. The button opens the sidebar over the work area, and over the head, as a
 raised surface with a scrim beside it; the work area keeps its geometry and the
@@ -738,7 +738,7 @@ workspace is inert, regions the application made inert stay inert after it
 closes, and Tab moves only between the sidebar's tab stops. Focus starts on the
 current item, or on the tree item around it in a `NavTree`. Escape, a click on
 the scrim, choosing a link or an item, hiding the sidebar, regaining column
-space, or crossing the viewport’s 48 rem phone boundary closes it; Escape and the scrim return focus to the button.
+space, or crossing the viewport’s 64 rem phone boundary closes it; Escape and the scrim return focus to the button.
 A tree folder that only expands, a row that opens its preview, a section
 toggle, and an item's own actions keep it open. The head, the overlay, and the
 scrim draw no border lines. A sidebar collapsed to its rail on a wide screen
@@ -754,12 +754,12 @@ sidebar column. A Head slot makes it a 56 px row that is always there and lets
 its filters wrap.
 It draws no line; only its place separates it from the content. The default head shows:
 
-- from a 48 rem viewport whenever the sidebar is an overlay, with its navigation
+- from a 64 rem viewport whenever the sidebar is an overlay, with its navigation
   button and page title;
 - whenever a Detail of the present width token would wait, with room for Details;
 - at every width, when the host's page trail has a page above the current one.
   It then holds a [PageTitle](/en/ui/layout/page-title) with the way up: from
-  48 rem `‹ Parent` or a path above the title, below 48 rem a back arrow left
+  64 rem `‹ Parent` or a path above the title, below 64 rem a back arrow left
   of it. The title is the page's `h1`. From a 64 rem host, a visible, non-collapsed
   column sidebar that marks the current page or its container hides the
   repeated title and its back link; the `h1` remains visually hidden for
@@ -781,14 +781,14 @@ new trail once the host runs `followPageTrail()`; Cloud's `Layout` does.
 
 Set `mobileSurface="flush"` on an outer workspace when the host supplies the
 phone chrome. This removes its exterior border, radius, shadow, and background
-below 48 rem. Embedded workspaces keep the default contained surface.
+below 64 rem. Embedded workspaces keep the default contained surface.
 
 Set `flat` on a workspace that is the page itself, such as an app's overview.
 It removes the workspace's own border, corner radius, and shadow. Where the
 host shows the app area as a card, the outermost workspace is that card and
 gets its radius and frame, flat or not, so every app shows the same rounded
-card. Cloud does this from 1024 px for signed-in people and from 768 px on
-anonymous pages.
+card. Cloud does this from 1024 px for signed-in people and on anonymous
+pages.
 
 Set `layer="quiet"` on a workspace for settings or administration. Islands in
 it stand flat, and only charts, dashboard frames and panels, and key figures
@@ -808,9 +808,9 @@ Set `hidden` on `Sidebar` to hide the desktop navigation completely, for
 focused work or when others can see the screen. A hidden sidebar renders none
 of its children and no resize handle, so its labels are neither visible nor
 reachable, and main panes with `surface="navigation"` hide with it. The work
-area takes the full width. Below 48 rem the host's mobile navigation menu
+area takes the full width. Below 64 rem the host's mobile navigation menu
 stays available; a `mobile="stacked"` sidebar hides there as well. With a viewport
-from 48 rem and a host below 64 rem, the head of a hidden sidebar has no button,
+from 64 rem and a host below 64 rem, the head of a hidden sidebar has no button,
 so the application's control
 that shows it again is the only way back. Pass
 `onHiddenChange` as well to make a drag of the resize handle below half the
@@ -1648,7 +1648,7 @@ The package exports parse, normalize, serialize, and style helpers for layout st
 </AppWorkspace>
 ```
 
-From 48 rem, 12 px of space separates adjacent MainPanes. The last pane has no
+From 64 rem, 12 px of space separates adjacent MainPanes. The last pane has no
 trailing gap. Every resize handle (sidebar, panes, Detail, and drawer) shows the
 same short grip during hover, keyboard focus, and drag. The sidebar, pane, and
 Detail handles darken the column shadow of their boundary; the drawer, which
@@ -1838,7 +1838,7 @@ and font weight stay the same. Section titles, descriptions, row actions,
 collapsible sections, the footer, and other content stay out of the row.
 
 **All** at the end of the row opens the complete sidebar, including everything
-the chips leave out. Below 48 rem it opens a bottom sheet; from 48 rem it
+the chips leave out. Below 64 rem it opens a bottom sheet; from 64 rem it
 opens a centered dialog. Links close it. Escape and Close return focus to
 All. Write the sidebar's children as JSX inside `AppWorkspace.Sidebar`:
 
@@ -1893,10 +1893,10 @@ provides the object list. Views of an object belong in the head.
 On Cloud pages with `WorkspaceNavigation`, the phone header shows **Name ⌄**
 in place of the plain title. It opens the same app menu sheet as the app-menu
 button, so a hidden sidebar's navigation stays reachable. Pages without
-workspace navigation keep the plain title. Nothing changes from 48 rem.
+workspace navigation keep the plain title. Nothing changes from 64 rem.
 
 On phones, an outer workspace with `mobileSurface="flush"` places a visible
 stacked object row before the head. The host can show its shell surface behind
 that row; view tabs, filters and work content belong to the card below it.
-Tablet layouts and contained or nested workspaces retain their existing frame.
+Contained or nested workspaces retain their existing frame.
 The server and the first client render use the same region order.

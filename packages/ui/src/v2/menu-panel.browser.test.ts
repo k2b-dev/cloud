@@ -97,7 +97,7 @@ for (const [width, touch] of [
     await withPage(
       async (page) => {
         await page.getByRole("button", { name: "Später" }).click();
-        if (width < 768) await sheetAtRest(page);
+        if (width < 1024) await sheetAtRest(page);
         await entry(page).click();
         await panel(page).waitFor();
         await settled(page);
@@ -110,7 +110,7 @@ for (const [width, touch] of [
         // no menu holds the dialog, and the menu stays open beside it
         expect(await page.locator('[role="menu"] [role="dialog"]').count()).toBe(0);
         expect(await page.locator('[role="menu"]').count()).toBe(1);
-        if (width < 768) expect(await panel(page).getAttribute("data-presentation")).toBe("sheet");
+        if (width < 1024) expect(await panel(page).getAttribute("data-presentation")).toBe("sheet");
         expect(await violations(page)).toEqual([]);
       },
       { width, touch },
@@ -204,6 +204,40 @@ test("Escape returns a phone panel to its entry when the menu held focus at open
       await panel(page).waitFor({ state: "detached" });
       expect(await page.locator('[role="menu"]').count()).toBe(1);
       await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Notiz und Zeit …");
+      expect(await focused(page)).toBe("Notiz und Zeit …");
+    },
+    { width: 390, touch: true },
+  );
+});
+
+// A sheet that slides out still covers the screen with its viewport. WebKit keeps the mouse where the finger tapped and
+// moves it on a timer after the layout changed, later on a busy machine: it leaves the menu for that viewport while the
+// panel slides out, and core gives the menu container the focus (CI, #5664). The entry keeps the focus until the panel
+// has gone. The test sends that very event, so it does not hang on WebKit's timer.
+test("on the phone the entry keeps the focus while its panel slides out, also when the mouse leaves the menu", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("button", { name: "Später" }).tap();
+      await sheetAtRest(page);
+      await entry(page).tap();
+      await panel(page).waitFor();
+      // the panel takes its time to leave, as on a busy machine
+      await page.addStyleTag({
+        content: ".k2-dpop[data-ending-style] { transition: opacity 1s linear !important; opacity: 0 !important; }",
+      });
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Notiz und Zeit …");
+      // two frames on, the panel still leaves; the mouse leaves the menu for the leaving sheet's viewport
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect(await page.locator(".k2-dpop[data-ending-style]").count()).toBe(1);
+      await page.evaluate(() => {
+        const menu = document.querySelector('[role="menu"]')!;
+        const viewport = document.querySelector(".k2-dpop[data-ending-style]")!.parentElement;
+        menu.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse", relatedTarget: viewport, clientX: 195, clientY: 781 }));
+      });
+      await panel(page).waitFor({ state: "detached" });
+      await settled(page);
+      expect(await page.locator('[role="menu"]').count()).toBe(1);
       expect(await focused(page)).toBe("Notiz und Zeit …");
     },
     { width: 390, touch: true },

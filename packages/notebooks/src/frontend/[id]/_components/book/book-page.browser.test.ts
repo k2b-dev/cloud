@@ -805,8 +805,8 @@ test("scrolling keeps the reading position in the entry at most every 150 ms, an
 }, 60_000);
 
 test("a sidebar hidden before Book kept it stands again, and nothing hides it", async () => {
-  // 1023: the widest window below 64 rem still shows the sidebar as a column
-  for (const width of [1440, 1023]) {
+  // 1024: the narrowest window that shows the sidebar as a column
+  for (const width of [1440, 1024]) {
     const page = await open(width, undefined, true, false, true);
     try {
       const workspace = page.locator("[data-k2-workspace]");

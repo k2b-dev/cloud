@@ -1,0 +1,6 @@
+### Refresh grown suites before planning their shard
+
+- **What happened:** An unrelated change failed its unit shard when the runner stopped UI v2 at the shared 20-minute deadline; the browser then reported a closed page in an otherwise passing file.
+- **Root cause:** UI v2 grew from 181 to 237 files after its last split. The 56 new files added 329.7 seconds in a green run, while its weight stayed at 682.2 seconds; recent green merge-group runs took 948.2–1056.3 seconds. Hosts shared its shard with a 1.4-second weight despite taking 72.1–91.2 seconds. The older UI rest sample also exceeded the unit-suite cap, partly because its packed-consumer check took 240.7 seconds after the tests.
+- **Error class:** Stale aggregate timing hides suite growth and exhausts a shared execution budget.
+- **Guard:** `scripts/run-tests.test.ts` checks the measured shard plan against the 15-minute target, caps each unit suite at 810 seconds, and checks that every UI test file runs exactly once across its parts. Keep these guards effective by importing recent measurements; split oversized suites through `test:part:*`, include startup and packing overhead, and preserve the execution limit. Runtime drift and size warnings identify when another refresh is due.

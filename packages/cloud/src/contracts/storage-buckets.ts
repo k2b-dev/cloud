@@ -60,7 +60,7 @@ export const StorageBucketAccessSchema = z.enum(["inherit", "own"]);
 export type StorageBucketAccess = z.infer<typeof StorageBucketAccessSchema>;
 
 /** Where a connection test stopped. `config` means the saved configuration is incomplete or unreadable. */
-export const StorageBucketCheckStepSchema = z.enum(["config", "write", "read", "delete"]);
+export const StorageBucketCheckStepSchema = z.enum(["config", "connect", "list", "write", "read", "delete"]);
 export type StorageBucketCheckStep = z.infer<typeof StorageBucketCheckStepSchema>;
 
 /**
@@ -71,6 +71,8 @@ export const StorageBucketCheckSchema = z.object({
   state: z.enum(["untested", "ok", "failed"]),
   step: StorageBucketCheckStepSchema.nullable(),
   checkedAt: z.string().nullable(),
+  code: z.string().max(64).nullable(),
+  message: z.string().max(160).nullable(),
 });
 export type StorageBucketCheck = z.infer<typeof StorageBucketCheckSchema>;
 

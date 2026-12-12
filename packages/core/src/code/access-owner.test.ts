@@ -67,6 +67,24 @@ test("a session keeps asking directly under its own authority", async () => {
   expect(direct).toHaveBeenCalledTimes(1);
 });
 
+test("Code on a type its app no longer declares (a table of the old Grids) has no owner and an unavailable name, without asking the app", async () => {
+  const grids = {
+    appId: "grids",
+    types: [{ localId: "base", reader: "base.read" }],
+    queries: [{ localId: "base.read" }],
+    actions: [],
+  };
+  spies.push(spyOn(provider, "getCapabilityCatalogApp").mockResolvedValue({ ok: true, data: { manifest: grids } } as never));
+  const direct = spyOn(provider, "invokeCapabilityWithDataSchema");
+  spies.push(direct);
+  const old = { type: "grids.table", id: "AbC123" };
+  const context: CodeContext = { authority: authority("session") };
+  expect(await readCodeOwner({ kind: "resource", ref: old }, context)).toBeNull();
+  const names = await readModelNames([], context, [], [old]);
+  expect(names.target(old)).toMatchObject({ readable: false, unavailable: true });
+  expect(direct).not.toHaveBeenCalled();
+});
+
 const viewer = (profile: "user" | "guest", credentialKind = "session") =>
   ({
     actor: { kind: "user", user: { id: "u1", uid: "lea", displayName: "Lea Muster", roles: [], profile } },

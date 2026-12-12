@@ -25,6 +25,35 @@ export function trashSuite(host: Host) {
     let n = 0;
     const fresh = () => GridsBase.create(host, `trash${n++}`, schema, frozenClock());
 
+    test("trash totals count only the selected table's headers and stop at the platform page cap", async () => {
+      const base = await fresh();
+      expect(await base.countTrashed("parent")).toEqual({ total: 0, totalCapped: false });
+      await base.tx(anna, [
+        {
+          sql: `INSERT INTO parent (title, created_at, created_by, updated_at, updated_by) VALUES ${Array.from({ length: 1000 }, () => "('Draft',?1,?2,?1,?2)").join(",")}`,
+          params: [frozenClock()(), anna.id],
+        },
+      ]);
+      await base.tx(anna, [{ sql: "DELETE FROM parent" }]);
+      expect(await base.countTrashed("parent")).toEqual({ total: 1000, totalCapped: false });
+      const extra = await base.insert(anna, "parent", { title: "One beyond the cap" });
+      await base.delete(anna, "parent", extra);
+      const read = spyOn(base.store, "query");
+      try {
+        expect(await base.countTrashed("parent")).toEqual({ total: 1000, totalCapped: true });
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(read.mock.calls[0]).toEqual([
+          "SELECT count(*) AS total FROM (SELECT 1 FROM grids_trash WHERE table_name = ? LIMIT ?)",
+          ["parent", 1001],
+        ]);
+      } finally {
+        read.mockRestore();
+      }
+      expect(await base.countTrashed("child")).toEqual({ total: 0, totalCapped: false });
+      await base.restore(anna, "parent", extra, { expectRevision: 1 });
+      expect(await base.countTrashed("parent")).toEqual({ total: 1000, totalCapped: false });
+    });
+
     test("markTrashed refuses invalid UUIDs and retired generations without leaving a trash marker", async () => {
       const base = await fresh();
       const invalid = await base.markTrashed(anna, "not-a-uuid").catch((error: unknown) => error);

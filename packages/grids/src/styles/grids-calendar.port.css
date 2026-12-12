@@ -27,7 +27,7 @@
   display: none;
 }
 /* the phone: the week becomes a day list */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .gc-week {
     display: none;
   }

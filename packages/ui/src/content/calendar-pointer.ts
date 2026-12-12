@@ -25,9 +25,12 @@ type CalendarPointerSessionOptions<T> = {
   event: PointerEvent;
   resolve: (clientX: number, clientY: number) => T | null;
   onActivate?: () => void;
-  onPreview: (value: T) => void;
-  onCommit: (value: T) => void;
+  /** `copying`: Alt (Option on a Mac) is held in a gesture that may copy (`copyable`), as the drop would copy. */
+  onPreview: (value: T, copying: boolean) => void;
+  onCommit: (value: T, copying: boolean) => void;
   onCancel?: () => void;
+  /** The gesture copies what it carries while Alt (Option) is held, also when Alt is pressed or let go on the way. */
+  copyable?: boolean;
   /** Called once whenever the session ends, even before activation, after onCommit or onCancel. */
   onEnd?: () => void;
   scrollContainer?: HTMLElement;
@@ -76,12 +79,20 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
   let scrollFrame = 0;
   let releaseTextSelection: (() => void) | null = null;
   let armed = !options.armAutoScroll;
+  let copying = options.copyable === true && options.event.altKey;
 
   const preview = () => {
     const value = options.resolve(clientX, clientY);
     if (value === null) return;
     latest = value;
-    options.onPreview(value);
+    options.onPreview(value, copying);
+  };
+  /** Follows Alt from a pointer or key event; a change shows at once, without waiting for the next move. */
+  const followAlt = (altKey: boolean) => {
+    const next = options.copyable === true && altKey;
+    if (next === copying) return;
+    copying = next;
+    if (active && latest !== null) options.onPreview(latest, copying);
   };
 
   const autoScroll = () => {
@@ -106,6 +117,7 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
     window.removeEventListener("pointercancel", cancel);
     window.removeEventListener("blur", cancel);
     window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keyup", onKeyUp);
     if (target?.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
     releaseTextSelection?.();
     if (cancelActiveSession === cancel) cancelActiveSession = null;
@@ -136,6 +148,7 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
     if (finished || event.pointerId !== pointerId) return;
     clientX = event.clientX;
     clientY = event.clientY;
+    copying = options.copyable === true && event.altKey;
     if (!active && Math.hypot(clientX - startX, clientY - startY) >= threshold) activate();
     if (!active) return;
     event.preventDefault();
@@ -146,9 +159,10 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
   function onUp(event: PointerEvent) {
     if (finished || event.pointerId !== pointerId) return;
     finished = true;
+    copying = options.copyable === true && event.altKey;
     cleanup();
     try {
-      if (active && latest !== null) options.onCommit(latest);
+      if (active && latest !== null) options.onCommit(latest, copying);
       else if (active) options.onCancel?.();
     } finally {
       options.onEnd?.();
@@ -156,9 +170,21 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    if (event.key === "Alt" && options.copyable) {
+      // Alt alone would open the browser's menu bar in the middle of the drag.
+      if (active) event.preventDefault();
+      followAlt(true);
+      return;
+    }
     if (event.key !== "Escape") return;
     event.preventDefault();
     cancel();
+  }
+
+  function onKeyUp(event: KeyboardEvent) {
+    if (event.key !== "Alt" || !options.copyable) return;
+    if (active) event.preventDefault();
+    followAlt(false);
   }
 
   window.addEventListener("pointermove", onMove, { passive: false });
@@ -166,6 +192,7 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
   window.addEventListener("pointercancel", cancel);
   window.addEventListener("blur", cancel);
   window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
   cancelActiveSession = cancel;
   return cancel;
 };

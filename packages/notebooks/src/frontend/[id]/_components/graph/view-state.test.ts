@@ -146,7 +146,7 @@ test("normalizing applies the URL limits, so a reload restores exactly what rend
 test("display absence round trips while explicit choices always survive every device", () => {
   expect(DEFAULT_GRAPH_DISPLAY).toBe("network");
   expect(PHONE_GRAPH_DISPLAY).toBe("neighborhood");
-  expect(PHONE_GRAPH_QUERY).toBe("(max-width: 47.999rem)");
+  expect(PHONE_GRAPH_QUERY).toBe("(max-width: 63.999rem)");
   expect(resolveGraphDisplay(null, null)).toBeNull();
   expect(resolveGraphDisplay(null, true)).toBe(PHONE_GRAPH_DISPLAY);
   expect(resolveGraphDisplay(null, false)).toBe(DEFAULT_GRAPH_DISPLAY);

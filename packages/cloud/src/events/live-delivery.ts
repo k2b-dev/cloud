@@ -8,8 +8,27 @@ import { logger } from "../services/logging";
 import { createPgOutbox } from "../services/outbox";
 import type { LiveEnvelope } from "./live-engine";
 
-const RECONCILE_INTERVAL_MS = 5_000;
+export const RECONCILE_INTERVAL_MS = 5_000;
 const STALE_CHECK_INTERVAL_MS = 60_000;
+
+/**
+ * Core's live topic carries a heartbeat through its outbox, so a follower notices
+ * when that stream goes silent (`events/app-access.ts`). Two heartbeats, each
+ * waiting for one safety scan, fit into the follower's silence budget.
+ */
+export const IDENTITY_HEARTBEAT_MS = 20_000;
+export const IDENTITY_HEARTBEAT_KEY = "identity.heartbeat";
+
+/**
+ * One statement. While one waits in the outbox, also when delivery stops, a
+ * replica adds no other. Replicas that write in the same moment can each add
+ * one (the check runs under READ COMMITTED), so at most one per Core replica waits.
+ */
+export const writeIdentityHeartbeat = async (): Promise<void> => {
+  const envelope: LiveEnvelope = { v: 1, k: IDENTITY_HEARTBEAT_KEY, d: { type: "identity.heartbeat" } };
+  await sql`SELECT events.enqueue(gen_random_uuid(), 'core', 'live', ${IDENTITY_HEARTBEAT_KEY}, ${JSON.stringify(envelope)}::text::jsonb)
+    WHERE NOT EXISTS (SELECT 1 FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key = ${IDENTITY_HEARTBEAT_KEY})`;
+};
 
 /**
  * The live topic of one application. Frozen: Sync rejects a declaration that
@@ -88,7 +107,20 @@ export const startLiveDelivery = async (appId: string): Promise<(() => Promise<v
     );
   }, STALE_CHECK_INTERVAL_MS);
   staleCheck.unref();
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  if (appId === "core") {
+    const beat = () =>
+      void writeIdentityHeartbeat().catch((error) =>
+        log.warn("Identity heartbeat failed", { error: error instanceof Error ? error.message : String(error) }),
+      );
+    // A restarted Core is heard at once, not one interval later.
+    beat();
+    // runtime-timer: followers of Core's topic watch this heartbeat for the identity changes open connections need.
+    heartbeat = setInterval(beat, IDENTITY_HEARTBEAT_MS);
+    heartbeat.unref();
+  }
   return async () => {
+    clearInterval(heartbeat);
     clearInterval(staleCheck);
     dispatchers.set(appId, null);
     await outbox.stop();

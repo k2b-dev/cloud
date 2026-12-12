@@ -1,0 +1,6 @@
+### The Spaces app switcher loaded every reachable Space
+
+- **What happened:** The title switcher of Spaces in the Cloud app listed every Space the person reaches, with its open tasks, and every writable Space for the new task's Space chip. Payload and database work grew with the number of Spaces, about 500 KB at 5,000 Spaces, while the web sidebar was already bounded (#4540).
+- **Root cause:** The switcher found a Space by filtering its full list in the browser, so it needed the full list. `loadSpacesSidebar` kept a `complete` option for it that read every reachable Space, and the writable Spaces came from an unpaged list.
+- **Error class:** A client-side search that requires an unbounded server list, so the cost of every page load grows with the account's data.
+- **Guard:** The switcher lists what the web sidebar lists (pinned, recent, open, the first 20 by name) and asks `GET /api/spaces/overview/spaces` for the rest; the chip lists at most the listed and the first 20 writable Spaces and searches the same way. `overview-sidebar.integration.test.ts` checks the bounded lists with 30 Spaces and pins with `sql-meter` that 32 Spaces read as many statements as one. `SpacesPwa.behavior.test.tsx` finds a Space beyond the list through the search on the server.

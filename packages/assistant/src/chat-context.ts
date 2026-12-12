@@ -19,8 +19,10 @@ import {
   isAiViewPath,
   loadAiConversationFileOverview,
 } from "@k2b/cloud/ai";
+import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
 import { logger } from "@k2b/cloud/services";
 import { i18n } from "@k2b/stdlib";
+import { workspaceMessages } from "./chat-code/workspace-messages";
 import { aiWakeupWhen } from "./wakeup-when";
 
 /** Snapshot limits: results and files come from people and stay small; sources and working files can grow. */
@@ -33,7 +35,7 @@ const SOURCE_PAGE = 100;
 /** Something the assistant delivered in this chat. */
 export type AssistantChatResult = {
   key: string;
-  kind: "file" | "visualization";
+  kind: "file" | "visualization" | "resource";
   title: string;
   /** The one-sentence description the assistant gave when delivering it. */
   description: string | null;
@@ -45,6 +47,8 @@ export type AssistantChatResult = {
   /** Chat position of the delivery, for `?message=`; null when its turn is gone. */
   messageSeq: number | null;
   file?: { path: string; mediaType: string; size: number };
+  /** Stored identity only; the client resolves its current presentation with the viewing person’s rights. */
+  resource?: CloudResourceRef;
   /**
    * A view file (chart, table, key figures …) the assistant delivered: lists name what it shows instead of a size, and
    * it opens drawn as in the chat. `view` stands for a view delivered before Cloud recorded what it shows.
@@ -284,6 +288,19 @@ export const loadAssistantChatContextSnapshot = async (
       callId: source.sourceCallId,
       messageSeq: source.sourceMessageSeq,
     };
+    if (source.ref) {
+      // Retired code_open results also carry refs, but were never delivered with present.
+      if (!source.key.startsWith("resource:")) return [];
+      return [
+        {
+          ...base,
+          kind: "resource",
+          title: source.title || workspaceMessages.resolve([options.locale ?? "en"]).t.resource,
+          icon: source.icon,
+          resource: { type: source.ref.type, id: source.ref.id },
+        },
+      ];
+    }
     if (source.path) {
       // A result counts only while its file exists.
       if (source.size === null || source.mediaType === null || uploads.has(source.path)) return [];

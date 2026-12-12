@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-11-03
+updated: 2026-12-09
 ---
 
 # Background authority mandates
@@ -138,9 +138,7 @@ revoked mandate is terminal.
 
 Active standalone and agent accounts can also be mandate subjects. Only an
 administrator can create authority for a machine; the editing person's grants
-are never substituted for the machine's own grants. Grids binds its
-`workflow.run` mandate to one workflow and a write ceiling; see
-[Machine workflow mandates](./machine-workflow-mandates.md).
+are never substituted for the machine's own grants.
 
 ## Bind operations to targets
 
@@ -190,7 +188,7 @@ Existing `core` Code mandates keep their saved policies and never become
 policy-free through update, resume or same-version reactivation. Explicit
 activation of a new version creates the new entry. Old entries are revoked
 only after their queued and running work drains. Other workloads still require
-a policy; this change does not migrate Mail or Grids. Retired routine mandates are revoked.
+a policy; this change does not migrate Mail. Retired routine mandates are revoked.
 
 Code Actions need an explicit `silent` policy that permits routines. Version
 approval does not override `ask`, `routines: false`, or `unattended: false`.
@@ -363,6 +361,11 @@ Pause the mandate when the workload pauses. Revoke it when the workload is
 deleted or permanently disabled. Revocation blocks new issuance immediately;
 an invocation already admitted can remain valid for at most 32 seconds: its
 nominal 30-second lifetime plus the dedicated two-second clock tolerance.
+
+Cloud also pauses a mandate when an application gives a local ID it names a
+[new meaning](/en/docs/platform/capabilities#reuse-a-local-id-with-a-new-meaning).
+Treat that pause like one a person made: stop the work and show that the
+mandate needs to be resumed.
 
 Keep the capability's existing idempotency and approval rules. A mandate does
 not make an unsafe retry safe. If a non-idempotent Action loses its response,

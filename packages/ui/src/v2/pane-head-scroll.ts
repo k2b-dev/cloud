@@ -15,8 +15,8 @@
 import { DEV } from "solid-js";
 
 const watched = new WeakSet<HTMLElement>();
-/** The phone of v2: every width below 768 px (v2.css, `usePhone`). */
-const phoneQuery = "not all and (min-width: 768px)";
+/** The phone of v2: every width below 1024 px (v2.css, `usePhone`). */
+const phoneQuery = "not all and (min-width: 1024px)";
 const controls = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
 /** What opens from a deed: its menu, popover, list or dialog. Their insides are never deeds of the head or the line. */
 const overlays = "[popover], [role='menu'], [role='listbox'], [role='dialog'], [role='alertdialog']";
@@ -188,7 +188,8 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
       if (!waiting) handOn();
       // room for two deeds and "…" at the way back's end; the app marks more `wideOnly` and keeps them in its "…"
       if (DEV && back && lineEnd) {
-        const shown = deeds(lineEnd).filter((deed) => deed.checkVisibility()).length;
+        // a pager's steps have a room of their own there (v2.css)
+        const shown = deeds(lineEnd).filter((deed) => deed.checkVisibility() && !deed.closest(".k2-pager")).length;
         if (shown > 3)
           console.warn(
             `Pane headScrolls: ${shown} deeds at the way back's end on the phone, room for two and "…". Mark the others \`wideOnly\` and keep them in the "…".`,

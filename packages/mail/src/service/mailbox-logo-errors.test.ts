@@ -47,7 +47,7 @@ describe("mailbox logo validation messages", () => {
     for (const mailboxLogo of [null, "tooLarge", {}, { reason: "unknown" }]) {
       const error = { ...err.badInput("Other input"), mailboxLogo };
       expect(localizeMailError(error, "en")).toEqual(error);
-      expect(localizeMailError(error, "de").message).toBe("Die Eingabe ist ungültig: Other input");
+      expect(localizeMailError(error, "de").message).toBe("Die Angaben sind ungültig. Prüfe sie und versuche es erneut.");
     }
   });
 });

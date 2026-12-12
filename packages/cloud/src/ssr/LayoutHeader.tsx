@@ -1,4 +1,4 @@
-import { ButtonLink, IconButtonLink, useLocale } from "@k2b/ui";
+import { ButtonLink, IconButtonLink, type PageTrailLink, useLocale } from "@k2b/ui";
 import CloudShell from "./CloudShell.island";
 import type { LayoutBreadcrumb } from "./layout-runtime";
 import { platformMessages } from "./platform-messages";
@@ -9,6 +9,8 @@ type LayoutHeaderProps = {
   pageSearch?: boolean;
   panelOpen?: boolean;
   title?: string;
+  /** A signed-in v2 page: the page above it (`null`: none), which the phone bar names as its way up in the title's place. */
+  up?: PageTrailLink | null;
   launchpad: boolean;
   breadcrumbs?: LayoutBreadcrumb[];
   /** Where Sign in leads on signed-out pages; it returns the person to this page afterwards. */
@@ -33,7 +35,7 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
   const t = () => platformMessages.resolve([locale()]).t;
   return (
     <header
-      class={`layout-header paper min-h-[2.875rem] shrink-0 items-center max-md:px-2 max-md:py-1.5 md:px-3 md:py-2 ${props.authenticated ? "max-md:flex md:hidden" : "flex"}`}
+      class={`layout-header paper min-h-[2.875rem] shrink-0 items-center max-lg:px-2 max-lg:py-1.5 lg:px-3 lg:py-2 ${props.authenticated ? "max-lg:flex lg:hidden" : "flex"}`}
       style="box-shadow: var(--ui-shadow-surface)"
     >
       {/* A long title must not squeeze the button; `shrink-0` sits on a wrapper because the button's own
@@ -52,6 +54,8 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
         // only a v2 page sends it, so the island's props of every other page stay as they were
         {...(props.pageSearch ? { pageSearch: true } : {})}
         title={props.title}
+        // only a signed-in v2 page sends it, so the island's props of every other page stay as they were
+        {...(props.up !== undefined ? { up: props.up } : {})}
         launchpad={props.launchpad}
         breadcrumbs={props.breadcrumbs}
       />

@@ -92,9 +92,9 @@ export default function MailScreen(props: Props) {
   );
   return (
     <Workspace
-      // a detail opens beside the list: the sidebar keeps room for it, and its place says so while none is open
+      // a detail opens beside the list: the sidebar keeps room for it, and its place shows "Nichts ausgewählt" while none is open
       detail
-      detailEmpty={{ icon: "mail", text: "Keine Nachricht ausgewählt", hero }}
+      detailEmpty={{ hero }}
       sidebar={
         <Nav
           primary={{ label: "Neue Nachricht", icon: "pencil" }}

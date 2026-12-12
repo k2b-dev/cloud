@@ -189,40 +189,43 @@ page.openShare = () => {
     },
     updateAccess: async (accessId, permission) => void page.calls.push({ update: accessId, permission }),
     revokeAccess: async (accessId) => void page.calls.push({ revoke: accessId }),
-    extraSections: params.has("keys") ? (
-      <ResourceApiKeys
-        initialKeys={[
-          {
-            id: "50000000-0000-4000-8000-000000000001",
-            name: "Lagerimport",
-            tokenPrefix: "k2b_7Hq",
-            permission: "write",
-            createdAt: "2026-11-01T08:00:00.000Z",
-            expiresAt: "2027-02-01T08:00:00.000Z",
-            lastUsedAt: null,
-          } as never,
-        ]}
-        createKey={async (input) => {
-          page.calls.push({ createKey: input.name, permission: input.permission, expires: input.expiresAt !== null });
-          return {
-            credential: {
-              id: "50000000-0000-4000-8000-000000000002",
-              name: input.name,
-              tokenPrefix: "k2b_Zx9",
-              permission: input.permission,
-              createdAt: "2026-11-26T08:00:00.000Z",
-              expiresAt: input.expiresAt,
+    // The dialog reads this getter inside its render owner.
+    get extraSections() {
+      return params.has("keys") ? (
+        <ResourceApiKeys
+          initialKeys={[
+            {
+              id: "50000000-0000-4000-8000-000000000001",
+              name: "Lagerimport",
+              tokenPrefix: "k2b_7Hq",
+              permission: "write",
+              createdAt: "2026-11-01T08:00:00.000Z",
+              expiresAt: "2027-02-01T08:00:00.000Z",
               lastUsedAt: null,
             } as never,
-            token: "k2b_Zx9-invented-token-for-the-test",
-          };
-        }}
-        revokeKey={async (id) => {
-          if (params.has("revokeFails")) throw new Error("revoke failed");
-          page.calls.push({ revokeKey: id });
-        }}
-      />
-    ) : undefined,
+          ]}
+          createKey={async (input) => {
+            page.calls.push({ createKey: input.name, permission: input.permission, expires: input.expiresAt !== null });
+            return {
+              credential: {
+                id: "50000000-0000-4000-8000-000000000002",
+                name: input.name,
+                tokenPrefix: "k2b_Zx9",
+                permission: input.permission,
+                createdAt: "2026-11-26T08:00:00.000Z",
+                expiresAt: input.expiresAt,
+                lastUsedAt: null,
+              } as never,
+              token: "k2b_Zx9-invented-token-for-the-test",
+            };
+          }}
+          revokeKey={async (id) => {
+            if (params.has("revokeFails")) throw new Error("revoke failed");
+            page.calls.push({ revokeKey: id });
+          }}
+        />
+      ) : undefined;
+    },
   }).then((saved) => {
     page.result = saved;
   });

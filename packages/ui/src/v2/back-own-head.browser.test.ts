@@ -24,8 +24,29 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (kind: "own" | "editor", run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+type Boxes = Record<string, { x: number; y: number; width: number; height: number } | null>;
+
+/** Where the way back, its deeds and the content's first words stand, and whether each is shown. */
+const boxes = (page: Page) =>
+  page.evaluate((): Boxes => {
+    const box = (element: Element | null) => {
+      if (!element || !(element as HTMLElement).checkVisibility()) return null;
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    const back = document.querySelector('[data-k2-part="Back"]');
+    return {
+      row: box(back),
+      way: box(back?.querySelector(":scope > .k2-btn") ?? null),
+      edit: box(back?.querySelector('.k2-pane-back-end [data-k2-part="Button"]:first-child') ?? null),
+      more: box(back?.querySelector('.k2-pane-back-end [aria-label="More for workshop"]') ?? null),
+      close: box(back?.querySelector(".k2-pane-back-end [data-closes]") ?? null),
+      words: box([...document.querySelectorAll(".k2-text")].find((text) => text.textContent === "Count stock on shelf B") ?? null),
+    };
+  });
+
+const withPage = async (kind: "own" | "editor" | "deeds" | "deeds-wide", run: (page: Page, first: Boxes) => Promise<void>, width = 390) => {
+  const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
@@ -37,8 +58,10 @@ const withPage = async (kind: "own" | "editor", run: (page: Page) => Promise<voi
     }, kind);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
+    // the first picture, before anything settles: what comes later must not move it
+    const first = await boxes(page);
     await settled(page);
-    await run(page);
+    await run(page, first);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -74,4 +97,87 @@ test("390: a pane without a head of its own and without ownHead still names itse
     expect(row.words).toBe("PlanningCount stock on shelf B");
     expect(row.headings).toBe(1);
   });
+});
+
+/** The accessible names the Tab key reaches, in order, from the page's start. */
+const tabOrder = async (page: Page, steps: number) => {
+  const names: string[] = [];
+  for (let step = 0; step < steps; step += 1) {
+    await page.keyboard.press("Tab");
+    names.push(
+      await page.evaluate(() => {
+        const active = document.activeElement as HTMLElement | null;
+        return active?.getAttribute("aria-label") ?? active?.textContent?.trim() ?? "";
+      }),
+    );
+  }
+  return names;
+};
+
+test("390: the deeds of a pane's own head stand at the way back's end, where they first stood, and the Tab key reaches them after it", async () => {
+  await withPage("deeds", async (page, first) => {
+    const now = await boxes(page);
+    // the first picture already has them in place: nothing moves when the page settles
+    expect(now).toEqual(first);
+    const { row, way, edit, more, close, words } = now;
+    if (!row || !way || !edit || !more || !words) throw new Error(`deeds missing: ${JSON.stringify(now)}`);
+    // the way back keeps its 44 px row; the deeds stand in it, as symbols, after its name
+    expect(row.height).toBe(44);
+    for (const deed of [edit, more]) {
+      expect(deed.y).toBeGreaterThanOrEqual(row.y);
+      expect(deed.y + deed.height).toBeLessThanOrEqual(row.y + row.height);
+      expect(deed.width).toBe(deed.height);
+    }
+    expect(way.x + way.width).toBeLessThanOrEqual(edit.x);
+    expect(edit.x).toBeLessThan(more.x);
+    // the last ends on the text edge, as a RecordHead's deeds do there
+    expect(Math.round(row.x + row.width - (more.x + more.width))).toBe(16);
+    // one way back: the close × gives way to it
+    expect(close).toBeNull();
+    // the content starts under the row, where it starts without deeds
+    expect(words.y).toBeGreaterThanOrEqual(row.y + row.height);
+    expect(await tabOrder(page, 4)).toEqual(["Planning", "Edit", "More for workshop", "After the head"]);
+    expect((await measureV2Layout(page)).problems).toEqual([]);
+  });
+});
+
+test("390: deeds at the way back's end do not move the content against a pane without them", async () => {
+  let without: Boxes = {};
+  await withPage("own", async (page) => {
+    without = await boxes(page);
+  });
+  await withPage("deeds", async (page) => {
+    const now = await boxes(page);
+    expect(now.row).toEqual(without.row);
+    expect(now.way).toEqual(without.way);
+    expect(now.words).toEqual(without.words);
+  });
+});
+
+test("1440: a wide screen shows no deeds at the way back, also where the way back stays (wideBack)", async () => {
+  await withPage(
+    "deeds",
+    async (page, first) => {
+      const now = await boxes(page);
+      expect(now).toEqual(first);
+      expect(now.row).toBeNull();
+      expect(now.edit).toBeNull();
+      expect(now.more).toBeNull();
+      expect(await tabOrder(page, 1)).toEqual(["After the head"]);
+    },
+    1440,
+  );
+  await withPage(
+    "deeds-wide",
+    async (page, first) => {
+      const now = await boxes(page);
+      expect(now).toEqual(first);
+      expect(now.row?.height).toBe(44);
+      expect(now.edit).toBeNull();
+      expect(now.more).toBeNull();
+      expect(await tabOrder(page, 2)).toEqual(["Planning", "After the head"]);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    },
+    1440,
+  );
 });

@@ -159,11 +159,15 @@ test("hints use the full row width beneath a count, a status dot, both, or neith
   });
 });
 
-for (const width of [800, 390])
-  test(`${width} px: hints wrap inside the narrow drawer, also while a fold is closed`, async () => {
+// the window and the room a column beside the app (the panel) takes from it
+for (const [width, beside] of [
+  [1024, 524],
+  [390, 0],
+] as const)
+  test(`${width} px${beside ? `, ${beside} px of it beside the app` : ""}: hints wrap inside the narrow drawer, also while a fold is closed`, async () => {
     await withPage(async (page) => {
-      // A narrow app area on a tablet needs the drawer even though its viewport is wider than the phone breakpoint.
-      if (width === 800) await page.addStyleTag({ content: "#root { right: 300px; }" });
+      // A narrow app area in a desktop window needs the drawer even though the window is wider than the phone breakpoint.
+      if (beside) await page.addStyleTag({ content: `#root { right: ${beside}px; }` });
       // The phone's shell owns the menu trigger. Keep the fixture's trigger visible to exercise its drawer at 390.
       if (width === 390) await page.addStyleTag({ content: ".k2-ui .k2-btn.k2-ws-toggle { display: inline-flex; }" });
       await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();

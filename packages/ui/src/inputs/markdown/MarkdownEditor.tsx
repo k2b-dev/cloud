@@ -1,4 +1,5 @@
 import { highlight } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import { Tooltip } from "../../feedback/Tooltip";
@@ -414,7 +415,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
 
   const onKeyDown = (event: KeyboardEvent): void => {
     // A key that an attached part, such as the slash commands, used is not the text's any more.
-    if (!textarea || event.isComposing || event.defaultPrevented) return;
+    if (!textarea || isComposingKey(event) || event.defaultPrevented) return;
     if (
       event.key === "Backspace" &&
       !event.metaKey &&

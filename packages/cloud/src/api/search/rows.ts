@@ -88,8 +88,8 @@ const resultActions = (context: SearchRowContext, view: CloudResourceView): Sear
 
 /**
  * One app's search view as a row of the search, or `undefined` with a warning when the app answered something it may
- * not: a type it does not declare, a result without an open link, or an invalid row. `tag` is the first tag of the
- * Query that found it, for the type filters.
+ * not: a type it does not declare, a result without an open link, or an invalid row. The row's tag takes precedence
+ * over the Query's first tag, so mixed-type lookups keep the correct type filter.
  */
 export const searchItemFromView = (context: SearchRowContext, view: CloudResourceView, tag?: string): SearchItem | undefined => {
   if (view.ref.type.startsWith(`${context.appId}.`) && !context.typeTitles.has(view.ref.type)) {
@@ -119,7 +119,7 @@ export const searchItemFromView = (context: SearchRowContext, view: CloudResourc
     appName: context.appName,
     appIcon: context.appIcon,
     appAccent: context.appAccent,
-    tag,
+    tag: view.tag?.toLowerCase() ?? tag,
     typeName: context.typeTitles.get(view.ref.type),
     actions: resultActions(context, view),
     readable: context.readableTypes.has(view.ref.type),

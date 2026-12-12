@@ -27,6 +27,8 @@ import { CodeIdSchema } from "../code/contracts";
 import { exportCodeDatabase } from "../code/database-export";
 import { deleteUnusedCodeDatabase, unusedDatabaseInput } from "../code/database-retention";
 import { CodeJobError } from "../code/job-errors";
+import { type CodeResourceContext, createCodeResourceContext } from "../code/permissions";
+import { codeAuthor } from "../code/store";
 import { CodeVersionError } from "../code/versions";
 
 /** One versioned failure for HTTP, CLI and chat. Unexpected exceptions keep their diagnostics in server logs. */
@@ -96,7 +98,7 @@ export function createCodeAuthoringRoutes() {
   function register<I, O>(
     name: string,
     contract: { input: z.ZodType<I>; data: z.ZodType<O> },
-    service: (input: I, context: CodeContext) => Promise<O>,
+    service: (input: I, context: CodeResourceContext) => Promise<O>,
     write = false,
   ) {
     router.post(
@@ -124,13 +126,14 @@ export function createCodeAuthoringRoutes() {
             locale: getLocale(c),
             signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000)]),
           };
+          if (["sdk", "check", "test", "simulate", "simulateEvent", "push", "submit", "resubmit"].includes(name)) codeAuthor(context);
           let input: I;
           try {
             input = contract.input.parse(await c.req.json());
           } catch {
             throw new CodeDataError("BAD_INPUT", "Invalid Code command input.");
           }
-          return c.json(contract.data.parse(await service(input, context)));
+          return c.json(contract.data.parse(await service(input, createCodeResourceContext(context))));
         } catch (error) {
           const failure = codeAuthoringFailure(error);
           if (failure.status === 500)
@@ -158,11 +161,14 @@ export function createCodeAuthoringRoutes() {
     async (c) => {
       try {
         return c.json({
-          data: await deleteUnusedCodeDatabase(c.req.valid("json"), {
-            authority: auth.getAuthority(c),
-            locale: getLocale(c),
-            signal: c.req.raw.signal,
-          }),
+          data: await deleteUnusedCodeDatabase(
+            c.req.valid("json"),
+            createCodeResourceContext({
+              authority: auth.getAuthority(c),
+              locale: getLocale(c),
+              signal: c.req.raw.signal,
+            }),
+          ),
         });
       } catch (error) {
         const failure = codeAuthoringFailure(error);
@@ -187,11 +193,14 @@ export function createCodeAuthoringRoutes() {
       try {
         const codeId = CodeIdSchema.safeParse(c.req.param("codeId"));
         if (!codeId.success) throw new CodeDataError("BAD_INPUT", "Invalid Code ID.");
-        return await exportCodeDatabase(codeId.data, {
-          authority: auth.getAuthority(c),
-          locale: getLocale(c),
-          signal: c.req.raw.signal,
-        });
+        return await exportCodeDatabase(
+          codeId.data,
+          createCodeResourceContext({
+            authority: auth.getAuthority(c),
+            locale: getLocale(c),
+            signal: c.req.raw.signal,
+          }),
+        );
       } catch (error) {
         const failure = codeAuthoringFailure(error);
         return c.json(failure.body, failure.status);
@@ -206,6 +215,7 @@ export function createCodeAuthoringRoutes() {
   register("reviewWait", codeAuthoringContracts.reviewWait, codeAuthoringServices.reviewWait);
   register("withdraw", codeAuthoringContracts.withdraw, codeAuthoringServices.withdraw, true);
   register("init", codeAuthoringContracts.init, codeAuthoringServices.init, true);
+  register("ownerResolve", codeAuthoringContracts.ownerResolve, codeAuthoringServices.ownerResolve);
   register("show", codeAuthoringContracts.show, codeAuthoringServices.show);
   register("pull", codeAuthoringContracts.pull, codeAuthoringServices.pull);
   register("sdk", codeAuthoringContracts.sdk, codeAuthoringServices.sdk, true);

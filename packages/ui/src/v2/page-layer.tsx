@@ -3,10 +3,13 @@ import { Portal } from "solid-js/web";
 import { setLayerOrigin } from "./behavior/layer-origin";
 import { darkScopes } from "./colors";
 
-/** Calls `seen` on the changes `options` names in `target` (an attribute filter alone means attributes), until the owner ends. */
-const watch = (target: Node, seen: () => void, options: MutationObserverInit) => {
+/**
+ * Calls `seen` on the changes `options` names in `target` (an attribute filter alone means attributes), with `around`
+ * also in every element around it up to the page, until the owner ends.
+ */
+const watch = (target: Element | null, seen: () => void, options: MutationObserverInit, around?: boolean) => {
   const observer = new MutationObserver(seen);
-  observer.observe(target, options);
+  for (; target; target = around ? target.parentElement : null) observer.observe(target, options);
   onCleanup(() => observer.disconnect());
 };
 
@@ -27,10 +30,13 @@ export const PageLayer = (props: { from: () => Element | undefined; children: JS
     setLayerOrigin(layer, props.from);
     // Only while a popup in the layer is open (core marks it `data-open`) does the layer take its look from the thing's
     // scope: on opening, as the thing and its scope are now (a row a table's menu was aimed at since), and from a scope
-    // that changes its theme or colour meanwhile (`data-theme`, `class`, `style`). A closed layer watches nothing and
-    // keeps the last look, so a closing popup does not change it.
-    const [open, setOpen] = createSignal(false);
-    watch(layer, () => setOpen(!!layer.querySelector("[data-open]")), { subtree: true, childList: true, attributeFilter: ["data-open"] });
+    // or a page around it that changes its theme or colour meanwhile (its attributes). A closed layer watches nothing
+    // and keeps the last look, so a closing popup does not change it.
+    // The layer's children are already in it here (a row menu's layer comes only with its opening popup, #5605): the
+    // state starts from them, the watch follows what changes after.
+    const anyOpen = () => !!layer.querySelector("[data-open]");
+    const [open, setOpen] = createSignal(anyOpen());
+    watch(layer, () => setOpen(anyOpen()), { subtree: true, childList: true, attributeFilter: ["data-open"] });
     createRenderEffect(() => {
       const source = open() && props.from()?.closest(".k2-ui");
       if (!source || !source.isConnected) return;
@@ -44,7 +50,10 @@ export const PageLayer = (props: { from: () => Element | undefined; children: JS
         if (app !== layer.style.getPropertyValue("--k2-app")) layer.style.setProperty("--k2-app", app);
       };
       copy();
-      watch(source, copy, { attributeFilter: ["data-theme", "class", "style"] });
+      // the scope's theme also comes from around it (a `.dark` page, a `data-theme` above it, as the system's theme
+      // switches it): the attributes that give a theme or a colour, of the scope and of the few elements around it, up
+      // to the page; a busy mark or a label that changes there costs nothing
+      watch(source, copy, { attributeFilter: ["class", "data-theme", "style"] }, true);
     });
   };
   return (

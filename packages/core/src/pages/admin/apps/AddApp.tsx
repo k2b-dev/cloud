@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Button, Dialog, Field, Input, Text } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
@@ -62,7 +63,7 @@ export default function AddApp(props: { known: ReadonlyArray<{ id: string; name:
             value={id()}
             onInput={setId}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) go();
+              if (event.key === "Enter" && !isComposingKey(event)) go();
             }}
           />
         </Field>

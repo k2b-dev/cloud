@@ -145,8 +145,14 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, prepa
 };
 
 /** The frame whose sidebar narrows to its rail. */
-const withRail = (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>) =>
-  withPage(width, run, prepare, rail);
+const withRail = (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>, body = rail) =>
+  withPage(width, run, prepare, body);
+
+/**
+ * A column of `px` beside the page (the panel) in a desktop window: the server's frame, which stands fixed over the whole
+ * window, gets the room a narrower window gave it before the phone reached to 1024 px.
+ */
+const beside = (px: number) => `<style>body > .k2-ui { right: ${px}px !important }</style>`;
 
 test("the server's markup is the frame: no toaster, dialog or drawer until the page attaches it", () => {
   expect(markup).toContain("data-k2-workspace ");
@@ -313,7 +319,9 @@ test("Mod+Alt+S narrows and opens the sidebar; a focus that the rail still shows
   });
 });
 
-test("a command of the page narrows and opens the sidebar as its seam does, and does nothing without the rail, on the phone or once detached", async () => {
+// A command of the page (`toggleSidebar`), one test per case: each opens its own pages, and together they took the
+// whole 5 s of one test under load (#6034).
+test("a command of the page narrows and opens the sidebar as its seam does, and does nothing once detached", async () => {
   await withRail(1440, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
     await becomes(page, ".k2-ws-side", 56);
@@ -329,20 +337,41 @@ test("a command of the page narrows and opens the sidebar as its seam does, and 
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
   });
-  // a sidebar that does not narrow has nothing to hide, as a column and as a drawer
-  for (const width of [1440, 900])
-    await withPage(width, async (page) => {
-      expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
-      expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
-    });
-  // where the columns leave it no more room, the rail stays and its seam moves nothing
-  await withRail(900, async (page) => {
-    await becomes(page, ".k2-ws-side", 56);
-    await page.locator(SEAM).waitFor({ state: "hidden" });
-    await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+});
+
+for (const [width, room] of [
+  [1440, 0],
+  [1024, 124],
+] as const)
+  test(`at ${width} px${room ? ` with ${room} px beside the page` : ""} a sidebar without a rail has nothing to hide for a command of the page`, async () => {
+    // as a column (1440) and as a drawer (the page as wide as a window of 900 px)
+    await withPage(
+      width,
+      async (page) => {
+        expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+        expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
+      },
+      undefined,
+      markup + beside(room),
+    );
   });
-  // on the phone the sidebar is a sheet of the menu button: there is nothing to narrow
+
+test("where the columns leave it no more room, the rail stays and a command of the page moves nothing", async () => {
+  // a desktop window, the page as wide as a window of 900 px
+  await withRail(
+    1024,
+    async (page) => {
+      await becomes(page, ".k2-ws-side", 56);
+      await page.locator(SEAM).waitFor({ state: "hidden" });
+      await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
+      expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+    },
+    undefined,
+    rail + beside(124),
+  );
+});
+
+test("on the phone the sidebar is a sheet of the menu button, and a command of the page has nothing to narrow", async () => {
   await withRail(390, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
     await page.locator(".k2-ws-toggle").click();
@@ -886,7 +915,8 @@ for (const cookie of [true, false])
 
 for (const part of ["rail-hints.tsx", "rail-base.ts"])
   test(`without ${part} a server's rail still shows its names as titles${part === "rail-base.ts" ? ", also where the room makes it" : ", and hands its focus on to the phone"}`, async () => {
-    const page = await browser.newPage({ viewport: { width: part === "rail-base.ts" ? 800 : 1440, height: 800 } });
+    // where the room makes the rail: a desktop window, the page as wide as a window of 800 px
+    const page = await browser.newPage({ viewport: { width: part === "rail-base.ts" ? 1024 : 1440, height: 800 } });
     page.setDefaultTimeout(4000);
     const errors = pageErrors(page);
     const built = await splitBuild("frame", part);
@@ -896,7 +926,7 @@ for (const part of ["rail-hints.tsx", "rail-base.ts"])
         if (name === "")
           return route.fulfill({
             contentType: "text/html",
-            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span>${part === "rail-base.ts" ? beside(224) : ""}<script type="module" src="/${built.entry}"></script></body></html>`,
           });
         if (name === built.liveChunk) return route.abort();
         return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });

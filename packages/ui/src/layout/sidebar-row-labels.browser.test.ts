@@ -17,6 +17,7 @@ const fixture = `
 import { createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
 import { AppWorkspace, Tag } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+const Fixture = () => {
 const [active, setActive] = createSignal(false);
 const [unread, setUnread] = createSignal(0);
 window.setUnread = setUnread;
@@ -63,7 +64,7 @@ const rows = [
   { href: "#short-status", meta: createComponent(AppWorkspace.SidebarItemStatus, { unread: 3 }), children: label("Inbox") },
   { href: "#tight", children: [label("Tasks"), tight("Tasks")] },
 ];
-render(() => createComponent(AppWorkspace, {
+return createComponent(AppWorkspace, {
   resizable: false,
   get children() { return [
     createComponent(AppWorkspace.Sidebar, {
@@ -77,7 +78,9 @@ render(() => createComponent(AppWorkspace, {
       get children() { return createComponent(AppWorkspace.Main, { children: "Project" }); },
     }),
   ]; },
-}), document.getElementById("app"));
+});
+};
+render(Fixture, document.getElementById("app"));
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the sidebar label fixture.");

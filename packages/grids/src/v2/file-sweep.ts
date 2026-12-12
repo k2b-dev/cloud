@@ -3,13 +3,14 @@ import { logger } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
-import { FILE_STAGING_IDLE_MS, FileMaintenanceBudgetError } from "../engine/files";
-import type { BaseStore } from "../engine/store";
-import { getMaxFileSizeBytes } from "../service/file-limits";
+import { FILE_STAGING_IDLE_MS, FILE_SWEEP_ACTOR, FileMaintenanceBudgetError } from "../engine/files";
+import { type BaseStore, GridsDbError } from "../engine/store";
 import { fileSweepBasePage, fileSweepStart } from "./bases";
+import { sweepFileUploads } from "./file-capabilities";
+import { getMaxFileSizeBytes } from "./file-limits";
 import { PlatformHost } from "./platform-store";
 
-const actor = { id: "system:grids-file-sweep" };
+const actor = FILE_SWEEP_ACTOR;
 const log = logger("grids:v2-file-sweep");
 export const fileSweepScheduler = lazySync((sync) => sync.scheduler({ id: "grids:v2-file-sweep" }));
 let worker: Worker | undefined;
@@ -58,10 +59,14 @@ export async function sweepBaseFiles(store: BaseStore, context: SweepContext, in
 /** A serial, paginated pass. A broken or concurrently restored base keeps its files until the next hourly pass. */
 export async function sweepV2Files(context: SweepContext, now = new Date(), slot = now): Promise<void> {
   context.signal.throwIfAborted();
+  while (await sweepFileUploads(now)) {
+    await context.heartbeat();
+    context.signal.throwIfAborted();
+  }
   const maxBytes = await getMaxFileSizeBytes();
   const input = { maxBytes, olderThan: new Date(now.getTime() - FILE_STAGING_IDLE_MS).toISOString() };
   // Opening existing objects needs no quota lookup; no create/import is performed by maintenance.
-  const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+  const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")));
   const start = await fileSweepStart(slot, context.signal);
   const ranges = [{ after: start, through: undefined }, ...(start ? [{ after: undefined, through: start }] : [])];
   for (const range of ranges) {
@@ -77,6 +82,7 @@ export async function sweepV2Files(context: SweepContext, now = new Date(), slot
           context.signal.throwIfAborted();
           log.warn("Grids attachment cleanup failed; the next scheduled pass tries this base again", {
             baseId: entry.id,
+            code: error instanceof GridsDbError ? error.code : "unavailable",
             error: error instanceof Error ? error.message : String(error),
           });
         }

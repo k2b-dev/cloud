@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mailboxCurrentTab, mailboxViewTabs } from "./mail-view-tabs";
+import { mailboxCurrentTab, mailboxEventsEntry, mailboxViewTabs } from "./mail-view-tabs";
 
 const root = { scheduledMode: false, draftsMode: false, eventsMode: false, folderId: null, activeView: null, savedViewId: null };
-const expectedViews = ["needs_action", "mine", "waiting", "unassigned", "snoozed", "done", "recently_active", "kept"] as const;
+const expectedViews = ["needs_action", "mine", "waiting", "unassigned", "snoozed", "done"] as const;
 const counts = { needs_action: 3, mine: 2, waiting: 1, unassigned: 4, snoozed: 5, done: 6, recently_active: 7, kept: 8, send_problems: 9 };
 describe("mailbox head tabs", () => {
   test("the root and mailbox-wide search select All", () => {
@@ -16,28 +16,31 @@ describe("mailbox head tabs", () => {
   });
   test.each([...expectedViews])("selects %s", (activeView) => expect(mailboxCurrentTab({ ...root, activeView })).toBe(activeView));
   test("saved views have their own IDs", () => expect(mailboxCurrentTab({ ...root, savedViewId: "Saved1" })).toBe("saved:Saved1"));
-  test("the Events tab has its own ID", () => expect(mailboxCurrentTab({ ...root, eventsMode: true })).toBe("events"));
-  test.each([{ folderId: "Inbox1" }, { draftsMode: true }, { scheduledMode: true }, { activeView: "send_problems" as const }])(
-    "places suppress tabs: %j",
-    (place) => {
-      expect(mailboxCurrentTab({ ...root, ...place })).toBeNull();
-    },
+  // V9: Recent activity sorts All and Kept filters it; their old URLs keep All the current tab.
+  test.each(["recently_active", "kept"] as const)("%s is All", (activeView) =>
+    expect(mailboxCurrentTab({ ...root, activeView })).toBe("all"),
   );
+  test.each([
+    { folderId: "Inbox1" },
+    { draftsMode: true },
+    { scheduledMode: true },
+    { eventsMode: true },
+    { activeView: "send_problems" as const },
+  ])("places suppress tabs: %j", (place) => {
+    expect(mailboxCurrentTab({ ...root, ...place })).toBeNull();
+  });
   const input = {
     mailboxId: "Box001",
     viewCounts: counts,
     assignedOnly: false,
     labels: {
       all: "All",
-      events: "Events",
       needs_action: "Needs action",
       mine: "Assigned to me",
-      waiting: "Waiting for reply",
+      waiting: "Waiting",
       unassigned: "Unassigned",
       snoozed: "Later",
       done: "Done",
-      recently_active: "Recent activity",
-      kept: "Kept",
     },
     formatCount: (count: number) => `#${count}`,
     savedViews: [
@@ -54,26 +57,27 @@ describe("mailbox head tabs", () => {
       },
     ],
   };
-  test("All comes first, followed by ordered views, saved views and the pinned Events tab with reloadable hrefs", () => {
+  test("All comes first, followed by the six work views and saved views with reloadable hrefs", () => {
     const tabs = mailboxViewTabs(input);
-    expect(tabs.map((tab) => tab.id)).toEqual(["all", ...expectedViews, "saved:Saved1", "events"]);
+    expect(tabs.map((tab) => tab.id)).toEqual(["all", ...expectedViews, "saved:Saved1"]);
     expect(tabs.map((tab) => tab.href)).toEqual([
       "/app/mail/Box001",
       ...expectedViews.map((view) => `/app/mail/Box001?view=${view}`),
       "/app/mail/Box001?savedView=Saved1",
-      "/app/mail/Box001?view=events",
     ]);
-    expect(tabs.at(-1)).toMatchObject({ pinned: true, label: "Events" });
-    expect(tabs.at(-1)?.badge).toBeUndefined();
-    expect(mailboxViewTabs({ ...input, eventsBadge: "New" }).at(-1)?.badge).toBe("New");
     expect(tabs[1]?.count).toBe("#3");
-    expect(tabs.at(-2)).toMatchObject({ label: "Invoices", icon: "ti ti-user" });
-    // People who see only assigned conversations get no mailbox-wide feed.
+    expect(tabs.at(-1)).toMatchObject({ label: "Invoices", icon: "ti ti-user" });
     expect(mailboxViewTabs({ ...input, assignedOnly: true }).map((tab) => tab.id)).toEqual([
       "all",
       ...expectedViews.filter((view) => view !== "unassigned"),
       "saved:Saved1",
     ]);
+  });
+  test("Events is the mailbox menu's entry, marked until first opened, and absent for assigned-only access", () => {
+    const entry = { mailboxId: "Box001", assignedOnly: false, label: "Events" };
+    expect(mailboxEventsEntry(entry)).toEqual({ label: "Events", icon: "ti ti-history", href: "/app/mail/Box001?view=events" });
+    expect(mailboxEventsEntry({ ...entry, badge: "New" })?.badge).toBe("New");
+    expect(mailboxEventsEntry({ ...entry, assignedOnly: true })).toBeNull();
   });
   test("pending counts keep their place empty, unavailable ones show a dash; every count keeps three digits' width", () => {
     const views = (viewCounts: Parameters<typeof mailboxViewTabs>[0]["viewCounts"]) =>

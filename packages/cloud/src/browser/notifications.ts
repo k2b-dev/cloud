@@ -113,15 +113,15 @@ const currentState = async (registration?: ServiceWorkerRegistration): Promise<B
       ...(capability.homeScreenRequired ? { homeScreenRequired: true } : {}),
     };
   }
+  // Without permission nothing is enabled, so every page of a person who never allowed notifications skips the push
+  // service. Linux WebKit builds lose the page on that call (#5626).
+  const permission = Notification.permission;
+  if (permission !== "granted") return { supported: true, permission, enabled: false };
   return withNotificationTimeout(
     (async () => {
       const activeRegistration = registration ?? (await navigator.serviceWorker.getRegistration(SERVICE_WORKER_SCOPE));
       const subscription = await activeRegistration?.pushManager.getSubscription();
-      return {
-        supported: true,
-        permission: Notification.permission,
-        enabled: Notification.permission === "granted" && !!subscription,
-      };
+      return { supported: true, permission, enabled: !!subscription };
     })(),
     STATE_CHECK_TIMEOUT_MS,
     "Browser notification status check timed out.",

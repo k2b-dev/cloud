@@ -122,6 +122,7 @@ suiteFor(
     }
     const capability = {
       actor: ben.context.actor,
+      authority: ben.context.authority,
       accessSubject: ben.context.accessSubject,
       user: ben.context.actor.kind === "user" ? ben.context.actor.user : null,
       locale: "en",

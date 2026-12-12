@@ -129,7 +129,7 @@ afterAll(async () => {
 const open = async (width: number, query = ""): Promise<Page> => {
   const response = await server.request(`/app/space${query}`);
   expect(response.status).toBe(200);
-  const phone = width < 768;
+  const phone = width < 1024;
   const page = await browser.newPage({ viewport: { width, height: 844 }, isMobile: phone, hasTouch: phone });
   await page.setContent(await response.text());
   await page.addStyleTag({ content: css });

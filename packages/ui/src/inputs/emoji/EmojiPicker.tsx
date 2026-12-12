@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   createEffect,
   createMemo,
@@ -264,7 +265,7 @@ function EmojiPickerPanel(props: EmojiPickerProps): JSX.Element {
 
   const onSearchKeyDown = (event: KeyboardEvent) => {
     // WebKit ends the composition before the keydown of the Enter that confirms it; that keydown keeps keyCode 229.
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isComposingKey(event)) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "ArrowDown") {
       // Left and right edit a search until up or down enters the grid.
       if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && query() && !gridEntered()) return;

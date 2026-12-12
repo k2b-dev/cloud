@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-filter.demo";
-import { heights } from "./tokens";
+import { heights, textEdge } from "./tokens";
 
 // FilterBar, Lookup and ListOrder of v2 in a real engine with v2.css, on the Artikel list of the approved concept
 // (ui-v2-filter-konzept v4): statements that wrap between whole statements and are never cut, focus rings that no
@@ -15,7 +15,7 @@ import { heights } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
-  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 var(--beside, 0px) 0 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 const origin = "http://filter.test";
 
 let browser: Browser;
@@ -34,10 +34,18 @@ const withPage = async (
   run: (page: Page) => Promise<void>,
   {
     width = 1440,
+    host = width,
     touch = false,
     timezoneId,
     before,
-  }: { width?: number; touch?: boolean; timezoneId?: string; before?: (page: Page) => Promise<unknown> } = {},
+  }: {
+    width?: number;
+    /** The room of the workspace, by default the whole window; a column beside it (the panel) takes the rest. */
+    host?: number;
+    touch?: boolean;
+    timezoneId?: string;
+    before?: (page: Page) => Promise<unknown>;
+  } = {},
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch, timezoneId });
   page.setDefaultTimeout(2000);
@@ -45,7 +53,7 @@ const withPage = async (
   await page.route(`${origin}/**`, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" style="--beside: ${width - host}px"><div id="root"></div></body></html>`,
     }),
   );
   try {
@@ -105,7 +113,8 @@ test("the statements read as sentences, joined by “und”, from the address al
   });
 });
 
-test("from 768 px the bar wraps between whole statements; “+ Filter” and “Zurücksetzen” follow the last one", async () => {
+// In a desktop window from 1024 px; a workspace of 768 px stands in one of 1024 px beside a column (the panel).
+test("from 768 px of room the bar wraps between whole statements; “+ Filter” and “Zurücksetzen” follow the last one", async () => {
   const many = `${articles}&location=hall-b,workshop&received=last-30d&consignor=c-1001,c-1002,c-1004,c-1006`;
   for (const width of [1440, 1024, 768]) {
     await withPage(
@@ -134,12 +143,26 @@ test("from 768 px the bar wraps between whole statements; “+ Filter” and “
         expect(add.y > last.y + 1 || add.x > last.x).toBe(true);
         // each further line is 34 px: 28 for the control, 6 between
         const lines = rows.size;
-        expect(Math.round(bar.height)).toBe(heights.bar + (lines - 1) * 34 + 1);
+        // The table's columns need 820 px: from 1024 px it stands as a table, at 768 px (a pane of 766 px) as its rows
+        // (#6117), which have no column head
+        const rowsForm = await page.locator(".k2-table-phone").isVisible();
+        expect(rowsForm).toBe(width === 768);
+        // set beside its StatusRow above a table, the statements leave their line to the table head; above the rows,
+        // which have none, they keep the block's closing line, as in a narrow pane; the status row above them keeps
+        // its own (`data-pair="set"`)
+        // in a row of its own the bar has as much room above its first control as at its start (the edge), 6 px below
+        expect(Math.round(bar.height)).toBe(textEdge.wide + heights.controlSmall + 6 + (lines - 1) * 34 + (rowsForm ? 1 : 0));
+        expect(await page.locator(".k2-fbar").evaluate((node) => getComputedStyle(node).borderBottomWidth)).toBe(rowsForm ? "1px" : "0px");
+        expect(
+          await page
+            .locator('[data-slot="status"][data-pair="set"] > [data-status-row]')
+            .evaluate((node) => getComputedStyle(node).borderBottomWidth),
+        ).toBe("1px");
         // "Ansicht ▾" stays at the end of the first line
         const view = await box(page, ".k2-fbar-end");
-        expect(Math.round(view.y)).toBe(Math.round(bar.y + 6));
+        expect(Math.round(view.y)).toBe(Math.round(bar.y + textEdge.wide));
       },
-      { width },
+      { width: Math.max(textEdge.phoneBelow, width), host: width },
     );
   }
 }, 20_000);
@@ -168,7 +191,7 @@ test("a focus ring is never cut: no container of a statement clips it, on the de
           });
         expect(clipped).toEqual([]);
       },
-      { width, touch: width < 768 },
+      { width, touch: width < 1024 },
     );
   }
 });
@@ -193,8 +216,8 @@ test("nothing moves when a statement is hovered, focused or opened, or when the 
     await page.locator(".k2-stmt-b").first().click();
     await page.locator(".k2-lookup").waitFor();
     const state = await box(page, ".k2-lookup-state");
-    // the placeholders take the place of three rows from the start and only show after 150 ms
-    expect(Math.round(state.height)).toBeGreaterThanOrEqual(104);
+    // the placeholders take the place of three rows (3 × 32 px, as three matches) from the start and only show after 150 ms
+    expect(Math.round(state.height)).toBeGreaterThanOrEqual(96);
     expect(await page.locator(".k2-lookup-skel").evaluate((node) => getComputedStyle(node).visibility)).toBe("hidden");
     await page.waitForTimeout(250);
     expect(await page.locator(".k2-lookup-skel").evaluate((node) => getComputedStyle(node).visibility)).toBe("visible");
@@ -443,6 +466,33 @@ test("views: “Als neue Ansicht speichern” waits for a change and saves the w
     await dialog.waitFor({ state: "detached" });
     expect(await page.evaluate(() => window.__changes?.filter((change) => change.startsWith("saved")))).toEqual([
       `saved person Möbel in Arbeit ${articles}&group=location`,
+    ]);
+  });
+});
+
+test("views: Enter saves the named view, but not the Enter that confirms an input method's characters", async () => {
+  await withPage(`${articles}&group=location`, async (page) => {
+    await page.getByRole("button", { name: "Ansicht" }).click();
+    await page.getByRole("menuitem", { name: /Als neue Ansicht speichern/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Ansicht speichern" });
+    await dialog.waitFor();
+    const name = dialog.getByRole("textbox");
+    await name.fill("家具");
+    // an Enter while the input method composes, and Safari's Enter that ends it (`isComposing` false, keyCode 229)
+    for (const safari of [false, true])
+      await name.evaluate((input, safari) => {
+        const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", isComposing: !safari, bubbles: true, cancelable: true });
+        if (safari) Object.defineProperty(event, "keyCode", { get: () => 229 });
+        input.dispatchEvent(event);
+      }, safari);
+    await page.waitForTimeout(100);
+    await dialog.waitFor({ state: "visible" });
+    expect(await page.evaluate(() => (window.__changes ?? []).filter((change) => change.startsWith("saved")))).toEqual([]);
+    // the Enter after the composition saves
+    await name.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__changes?.filter((change) => change.startsWith("saved")))).toEqual([
+      `saved person 家具 ${articles}&group=location`,
     ]);
   });
 });

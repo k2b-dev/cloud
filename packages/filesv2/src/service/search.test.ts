@@ -18,7 +18,17 @@ const scripted = (...outcomes: (Error | { items: []; total?: number })[]) => {
   } as unknown as FilesRoot;
   return { root, calls };
 };
-const options = { path: "home/alice", sort: "relevance" as const, match: "fuzzy" as const, in: "path" as const };
+const options = { path: "home/alice", storage: "home/alice", sort: "relevance" as const, match: "fuzzy" as const, in: "path" as const };
+
+test("a search page and a trash count name the storage the search runs in", async () => {
+  const counted = scripted({ items: [] }, { items: [], total: 1 });
+  await searchPage(counted.root, "rechnung", { ...options, path: "home/alice/Docs" });
+  await trashHits(counted.root, "rechnung", { ...options, path: "home/alice/trash" });
+  expect(counted.calls).toMatchObject([
+    { path: "home/alice/Docs", storage: "home/alice" },
+    { path: "home/alice/trash", storage: "home/alice" },
+  ]);
+});
 
 test("a busy root is retried twice, independent of one restart of a changed first page", async () => {
   const busy = failure(429, "search_busy");

@@ -96,13 +96,15 @@ export type OpenOptions = {
   markup?: string;
   /** Runs in the page before the bundle, for measurements that must see the mount. */
   before?: string;
+  /** Inline scripts of the page's `<head>`, run before the body, as a page head runs them. */
+  head?: string[];
   /** The page's `<html lang>`, which the island renders its texts in. */
   lang?: "de" | "en";
 };
 
 /** A page with the contract CSS, the server markup and the mounted demo, settled; its errors count from its start. */
 export const openDemo = async (browser: Browser, bundle: string, css: string, options: OpenOptions = {}): Promise<Page> => {
-  const { width = 1440, height = 900, theme = "light", touch = false, markup = "", before = "", lang = "de" } = options;
+  const { width = 1440, height = 900, theme = "light", touch = false, markup = "", before = "", head = [], lang = "de" } = options;
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, hasTouch: touch });
   // errors are collected from the start, so one at the bundle's start, its mount or the first observer counts too;
   // the test's `pageErrors(page)` returns this same list
@@ -110,7 +112,7 @@ export const openDemo = async (browser: Browser, bundle: string, css: string, op
   // A missed condition fails at its own step, inside the test's 5 s, instead of timing the whole test out.
   page.setDefaultTimeout(2000);
   await page.setContent(
-    `<!doctype html><html lang="${lang}" data-theme="${theme}"><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root">${markup}</div></body></html>`,
+    `<!doctype html><html lang="${lang}" data-theme="${theme}"><head><meta charset="utf-8"><style>${css}</style>${head.map((script) => `<script>${script}</script>`).join("")}</head><body><div id="root">${markup}</div></body></html>`,
   );
   if (before) await page.addScriptTag({ content: before });
   await page.addScriptTag({ content: bundle });

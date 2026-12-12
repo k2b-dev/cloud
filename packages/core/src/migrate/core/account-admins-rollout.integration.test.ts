@@ -12,7 +12,10 @@ databaseSuite()("account administrator upgrade with installed live triggers", ()
     try {
       // Reconstruct the previous schema on a fully migrated copy. The real live
       // functions and unrelated triggers must stay installed during the upgrade.
-      await db.unsafe(`DROP TRIGGER protect_account_admin_setting ON settings.entries;
+      await db.unsafe(`DROP FUNCTION auth.account_source_handles(), auth.account_source_fence(), auth.account_source_switch(), auth.account_source_owned(text) CASCADE;
+        DROP TABLE auth.handle_reservations, auth.source_id_ranges, auth.source_names;
+        ALTER TABLE auth.users DROP COLUMN source_observed_at;
+        DROP TRIGGER protect_account_admin_setting ON settings.entries;
         DELETE FROM settings.migrations WHERE name='account-admin-fields-v1';
         DELETE FROM settings.entries WHERE key='freeipa.admin_groups';
         DROP TRIGGER account_source_compatibility_admin ON auth.users;

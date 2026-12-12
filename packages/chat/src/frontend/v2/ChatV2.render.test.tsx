@@ -7,7 +7,6 @@ import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import { chatMessages } from "../../messages";
 import type { ChatWorkspaceProps } from "../ChatWorkspace.island";
-import { chatV2Messages } from "./chat-v2-messages";
 
 const root = mkdtempSync(resolve(tmpdir(), "chat-v2-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -76,7 +75,6 @@ const render = (locale: string, data: ChatWorkspaceProps) =>
 describe("Chat v2 server render", () => {
   for (const locale of ["en", "de-DE"]) {
     const t = chatMessages.resolve([locale]).t;
-    const v2 = chatV2Messages.resolve([locale]).t;
     test(`the list renders its chats in v2's frame with data and no loading state in ${locale}`, () => {
       const html = render(locale, props());
       expect(html).toContain('data-k2-part="Workspace"');
@@ -102,8 +100,8 @@ describe("Chat v2 server render", () => {
       // The first render has its data: no loading placeholder and no busy region.
       expect(html).not.toContain('data-k2-part="Loading"');
       expect(html).not.toContain('aria-busy="true"');
-      // Nothing is open: the detail's place says so; v1's frame is not drawn.
-      expect(html).toContain(v2.noneOpen);
+      // Nothing is open: the detail's place shows the shared placeholder; v1's frame is not drawn.
+      expect(html).toContain(locale === "en" ? "Nothing selected" : "Nichts ausgewählt");
       expect(html).not.toContain("chat-list-page");
     });
     test(`a mention is said once, on its chat's row, with no statement above the chats, in ${locale}`, () => {

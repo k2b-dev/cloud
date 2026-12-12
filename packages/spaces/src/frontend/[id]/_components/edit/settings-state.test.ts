@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { MutationResult, SpaceWormhole } from "@/contracts";
+import { testRequest } from "@/permissions.test-fixture";
+import * as grants from "@/service/space-grants";
 
 // Keep the Spaces service fixture inside its own process so package-wide test
 // runs never replace the real service modules used by other suites.
@@ -20,6 +22,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
   const calls: string[] = [];
   let permission: "none" | "read" | "write" | "admin" = "read";
   let spaceExists = true;
+  let duringLookup: (() => Promise<void>) | undefined;
   let destinationsFailed = false;
   let configuredWormholes: MutationResult<SpaceWormhole[]> = { ok: true, data: [] };
 
@@ -36,12 +39,15 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
   mock.module("@/service", () => ({
     spacesService: {
       space: {
-        get: async () => (spaceExists ? space : null),
+        get: async () => {
+          await duringLookup?.();
+          return spaceExists ? space : null;
+        },
         getDetail: async () => {
           calls.push("space.getDetail");
           return spaceExists ? { ...space, columns: [], tags: [], templates: [] } : null;
         },
-        permission: { get: async () => permission },
+
         githubToken: {
           has: async () => {
             calls.push("githubToken.has");
@@ -66,7 +72,6 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
         },
       },
       wormhole: {
-        actorForUser: () => ({ subject: { type: "user", userId: USER_ID }, resourceBoundSpaceId: null }),
         listDestinations: async () => {
           calls.push("wormholes.listDestinations");
           if (destinationsFailed) throw new Error("Unavailable");
@@ -91,12 +96,14 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
     },
   }));
 
+  spyOn(grants, "loadSpaceGrants").mockImplementation(async () => [permission, permission]);
   const { loadSpaceSettingsContext } = await import("./settings-state");
 
   beforeEach(() => {
     calls.splice(0);
     permission = "read";
     spaceExists = true;
+    duringLookup = undefined;
     destinationsFailed = false;
     configuredWormholes = { ok: true, data: [] };
   });
@@ -104,13 +111,13 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
   describe("Space settings context", () => {
     test("other settings views leave destinations unread for the interaction query", async () => {
       permission = "admin";
-      const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      const result = await loadSpaceSettingsContext({ request: testRequest(USER_ID), user: { id: USER_ID }, spaceId: SPACE_ID, settings });
       if (!result.ok) throw new Error("Expected settings");
       expect(result.data.wormholeDestinations).toBeUndefined();
       expect(calls).not.toContain("wormholes.listDestinations");
     });
     test("returns member settings without loading administrator data", async () => {
-      const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      const result = await loadSpaceSettingsContext({ request: testRequest(USER_ID), user: { id: USER_ID }, spaceId: SPACE_ID, settings });
 
       expect(result.ok).toBe(true);
       if (!result.ok) return;
@@ -129,6 +136,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
     test("loads all administrator-only settings in one context", async () => {
       permission = "admin";
       const result = await loadSpaceSettingsContext({
+        request: testRequest(USER_ID),
         user: { id: USER_ID },
         spaceId: SPACE_ID,
         settings,
@@ -155,6 +163,7 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       permission = "admin";
       destinationsFailed = true;
       const result = await loadSpaceSettingsContext({
+        request: testRequest(USER_ID),
         user: { id: USER_ID },
         spaceId: SPACE_ID,
         settings,
@@ -165,15 +174,25 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
       expect(calls.filter((call) => call === "wormholes.listDestinations")).toHaveLength(1);
     });
 
+    test("a grant revoked during the Space lookup cannot open settings", async () => {
+      duringLookup = async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        permission = "none";
+      };
+      const result = await loadSpaceSettingsContext({ request: testRequest(USER_ID), user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      expect(result).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(calls).toEqual([]);
+    });
+
     test("fails closed before loading settings data", async () => {
       permission = "none";
-      const denied = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      const denied = await loadSpaceSettingsContext({ request: testRequest(USER_ID), user: { id: USER_ID }, spaceId: SPACE_ID, settings });
       expect(denied.ok).toBe(false);
       expect(calls).toEqual([]);
 
       permission = "admin";
       configuredWormholes = { ok: false, error: "Unavailable", status: 500 };
-      const failed = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      const failed = await loadSpaceSettingsContext({ request: testRequest(USER_ID), user: { id: USER_ID }, spaceId: SPACE_ID, settings });
       expect(failed.ok).toBe(false);
     });
   });

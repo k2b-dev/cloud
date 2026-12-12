@@ -16,7 +16,7 @@ export default function PanelTrigger(props: { open?: boolean; variant?: "rail" |
   const readOpen = () =>
     document
       .querySelector(".cloud-app-canvas")
-      ?.getAttribute(window.matchMedia("(min-width: 768px)").matches ? "data-panel" : "data-panel-sheet") === "open";
+      ?.getAttribute(window.matchMedia("(min-width: 1024px)").matches ? "data-panel" : "data-panel-sheet") === "open";
   const [open, setOpen] = createSignal(isServer ? !!props.open : readOpen());
   onMount(() => {
     const changed = (event: WindowEventMap["cloud.panel.state"]) => setOpen(event.detail.open);

@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { readBoundedJson } from "../_internal/bounded-json";
-import { CAPABILITY_FRAMEWORK_ERROR_CODES, CAPABILITY_MAX_RESULT_BYTES, CapabilityErrorSchema } from "../contracts/capabilities";
+import { CAPABILITY_FRAMEWORK_ERROR_CODES, CAPABILITY_MAX_RESULT_BYTES, CapabilityErrorSchema } from "../contracts/capability-calls";
 import type { CapabilityResultState } from "./types";
 
 export const readCapabilityResponse = async <T>(

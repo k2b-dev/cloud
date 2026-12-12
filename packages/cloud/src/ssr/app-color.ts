@@ -110,9 +110,8 @@ export const appColors = (accent: HexColor) => {
     const surfaces = appColorSurfaces[theme];
     const selected = mixHex(accent, surfaces.surface, fillShares[theme].selected);
     const selectedNav = mixHex(accent, surfaces.sidebar, fillShares[theme].selectedNav);
-    // Cloud's shell marks the open app on its app-colored bar (global.css):
-    // with the surface in light, and in dark with the navigation share over the
-    // muted surface, which stays apart from the dark bar.
+    // An open app's fill on a colored ground: the surface in light, and in dark
+    // the navigation share over the muted surface. The ink stays readable on it.
     const shellSelected = theme === "light" ? surfaces.surface : mixHex(accent, surfaces.muted, fillShares.dark.selectedNav);
     const backgrounds = [...Object.values(surfaces), selected, selectedNav, shellSelected];
     return { ink: readableTone(accent, backgrounds, theme, minimumContrast), selected, selectedNav, shellSelected };

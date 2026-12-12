@@ -31,7 +31,7 @@ afterAll(async () => {
 });
 
 const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -90,6 +90,36 @@ test("390: the floating 'Neu' opens its entries as a menu, and an entry does wha
     await menu.getByRole("menuitem", { name: "Neuer Ordner" }).tap();
     await menu.waitFor({ state: "hidden" });
     expect(await page.evaluate(() => window.__k2FabChosen)).toEqual(["Neuer Ordner"]);
+  });
+});
+
+test("390: the floating 'Neu' with entries ends in the chevron of a menu, as its twin in the head does, its name still 'Neu'", async () => {
+  await withPage(390, async (page) => {
+    const fab = page.locator(".k2-ws > .k2-fab");
+    await fab.waitFor({ state: "visible" });
+    const face = await fab.evaluate((button) => {
+      const parts = [...button.children] as HTMLElement[];
+      const label = button.querySelector<HTMLElement>(":scope > .k2-btn-label")!.getBoundingClientRect();
+      const last = parts.at(-1)!;
+      const chevron = last.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      return {
+        parts: parts.map((part) => part.dataset.name ?? part.className),
+        hidden: last.getAttribute("aria-hidden"),
+        // after the words and centred on them
+        after: chevron.left >= label.right,
+        centred: Math.abs(chevron.top + chevron.height / 2 - (label.top + label.height / 2)) <= 1,
+        // as far from the button's end as the plus from its start
+        even: Math.round(box.right - chevron.right) === Math.round(parts[0]!.getBoundingClientRect().left - box.left),
+      };
+    });
+    expect(face).toEqual({ parts: ["plus", "k2-btn-label", "chevron-down"], hidden: "true", after: true, centred: true, even: true });
+    expect(await fab.getAttribute("aria-haspopup")).toBe("menu");
+    expect((await fab.innerText()).trim()).toBe("Neu");
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await page.screenshot({ path: join(shots, "fab-chevron-390.png") });
+    }
   });
 });
 

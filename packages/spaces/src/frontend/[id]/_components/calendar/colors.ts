@@ -1,5 +1,6 @@
-import { personColor } from "@k2b/ui";
+import { markColorOf, personColor } from "@k2b/ui";
 import type { CalendarItem, Priority, SpaceColumn } from "@/contracts";
+import { hexColor } from "@/frontend/lib/color";
 import type { CalendarColorBy } from "./filter";
 
 /** The calm gray of an item whose chosen dimension has no color. */
@@ -15,6 +16,15 @@ export const CALENDAR_PRIORITY_COLORS: Record<Priority, string> = {
 
 /** A person's color, the same as their avatar initials and comments: `personColor` of `@k2b/ui`. */
 export const calendarPersonColor = (displayName: string): string => personColor(displayName);
+
+/**
+ * A calendar color as a dot draws it: `markColorOf` of `@k2b/ui`, so the dot keeps 3:1 against the surface in either
+ * theme. A fill keeps the color itself; only marks take this.
+ */
+export const calendarMarkColor = (color: string | null | undefined): string | undefined => {
+  const hex = hexColor(color);
+  return hex && markColorOf(hex);
+};
 
 export type CalendarColorSource = Pick<CalendarItem, "tags" | "columnId" | "priority" | "assignees">;
 

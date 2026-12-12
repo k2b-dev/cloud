@@ -228,7 +228,7 @@ afterAll(async () => {
 });
 
 const load = async (shape: Shape, viewport: number) => {
-  const phone = viewport < 768;
+  const phone = viewport < 1024;
   const page = await browser.newPage({ viewport: { width: viewport, height: 900 }, isMobile: phone, reducedMotion: "reduce" });
   const markup = renderToString(() => tree(shape));
   await page.setContent(
@@ -284,7 +284,7 @@ for (const shape of shapes) {
 test(`${browserName}: reopenable head controls stay apart on phones and across widths`, async () => {
   const page = await load({ ...shapes[1]!, reopen: true }, 390);
   try {
-    for (const width of [390, 320, 600, 767, 768, 834, 1024, 1440, 1920, 390]) {
+    for (const width of [390, 320, 600, 768, 834, 1023, 1024, 1440, 1920, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.locator("#app").evaluate((host, width) => {
         host.style.width = `${width}px`;
@@ -317,8 +317,13 @@ test(`${browserName}: wrapped lines grow the head during successive resizes`, as
 });
 
 test(`${browserName}: the guard keeps Details outside Content's overflow clip`, async () => {
-  const page = await load(shapes[1]!, 780);
+  // A 780 px host in a desktop window leaves the detail no room, so Details waits in the head.
+  const page = await load(shapes[1]!, 1024);
   try {
+    await page.locator("#app").evaluate((host) => {
+      host.style.width = "780px";
+    });
+    await workspaceFrames(page);
     const result = await page.evaluate(headOverlaps, undefined);
     expect(result.controls).toContain("details");
     expect(result.problems).toEqual([]);

@@ -21,7 +21,7 @@ export const bottomSheetOptions = {
   initialFocus: sheetInitialFocus,
 } satisfies OpenDialogOptions;
 
-/** A sheet on phones and a centered dialog from 48rem up, for decisions and forms; menus keep
+/** A sheet on phones and a centered dialog from 64rem up, for decisions and forms; menus keep
  * `bottomSheetOptions`. The stylesheet picks the mode with the phone media query, so the first
  * frame is already right and a rotation or resize switches it in place, without a remount. */
 export const bottomSheetAdaptiveOptions = {

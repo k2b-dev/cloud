@@ -7,6 +7,7 @@ import { capabilityCallDigest, normalizeCapabilityCall } from "../capabilities/c
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CodeHttp } from "./authoring-types";
 import { fileImportManifest } from "./file-ref.test-fixture";
+import { importGenerated } from "./generated-module.test-fixture";
 import { generateCodeSdk } from "./generator";
 import { schemaTypes } from "./schema-types";
 import { sdkFixture } from "./sdk.test-fixture";
@@ -42,7 +43,9 @@ type TestModule = {
   app: {
     schedule(when: { cron: string; name: string; title?: string }, fn: () => void | Promise<void>): unknown;
     on(event: string, fn: (input: unknown) => void | Promise<void>): unknown;
+    on(event: string, options: { title: string }, fn: (input: unknown) => void | Promise<void>): unknown;
     on(place: TestHandle, event: string, fn: (input: unknown) => void | Promise<void>): unknown;
+    on(place: TestHandle, event: string, options: { title: string }, fn: (input: unknown) => void | Promise<void>): unknown;
     get(path: string, fn: () => Response): unknown;
   };
   __codeSdk: {
@@ -54,10 +57,7 @@ type TestModule = {
 };
 async function runtime(mode: CodeSdkOptions = options, manifest = fixture): Promise<TestModule> {
   const sdk = generateCodeSdk([manifest], mode);
-  const dir = await temporaryDirectory("cloud-code-c15-runtime-");
-  const file = join(dir, "sdk.mjs");
-  await writeFile(file, sdk.runtime);
-  return import(file);
+  return importGenerated(await temporaryDirectory("cloud-code-c15-runtime-"), "sdk", sdk.runtime);
 }
 
 function callableFixture() {
@@ -129,10 +129,7 @@ describe("Code SDK generation", () => {
   });
   test("supports direct app methods beside a callable resource namespace", async () => {
     const sdk = generateCodeSdk([callableFixture()], { mode: "personal" });
-    const dir = await temporaryDirectory("cloud-code-c15-callable-");
-    const file = join(dir, "sdk.mjs");
-    await writeFile(file, sdk.runtime);
-    const loaded = await import(file);
+    const loaded = await importGenerated(await temporaryDirectory("cloud-code-c15-callable-"), "sdk", sdk.runtime);
     const calls: CodeSdkInvocation[] = [];
     loaded.__codeSdk.bind({
       async call(_operation: string, invocation: CodeSdkInvocation) {
@@ -171,10 +168,7 @@ describe("Code SDK generation", () => {
     const appFactory = { ...fixture, types: [...fixture.types, { ...fixture.types[0]!, localId: "app" }] };
     const sdk = generateCodeSdk([appFactory], { mode: "personal" });
     expect(sdk.declarations).toContain('readonly "app": (<const Id');
-    const dir = await temporaryDirectory("cloud-code-c15-app-factory-");
-    const file = join(dir, "sdk.mjs");
-    await writeFile(file, sdk.runtime);
-    const loaded = await import(file);
+    const loaded = await importGenerated(await temporaryDirectory("cloud-code-c15-app-factory-"), "sdk", sdk.runtime);
     loaded.__codeSdk.bind({
       async call() {
         return { data: [] };
@@ -209,10 +203,7 @@ describe("Code SDK generation", () => {
       names.map((name) => sdkFixture(name)),
       { mode: "personal" },
     );
-    const dir = await temporaryDirectory("cloud-code-c15-names-");
-    const file = join(dir, "sdk.mjs");
-    await writeFile(file, sdk.runtime);
-    const loaded = await import(file);
+    const loaded = await importGenerated(await temporaryDirectory("cloud-code-c15-names-"), "sdk", sdk.runtime);
     for (const app of sdk.manifest.apps) expect(loaded[app.exportName].id).toBe(app.appId);
     loaded.__codeSdk.bind({
       async call() {
@@ -761,15 +752,25 @@ test("SDK secrets contain only placeholders and HTTP dispatches those placeholde
   expect(() => sdk.secrets["bad name"]).toThrow("code_sdk_invalid_secret_name");
 });
 
+test("SDKs without events reject owner and foreign event registrations", async () => {
+  const manifest = sdkFixture();
+  manifest.events = [];
+  const sdk = await runtime(options, manifest);
+  expect(() => sdk.app.on("work-shop.changed", () => {})).toThrow("code_event_owner");
+  expect(() => sdk.app.on(sdk.owner, "work-shop.changed", () => {})).toThrow("code_event_owner");
+  expect(sdk.__codeSdk.entries()).toEqual([]);
+});
+
 test("resource app.on registers one checked event and passes its reference envelope", async () => {
   const manifest = sdkFixture();
   manifest.events![0]!.place = "workshop";
   const sdk = await runtime(options, manifest);
   const seen: unknown[] = [];
-  sdk.app.on("work-shop.changed", (input) => {
+  sdk.app.on("work-shop.changed", { title: "Bestand prüfen" }, (input) => {
     seen.push(input);
   });
   expect(seen).toEqual([]);
+  expect(sdk.__codeSdk.entries()[0]?.title).toBe("Bestand prüfen");
   const input = {
     id: "11111111-1111-4111-8111-111111111111",
     type: "work-shop.changed",
@@ -792,7 +793,7 @@ test("foreign app.on registrations reject duplicate pairs and keep distinct plac
   const manifest = sdkFixture();
   manifest.events![0]!.place = "workshop";
   const sdk = await runtime({ mode: "personal" }, manifest);
-  sdk.app.on(sdk.work_shop.workshop("one"), "work-shop.changed", () => {});
+  sdk.app.on(sdk.work_shop.workshop("one"), "work-shop.changed", { title: "Bestand prüfen" }, () => {});
   sdk.app.on(sdk.work_shop.workshop("two"), "work-shop.changed", () => {});
   expect(sdk.__codeSdk.entries().map((entry) => entry.entrypoint)).toEqual([
     "event:work-shop.changed@1:place:0",

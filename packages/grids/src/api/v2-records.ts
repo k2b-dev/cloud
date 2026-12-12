@@ -5,6 +5,9 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { PER_GROUP_MAX } from "../engine/page";
+import { baseCaller } from "../v2/access";
+import { RecordFilterSchema } from "../v2/record-filter";
 import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import {
   createRecord,
@@ -22,20 +25,9 @@ import { v } from "./validator";
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
 const scalar = z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]);
-const FilterSchema = z.union([
-  z.object({ field: name, in: z.array(scalar).min(1).max(200) }).strict(),
-  z.object({ field: name, contains: z.string().min(1).max(200) }).strict(),
-  z
-    .object({
-      field: name,
-      min: z.union([z.number(), z.string().max(40)]).optional(),
-      max: z.union([z.number(), z.string().max(40)]).optional(),
-    })
-    .strict(),
-]);
 const PageQuerySchema = z
   .object({
-    filters: z.array(FilterSchema).max(20).optional(),
+    filters: z.array(RecordFilterSchema).max(20).optional(),
     search: z.string().min(1).max(200).optional(),
     sort: z
       .object({ field: name, direction: z.enum(["asc", "desc"]) })
@@ -43,6 +35,27 @@ const PageQuerySchema = z
       .optional(),
     group: name.optional(),
     offset: z.number().int().min(0).max(100_000).optional(),
+    /** The page after this record of the page before (`cursorOf` in engine/page.ts); records written meanwhile move nothing. */
+    after: z
+      .object({
+        field: name,
+        direction: z.enum(["asc", "desc"]),
+        groupField: name.optional(),
+        sort: scalar,
+        group: scalar.optional(),
+        id: z.number().int().min(1),
+      })
+      .strict()
+      .optional(),
+    /** The page's own bound on a date field (a calendar's week), beside the filters: from (inclusive) until (exclusive). */
+    window: z
+      .object({ field: name, from: z.string().min(10).max(40), until: z.string().min(10).max(40) })
+      .strict()
+      .optional(),
+    /** With `group`: at most this many records of each group (a board's columns); with `after`, that one group goes on. */
+    perGroup: z.number().int().min(1).max(PER_GROUP_MAX).optional(),
+    /** With `group`: that one group only (a board's column from its start), beside the filters, not counted with them. */
+    inGroup: z.object({ key: scalar }).strict().optional(),
     limit: z.number().int().min(1).max(1000).optional(),
   })
   .strict();
@@ -94,6 +107,8 @@ const PageAnswer = z.object({
   rows: z.array(RecordSchema),
   total: z.number(),
   matching: z.number(),
+  /** Whether records follow after the page's last one: the next page continues `after` it. */
+  more: z.boolean(),
   groups: z.array(z.object({ key: z.unknown(), count: z.number(), sums: z.record(z.string(), z.number()) })),
   titles: z.record(z.string(), z.record(z.string(), z.string())),
   /** The number on the other side of a finalised reversal, by record id (see `Page.reversals`). */
@@ -121,7 +136,7 @@ const errors = {
     "A rule refused the values, with its configured message and available rule, referenced fields, field or list-row details",
   ),
   403: jsonResponse(ErrorResponseSchema, "Needs Write"),
-  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+  404: jsonResponse(ErrorResponseSchema, "Not found"),
   409: jsonResponse(
     RecordErrorSchema.extend({ current: RecordSchema.optional() }),
     "The record or schema changed, the base is being restored, or an immutable final record refused deletion (FINAL_RECORD)",
@@ -142,17 +157,17 @@ const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
       )
     : respond(c, result);
 
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 
 /**
- * Records of a Grids v2 table, mounted at `/api/grids/v2/bases/:id/tables/:table/records` behind the bases router's
+ * Records of a Grids v2 table, mounted at `/api/grids/bases/:id/tables/:table/records` behind the bases router's
  * switch. Reading needs Read, changing records Write; a change names the revision it was made from.
  */
 const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/next-number",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Preview the next finalisation number without reserving it (Write)",
       responses: { 200: jsonResponse(z.object({ number: z.string() }), "The next number"), ...errors },
     }),
@@ -165,7 +180,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/titles",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Records by their titles, as a reference picker offers them: titles cut to 500 characters, in one answer (Read)",
       responses: { 200: jsonResponse(TitlesAnswer, "Records by title, ordered by it; a table without a title, newest first"), ...errors },
     }),
@@ -182,7 +197,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/:record/history",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Read one page of a record's stored history, also after deletion (Read)",
       responses: {
         200: jsonResponse(
@@ -212,7 +227,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/:record/changes",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Read one page of a record's writes as summaries, newest first, also after deletion (Read)",
       responses: {
         200: jsonResponse(ChangesAnswer, "Summaries without stored values; next is the exclusive cursor (before) of the following page"),
@@ -237,7 +252,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .post(
     "/:record/reversal",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Create a reversal draft of a finalised record (Write)",
       responses: { 200: jsonResponse(WrittenAnswer, "The new reversal draft"), ...errors },
     }),
@@ -253,7 +268,7 @@ const v2RecordsApi = new Hono<AuthContext>()
     // A query reads: a read-only credential may send it like a GET.
     auth.readOnly,
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "A page of records: filtered, ordered, grouped, with each group's count and sums",
       responses: { 200: jsonResponse(PageAnswer, "The page"), ...errors },
     }),
@@ -267,7 +282,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .post(
     "/",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Create a record (Write)",
       responses: { 200: jsonResponse(WrittenAnswer, "The new record"), ...errors },
     }),
@@ -281,7 +296,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .get(
     "/:record",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Read one record",
       responses: { 200: jsonResponse(RecordAnswer, "The record"), ...errors },
     }),
@@ -294,7 +309,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .patch(
     "/:record",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Change fields and optionally finalise at the revision the caller saw (Write)",
       responses: { 200: jsonResponse(WrittenAnswer, "The record after the change"), ...errors },
     }),
@@ -308,7 +323,7 @@ const v2RecordsApi = new Hono<AuthContext>()
   .delete(
     "/:record",
     describeRoute({
-      tags: ["Grids v2:Record"],
+      tags: ["Grids:Record"],
       summary: "Move a draft to trash at the revision the caller saw (Write)",
       responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),

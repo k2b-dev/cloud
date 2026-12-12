@@ -12,7 +12,7 @@
 }
 
 /* The Space's people in its head (mockup v6, frame "list"): where the head is wide they stand as the stack's own
-   part, their drawing surface takes no box of its own. On the phone (below 768 px, as the shell's) they leave the
+   part, their drawing surface takes no box of its own. On the phone (below 1024 px, as the shell's) they leave the
    head, so List, Table, Kanban and Calendar stand whole in its row (frame "list" at 390; coordinator 29.11.); the
    Space menu names all of them. Scope: the Canvas that holds `.sp-people`. */
 :root [data-k2-canvas]:has(> .sp-people),
@@ -20,7 +20,7 @@
   display: contents;
 }
 
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   :root [data-k2-canvas]:has(> .sp-people) {
     display: none;
   }

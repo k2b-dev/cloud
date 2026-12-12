@@ -158,7 +158,12 @@ const fair: pwaSpace.PwaSpace = {
   ],
 };
 let readable: pwaSpace.PwaSpace | null = fair;
-const entriesSpy = spyOn(pwaSpace, "loadPwaSpaceEntries").mockImplementation(async () => entries);
+const entriesSpy = spyOn(pwaSpace, "loadPwaSpaceEntries").mockImplementation(async () => ({
+  entries,
+  more: 0,
+  writable: [{ shortId: "Space1", name: "Summer fair", color: "#16a34a" }],
+  moreWritable: 0,
+}));
 const spaceSpy = spyOn(pwaSpace, "loadPwaSpace").mockImplementation(async ({ spaceShortId, filter }) =>
   spaceShortId === "Space1" && readable ? { ...readable, filter } : null,
 );
@@ -411,7 +416,7 @@ describe("Spaces in the Cloud app", () => {
 
   test("without any Space, My tasks says how to get one and links to Spaces on the web", async () => {
     signIn("app");
-    entriesSpy.mockImplementationOnce(async () => []);
+    entriesSpy.mockImplementationOnce(async () => ({ entries: [], more: 0, writable: [], moreWritable: 0 }));
     const { document } = await render("/pwa/spaces", { "Accept-Language": "de" });
     const placeholder = document.querySelector(".spaces-pwa-space__state .k2b-placeholder");
     expect(placeholder?.textContent).toContain("Du bist noch in keinem Space");

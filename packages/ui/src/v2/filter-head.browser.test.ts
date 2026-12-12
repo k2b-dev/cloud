@@ -186,7 +186,7 @@ test("at 390 px a full filter tail hides overflow in its first frame and keeps t
 });
 
 for (const width of [1440, 390])
-  test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's ${width >= 768 ? "one row" : "line under its start"}`, async () => {
+  test(`at ${width} px a list without a filter keeps "+ Filter", its scope and its order in the head's ${width >= 1024 ? "one row" : "line under its start"}`, async () => {
     await withPage("", width, async (page) => {
       const found = await look(page);
       expect(found.block).toBe("line");
@@ -194,7 +194,7 @@ for (const width of [1440, 390])
       expect(found.results).toBe("41 offen");
       // the quick filter stands beside the count, on the phone in the bar's own line
       expect(found.quick).toBe(true);
-      if (width >= 768) {
+      if (width >= 1024) {
         // the filter button stands in the head's row, beside its start and its end
         expect(Math.abs(found.filter!.top + found.filter!.height / 2 - (found.end!.top + found.end!.height / 2))).toBeLessThan(2);
         // one row (48 or 52 px and its line), never the two rows of a set filter
@@ -228,7 +228,7 @@ test('at 390 px a list whose quiet bar is only "Filter" keeps its symbol in the 
 });
 
 for (const width of [1440, 1024, 390])
-  test(`at ${width} px the first filter brings the bar, under the head below 1200 px, and nothing in the head moves`, async () => {
+  test(`at ${width} px the first filter brings the bar in a row of its own under the head, and nothing in the head moves`, async () => {
     let before: Awaited<ReturnType<typeof look>> | undefined;
     await withPage("", width, async (page) => {
       before = await look(page);
@@ -249,9 +249,9 @@ for (const width of [1440, 1024, 390])
       ).toEqual([1, true]);
       expect([found.start!.left, found.start!.top]).toEqual([before!.start!.left, before!.start!.top]);
       expect(found.end).toEqual(before!.end);
-      // under 1200 px the bar takes its row under the head; from 1200 px it stays in the head's one row (look rule 30)
-      if (width < 1200) expect(found.list!.top).toBeGreaterThan(before!.list!.top);
-      else expect(found.list!.top).toBe(before!.list!.top);
+      // the set filters take their row under the head on every width (Valentin 28.11.): the list moves down once, by that
+      // row, and the head's start and end stay where they were
+      expect(found.list!.top).toBeGreaterThan(before!.list!.top);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     });
@@ -303,7 +303,7 @@ for (const width of [1440, 1024, 390])
       expect([found.inside, found.filter, found.count]).toEqual([true, true, true]);
       // the menu "Ansicht" stands exactly while a part of the order or the grouping has left; at 1440 nothing folds
       // (in Chromium both have room there; WebKit leaves the bar less and the grouping goes). On the phone the sheet holds them.
-      if (width >= 768) expect([found.order || found.more, found.more]).toEqual([true, found.away]);
+      if (width >= 1024) expect([found.order || found.more, found.more]).toEqual([true, found.away]);
       if (width === 1440) expect(found.folded).toBe(0);
       const block = await page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"]')!.getAttribute("data-block"));
       expect(block).toBe("line");
@@ -379,10 +379,10 @@ for (const width of [1440, 1024])
     });
   });
 
-// W3: with an item open the list pane is 400 px, its head full. The quiet bar gives way first: "+ Filter" to its
-// symbol, its end out of sight; where even the symbol has no room it is the first entry of the head's "…". The primary
-// stays, and no control is cut or squeezed to nothing.
-test("in a list pane of 400 px with a full head the quiet bar gives way first, and nothing is cut", async () => {
+// W3: with an item open the list pane is 400 px, its head full. Under 480 px of pane the quiet bar is a status row under
+// the head's line, where a selection would take its place (#5898): "+ Filter" whole in it, the head's row keeps the
+// tabs and the primary, and no control is cut or squeezed to nothing.
+test("in a list pane of 400 px with a full head the quiet bar stands under the head's line, and nothing is cut", async () => {
   await withPage("?full", 1024, async (page) => {
     // the pane 400 px wide: the root narrows by what the pane has over that
     await page.evaluate(() => {
@@ -403,8 +403,8 @@ test("in a list pane of 400 px with a full head the quiet bar gives way first, a
         .getBoundingClientRect();
       return {
         pane,
-        // "+ Filter" in the row, at least its symbol, or the first entry of the head's "…"
-        filter: add.hasAttribute("data-k2-folded") || (box.width >= 28 && box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5),
+        // "+ Filter" in sight in the status row under the head's line
+        filter: !add.hasAttribute("data-k2-folded") && box.width >= 28 && box.top >= bar.bottom - 0.5,
         primary: primary.width > 0 && primary.right <= bar.right + 0.5,
       };
     });

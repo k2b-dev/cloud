@@ -2,7 +2,8 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import { toast } from "@k2b/ui";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 
-export type MailDelivery = { submissionId: string | null; scheduledAt: string | null; undoSeconds: number };
+/** A send the composer queued. `undoUntil` is the Undo deadline the server set. */
+export type MailDelivery = { submissionId: string | null; scheduledAt: string | null; undoSeconds: number; undoUntil: string | null };
 
 /**
  * The one confirmation after a composer sent or scheduled its message and closed: a short title for the outcome, what

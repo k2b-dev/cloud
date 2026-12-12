@@ -21,6 +21,11 @@ export type MailV2NavOpen = {
   scheduledCount: number;
   /** The mailbox's start, a folder, or its outbox is open; on another page of the mailbox (its Code) none is. */
   current: { root: boolean; folderId: string | null; scheduled: boolean };
+  /**
+   * The mailbox's Code as "Automationen" after its folders (mockup cloud-dev/code-ueberall v4): `mailCodeEntry`'s
+   * answer, undefined when the person does not see it; a dot while it needs someone.
+   */
+  code?: { active: boolean; attention?: boolean } | undefined;
 };
 
 /**
@@ -33,7 +38,7 @@ export const mailV2NavItems = (input: {
   open: MailV2NavOpen;
   mailboxes: readonly MailSidebarMailbox[];
   preferences: MailboxPreferences;
-  labels: { scheduled: string; more: string };
+  labels: { scheduled: string; more: string; automations: string };
   /** Opens a folder or the outbox of the open mailbox in place. */
   openView?: OnNavigate;
   /** Opens a mailbox in place. */
@@ -80,6 +85,18 @@ export const mailV2NavItems = (input: {
   const own = tree.filter((folder) => !SECONDARY_ROLES.has(folder.role) && !(PRIMARY_ROLES as readonly string[]).includes(folder.role));
   // Archive, bin and spam fold under "Mehr", as in v1's sidebar; the fold opens by itself while one of them is open.
   const more: NavItem[] = secondary.length > 0 ? [{ label: input.labels.more, nested: true, items: secondary }] : [];
+  const automations: NavItem[] = open.code
+    ? [
+        {
+          label: input.labels.automations,
+          icon: "bolt",
+          href: `/app/mail/${open.id}/code`,
+          nested: true,
+          current: open.code.active,
+          ...(open.code.attention ? { dot: "warn" as const } : {}),
+        },
+      ]
+    : [];
   const opened: NavItem[] = [
     {
       label: open.name,
@@ -94,6 +111,7 @@ export const mailV2NavItems = (input: {
     ...primary.slice(2),
     ...more,
     ...own.map(folderItem),
+    ...automations,
   ];
   const ordered = orderMailboxes([...input.mailboxes], preferences.pinnedMailboxIds());
   const visible = ordered.filter((mailbox) => mailbox.id === open.id || !preferences.isHidden(mailbox.id));
@@ -114,14 +132,11 @@ export const mailV2NavItems = (input: {
 };
 
 /**
- * The foot of Mail's v2 sidebar: the open mailbox's Code (when the person may see it; a dot while it needs someone),
- * then the hidden mailboxes folded into one quiet entry that opens them below itself, as in v1's sidebar.
+ * The foot of Mail's v2 sidebar: the hidden mailboxes folded into one quiet entry that opens them below itself, as in
+ * v1's sidebar.
  */
 export const mailV2NavFoot = (input: {
   open: { id: string; name: string };
-  /** `mailCodeEntry`'s answer: undefined when the person does not see the mailbox's Code. */
-  code: { active: boolean; attention?: boolean } | undefined;
-  codeLabel: string;
   mailboxes: readonly MailSidebarMailbox[];
   preferences: MailboxPreferences;
   hiddenLabel: (count: number) => string;
@@ -129,17 +144,6 @@ export const mailV2NavFoot = (input: {
   rowMenu: (id: string, name: string) => MenuEntry[];
 }): NavItem[] | undefined => {
   const { preferences } = input;
-  const code: NavItem[] = input.code
-    ? [
-        {
-          label: input.codeLabel,
-          icon: "code",
-          href: `/app/mail/${input.open.id}/code`,
-          current: input.code.active,
-          ...(input.code.attention ? { dot: "warn" as const } : {}),
-        },
-      ]
-    : [];
   const hiddenCount = input.mailboxes.filter((mailbox) => preferences.isHidden(mailbox.id)).length;
   const hidden: NavItem[] =
     hiddenCount === 0
@@ -160,6 +164,5 @@ export const mailV2NavFoot = (input: {
               ),
           },
         ];
-  const foot = [...code, ...hidden];
-  return foot.length > 0 ? foot : undefined;
+  return hidden.length > 0 ? hidden : undefined;
 };

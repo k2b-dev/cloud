@@ -1,4 +1,5 @@
 import { sql } from "../runtime/clients";
+import { withoutRequestSql } from "../runtime/request-sql";
 
 import { toPgTextArray } from "../services/postgres";
 
@@ -8,11 +9,13 @@ let bm25Available: Promise<boolean> | undefined;
 /** BM25 only ranks candidates; native matching and access checks always apply. */
 export async function withAiSkillSearch<T>(query: string, run: (bm25: boolean) => Promise<T>): Promise<T> {
   if (!query) return run(false);
-  bm25Available ??= sql<{ available: boolean }[]>`
+  bm25Available ??= withoutRequestSql(() =>
+    sql<{ available: boolean }[]>`
     SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch')
       AND EXISTS (SELECT 1 FROM pg_class c JOIN pg_am am ON am.oid = c.relam
         WHERE c.oid = to_regclass(${BM25_INDEX}) AND am.amname = 'bm25') AS available
-  `.then((rows) => rows[0]?.available ?? false);
+  `.then((rows) => rows[0]?.available ?? false),
+  );
   const bm25 = await bm25Available;
   try {
     return await run(bm25);

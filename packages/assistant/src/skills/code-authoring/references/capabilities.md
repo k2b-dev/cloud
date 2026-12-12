@@ -11,7 +11,7 @@ reads return `FileRef`. A handle grants nothing: each call checks the policy,
 the version approval and the current access of the account.
 
 SDK properties use camelCase, including hyphenated and snake_case path segments:
-`spaces.space(id).task.setCompleted`, `grids.table(id).record.upsertExternal`,
+`spaces.space(id).task.setCompleted`, `grids.base(id).records.list`,
 and `mail.mailbox(id).mailingList`. The tables keep capability IDs beside their generated SDK paths. Files imports as `files`; events keep `filesv2.*`.
 
 ## Read Mail content
@@ -120,6 +120,7 @@ Queries: `mail.attachment.content.read`, `mail.attachment.read`, `mail.attachmen
 | `mail.mailbox.tag.delete` | `mail.mailbox(id).tag.delete` | Delete mailbox tag | mail.mailbox | required | never |
 | `mail.mailbox.tag.update` | `mail.mailbox(id).tag.update` | Update mailbox tag | mail.mailbox | — | admin approval |
 | `mail.mailing-list.unsubscribe` | `mail.mailbox(id).mailingList.unsubscribe` | Unsubscribe from mailing list | mail.mailbox | required | never |
+| `mail.message-draft.create` | — | Create message draft | — | required | not in the SDK |
 
 Mail sending stays manual: create a draft and let a person send it. A
 conversation has one reply draft; creating one with content while it exists

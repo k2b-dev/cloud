@@ -1094,6 +1094,8 @@ CREATE TABLE mail.draft_recovery_copies (
     resulting_revision bigint,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     has_attachment_snapshot boolean DEFAULT false NOT NULL,
+    refused_device_input boolean DEFAULT false NOT NULL,
+    opened_draft_id uuid,
     CONSTRAINT draft_recovery_copies_base_revision_check CHECK ((base_revision > 0)),
     CONSTRAINT draft_recovery_copies_content_check CHECK ((jsonb_typeof(content) = 'object'::text)),
     CONSTRAINT draft_recovery_copies_content_hash_check CHECK ((content_hash ~ '^[a-f0-9]{64}$'::text)),

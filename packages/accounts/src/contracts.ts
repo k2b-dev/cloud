@@ -1,18 +1,9 @@
-import { UserProfileSchema, UserProviderSchema } from "@k2b/cloud/contracts";
+import { GroupNameInputSchema, UserProfileSchema, UserProviderSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 
 export const CreateGroupSchema = z.object({
   provider: UserProviderSchema.default("ipa"),
-  name: z
-    .string()
-    .max(120)
-    .min(1)
-    .transform((value) =>
-      value
-        .toLowerCase()
-        .replace(/[_ ]/g, "-")
-        .replace(/[^a-z0-9-]/g, ""),
-    ),
+  name: GroupNameInputSchema,
   description: z.string().max(4_000).optional(),
   posix: z.boolean().optional().default(false),
 });

@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 const withPage = async (width: number, run: (page: Page) => Promise<void>, query?: string) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
@@ -278,7 +278,7 @@ test("the server's page with words sends the field open with them, and the brows
   expect(server.html).toContain('class="k2-sh-search" data-open=""');
   expect(server.html).toMatch(/<input[^>]*value="Nora"/);
   for (const width of [1440, 390]) {
-    const phone = width < 768;
+    const phone = width < 1024;
     const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
     page.setDefaultTimeout(3000);

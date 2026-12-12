@@ -1,15 +1,15 @@
-/* PORT (MOCKUP-PORT STANDARD, 29.11.): the mailbox's Code page on UI v2, ported from the approved mockup cloud-dev/m-mail-v2 v2,
-   frame "06-code" (Code des Postfachs, 1440): mockup/taste.css `.ohead .orow .facts .tabs .mark .state .dot .secA` and
-   mockup/mail.css `.cbody2 .daypick .hent .hrow .hsub`. Values map to @k2b/ui v2 tokens where one exists; the rest keep
-   the mockup's number (listed in the PR). It reads tokens only and never names a v2 class. Scope: `.mail-cp`, inside the
-   Code page's Canvases (head, body). The mockup has only 1440: 390 stacks the head (facts in two columns, tabs scroll),
-   rows go to two lines; 1024 keeps the desktop rows; 1920 keeps the content's measure of 1040. */
+/* PORT (MOCKUP-PORT STANDARD, 29.11.): Mail's own tabs inside the shared Code view (`@k2b/cloud/ssr/code-project`,
+   mockup cloud-dev/code-ueberall v4, Mail): the retired rules' history rows, ported from cloud-dev/m-mail-v2 v2, frame
+   "06-code" (mockup/taste.css `.mark .state .dot .secA`, mockup/mail.css `.daypick .hent .hrow .hsub`), on the edge of
+   v4's `.rx .sx` (20/24/22, phone 18/16). Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's
+   number (listed in the PR). It reads tokens only and never names a v2 class. Scope: `.mail-cp`, the body of Mail's
+   tab. 390 puts rows on two lines; 1024 keeps the desktop rows; 1920 keeps the content's measure of 1040. */
 
 .mail-cp {
   /* the Code's colour: violet, as its mark in the sidebar and in Gustav (mockup --c:#7c3aed) */
   --cp-code: #7c3aed;
-  /* mockup 32: the head and the body start at the same edge */
-  --cp-edge: 32px;
+  /* code-ueberall v4 24: the tab's content starts at the edge of the shared head */
+  --cp-edge: 24px;
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
@@ -38,21 +38,13 @@
   border-radius: var(--k2-r-mark);
 }
 
-/* ── signs: the Code's mark (mockup .mark, symbol on 13 % of violet, 16 % at 40) and a person's initials ── */
+/* ── signs: the Code's mark (mockup .mark, symbol on 13 % of violet) and a person's initials ── */
 .mail-cp .mark {
   display: grid;
   place-items: center;
   flex: none;
   color: color-mix(in srgb, var(--cp-code) 88%, var(--k2-text));
   background: color-mix(in srgb, var(--cp-code) 13%, var(--k2-surface));
-}
-.mail-cp .mark[data-size="40"] {
-  width: 40px;
-  height: 40px;
-  font-size: 21px;
-  /* mockup radius 11 at 40: no token */
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--cp-code) 16%, var(--k2-surface));
 }
 .mail-cp .mark[data-size="18"] {
   width: 18px;
@@ -104,91 +96,10 @@
   font-weight: 500;
 }
 
-/* ── the head: mockup .ohead, tinted; the name with its line, three facts at the end, the tabs under them ── */
-.mail-cp.ohead {
-  background: color-mix(in srgb, var(--cp-code) 4%, var(--k2-surface));
-  padding: 16px var(--cp-edge) 0;
-  border-bottom: 1px solid var(--k2-line);
-}
-.mail-cp .orow {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  /* the content's measure: on wide screens the facts stay above the rows they count (mockup .orow) */
-  max-width: 1040px;
-}
-.mail-cp .oname {
-  flex: 1;
-  min-width: 0;
-}
-.mail-cp .oname h1 {
-  font: var(--k2-t-lead);
-  color: var(--k2-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mail-cp .ometa {
-  margin-top: 1px;
-  font: var(--k2-t-meta);
-  color: var(--k2-n600);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mail-cp .facts {
-  margin-left: auto;
-  display: flex;
-  gap: 32px;
-  flex: none;
-}
-.mail-cp .facts dt {
-  font: var(--k2-t-meta);
-  /* n600, not the mockup's n500: the labels keep 4.5:1 on the tinted head (as Mail's reader head) */
-  color: var(--k2-n600);
-}
-.mail-cp .facts dd {
-  margin-top: 2px;
-  font-weight: 500;
-  color: var(--k2-text);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.mail-cp .tabs {
-  display: flex;
-  gap: 24px;
-  margin-top: 16px;
-  align-items: flex-end;
-}
-.mail-cp .tabs a {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--k2-n600);
-  padding: 0 0 10px;
-  border-bottom: 2px solid transparent;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.mail-cp .tabs a:hover {
-  color: var(--k2-text);
-}
-.mail-cp .tabs a[aria-current="page"] {
-  color: var(--k2-text);
-  border-color: var(--k2-app-text);
-}
-.mail-cp .tabs a em {
-  font-style: normal;
-  font-weight: 400;
-  color: var(--k2-n500);
-}
-
-/* ── the body: mockup .cbody2, the content's measure 1040 ── */
+/* ── the body: Mail's tab inside the shared Code view (code-ueberall v4 `.rx .sx`: 20/24/22, phone 18/16), the
+   content's measure 1040 ── */
 .mail-cp.cbody {
-  padding: 20px var(--cp-edge) 32px;
+  padding: 20px var(--cp-edge) 22px;
 }
 .mail-cp.cbody > * {
   max-width: 1040px;
@@ -211,6 +122,70 @@
   flex-basis: 100%;
   font: var(--k2-t-meta);
   color: var(--k2-bad);
+}
+
+/* ── the retired rules above the history: code-ueberall v4 `mailRules()`, `.lead` 12.5 n600 and `.tb` (head 36 at
+   12/500 n500 over the line, rows 40 over the hair, the last row without one); a line parts them from the day ── */
+.mail-cp .rules {
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.mail-cp .rules .lead {
+  /* mockup 12.5: no type role of 12.5 */
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--k2-n600);
+}
+.mail-cp .tb {
+  margin-top: 10px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.mail-cp .tb th {
+  height: 36px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  padding: 0 12px 0 0;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.mail-cp .tb td {
+  height: 40px;
+  padding: 0 12px 0 0;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+}
+.mail-cp .tb tr:last-child td {
+  border-bottom: 0;
+}
+.mail-cp .tb .w {
+  width: 100%;
+}
+.mail-cp .tb .nm {
+  font-weight: 500;
+  color: var(--k2-text);
+  /* one line like the mockup's rows: a long name ends in "…" (its title holds all of it), the date stays whole */
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-cp .tb .end {
+  text-align: right;
+  padding-right: 0;
+  padding-left: 20px;
+  white-space: nowrap;
+}
+.mail-cp .tb .until {
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.mail-cp .rules > .quiet,
+.mail-cp .rules > .more {
+  margin-top: 10px;
 }
 
 /* ── sections: mockup .secA, the title 15/600 with its count, the stronger line between sections ── */
@@ -336,50 +311,13 @@
   align-items: center;
 }
 
-/* ── phone: the head stacks, facts in two columns, tabs scroll; rows go to two lines ── */
+/* ── phone: rows go to two lines ── */
 @media (max-width: 640px) {
   .mail-cp {
     --cp-edge: 16px;
   }
-  .mail-cp.ohead {
-    padding-top: 14px;
-  }
-  .mail-cp .orow {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .mail-cp .mark[data-size="40"] {
-    width: 34px;
-    height: 34px;
-    font-size: 18px;
-  }
-  .mail-cp .oname {
-    flex: 1 1 calc(100% - 46px);
-  }
-  .mail-cp .oname h1 {
-    font-size: 17px;
-    line-height: 22px;
-  }
-  .mail-cp .ometa {
-    white-space: normal;
-  }
-  .mail-cp .facts {
-    margin-left: 0;
-    flex: 1 1 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 16px;
-  }
-  .mail-cp .tabs {
-    gap: 20px;
-    margin-top: 12px;
-    margin-inline: calc(-1 * var(--cp-edge));
-    padding-inline: var(--cp-edge);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .mail-cp .tabs::-webkit-scrollbar {
-    display: none;
+  .mail-cp.cbody {
+    padding-block: 18px;
   }
   .mail-cp .daypick > .field {
     width: 100%;

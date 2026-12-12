@@ -267,7 +267,9 @@ export const createLiveWebSocket = <TMessage>(options: LiveWebSocketOptions<TMes
       socket = null;
       clearConnectDeadline();
       if (disposed || terminated) return;
-      if (event.code === 1008 && event.reason === "app_access_denied")
+      // A reload leads to the app's notice after lost access, and to sign-in after an ended session (the app access
+      // guard sends SESSION_EXPIRED, a live channel session_expired).
+      if (event.code === 1008 && /^(app_access_denied|session_expired)$/i.test(event.reason))
         window.dispatchEvent(new CustomEvent(APP_ACCESS_REVOKED_EVENT, { detail: next.url }));
       const closeError = classifyClose({ code: event.code, reason: event.reason.trim() });
       if (closeError) {

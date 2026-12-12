@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { AnchoredPopover, Button, ChoiceSliderIndicator, IconButton, NoticeCard, RichSelect, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, Show, Switch, untrack } from "solid-js";
 import {
@@ -189,7 +190,7 @@ export function AiModelChooser(props: {
   const retryId = `${sliderId}-retry`;
   const cardId = `${sliderId}-card`;
   /** On a phone the card is a bottom sheet: 44 px buttons and the large slider. */
-  const cardSize = () => (typeof matchMedia === "function" && matchMedia("(max-width: 47.999rem)").matches ? "lg" : "md");
+  const cardSize = () => (typeof matchMedia === "function" && matchMedia("(max-width: 63.999rem)").matches ? "lg" : "md");
   /** Without a host that reloads the models, a new page load reads them again; the page owns them. */
   const retry = () => (props.onRetry ? props.onRetry() : location.reload());
   const searchId = `${sliderId}-search`;
@@ -223,7 +224,7 @@ export function AiModelChooser(props: {
     } else if ((event.key === "Home" || event.key === "End") && !(event.target instanceof HTMLInputElement)) {
       event.preventDefault();
       moveTo(event.key === "Home" ? 0 : list.length - 1);
-    } else if (event.key === "Enter") {
+    } else if (event.key === "Enter" && !isComposingKey(event)) {
       const option = list[active()];
       if (option) {
         event.preventDefault();

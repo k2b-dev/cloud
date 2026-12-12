@@ -5,13 +5,13 @@ section: Platform services
 order: 346
 description: Remove camera and location metadata from images embedded in application content without changing image quality.
 tags: [images, uploads, privacy, attachments]
-updated: 2026-10-24
+updated: 2026-12-08
 ---
 
 # Image upload privacy
 
 New JPEG, PNG, WebP, and GIF images uploaded to Notebooks attachments, Spaces task
-attachments, Chat message attachments, Grids record files and Form title images,
+attachments, Chat message attachments,
 Assistant conversation, Project and App files, Venue logos, banners, and menu images, profile avatars,
 and inline image settings such as the installation logo and model profile logos
 lose location and device metadata before storage. This includes GPS, camera
@@ -65,7 +65,7 @@ before storing the value.
 
 The helper selects JPEG, PNG, WebP, or GIF from magic bytes, regardless of MIME type
 or filename. Other formats return the same input object. Applications still
-own classification: Notebooks and Grids use their image file category, which
+own classification: Notebooks uses its image file category, which
 includes the filename extension when the declared MIME type is generic; Spaces
 uses its supported inline image MIME types; and Assistant uses the media type
 or the path extension. An `IMG_0001.jpg` uploaded as `application/octet-stream`
@@ -94,7 +94,7 @@ minimal EXIF block containing only that tag. Orientation `1` needs no EXIF
 block.
 
 The error message is English API text. Applications show their own localized
-message for the stable code `MALFORMED_IMAGE`; Notebooks, Spaces, Grids,
+message for the stable code `MALFORMED_IMAGE`; Notebooks, Spaces,
 Venue, and Assistant conversation and Project uploads return one in the
 request locale.
 

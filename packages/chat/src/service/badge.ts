@@ -2,16 +2,17 @@ import { sql } from "@k2b/cloud";
 import { z } from "zod";
 import {
   type ChatContext,
+  conversationPermission,
   discoveryAllowed,
   discoveryGroupCondition,
   principalCondition,
-  requireConversation,
   subjectPrincipal,
 } from "./access";
 import { FOR_YOU_COUNT_CAP } from "./contracts";
 import { forYouUnread } from "./for-you";
 import { effectiveNotificationLevelSql } from "./notification-levels";
 import { readProjection } from "./read-state";
+import { readResource } from "./resource-access";
 import { visibleThreadIdPage } from "./thread-access";
 
 export const BadgeSchema = z.object({ count: z.number().int().nonnegative() });
@@ -32,8 +33,10 @@ export const badgeCount = async (context: ChatContext, db: typeof sql = sql, rea
   let all = 0;
   let cursor: string | null = null;
   for (let batch = 0; batch < 5 && all < FOR_YOU_COUNT_CAP; batch++) {
-    const rows: { id: string; short_id: string; kind: string }[] = await db<{ id: string; short_id: string; kind: string }[]>`
-      SELECT c.id, c.short_id, c.kind FROM chat.participants p JOIN chat.conversations c ON c.id = p.conversation_id
+    const rows: { id: string; short_id: string; kind: string; resource_type: string; resource_id: string }[] = await db<
+      { id: string; short_id: string; kind: string; resource_type: string; resource_id: string }[]
+    >`
+      SELECT c.id, c.short_id, c.kind, c.resource_type, c.resource_id FROM chat.participants p JOIN chat.conversations c ON c.id = p.conversation_id
       CROSS JOIN LATERAL (SELECT CASE max(CASE WHEN ca.role = 'discoverable' THEN 1 ELSE CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END END)
         WHEN 3 THEN 'admin' WHEN 2 THEN 'write' WHEN 1 THEN 'read' ELSE 'none' END AS permission
         FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
@@ -51,8 +54,8 @@ export const badgeCount = async (context: ChatContext, db: typeof sql = sql, rea
     for (const row of rows) {
       if (row.kind === "chat") all++;
       else {
-        const allowed = await requireConversation({ ...context, conversationId: row.short_id, required: "read" }, db);
-        if (!allowed.ok) continue;
+        const resource = await readResource(context, { type: row.resource_type, id: row.resource_id });
+        if (conversationPermission(row.short_id, resource?.permission ?? "none", context.actor) === "none") continue;
         const visible = await visibleThreadIdPage(db, context, row.id);
         if ((await readProjection(db, context, row.id, visible.ids)).unread > 0) all++;
       }

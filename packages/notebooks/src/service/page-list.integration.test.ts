@@ -64,6 +64,11 @@ suite("the notes list's pages", () => {
     });
   const titles = (page: Awaited<ReturnType<typeof listPages>>) => page.items.map((item) => item.title);
 
+  test("a search reads %, _ and \\ as text, not as wildcards (#1907)", async () => {
+    // "4_" would match "4B" and "%" every note if they were wildcards; no note holds them as text.
+    for (const search of ["%", "4_", "\\"]) expect({ search, total: (await list({ search })).total }).toEqual({ search, total: 0 });
+  });
+
   test("each filter and the search narrow the notebook's notes, and the count follows them", async () => {
     expect(await list({})).toMatchObject({ total: 4 });
     expect(titles(await list({}))).toEqual(["alpha", "Beta", "Delta", "Gamma"]);

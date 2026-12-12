@@ -10,6 +10,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
+import { withAuthority } from "../permissions.test-fixture";
 import type { ConnectorEnvelope } from "./connectors";
 import { ingestEnvelope } from "./sync-runtime";
 
@@ -108,7 +109,7 @@ suite("Mail receipt events at the sync and event-service seams", () => {
       VALUES(${user.id}::uuid,'read') RETURNING id`;
     if (!grant) throw new Error("Missing historical mailbox grant");
     await sql`INSERT INTO mail.mailbox_access(mailbox_id,access_id) VALUES(${mailboxId}::uuid,${grant.id}::uuid)`;
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId: user.id },
       user,
@@ -117,7 +118,7 @@ suite("Mail receipt events at the sync and event-service seams", () => {
       origin: "app",
       signal: new AbortController().signal,
       target: { type: "mail.mailbox", id: mailboxShortId },
-    };
+    });
     const selected = await mailCapabilities.queries["message.catchup"].run({ cutoffAt: "9999-01-01T00:00:00Z" }, context);
     if (!selected.ok) throw new Error(`Historical selection refused: ${selected.error.code}: ${selected.error.message}`);
     const [message] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.message_contents WHERE id=${incoming}::uuid`;

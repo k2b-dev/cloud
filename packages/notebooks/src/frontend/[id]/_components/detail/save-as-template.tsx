@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { announce, Button, Dialog, Field, Input, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
@@ -138,7 +139,7 @@ function SaveAsTemplateDialog(props: {
           value={name()}
           onInput={setName}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.isComposing) return;
+            if (event.key !== "Enter" || isComposingKey(event)) return;
             event.preventDefault();
             submit();
           }}

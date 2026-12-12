@@ -26,6 +26,7 @@ export const Fixture = () => {
                   ],
                 },
                 { label: "Archiv", items: [{ label: "2025", icon: "archive", href: "/archive" }] },
+                { label: "Belege", open: true, items: [{ label: "Eingang", icon: "inbox", href: "/receipts" }] },
               ],
             },
           ]}

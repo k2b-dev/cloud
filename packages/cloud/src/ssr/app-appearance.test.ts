@@ -126,7 +126,7 @@ test("Notebooks' yellow, 1.3:1 raw on its own canvas, darkens to the mildest pas
   expect(iconStyle(appBarIconStyle("#4f46e5", appBarGrounds(notebooks))).light).toBe("#4f46e5");
 });
 
-test("app bar grounds follow the canvas global.css paints: its three stops, the tablet bar's, and the hovers over each", () => {
+test("app bar grounds follow the canvas global.css paints: its three stops and the hovers over each", () => {
   const notebooks = builtInAppearances.find(({ id }) => id === "notebooks")!.appearance;
   const { light, dark } = appBarGrounds(notebooks);
   // Light: from, the white middle, and to at the declared strength over zinc-50.
@@ -137,20 +137,11 @@ test("app bar grounds follow the canvas global.css paints: its three stops, the 
   ]);
   // Dark: half the strength over the dark canvas, which is also the middle.
   expect(dark.slice(0, 3)).toEqual([mixHex("#ffd60a", "#090d12", 0.12), "#090d12", mixHex("#ffcc00", "#090d12", 0.12)]);
-  expect(light).toHaveLength(15);
-  // A page without an app color has the neutral canvas and the tablet bar's neutral tint.
+  expect(light).toHaveLength(9);
+  // A page without an app color has the neutral canvas.
   expect(appBarGrounds(undefined).light[0]).toBe("#fafafa");
-  // The shares mirror global.css; changing one there must change appBarGrounds too.
-  for (const declaration of [
-    "--cloud-shell-strength: 34%",
-    "--cloud-shell-via-strength: 16%",
-    "--cloud-shell-strength: 22%",
-    "--cloud-shell-via-strength: 12%",
-    "var(--app-canvas-from, var(--color-zinc-400)) 45%, var(--app-canvas-to, var(--color-zinc-400))",
-    "background: color-mix(in srgb, var(--k2b-surface) 45%, transparent)",
-    "background: var(--k2b-app-workspace-hover)",
-  ])
-    expect(globalCss).toContain(declaration);
+  // The wide bar hovers with the workspace hover; changing it there must change appBarGrounds too.
+  expect(globalCss).toContain("background: var(--k2b-app-workspace-hover)");
 });
 
 test("app bar icon colors reject an invalid tone before emitting any CSS", () => {
@@ -181,9 +172,9 @@ test("an app's icon takes its iconColor, then its accent, then its palette tone;
     expect(declaredIconColor({ accent: "#0284c7", iconColor: invalid })).toBe("#0284c7");
   expect(declaredIconColor({ iconColor: "#123456;color:red" })).toBeUndefined();
   expect(declaredIconColor(undefined)).toBeUndefined();
-  expect(appIconTone({ id: "warenfluss", iconColor: declaredIconColor({ accent: "#0284c7", iconColor: "#c2410c" }) })).toBe("#c2410c");
-  expect(appIconTone({ id: "warenfluss", iconColor: declaredIconColor({}) })).toBe(appIconTone({ id: "warenfluss" }));
-  expect(appTileStyle({ id: "warenfluss", iconColor: "#c2410c" })).toStartWith("--app-icon-color:#c2410c;");
+  expect(appIconTone({ id: "shop", iconColor: declaredIconColor({ accent: "#0284c7", iconColor: "#c2410c" }) })).toBe("#c2410c");
+  expect(appIconTone({ id: "shop", iconColor: declaredIconColor({}) })).toBe(appIconTone({ id: "shop" }));
+  expect(appTileStyle({ id: "shop", iconColor: "#c2410c" })).toStartWith("--app-icon-color:#c2410c;");
 });
 
 test("iconColor colours only the icon: the accent scope, the canvas and the app bar's grounds stay as declared", () => {

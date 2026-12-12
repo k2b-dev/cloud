@@ -262,7 +262,9 @@ describe("resource-derived app access", () => {
     const app = { id: "resource-unit", access: compileAppAccess(declaration) };
     const stop = bindResourceAppAccess(app.id, declaration);
     try {
-      expect(await usableAppIds(person(), [app])).toEqual(new Set());
+      const failed: string[] = [];
+      expect(await usableAppIds(person(), [app], { onUnavailable: (appId) => failed.push(appId) })).toEqual(new Set());
+      expect(failed).toEqual([app.id]);
     } finally {
       stop();
     }

@@ -22,15 +22,12 @@ const [{ default: Waiting }, { LocaleProvider }] = await Promise.all([import("./
 
 type Locale = "de" | "en";
 type Props = Parameters<typeof Waiting>[0];
-const render = (locale: Locale, props: Omit<Props, "total">) =>
+const render = (locale: Locale, props: Props) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
-        return createComponent(Waiting, {
-          ...props,
-          total: () => (props.initial?.count ?? 0) + props.questions().length + (props.initialAutomations?.length ?? 0),
-        });
+        return createComponent(Waiting, props);
       },
     }),
   );
@@ -92,7 +89,7 @@ describe("Waiting for you on v2", () => {
     // The shared approval card, not a copy of it.
     expect(count(html, 'class="cloud-approval"')).toBe(2);
     expect(text).not.toContain("du verwaltest");
-    expect(visible(waiting("normal", "en"))).toContain("None of it happens before you agree.");
+    expect(visible(waiting("normal", "en"))).not.toContain("None of it happens before you agree.");
   });
 
   test("an approval from an automation names it and its chat; the automation that needs a chat follows the approvals with its way out", () => {
@@ -201,8 +198,10 @@ describe("Waiting for you on v2", () => {
   });
 
   test("empty, loading, a first read that failed, and long", () => {
-    expect(visible(waiting("leer"))).toContain("Fragt Gustav etwas oder braucht eine Automation dich, steht es hier.");
-    expect(visible(waiting("leer", "en"))).toContain("When Gustav asks something or an automation needs you, it shows here.");
+    expect(waiting("leer")).toContain('data-k2-part="Done"');
+    expect(visible(waiting("leer", "en"))).toBe("Nothing to do");
+    expect(waiting("fehler")).not.toContain('data-k2-part="Done"');
+    expect(render("de", { ...fixtures.waitingFixture("leer"), initialAutomations: null })).not.toContain('data-k2-part="Done"');
     const loading = waiting("laedt");
     // The loading rows say so to assistive technology.
     expect(loading).toMatch(/data-k2-part="Loading"><span[^>]*role="status">Wird geladen/);

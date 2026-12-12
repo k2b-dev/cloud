@@ -50,7 +50,8 @@ const geometry = async (page: Page) => {
   });
 };
 
-const open = async (width: number, theme: "light" | "dark", scene: NoticeRowScene) => {
+/** `then` runs in the island's own task, right after it starts. */
+const open = async (width: number, theme: "light" | "dark", scene: NoticeRowScene, then = "") => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
@@ -65,7 +66,7 @@ const open = async (width: number, theme: "light" | "dark", scene: NoticeRowScen
   await page.evaluate((value) => {
     window.noticeRowScene = value;
   }, scene);
-  await page.addScriptTag({ content: client });
+  await page.addScriptTag({ content: `${client};${then}` });
   await waitInPage(
     page,
     "the island did not start",
@@ -147,8 +148,7 @@ for (const label of ["Enable", "Send the question about invoice 2026-118 to Mrs 
     for (const width of [390, 320]) {
       const { page, errors, sent } = await open(width, "light", { label, eyebrow: true });
       try {
-        // The island shows the question before an answer elsewhere ends it: the row holds its height from its first
-        // frame on. Ended before that frame, it never held one, and the test would depend on the runner's speed.
+        // The island shows the question before an answer elsewhere ends it (the next test ends it before the first frame).
         const shown = await geometry(page);
         expect([width, shown.card, shown.below]).toEqual([width, sent.card, sent.below]);
         await set(page, "elsewhere");
@@ -157,6 +157,28 @@ for (const label of ["Enable", "Send the question about invoice 2026-118 to Mrs 
         await fontArrives(page);
         const after = await geometry(page);
         expect([width, after.card, after.below]).toEqual([width, sent.card, sent.below]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+// A state the island already has when it starts (data resolved as it mounts) ends the question before the row's first
+// frame: the row holds from its first render, so it keeps the height the server sent.
+for (const label of ["Enable", "Send the question about invoice 2026-118 to Mrs Berger"])
+  test(`a question ended before the row's first frame keeps the height it was sent with (${label.length > 10 ? "stacked" : "short"})`, async () => {
+    for (const width of [390, 320]) {
+      const { page, errors, sent } = await open(
+        width,
+        "light",
+        { label, eyebrow: true },
+        'queueMicrotask(() => window.setNoticeRow?.("elsewhere"));',
+      );
+      try {
+        const ended = await geometry(page);
+        expect(await page.locator("#root .k2b-notice-card").textContent()).toContain("Already decided elsewhere.");
+        expect([width, ended.card, ended.below]).toEqual([width, sent.card, sent.below]);
         expect(errors).toEqual([]);
       } finally {
         await page.close();

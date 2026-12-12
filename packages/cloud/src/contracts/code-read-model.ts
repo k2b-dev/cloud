@@ -16,6 +16,35 @@ export const CodeReadModelRowSchema = z.strictObject({
   icon: text.optional(),
   state: z.enum(["succeeded", "replayed", "refused", "unknown"]).optional(),
 });
+// Introduction, removal and approval decisions share this fact once in the registry manifest.
+const rightVersion = z
+  .strictObject({ id: z.uuid(), number: z.number().int().positive(), at: z.iso.datetime() })
+  .meta({ id: "CodeRightVersion" });
+const rightDecision = z.strictObject({
+  version: rightVersion,
+  at: z.iso.datetime(),
+  /** Directory visibility applies to the deciding person too. Null also covers a deleted account. */
+  by: z.strictObject({ name: text }).nullable(),
+});
+export const CodeReadModelRightSchema = z.strictObject({
+  operation: text,
+  title: text,
+  targetLabel: text,
+  /** Static target only after its canonical reader authorized it. Dynamic and hidden targets have no ref. */
+  target: z.strictObject({ type: text, id: text }).nullable(),
+  /** Independent reader hint when Core's nested Query budget could not resolve the target. */
+  targetHint: z.strictObject({ ref: z.strictObject({ type: text, id: text }), text }).optional(),
+  kind: z.enum(["query", "action"]).nullable(),
+  introduced: rightVersion.nullable(),
+  /** Approval of the displayed version; never a resource share or evidence of current access. */
+  granted: rightDecision.nullable(),
+  revoked: rightDecision.nullable(),
+  /** A dropped declaration is distinct from a withdrawn administrator approval. */
+  removedIn: rightVersion.nullable(),
+  /** Current effective policy; null when the operation or policy is unavailable. */
+  policy: z.enum(["automatic", "admin", "never"]).nullable(),
+});
+export type CodeReadModelRight = z.infer<typeof CodeReadModelRightSchema>;
 export const CodeReadModelChangeSchema = z.strictObject({
   kind: z.enum(["add", "remove", "same"]),
   text,
@@ -50,7 +79,10 @@ export const CodeVersionReadModelSchema = z.strictObject({
       /** Resolve a static target or current bound chat with an independent canonical reader as the viewer. */
       target: z.strictObject({ ref: z.strictObject({ type: text, id: text }), text }).optional(),
     }),
-  ),
+  ).extend({
+    /** Detailed facts, including dropped declarations. `more` counts omitted current rights only. Absent if not loaded. */
+    rights: list(CodeReadModelRightSchema).optional(),
+  }),
   timing: list(CodeReadModelRowSchema),
   changes: z.strictObject({
     state: z.enum(["first", "changed", "access_same_behavior_changed", "same", "unavailable"]),

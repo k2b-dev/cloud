@@ -55,59 +55,56 @@ window.mountMailboxDetails = (options) => {
     });
     window.detailsResults.push(result ?? null);
   };
+  const Workspace = () => {
+    // As in the workspace, one menu owns its mutations and cleanup for both triggers.
+    const menu = createMailboxMenu(() =>
+      mailboxMenuOptions({
+        canWrite: options.permission !== "read",
+        canAdmin: options.permission === "admin",
+        detailsOpening: detailsOpening(),
+        onOpenDetails: () => void openDetails(),
+      }),
+    );
+    return (
+      <AppWorkspace mobileSurface="flush" class="mail-workspace">
+        <MailSidebar
+          {...mailSidebarFixture()}
+          open={openMailboxFixture({
+            menu,
+          })}
+        />
+        <AppWorkspace.Head
+          actions={
+            <MailboxMenuButton menu={menu} label={mailSidebarMessages.resolve([options.locale]).t.mailboxMenu({ name: "Support" })} />
+          }
+          primary={
+            options.permission !== "read"
+              ? {
+                  label: options.locale === "de" ? "Verfassen" : "Compose",
+                  href: "/app/mail/compose?mailbox=Box001&autostart=1",
+                  icon: composeStarting() ? "ti ti-loader-2 animate-spin" : "ti ti-pencil",
+                }
+              : undefined
+          }
+        />
+        <AppWorkspace.Content>
+          <AppWorkspace.Main>
+            <Show when={options.phoneMenu && menuReady() && window.__cloudWorkspaceNavigation}>
+              {(workspace) => (
+                <div class="mail-phone-menu">
+                  <Navigation navigation={workspace().navigation} label={workspace().label} />
+                </div>
+              )}
+            </Show>
+          </AppWorkspace.Main>
+        </AppWorkspace.Content>
+      </AppWorkspace>
+    );
+  };
   render(
     () => (
       <LocaleProvider locale={options.locale}>
-        <AppWorkspace mobileSurface="flush" class="mail-workspace">
-          <MailSidebar
-            {...mailSidebarFixture()}
-            open={openMailboxFixture({
-              menu: createMailboxMenu(() =>
-                mailboxMenuOptions({
-                  canWrite: options.permission !== "read",
-                  canAdmin: options.permission === "admin",
-                  detailsOpening: detailsOpening(),
-                  onOpenDetails: () => void openDetails(),
-                }),
-              ),
-            })}
-          />
-          <AppWorkspace.Head
-            actions={
-              <MailboxMenuButton
-                menu={createMailboxMenu(() =>
-                  mailboxMenuOptions({
-                    canWrite: options.permission !== "read",
-                    canAdmin: options.permission === "admin",
-                    detailsOpening: detailsOpening(),
-                    onOpenDetails: () => void openDetails(),
-                  }),
-                )}
-                label={mailSidebarMessages.resolve([options.locale]).t.mailboxMenu({ name: "Support" })}
-              />
-            }
-            primary={
-              options.permission !== "read"
-                ? {
-                    label: options.locale === "de" ? "Verfassen" : "Compose",
-                    href: "/app/mail/compose?mailbox=Box001&autostart=1",
-                    icon: composeStarting() ? "ti ti-loader-2 animate-spin" : "ti ti-pencil",
-                  }
-                : undefined
-            }
-          />
-          <AppWorkspace.Content>
-            <AppWorkspace.Main>
-              <Show when={options.phoneMenu && menuReady() && window.__cloudWorkspaceNavigation}>
-                {(workspace) => (
-                  <div class="mail-phone-menu">
-                    <Navigation navigation={workspace().navigation} label={workspace().label} />
-                  </div>
-                )}
-              </Show>
-            </AppWorkspace.Main>
-          </AppWorkspace.Content>
-        </AppWorkspace>
+        <Workspace />
       </LocaleProvider>
     ),
     host,

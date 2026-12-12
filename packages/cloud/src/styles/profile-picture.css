@@ -2,7 +2,7 @@
    frame, which takes the whole screen on phones. On wider screens it keeps one
    fixed size, so switching between photo, avatar, and initials or between parts
    never resizes or moves the frame. Unlayered, like the shared frame rules. */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .k2b-dialog.k2b-panel-dialog-frame.cloud-profile-picture-dialog {
     width: min(var(--k2b-dialog-available-width), 67.5rem);
     height: min(43.75rem, 92dvh, var(--k2b-dialog-available-height));
@@ -208,7 +208,7 @@
   min-width: 10.75rem;
 }
 
-@media (max-width: 47.999rem) {
+@media (max-width: 63.999rem) {
   .cloud-profile-picture__builder {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;

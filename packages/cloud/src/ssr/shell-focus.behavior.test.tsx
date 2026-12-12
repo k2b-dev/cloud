@@ -16,7 +16,7 @@ const ShellRuntime = isServer ? undefined : await load();
 const mount = async (apple = false, wide = true, hidden = false) => {
   const dom = createDomTestHarness();
   Object.defineProperty(dom.window.navigator, "platform", { configurable: true, value: apple ? "MacIntel" : "Linux x86_64" });
-  const media = dom.window.matchMedia("(min-width: 768px)");
+  const media = dom.window.matchMedia("(min-width: 1024px)");
   let matches = wide;
   Object.defineProperty(media, "matches", { get: () => matches });
   const matchMedia = spyOn(dom.window, "matchMedia").mockImplementation(() => media);

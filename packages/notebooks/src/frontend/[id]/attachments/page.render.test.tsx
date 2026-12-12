@@ -60,6 +60,8 @@ test("readers cannot enter the attachments workspace through a direct URL", asyn
   const app = new Hono<AuthContext>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     await next();
   });
   app.get("/app/notebooks/:id/attachments", ...handler);
@@ -101,6 +103,8 @@ test("attachments render their current sidebar destination and the v2 empty stat
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: [] });
     await next();

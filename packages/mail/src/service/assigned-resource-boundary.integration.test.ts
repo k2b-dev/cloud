@@ -10,6 +10,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { type MailApiContext, resolveMailboxParam, resolveMailboxResourceParam } from "../api/public-resource-boundary";
 import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 
 import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
@@ -41,7 +42,7 @@ suite("Mail assigned resource and SSR boundaries", () => {
     const user = await accounts.users.get({ id: row.id });
     if (!user) throw new Error("Missing boundary user");
     users[name] = user;
-    ctx[name] = {
+    ctx[name] = withAuthority({
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId: row!.id },
       user,
@@ -49,7 +50,7 @@ suite("Mail assigned resource and SSR boundaries", () => {
       origin: "assistant",
       locale: "en",
       signal: new AbortController().signal,
-    };
+    });
   };
   const mc = (c: CapabilityExecutionContext): MailRequestContext => ({
     actor: c.actor,
@@ -453,6 +454,7 @@ suite("Mail assigned resource and SSR boundaries", () => {
     app.use("*", async (c, next) => {
       const who = c.req.header("x-boundary-actor") ?? "assignedRead";
       c.set("actor", ctx[who]!.actor);
+      c.set("credentialKind", "session");
       c.set("accessSubject", ctx[who]!.accessSubject);
       c.set("internalMailboxId", mailboxId);
       await next();
@@ -504,6 +506,8 @@ suite("Mail assigned resource and SSR boundaries", () => {
           scopes,
         });
         c.set("accessSubject", { type: "service_account", serviceAccountId: accountId });
+        c.set("credentialKind", "api_key");
+        c.set("credentialScopes", scopes);
         await next();
       });
       app.get("/:mailboxId", resolveMailboxParam, (c) => c.json({ resolved: true }));

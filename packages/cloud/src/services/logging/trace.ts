@@ -3,6 +3,7 @@ import type { JobContext, ScheduleContext, SyncEvent } from "@k2b/sync";
 import { getProcessApplicationId } from "../../_internal/process-identity";
 import type { PaginationParams } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { withoutRequestSql } from "../../runtime/request-sql";
 import { escapeLikePattern, parsePgJsonRecord, toPgTextArray } from "../postgres";
 import { type BackgroundLoop, registerBackgroundLoop, SYNC_SLOW_AFTER_MS } from "./background-loop-policy";
 import { readQuery } from "./read";
@@ -1451,7 +1452,7 @@ const enqueueSyncTraceWrite = (key: string, writeTrace: () => Promise<unknown>):
   pendingSyncWriteCount++;
   const write = (pendingSyncWrites.get(key) ?? Promise.resolve())
     .then(async () => {
-      await writeTrace();
+      await withoutRequestSql(writeTrace);
     })
     .catch((error: unknown) => {
       console.error("[logging:trace] sync event failed:", error instanceof Error ? error.message : String(error));

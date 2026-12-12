@@ -92,13 +92,23 @@ const openPull = (data: CodePageData, t: CodePageMessages) =>
  * its versions and secrets. No source except in the editor-only code tab. Hosts add their own part below the overview
  * through `footer` (Mail: "Fetch existing mails"), and connect live run updates through `onLive`.
  */
-export default function CodePage(props: {
+type CodePageProps = {
   data: CodePageData;
   /** Shown at the end of the overview, such as the owner app's link to apply the automation to what already exists. */
   footer?: JSX.Element;
   /** Called once in the browser with the page's live feed; return a disposer. The page itself never polls. */
   onLive?: (feed: CodeLiveFeed) => (() => void) | undefined;
-}) {
+};
+
+/** The v1 page has no Routes and Rights tabs: their addresses (from the v2 view) open the overview and the secrets. */
+const v1Tab = (data: CodePageData): CodePageData =>
+  data.tab === "routes" ? { ...data, tab: "overview" } : data.tab === "rights" ? { ...data, tab: "secrets" } : data;
+
+export default function CodePage(props: CodePageProps) {
+  return <CodePageView data={v1Tab(props.data)} footer={props.footer} onLive={props.onLive} />;
+}
+
+function CodePageView(props: CodePageProps) {
   const text = usePageText(() => props.data);
   const t = text.t;
   return (

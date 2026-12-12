@@ -1,4 +1,5 @@
 import { isServiceError } from "@k2b/stdlib";
+import { normalizeCapabilityCall } from "../capabilities/calls";
 import { exactStream } from "../capabilities/stream-body";
 import type { CapabilityExecutionContext } from "../contracts/capabilities";
 import {
@@ -7,7 +8,7 @@ import {
   CapabilityStreamStatusSchema,
   capabilityResultSchema,
 } from "../contracts/capabilities";
-import { hasOAuthScope } from "../server/oauth-scope";
+import { hasCredentialScope } from "../server/credential-scope";
 import type { CompiledCapabilities } from "./capabilities";
 import { capabilityVia } from "./capability-origin";
 import { capabilityActionReceiptIssues } from "./capability-reviews";
@@ -21,8 +22,8 @@ export async function invokeCapabilityStream(params: {
   request: Request;
   context: CapabilityExecutionContext;
 }): Promise<Response> {
-  if (!hasOAuthScope(params.context.authority, params.kind === "queries" ? "read" : "write", "admin"))
-    return failure(403, "FORBIDDEN", "Insufficient OAuth scope");
+  if (!hasCredentialScope(params.context.authority, params.compiled.appId, params.kind === "queries" ? "read" : "write", "admin"))
+    return failure(403, "FORBIDDEN", "Insufficient credential scope");
   const operation = params.compiled[params.kind].get(params.localId);
   const definition = operation?.definition.stream;
   if (!operation || !definition) return failure(404, "STREAM_NOT_FOUND", "Stream operation not found");
@@ -39,7 +40,24 @@ export async function invokeCapabilityStream(params: {
     }
     return parsed;
   };
-  const context = { ...params.context, via: capabilityVia(params.context.origin) };
+  let context = { ...params.context, via: capabilityVia(params.context.origin) };
+  try {
+    const encoded = params.request.headers.get("x-cloud-stream-resources");
+    // Older Core instances and retained pre-deploy reservations have no header.
+    // Their handlers still resolve resources from the original descriptor.
+    if (encoded !== null) {
+      if (encoded.length > 24000) return failure(400, "STREAM_INVALID", "Invalid stream resources");
+      const resources = JSON.parse(Buffer.from(encoded, "base64url").toString());
+      const coordinates = normalizeCapabilityCall(params.compiled.manifest.appId, operation.manifest, {
+        input: {},
+        ...(resources.target ? { target: resources.target } : {}),
+        refs: resources.refs ?? {},
+      });
+      context = { ...context, target: coordinates.target ?? undefined, refs: coordinates.refs };
+    }
+  } catch {
+    return failure(400, "STREAM_INVALID", "Invalid stream resources");
+  }
   try {
     const stream = CapabilityStreamSchema.parse(JSON.parse(Buffer.from(offer, "base64url").toString()));
     if (stream.direction !== definition.direction || stream.size > definition.maxBytes || Date.parse(stream.expiresAt) <= Date.now())

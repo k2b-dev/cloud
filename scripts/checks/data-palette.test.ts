@@ -39,7 +39,7 @@ test("one list in every copy passes, Grids' copies included", async () => {
         'const BASE_COLOR_HEX: Record<BaseColor, string> = {\n  blue: "#2563EB",\n  emerald: "#047857",\n};\n' +
         'const OPTION_COLOR_DARK: Record<BaseColor, string> = { blue: "#60a5fa", emerald: "#34d399" };\n' +
         'export const BASE_COLORS: readonly BaseColor[] = ["blue", "emerald"];\n',
-      "packages/grids/src/v2/schema-sql.ts": "CONSTRAINT v2_bases_color_chk CHECK (color IN ('blue', 'emerald'))",
+      "packages/grids/src/v2/schema-sql.ts": "CONSTRAINT bases_color_chk CHECK (color IN ('blue', 'emerald'))",
     }),
   ).toEqual([]);
 });
@@ -52,14 +52,14 @@ test("a copy with another name, order or tone is reported with its line", async 
       "packages/grids/src/frontend/v2/bases/identity.ts":
         'const BASE_COLOR_HEX: Record<BaseColor, string> = { blue: "#2563eb", emerald: "#059669" };\n' +
         'const OPTION_COLOR_DARK: Record<BaseColor, string> = { blue: "#60a5fa" };\n',
-      "packages/grids/src/v2/schema-sql.ts": "\n\nCONSTRAINT v2_bases_color_chk CHECK (color IN ('blue', 'emerald', 'rose'))",
+      "packages/grids/src/v2/schema-sql.ts": "\n\nCONSTRAINT bases_color_chk CHECK (color IN ('blue', 'emerald', 'rose'))",
     }),
   ).toEqual([
     "packages/cloud/src/contracts/capabilities.ts:2 `CAPABILITY_RESOURCE_COLORS` names emerald, blue",
     "packages/ui/src/surfaces/LinkCard.tsx:1 `LinkCardColor` names blue, green",
     "packages/grids/src/frontend/v2/bases/identity.ts:1 Grids' `BASE_COLOR_HEX` differs from the data palette's tones (emerald)",
     "packages/grids/src/frontend/v2/bases/identity.ts:2 Grids' `OPTION_COLOR_DARK` differs from the data palette's tones (emerald)",
-    "packages/grids/src/v2/schema-sql.ts:3 Grids' `v2_bases_color_chk` names blue, emerald, rose",
+    "packages/grids/src/v2/schema-sql.ts:3 Grids' `bases_color_chk` names blue, emerald, rose",
   ]);
 });
 

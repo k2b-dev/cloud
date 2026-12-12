@@ -3,7 +3,8 @@ import { invokeCapabilityWithDataSchema, listCapabilityCatalog } from "../capabi
 import { readCapabilityResponse } from "../capabilities/response";
 import { transferCapabilityStream } from "../capabilities/streams";
 import type { CapabilityCatalogApp, CapabilityClientError, CapabilityHttpOptions } from "../capabilities/types";
-import { CapabilityErrorSchema, type CapabilityStream, capabilityResultSchema } from "../contracts/capabilities";
+import { CapabilityErrorSchema, capabilityResultSchema } from "../contracts/capability-calls";
+import type { CapabilityStream } from "../contracts/capability-streams";
 import { CapabilityStreamStatusSchema } from "../contracts/capability-streams";
 import {
   type FileProviderContext,

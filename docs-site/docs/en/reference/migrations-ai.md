@@ -1,0 +1,719 @@
+---
+title: AI and Code migrations
+navTitle: AI and Code migrations
+section: Reference
+order: 1254
+description: Apply the ai and code migrations required by the deployed release.
+tags: [deprecations, migrations, compatibility]
+updated: 2026-12-12
+---
+
+# AI and Code migrations
+
+Continue from [Deprecations and migrations](/en/docs/reference/deprecations-and-migrations).
+
+## Code downloads come from the checker, not the route's name
+
+The UI v2 Code page lists a route as a download only when the checker proved
+that it answers with `c.file(…)`, and otherwise only with an error status
+(`download: true` in the version's route manifest). It no longer guesses from a file name in the path,
+so a JSON route such as `/data.json` stays a data route. Versions checked
+before this release carry no such fact: their file routes show under **Forms
+and API** without a download button until the Code's next version is checked.
+The route itself keeps working. Nothing needs migrating. See
+[Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
+
+## Code page tabs: Versions and Secrets move into Files and Rights
+
+The UI v2 Code page (`CodeProject`) shows the tabs Overview, Runs, Routes,
+Files and Rights, and applications may add their own after them. The older
+addresses stay valid: `?tab=versions` opens Files with the versions and
+`?tab=secrets` opens Rights with the secrets, so saved links, notifications and
+bookmarks keep working. `CodePageTab` keeps both values. The v1 `CodePage`
+keeps its tabs and opens `?tab=routes` and `?tab=rights` as its overview and
+secrets. On UI v2, **Review approval** and the note of a version that waits for
+an administrator now open Rights, where the approval stands, instead of the
+versions. Nothing needs migrating. See
+[Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
+
+## Code's RSQL connection becomes installation-wide
+
+`core.code.rsql_url`, `core.code.rsql_api_token` and
+`core.code.rsql_allowed_targets` move to `rsql.url`, `rsql.api_token` and
+`rsql.allowed_targets`. Core migrates the stored connection automatically;
+database contents, placement and Code limits stay unchanged. Application
+authors use `connectRsql()` from `@k2b/cloud/services/rsql` rather than creating
+an app-owned connection. See [the upgrade note](/en/docs/operations/runtime-configuration#shared-application-databases).
+
+Studio entries below describe older releases. Studio apps, their APIs and app data
+are now retired without transfer; follow [Studio retirement](/en/docs/operations/studio-retirement).
+
+## Code pages check what they read
+
+A Code route now delivers its answer only to a visitor who may read every
+resource the route read: the target and refs of each succeeded Query and each
+resource read through its type reader. Other visitors get **No access**
+(`403 code_page_access_denied`). Before, every signed-in member saw what the
+owner's account could read.
+
+- A page that should show the owner's data to everyone who opens it declares
+  `{ audience: "owner-data" }` on the route. The change needs a new version and
+  its approval; the administrators see the option in the review.
+- A public route that calls any app Query needs `audience: "owner-data"`. So
+  does a public route that uses the Code's own database, because the database
+  outlives versions and may hold app data copied earlier: existing public pages
+  that read their database answer **No access** until a new version declares
+  `{ public: true, audience: "owner-data" }`. Pulse keeps its data off public
+  routes entirely (`code.publicRoutes: false`).
+- A Query that failed counts like one that succeeded, because its error text
+  can carry data.
+- Pulse reads have a target form, recommended for Code:
+  `pulse.base(id).sql.run(...)`, `.source.list`, `.alert.list`, `.alert.read`,
+  `.savedQuery.list` and `.schema.read`. The app-wide forms with `baseId` keep
+  working everywhere, also in Code; Cloud checks the base they name for each
+  visitor like a target. They are planned for removal from Code in a later
+  release, which this page will announce.
+- `sql.run` and `base.sql.run` return a cursor for the next page; use `ORDER BY`
+  so pages stay stable.
+
+See [Who may see what a page read](/en/docs/platform/code-sdk#who-may-see-what-a-page-read).
+
+## One chat-writing capability
+
+`ai.chat.send` replaces `ai.chat.run`, `ai.chat.deliver` and the published
+`ai.chat.message` (since `cloud-v0.10.0`). This is part of the breaking Code
+release (#3010). Replace `{ prompt }` with `{ text, context? }`, refresh the
+generated SDK, and read accepted-message state with
+`ai.chat.read({ id: chatId, message: sent.id })` instead of `ai.chat.run.read`.
+Every send may start Gustav; delivery without a model response is removed.
+Review shows the destination and full text. See the
+[send contract](/en/docs/platform/capabilities#write-to-a-gustav-chat) and
+[operator cutover](/en/docs/operations/code-runtime#upgrade-chat-writing-to-send).
+
+## Code SDK declarations are simpler
+
+Resubmit Code sources after updating these preview SDK contracts:
+
+- Mail text readers use `mail.message.content.read` for inline message text
+  and `mail.attachment.text.read` for inline extracted Markdown. These replace
+  `mail.message.read-content` and `mail.attachment.read-content`, respectively,
+  without aliases. `mail.attachment.content.read` continues to return the
+  original attachment as a `FileRef`.
+- Put schedule timing and metadata in one object:
+  `app.schedule({ cron: "0 8 * * 1", name: "weekly" }, handler)`.
+  Omitted `timeZone` inherits the instance's `app.timezone` setting.
+  Schedule handlers receive `{ runId, scheduledAt, input }`.
+- Use `core.ai.chat(id).run(...)` and target methods without repeating the
+  target type prefix. For example, `owner.member.list(...)` replaces
+  `owner.mailbox.member.list(...)` for mailbox Code.
+- Read `CodeError.code` and `status`; codes use lowercase snake_case and
+  403 remains distinct from 404. Action keys share one principal/capability
+  scope across runs for 24 hours, including chat delivery and turns.
+- Use `Button` and `cld code submit`. `Action`, `cld code push`, and the
+  unfinished `app.nav`, `app.webhook` and `app.fetch` members are removed.
+- Use `c.user.id`, `username`, `groupIds`, `groupNames`, `kind` and `name`.
+  `groups` and `provider` are removed. Every signed-in person can reach
+  non-public routes of personal Code too. Check visitor access in each
+  handler; public routes always receive `c.user === null`.
+
+See the [Code SDK](/en/docs/platform/code-sdk) for explicit access checks
+and the [runtime notes](/en/docs/operations/code-runtime#schedule-and-result-delivery-compatibility)
+for the schedule and route behavior.
+
+## A stopped chat keeps its queue waiting
+
+After a person stops a response, the chat no longer starts queued messages
+automatically. This includes messages from automations and other chats. Send now
+starts only the selected entry; a new message from the person resumes the normal
+queue. Archiving retires waiting entries and their attached files.
+
+Follow [Roll out chat queue holds](/en/docs/operations/build-and-deploy#roll-out-chat-queue-holds)
+when updating workers. Existing queue entries remain intact; a Stop made before
+this upgrade does not retroactively hold a chat.
+
+## AI providers use their OpenAI-compatible endpoints
+
+Cloud now uses Nessi 1.1, which has one chat adapter for OpenAI-compatible
+endpoints. Every provider type keeps its name, stored connection and context
+window. An address stored for a native API reaches the same service's
+OpenAI-compatible API: Anthropic and Ollama addresses get `/v1`, and a Gemini
+address ending in `/v1beta` or `/v1beta/models` uses `/v1beta/openai`. Review
+these differences:
+
+- **Anthropic** runs through Anthropic's OpenAI SDK compatibility at
+  `https://api.anthropic.com/v1`. It returns no thinking text, ignores the
+  thinking level, and supports structured output only as a strict JSON schema.
+  Anthropic describes this layer as meant for testing and comparison. Budget
+  reservations no longer assume an output limit of 8,192 tokens.
+- **Gemini** receives the thinking level as `reasoning_effort` instead of
+  `thinkingConfig`; structured tasks send `none`. Thought signatures of tool
+  calls are kept and sent back, as Gemini 3 requires.
+- **Ollama** is reached under `/v1` of its stored address. A profile's
+  `contextWindow` is no longer sent as `num_ctx`; set the context length in
+  Ollama itself, for example with `OLLAMA_CONTEXT_LENGTH` or the model's
+  Modelfile.
+- `top_p` from the OpenAI-compatible API is passed on as `top_p` for every
+  provider type.
+- A response cut off at the output limit runs none of its tool calls. The
+  malformed-call limit now counts responses in a row, and a message the person
+  sends during the turn starts it again.
+- Read-only capability Queries of one response run at the same time, at most
+  four at once.
+
+See [Models and providers](/en/docs/ai/models-and-providers#set-the-thinking-level)
+and [Failed turns](/en/docs/ai/chat-runtime-and-streaming#failed-turns).
+
+## Gustav release: major release operator note
+
+Code replaces Studio, Mail rules, automatic replies and scheduled Assistant
+routines. The upgrade is a one-way, coordinated cut; follow
+[Upgrade to Code](/en/docs/operations/upgrade-to-code) step by step.
+Studio, Mail rule and routine retirement ship together with Gustav's rebuild
+from exported definitions.
+
+- **Before the upgrade:** on the old release, run
+  `cld mail automation export --all --json` and
+  `cld assistant tasks export --all --json` with an explicit administrator
+  profile, validate both files, and back up the database. Nothing in Studio
+  moves into Code: back up Studio data and the external RSQL databases now
+  (one app's database: `cld assistant code database-export <app> --out
+  <file>`), or lose them.
+- **Gone without replacement:** Studio apps with their revisions, sharing,
+  storage, files and RSQL databases; out-of-office, office-hours and
+  reference automatic replies.
+- **Rebuilt as Code by Gustav, then reviewed and switched on:** Mail rules
+  become mailbox Code; routines become personal Code. No old definition,
+  grant or enabled flag becomes active Code by itself.
+- **Unchanged:** Grids workflows and apps, the public workflow engine
+  `@k2b/cloud/workflows`, health webhooks, ordinary Mail and chat code runs.
+- **Upgrade order:** freeze, export, stop and drain the old release
+  (reconcile accepted or unknown Mail sends there), stop every old Core,
+  Assistant and Mail replica, upgrade all applications, the Code runner and
+  the CLI plugins together, and start Mail before Assistant. Never run old
+  and new versions side by side.
+- **The upgrade stops** while old Mail commands or sends are unresolved, when
+  a pending chat HTTP request cannot be read (keep `APP_SECRET`), or when the
+  Studio RSQL cleanup cannot reach RSQL. Fix the cause and start again.
+- **History stays readable:** retired Mail rule logs and runs, routine
+  messages and the routine archive, and Studio execution evidence. Nothing
+  old runs again; old images refuse the new schema.
+- **Rollback:** switch replacement Code off first, then restore the
+  pre-upgrade backups, including external RSQL backups.
+
+[Removed in the Gustav release](/en/docs/reference/code-release-removals)
+lists every removed route, command, capability, setting and export with its
+replacement.
+
+## Existing Assistant routines and approvals adopt capability targets
+
+The previous routine migration is superseded by [Routines became Code](/en/docs/operations/routines-to-code). Pending interactive approvals still adopt capability targets; proposals whose authority cannot be preserved require a new request.
+
+## Incoming Mail automations become mailbox Code
+
+The earlier Mail target migration is superseded by Mail rule retirement.
+Export the old definitions before upgrading; the old editor and executable
+rules are removed. Gustav drafts mailbox Code from the export. Managers grant
+its service account direct access to the intended destinations before activation.
+Follow [Replace Mail rules with mailbox Code](/en/docs/operations/mail-automation-upgrade).
+
+## Core Code Actions name the Code resource
+
+For `code.run`, `code.secret.set`, `code.secret.delete`, `code.version.submit`,
+`code.version.approve`, `code.version.reject`, `code.pause` and `code.resume`, move `input.codeId` to
+`target: { type: "core.code", id: codeId }`. Chat and MCP use the flat field
+`code`. Version binding results and exported domain service schemas still
+contain `codeId`; omit it from capability decision input. Installation-wide
+`code.policy.update` keeps group selectors in its policy document.
+
+## Network and AI environment values become administrator settings
+
+This release imports nine network and AI values at startup, without replacing
+stored rows. `GOTENBERG_URL` is bootstrap-only; `CLOUD_IDENTITY_JWKS_ORIGIN`
+is replaced by `CLOUD_CORE_INTERNAL_ORIGIN`, and `GATEWAY_INSTANCE_ID` defaults
+to a random per-process ID. Run `cld admin settings status --env` before
+removing legacy variables. Follow the [operator migration steps](/en/docs/operations/deprecations-and-migrations).
+
+## Apps ship their own Assistant Skills
+
+Built-in Skills such as `cloud-grids`, `cloud-mail`, and `skill-creator` no
+longer come from templates inside Core. Each app now ships its Skills as
+Markdown files and declares them with `defineApp({ skills })`; third-party apps
+can do the same. See [Ship Assistant Skills](/en/docs/platform/assistant-skills).
+
+Skill templates are removed: `seedCloudAiSkills`, `aiSkills.seedOnce`,
+`aiSkills.admin.applyTemplate`, the `AiSkillTemplate` type, the
+`templateId`, `templateVersion`, `currentTemplateVersion`, and `templateStatus`
+fields, `GET /api/ai/skills/templates/:name`,
+`GET /api/admin/core/ai-skills/templates`,
+`POST /api/admin/core/ai-skills/:skillId/template`, and
+`cld admin ai skills templates` and `associate`. Use the new `source` field and
+the reset, restore, and adopt actions instead. The `cld admin ai skills reset`
+command no longer takes a template; it resets to the app version you name with
+`--app-version`, shown by `cld admin ai skills list`.
+
+On upgrade, Core links every installed built-in Skill to its app. Skill IDs,
+access, personal **Enabled** settings, and administrator changes stay; a deleted
+built-in Skill stays deleted. `skill-creator` now belongs to Assistant. An
+unchanged Skill updates when its app starts; a changed one shows
+**App update available**. A copy that was never linked to a template shows as
+**Name in use** until an administrator selects **Use existing Skill**. App
+Skills are now offered only to people who may open the app, by the same rule as
+app access: guests no longer see the Skills of apps closed to them, such as Weather,
+and only administrators see those of an app reached only through the admin
+area. Until an app runs the new release, its Skills are not offered. The
+upgrade is one-way for Core: after the new Core has started, never start an
+older one against the database; restore the database backup to go back. See
+[Assistant Skills after the upgrade](/en/docs/operations/build-and-deploy#assistant-skills-after-the-upgrade).
+
+## Assistant notices when an offer fits
+
+At the start of a followed turn, Cloud now checks the message and the latest
+messages of the chat for three offer cases: a second format correction in a
+row, a tone correction of a mail draft, and a reference to earlier work such
+as "like last week". When one fits, the turn gets one short instruction to
+offer a Skill or to remember the preference once at the end, so models that
+skip the general Suggestions rules still make the offer. The tone case no
+longer requires a Skill to have shaped the result. A question such as "What
+can you do for me?" adds a bounded summary of the user's other chats and of
+the Cloud items used in them; it holds only Assistant data, not which apps
+have data for the user. Suggestion limits, organization instructions, and a
+user's request for no suggestions still take precedence, and the instruction
+repeats them. No setting changes; scheduled task runs are unaffected. See
+[Turn recurring work into a Skill](/en/docs/ai/files-projects-and-personalization#turn-recurring-work-into-a-skill).
+
+## AI provider behavior with Nessi 0.17
+
+Review AI model output limits and budgets when upgrading:
+
+- Anthropic defaults to 8,192 output tokens, including thinking, unless the
+  profile or call sets an explicit limit. Budget reservations use that default.
+- Gemini output usage includes thinking tokens, so reported reference costs
+  and budget consumption can exceed visible-answer token counts.
+- Failed and aborted turns retain already-reported usage. Each provider request
+  is charged once, and its loop aggregate includes that usage for display.
+- Provider-stopped answers, including refusals and content filters, end as
+  failed turns. Their tool calls never run or resume, and the chat offers
+  **Continue**.
+- Structured tasks and compaction keep their previous reasoning requests; only
+  OpenRouter now receives that `low` level in its `reasoning` object instead of
+  a top-level `reasoning_effort`.
+- An Ollama profile with `contextWindow` now sends it as `num_ctx`, so Ollama
+  allocates that window instead of its memory-dependent default. Check that the
+  server has memory for it, or clear the field.
+
+See [Models and providers](/en/docs/ai/models-and-providers#set-the-thinking-level),
+[Failed turns](/en/docs/ai/chat-runtime-and-streaming#failed-turns), and
+[Usage and feedback](/en/docs/ai/usage-and-feedback#read-the-report).
+
+## Assistant keeps calculate loaded and offers after corrections
+
+`calculate` is no longer a deferred built-in: a turn that offers it can call
+it without `load_tools`, and only then does the platform prompt add a rule that
+requires it for every amount, sum, or other number the model derives itself.
+Numbers that a tool, file, or code result returns are stated as returned. A
+fixed conversation tool scope that excludes `calculate`, or a model without
+tool support, gets neither. The prompt also shows dates and times in the
+runtime time zone, sends references to earlier work outside the current chat
+to `core.ai.chats.search`, and lists the Skill and preference offer cases
+under Suggestions instead of the Skill catalog.
+
+The built-in `cloud-assistant` Skill template moves to version 3 with a
+description that names such references, and `assistant-code-mode` moves to
+version 62 with a description that points plain arithmetic to `calculate`. An
+unmodified copy that is already linked to its template updates at the next
+start; a customized one shows **Update available** under **Admin > AI >
+Skills**. An older copy without a template link stays unchanged until an
+administrator selects **Link to template**, as described in
+[Update and override app Skills](/en/docs/ai/files-projects-and-personalization#update-and-override-app-skills).
+No setting changes. See
+[Turn recurring work into a Skill](/en/docs/ai/files-projects-and-personalization#turn-recurring-work-into-a-skill).
+
+## Assistant may end a reply with one offer
+
+The platform prompt now tells the model what the chat keeps visible and allows
+one concrete offer at the end of a reply, such as drafting an answer or saving
+recurring work as a Skill. It replaces the earlier rule against repeated offers.
+Scheduled task runs do not get these sections. Organization instructions that
+ask for no suggestions, or for a different closing, take precedence; review
+existing organization instructions that mention offers or follow-up questions.
+The model also keeps intermediate files below the chat folder `/temp/`. See
+[Files, Projects, Skills, and personalization](/en/docs/ai/files-projects-and-personalization#what-the-model-knows-about-the-chat).
+
+## Failed Assistant turns say why and how to go on
+
+A failed Assistant turn now stays visible in the chat with a notice that says
+why it failed and what comes next, and offers **Continue** when a new turn can
+finish the work. The server records the reason as a stable code in
+`meta.turnError` on the turn's last message; see
+[Failed turns](/en/docs/ai/chat-runtime-and-streaming#failed-turns).
+
+`AiTurn.error`, `AiConversation.runError`, and the `error` of `turn_finished`
+no longer carry the provider's own message or other internal text, but the
+worded reason, for example "The model service did not answer. The results so
+far are kept. Send a new message to continue." Code that matched those texts
+reads `meta.turnError.code` instead. Operators find the raw cause in the error
+log entry `AI turn failed` under `ai:executor`. A failed turn no longer streams
+a temporary "⚠️" text block. The chat controller's `error()` no longer repeats
+a failure the turn's notice shows. `AiConversation.runTurnId` names the latest
+turn, which `runStatus` and `runError` describe.
+
+Applications that host the chat timeline add
+`AiChatActions.onContinueTurn(message)` and send `message` through their
+normal send path to offer **Continue**; without it, the notice shows the
+reason only. See [Failed turns](/en/docs/ai/chat-interface#failed-turns).
+
+Turns that failed before the upgrade keep "Worked 4 min · interrupted" and
+show no notice. A chat whose earlier turn left a call without a result, such
+as a stop while an approval waited, no longer fails its next turn at providers
+that reject such a history. No setting changes. Core and Assistant can update
+in either order; Assistant shows **Continue** once both run this release.
+
+## Assistant offers Skills for recurring work
+
+In chats a person follows, Assistant now recognizes recurring work and may
+offer once to save the approach as a personal Skill; the Skill draft keeps
+procedure and format and leaves out chat content, names, amounts, and resource
+IDs other than a Studio App the Skill calls. The offer appears only while
+`skill-creator` is enabled for the user. The built-in `skill-creator` template
+moves to version 3. An unmodified installation updates at the next start. A
+customized copy keeps its content and shows **Update available** under
+**Admin > AI > Skills** until an administrator resets it. No setting changes.
+Scheduled chat routines are now retired. See
+[Turn recurring work into a Skill](/en/docs/ai/files-projects-and-personalization#turn-recurring-work-into-a-skill).
+
+## Assistant offers code tools in every turn and says why a tool is missing
+
+Assistant turns with the default tool source offer server-run chat code tools
+to browser, detached CLI and API clients. Scheduled chat routines are retired;
+see [Routines became Code](/en/docs/operations/routines-to-code). `code_secret`
+and local client tools require a client that declares and handles them.
+
+The `load_tools` result changed. `loaded` and `alreadyLoaded` hold
+`{name, call}` objects instead of names, and `missing` is replaced by
+`unavailable`, a list of `{name, reason}` with the reasons `unknown`,
+`not_offered_in_turn`, `not_allowed`, and `app_offline`. Code that reads
+`load_tools` tool blocks from the conversation API reads the new fields; the
+chat still shows results stored in the old shape. `load_tools` also accepts the
+provider name of an app operation, and a call to a loaded app operation by its
+capability ID now runs instead of failing as an unknown tool. See
+[Tools and approvals](/en/docs/ai/tools-and-approvals).
+
+No setting changes.
+
+## Assistant turns end loops and long runs with an answer
+
+A chat turn, including scheduled and background ones, now stops using tools
+and answers in three cases where it used to go on until it failed:
+
+- In the last tenth of the run time limit (`ai.turn_timeout_minutes`, default
+  30), so with the default after 27 minutes. A turn that used to fail with
+  "Run time limit reached" now usually completes with what it has done and
+  what is still open.
+- When the same tool call fails twice with the same input, or after six tool
+  searches in a row without a completed step, the model first gets a hint;
+  when either pattern appears again, the turn answers without tools. A
+  steering message gives the turn its tools back.
+
+No setting changes. Operators who want turns to keep their full run time for
+tools raise `ai.turn_timeout_minutes`. See
+[Loops within a turn](/en/docs/ai/chat-runtime-and-streaming#loops-within-a-turn).
+
+## Code tool failures are tool errors, and App action inputs are objects
+
+Assistant's server-run code tools now report a call that does not complete as a
+tool error, and the chat shows that step as failed. The code host returns such a
+call as `CodeToolFailure` (`{failed: true, error, guidance?}`, exported from
+`@k2b/cloud/ai/browser`). The earlier `{error}` results and the `kind: "input"`,
+`kind: "host"`, and `retryable` fields are gone. A run whose code fails still
+returns its snapshot with `status: "error"`. `cld assistant code run` and
+`cld assistant code action` fail as before when a started call does not
+complete; the error they report is now the `CodeToolFailure` object.
+
+`code_action` takes its `input` as a JSON object and defaults to `{}`. JSON
+text, numbers, arrays, and `null` are rejected, and a value that does not match
+the action's schema returns `ACTION_INPUT_INVALID` naming each rejected field.
+Publication rejects an action whose `inputSchema` does not have
+`"type": "object"`; saved revisions keep compiling.
+
+Studio Apps published earlier can still list an action with a scalar or array
+`inputSchema`. That action can no longer be called: its author must change the
+schema to an object, read the value from that object in the handler, and
+publish again. To list the current publications whose action input is not an
+object schema, run:
+
+```sql
+SELECT artifact.short_id, artifact.published_title, action->>'name' AS action
+FROM assistant.artifacts artifact
+JOIN assistant.artifact_revisions revision
+  ON revision.artifact_id = artifact.id AND revision.revision = artifact.published_revision
+CROSS JOIN LATERAL jsonb_array_elements(revision.source->'files') AS file
+CROSS JOIN LATERAL jsonb_array_elements((file->>'content')::jsonb->'actions') AS action
+WHERE file->>'path' = 'app.actions.json'
+  AND action->'inputSchema'->>'type' IS DISTINCT FROM 'object';
+```
+
+An action without a `type` in its input schema stays callable with an object,
+but its App cannot be published again until the schema says `"type": "object"`.
+
+Update Core and Assistant together. While their versions differ, and when a
+turn resumes a call that an earlier release completed, a failed call can still
+reach the agent as a successful result, as in earlier releases.
+
+## Assistant turns fold finished work into one line
+
+The chat shows each Assistant turn in four places: one work line, the delivered
+results, the newest text, and receipts for actions and decisions. See
+[Chat interface](/en/docs/ai/chat-interface#four-places-per-turn).
+
+`AiChatActions.renderCodePresentation` now receives an accessor instead of a
+value. Cloud calls it once per `code_present` call, as soon as the call starts,
+so the host can reserve its frame and keep a running session when the turn
+ends. Replace `renderCodePresentation: (result) => <View result={result} />`
+with `renderCodePresentation: (result) => <View result={result()} />`, and
+treat `undefined` as "still running".
+
+The server records two facts it did not record before:
+
+- A turn that ends without a loop end of its own, such as a stop while an
+  approval waits or a turn the sweep finalizes, stores `aborted` after a stop,
+  or `error` when it failed or its wait expired, as the loop end of its last
+  assistant message. Turns that ended this way before the upgrade show as
+  finished.
+- The stored result of a call the user approved carries the decision, so the
+  approval stays visible as a receipt; a call that never returned keeps the
+  decision on the message that holds it. Approvals decided before the upgrade
+  show as ordinary steps, except Cloud actions, which always get a receipt.
+- The time a secret prompt in Studio waits for its answer now counts as
+  waiting instead of work, as approvals and survey answers do.
+
+The live turn snapshot carries `actionWaitMs` and `waitingSince`, so a client
+that reconnects shows the same work time. Both fields are optional: Core and
+Assistant can update in either order, and open Assistant tabs show the new view
+after a reload.
+
+## Conversation streams announce provider retries
+
+The conversation stream now sends a `provider_retry` event while a model call
+waits to be retried after a transient provider failure; see
+[Transient provider failures](/en/docs/ai/chat-runtime-and-streaming#transient-provider-failures).
+Only `turn_finished` ends a turn. A client must ignore event types it does not
+know, as the chat controller of earlier `@k2b/cloud` releases already does.
+
+The `assistant` CLI plugin of earlier releases reads any event it does not know
+as the end of the turn. At the first retry, `cld assistant` and
+`cld assistant turns watch` stop following the turn and exit with status 0,
+while the turn keeps running on the server; `--json` and `--jsonl` report a
+finished turn without status and with empty text. A profile keeps its plugin
+version until you update it, and `cld update` replaces only the `cld` binary.
+Update the plugin of each profile:
+
+```sh
+cld plugins update assistant   # the current profile
+cld plugins update --all       # every profile
+```
+
+## Assistant learns from private chats by default
+
+Learning personalization from private chats is now on for everyone who has not
+chosen. Earlier releases kept it off until a person turned it on. A person's
+own choice always wins: Cloud stores a choice only when they save the **Learn
+personalization from private chats** switch in **Assistant settings >
+Personalization** or run `cld assistant personalization configure --learning`,
+and they can turn learning off at any time. Saving **Use personalization** alone
+no longer records a learning choice. Learning needs AI and a usable background
+model, reads only private chats, and stays within the monthly budget described
+in
+[Personalization](/en/docs/ai/files-projects-and-personalization#use-personalization-for-durable-user-context).
+
+Learning now considers only private-chat turns that finish while it is on.
+When Core first starts this release, it marks every earlier turn and workflow
+receipt of people who had not turned learning on as already considered, so the
+new default never processes chats from before the upgrade. Later, chats that
+finish while a person has learning off are never learned from either, also not
+after they turn it on.
+
+Earlier releases stored "off" for every person who ran an Assistant turn, so a
+stored "off" can be an explicit choice or just the old default. Cloud cannot
+tell them apart and keeps all of them off. Only people without a stored choice,
+in practice those who have not used Assistant yet, follow the new default. To
+see how many people keep an "off" from an earlier release, run:
+
+```sql
+SELECT count(*) FROM ai.user_prefs WHERE memory_learning_enabled = FALSE AND memory_learning_chosen_at IS NULL;
+```
+
+### Switch earlier "off" values to the default
+
+Learning is private-data processing, so tell people before it starts, for
+example in your release announcement: it is on unless they turn it off, it
+saves facts, preferences, and repeated workflows only from their own private
+chats that finish from now on, and they can review or delete every entry under
+**Saved personalization**. If you then decide that the "off" values from
+earlier releases should follow the new default, run:
+
+```sql
+UPDATE ai.user_prefs SET memory_learning_enabled = NULL
+WHERE memory_learning_enabled = FALSE
+  AND memory_learning_chosen_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ai.memory_learning_runs run WHERE run.user_id = ai.user_prefs.user_id);
+```
+
+The statement never changes a choice saved since the upgrade, so you can run
+it at any time. It also leaves out people for whom learning has already run at
+least once: they had learning on, so their "off" is certainly their own choice.
+Run history proves nothing about anyone else. An "off" from an earlier release
+can still be deliberate, for example when someone turned learning on and off
+again before it ever ran, and the statement switches those people on as well.
+Learning then starts with chats that finish after the statement; their earlier
+chats stay unprocessed.
+
+There is no installation-wide setting for the default; learning stops only
+while AI is disabled or no background model is available.
+
+### Upgrade and roll back
+
+Update Core and Assistant together and keep the mixed state short. A Core
+replica of an earlier release shows learning as off for people without a
+stored choice, although updated replicas already learn for them, and the chats
+it finishes for people with learning off are not marked, so those chats can
+still be learned from if learning is turned on for them later. An Assistant of
+an earlier release saves both personalization switches together, so saving
+**Use personalization** there also stores the learning switch as a choice.
+
+Earlier releases treat a missing choice as off, but their settings dialog
+sends the missing choice back, so saving only **Use personalization** fails for
+those people. Before you roll back, store the earlier default for them and restore the
+earlier column definition:
+
+```sql
+UPDATE ai.user_prefs SET memory_learning_enabled = FALSE WHERE memory_learning_enabled IS NULL;
+ALTER TABLE ai.user_prefs
+  ALTER COLUMN memory_learning_enabled SET DEFAULT FALSE,
+  ALTER COLUMN memory_learning_enabled SET NOT NULL;
+```
+
+After a later upgrade, these people count as an "off" from an earlier release
+again, and so does every "off" saved while the earlier release ran. Chats that
+the earlier release finished can be learned from once learning is on for their
+owner.
+
+## Assistant live updates use the shared live layer
+
+Core now serves AI live updates on the shared live layer, at the same path
+`/api/ai/live`, with one channel, `user`. Database triggers on the AI tables
+write them to the platform outbox in the transaction of each change; who
+receives a Project change is still decided when it is written. The visible
+conversation streams over SSE in the browser too, from
+`/api/ai/conversations/:id/stream`, as in the CLI. A returning tab replays the
+updates it missed instead of reloading every Assistant view. See
+[AI live updates](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates).
+
+The previous AI live protocol, its table, and its dispatcher are removed.
+Code that used these exports stops type-checking:
+
+| Removed | Use instead |
+| --- | --- |
+| `aiLiveRoutes`, `AiLiveRoutes`, and `AiLiveRoutesConfig` from `@k2b/cloud/ai/live` | Nothing: Core mounts the AI live socket |
+| `latestAiInvalidationCursor(userId)` from `@k2b/cloud/ai/live` | `aiLive.cursor()` from `@k2b/cloud/ai/live` |
+| `AI_LIVE_WS_TYPE`, `AiLiveClientMessage`, `AiLiveClientMessageSchema`, `AiLiveServerMessage`, `AiLiveServerMessageSchema`, `AiLiveCursorSchema`, `AiLiveRevocationCode`, `AiLiveErrorCode`, `AiTurnErrorCode`, `AiStreamEventSchema`, `aiTurnEventMessage`, and `parseAiLiveServerMessage` from `@k2b/cloud/ai/live-events` and `@k2b/cloud/ai` | `liveConnection()` from `@k2b/cloud/browser/live` speaks the socket protocol; parse the data with `AiInvalidationSchema` |
+| `createAiLiveConnection`, `AiLiveConnection`, and `CreateAiLiveConnectionOptions` from `@k2b/cloud/ai/solid` | `createAiChatController()` with its default SSE stream, plus `liveConnection("/api/ai/live").subscribe("user", {}, …)` |
+| `createPgOutbox()` options `onDelivered` and `maxAttempts`, and its unordered mode without `orderBy` and `sequence`, from `@k2b/cloud/services/outbox` | `orderBy` and `sequence` are required; a published row is deleted, and a failing row is retried until it is published |
+
+`AI_INVALIDATION_DOMAINS`, `AiInvalidationSchema`, `createAiChatController()`,
+`AiConversationStreamTransport`, `parseAiSse()`, and the conversation SSE
+route stay. The data of an AI live update is the `AiInvalidation` it was
+before.
+
+### Update Core first
+
+1. Replace every Core replica with this release, and make sure no Core replica
+   of an earlier release starts again afterwards. Core's migration replaces
+   `ai.enqueue_live_for_user()`; an earlier Core that starts again restores
+   its own version, and its updates then reach no current Assistant tab.
+2. Then update Assistant and Gateway Ops.
+
+Assistant tabs that are open during the update lose their live socket once
+and show "Live access changed or expired." until they are reloaded. Turns keep
+running on the server; a frontend tool or approval that waits for such a tab
+waits until it is reloaded. A tab of the new Assistant that reaches an earlier
+Core reloads once and then shows that live updates stopped.
+
+Gateway health reports an error on Core while `ai.enqueue_live_for_user()`
+does not write to `events.outbox`: "AI live updates are not published: an
+older Core restored ai.enqueue_live_for_user". Stop every older Core replica,
+then restart one current Core replica; its migration restores the function.
+Gateway Ops of this release also reports this error while Core's migration
+has not run yet.
+
+Proxies in front of Cloud must not buffer `text/event-stream` responses,
+because browsers now stream conversations over SSE.
+
+### Roll back
+
+Roll back Core, Assistant, and Gateway Ops together, as the whole release.
+Gateway Ops of this release would report the function that the earlier Core
+restores as the error above and ask you to stop that Core. The earlier Core
+restores its table and function when it starts. AI live updates that this
+release wrote but had not published yet stay in `events.outbox`; they are
+hints only, and you can delete them:
+
+```sql
+DELETE FROM events.outbox WHERE kind = 'live' AND app_id = 'core';
+```
+
+### Removed in a later release
+
+Nothing writes `ai.live_invalidation_outbox` or the topic
+`cloud-ai-invalidations` anymore. Until a later release removes both, an
+earlier Core that still runs during the update finds an empty table instead of
+an error, and the topic keeps its 128 MiB reservation; see
+[Deployment requirements](/en/docs/operations/deployment-requirements).
+
+## Encoded JSON metadata upgrade
+
+For upgrades from the June 23, 2026 production baseline, the startup migrations
+automatically repair encoded deleted-account, audit, and Venue objects. They discard
+malformed Tools logs and Gateway registry snapshots, and cancel notification batches with
+invalid selection containers. Valid data survives repeated startup. Stop old
+writers before starting updated services; no manual repair command is required.
+See [JSON metadata upgrade](/en/docs/operations/repair-jsonb-containers) for the
+preservation rules and optional diagnosis. The NATS, identity, and OAuth release
+prerequisites still apply independently.
+Contacts can no longer be upgraded directly from that baseline; follow the
+[Contacts short-ID upgrade path](/en/docs/reference/deprecations-and-migrations#contacts-requires-finished-short-ids).
+
+## AI names
+
+| Old | Current |
+| --- | --- |
+| `AiDataPolicy` | `AiDataBoundary` |
+| `startAiRuntimeRecovery()` | `startAiRuntime()` |
+| `aiConversationStore` | `aiConversations` |
+
+The alpha AI service and runtime renames are hard cuts; there are no compatibility aliases.
+
+## Remove compatibility code safely
+
+1. search application source for the old symbol;
+2. migrate and test each call site;
+3. run the standalone package typecheck;
+4. verify browser and server bundle boundaries;
+5. remove local adapters that only supported the old shape.
+
+The current package version does not assign removal dates to these APIs.
+
+## AI model classes
+
+The model-profile JSON setting and the five default/background/workflow/tool
+model settings are removed. Configure providers, models, variants and class
+assignments instead. See [Upgrading to model classes](/en/docs/operations/upgrading-to-model-classes).
+
+Model pickers consume `AiPeopleModels["options"]`; the old `AiPublicModelProfile` type is removed. Server-side model listings use `AiModelProfile`.
+
+Replace `requestedModelId` and `modelProfileId` request fields with
+`model: { class: "balanced" }` or `model: { id: "variant-id" }`.
+Structured results expose `model: AiResolvedModelRef`. Public history and
+accounting fields use `modelId`; historical SQL columns keep their names.
+Project defaults are `defaultModel: AiModelRequest | null`, and personal
+selection is `selection: AiModelRequest | null`. Old pricing/settings CLI
+commands are replaced by `admin ai models update` and `admin ai variants update`.

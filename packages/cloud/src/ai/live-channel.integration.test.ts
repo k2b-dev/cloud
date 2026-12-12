@@ -6,6 +6,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
+import { setIdentitySilenceForTest } from "../events/app-access";
 import { startLiveOutbox } from "../events/live";
 import { LIVE_LIMITS } from "../events/live-engine";
 import { session } from "../services/session";
@@ -137,6 +138,37 @@ suite("AI live channel", () => {
     await until(() => socket.state.closed !== null, 5_000);
     expect(Date.now() - endedAt).toBeLessThanOrEqual(5_000);
     expect(socket.state.closed).toEqual({ code: 1008, reason: "session_expired" });
+  });
+
+  test("while Core's topic is silent, an ended session still closes and a valid one stays", async () => {
+    const fay = await person("Fay Example");
+    const gus = await person("Gus Example");
+    const ended = await open(0, fay);
+    const valid = await open(1, gus);
+    ended.sub("s");
+    valid.sub("s");
+    await until(() => ended.of("s").length === 1 && valid.of("s").length === 1);
+    setIdentitySilenceForTest(1_000);
+    try {
+      // The follower takes the shorter budget with the next event it hears.
+      await newChat(gus);
+      await until(() => valid.events("s").length === 1);
+      // The ending commits, but its identity row waits, so no event announces it.
+      await sql.begin(async (tx) => {
+        await session.revokeAllForUserInTransaction(tx, fay.id);
+        await tx`UPDATE events.outbox SET next_attempt_at = now() + interval '1 hour'
+          WHERE app_id = 'core' AND kind = 'live' AND payload::text LIKE ${`%${fay.id}%`}`;
+      });
+      await until(() => ended.state.closed !== null, 5_000);
+      expect(ended.state.closed).toEqual({ code: 1008, reason: "session_expired" });
+      // fixed wait: another silent round must pass; it checks again and leaves the valid session connected.
+      await Bun.sleep(1_500);
+      expect(valid.state.closed).toBeNull();
+    } finally {
+      setIdentitySilenceForTest();
+      await sql`DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND payload::text LIKE ${`%${fay.id}%`}`;
+      valid.socket.close();
+    }
   });
 
   test("a reconnect inside the ring replays what was missed; a cursor before it resyncs", async () => {

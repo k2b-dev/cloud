@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { escapeLikePattern } from "@k2b/cloud/services";
 import { type DateContext, type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { MutationResult, SpaceComment } from "@/contracts";
 import { publishSpacesEvent } from "../app-events";
@@ -106,7 +107,7 @@ export const list = async (params: {
 }): Promise<Paginated<SpaceComment>> => {
   const { page, perPage, offset } = paginate(params.pagination ?? { page: 1, perPage: 50 });
   const query = params.query?.trim();
-  const pattern = query ? `%${query}%` : null;
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
   const recurrenceId = params.recurrenceId ?? null;
   const [countRow] = await sql<{ count: number }[]>`
     SELECT COUNT(*)::int AS count

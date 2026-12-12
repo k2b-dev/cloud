@@ -15,6 +15,7 @@ import { requireCodeRunFence } from "./bridge";
 import { checkCodeEventBeforeRun } from "./event-access";
 import { closeCodeOutput, openCodeOutput, persistCodeOutput, renewCodeOutput } from "./output";
 import { checkCodeOwnerBeforeRun } from "./owner-check";
+import { type CodeResourceContext, requireCodeEdit } from "./permissions";
 import {
   CODE_RUN_HEARTBEAT_MS,
   CODE_RUN_LEASE_MS,
@@ -27,7 +28,7 @@ import {
   type CodeStartResult,
 } from "./scheduling-contracts";
 import { codeSettings } from "./settings";
-import { findCode, insertCodeRun, lockCodeForEdit } from "./store";
+import { findCode, insertCodeRun, lockCode } from "./store";
 import { CodeVersionError, requireCodeVersionApproval } from "./versions";
 
 export async function readCodeRunLimits(): Promise<CodeRunLimits> {
@@ -42,14 +43,19 @@ export async function readCodeRunLimits(): Promise<CodeRunLimits> {
 type ScheduledTick = Omit<CodeScheduleTick, "versionId"> & { versionId?: string; cron?: string; at?: string; timeZone?: string };
 
 async function enqueue(
-  input: { codeId: string; entrypoint: string; requestKey: string; input: unknown; rerunOf?: string; tick?: ScheduledTick },
+  input: {
+    codeId: string;
+    entrypoint: string;
+    requestKey: string;
+    input: unknown;
+    rerunOf?: string;
+    tick?: ScheduledTick;
+    initiator?: { userId: string; requestId?: string };
+  },
   db: SQL,
-  context?: CodeContext,
 ): Promise<CodeStartResult | null> {
   await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
-  if (!context) await db`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
-  const code = context ? await lockCodeForEdit(input.codeId, context, db) : await findCode(input.codeId, db);
-  if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
+  const code = await lockCode(input.codeId, db);
   const requestDigest = approvalArgsDigest({
     entrypoint: input.entrypoint,
     input: input.input,
@@ -75,7 +81,7 @@ async function enqueue(
   }
   if (entry.kind === "event" && !input.tick && !input.rerunOf)
     throw new CodeDataError("BAD_INPUT", "Event entrypoints only accept platform deliveries.");
-  const defaultTimeZone = await coreSettings.get<string>("app.timezone");
+  const defaultTimeZone = await coreSettings.get<string>("app.timezone", { cacheMissDb: db });
   const timeZone = entry.timeZone ?? defaultTimeZone;
   if (input.tick?.cron !== undefined && (input.tick.cron !== entry.cron || (input.tick.timeZone ?? defaultTimeZone) !== timeZone))
     return null;
@@ -112,7 +118,7 @@ async function enqueue(
     }
   }
   if (entry.kind === "event") {
-    const backlog = await codeSettings.get("core.code.event_backlog");
+    const backlog = await codeSettings.get("core.code.event_backlog", { cacheMissDb: db });
     const [waiting] = await db<{ count: number }[]>`SELECT count(*)::int AS count FROM code.runs
       WHERE code_id=${code.id} AND trigger='event' AND state IN ('queued','running')`;
     if ((waiting?.count ?? 0) >= backlog)
@@ -150,8 +156,8 @@ async function enqueue(
     await db`INSERT INTO code.run_requests(code_id,request_key,run_id) VALUES(${code.id},${`historical:rerun:${runId}`},${runId}::uuid)`;
   if (entry.kind === "schedule")
     await db`UPDATE code.runs SET schedule_key=${input.entrypoint},scheduled_at=${scheduledAt} WHERE id=${runId}::uuid`;
-  if (input.rerunOf && context)
-    await db`UPDATE code.runs SET rerun_of=${input.rerunOf}::uuid,rerun_by=${codePerson(context, true).id}::uuid WHERE id=${runId}::uuid`;
+  if (input.rerunOf && input.initiator)
+    await db`UPDATE code.runs SET rerun_of=${input.rerunOf}::uuid,rerun_by=${input.initiator.userId}::uuid WHERE id=${runId}::uuid`;
   if (input.tick) {
     // Schedule identity deliberately excludes version: activating a new version cannot overlap the old tick.
     const scheduleKey = input.entrypoint;
@@ -169,14 +175,14 @@ async function enqueue(
   }
   await db`INSERT INTO code.run_requests(code_id,request_key,run_id,request_digest,tick_at)
     VALUES(${code.id},${input.requestKey},${runId}::uuid,${requestDigest},${input.tick?.slot ?? null})`;
-  if (context)
+  if (input.initiator)
     await audit.record(
       {
         action: "core.code.run.started",
         outcome: "allowed",
-        actor: { userId: codePerson(context, true).id },
+        actor: { userId: input.initiator.userId },
         target: { type: "code", id: code.id },
-        requestId: context.requestId,
+        requestId: input.initiator.requestId,
         metadata: { runId, versionId: code.activeVersionId, ...(input.rerunOf ? { rerunOf: input.rerunOf } : {}) },
       },
       db,
@@ -184,10 +190,13 @@ async function enqueue(
   return { runId, duplicate: false };
 }
 /** Permission-aware manual start/rerun for CLI, chat and resource pages. Rerun uses a NEW request key. */
-export async function startCodeRun(request: CodeStartRequest, context: CodeContext): Promise<CodeStartResult> {
+export async function startCodeRun(request: CodeStartRequest, context: CodeResourceContext): Promise<CodeStartResult> {
   const input = CodeStartRequestSchema.parse(request);
-  codePerson(context, true);
-  const result = await sql.begin((db) => enqueue({ ...input, requestKey: `manual:${input.idempotencyKey}` }, db, context));
+  const person = codePerson(context, true);
+  await requireCodeEdit(input.codeId, context);
+  const result = await sql.begin((db) =>
+    enqueue({ ...input, requestKey: `manual:${input.idempotencyKey}`, initiator: { userId: person.id, requestId: context.requestId } }, db),
+  );
   aiLive.wake();
   if (!result) throw new Error("Manual admission returned no run");
   return result;
@@ -468,6 +477,7 @@ async function settleRun(runId: string, outcome: RunnerOutcome, limits: CodeRunL
 export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: RunnerOutcome, response?: CodeRouteResponse): Promise<void> {
   const limits = await readCodeRunLimits();
   let streaming = false;
+  let answered = false;
   await sql.begin(async (db) => {
     await requireCodeRunFence(claims, db);
     const [run] = await db<
@@ -476,16 +486,16 @@ export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: Runne
     streaming = run?.streaming === true;
     if (run?.trigger === "path") {
       const parsed = CodeRouteResponseSchema.safeParse(response);
-      if (
-        outcome === "succeeded" &&
-        (!parsed.success || Buffer.byteLength(JSON.stringify(parsed.data)) > CODE_REQUEST_LIMITS.responseBytes)
-      )
-        outcome = "failed";
-      if (outcome === "succeeded" && parsed.success && !streaming)
-        await db`UPDATE code.runs SET output=${JSON.stringify(parsed.data)}::text::json WHERE id=${claims.runId}::uuid`;
+      if (outcome === "succeeded") {
+        if (parsed.success && Buffer.byteLength(JSON.stringify(parsed.data)) <= CODE_REQUEST_LIMITS.responseBytes) {
+          answered = true;
+          if (!streaming) await db`UPDATE code.runs SET output=${JSON.stringify(parsed.data)}::text::json WHERE id=${claims.runId}::uuid`;
+          if (parsed.data.status >= 500) outcome = "failed";
+        } else outcome = "failed";
+      }
     }
     await settleRun(claims.runId, outcome, limits, db);
-    if (run?.trigger === "path" && outcome !== "succeeded")
+    if (run?.trigger === "path" && outcome !== "succeeded" && !answered)
       await db`UPDATE code.runs SET input='null'::jsonb,output=NULL WHERE id=${claims.runId}::uuid`;
   });
   if (streaming) {
@@ -501,6 +511,7 @@ export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: Runne
 /** Bounded crash recovery runs on every Core replica; SKIP LOCKED permits safe competing reconcilers. */
 export async function reconcileCodeRuns(): Promise<void> {
   const limits = await readCodeRunLimits();
+  const runnerPollMs = await codeSettings.get("core.code.runner_poll_ms");
   await sql.begin(async (db) => {
     await db`UPDATE code.runs SET input='null'::jsonb,output=NULL WHERE id IN(
       SELECT id FROM code.runs WHERE trigger='path' AND deadline_at<=clock_timestamp() AND (input<>'null'::jsonb OR output IS NOT NULL)
@@ -527,7 +538,7 @@ export async function reconcileCodeRuns(): Promise<void> {
       SELECT code_id,request_key FROM code.run_requests WHERE tick_at<=clock_timestamp()-${CODE_SCHEDULE_TICK_RETENTION_MS}*interval '1 millisecond'
       ORDER BY tick_at LIMIT 1000 FOR UPDATE SKIP LOCKED)`;
     await db`DELETE FROM code.runner_instances WHERE instance_id IN(SELECT instance_id FROM code.runner_instances
-      WHERE last_seen_at<clock_timestamp()-${(await codeSettings.get("core.code.runner_poll_ms")) + CODE_RUN_LEASE_MS}*interval '1 millisecond' LIMIT 100)`;
+      WHERE last_seen_at<clock_timestamp()-${runnerPollMs + CODE_RUN_LEASE_MS}*interval '1 millisecond' LIMIT 100)`;
   });
   aiLive.wake();
 }

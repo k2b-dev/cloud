@@ -2,6 +2,7 @@ import { apiClient } from "@k2b/cloud/clients/core";
 import type { WebAuthnPasskey } from "@k2b/cloud/contracts";
 import { adminAuthorityErrorMessage } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Empty, Field, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
@@ -243,7 +244,7 @@ export default function PasskeysSection(props: {
             onInput={setName}
             placeholder={t().passkeyNamePlaceholder}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void create();
+              if (event.key === "Enter" && !isComposingKey(event)) void create();
             }}
           />
         </Field>

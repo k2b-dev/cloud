@@ -94,7 +94,9 @@ export default function MailScheduledListV2(props: {
                 );
                 return (
                   <Show when={props.canWrite} fallback={row()}>
-                    <Menu.Context items={menu()}>{row()}</Menu.Context>
+                    <Menu.Context items={menu()} title={item.subject || t().noSubject} label={recipients(item)}>
+                      {row()}
+                    </Menu.Context>
                   </Show>
                 );
               }}

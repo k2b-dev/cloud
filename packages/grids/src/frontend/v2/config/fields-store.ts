@@ -58,6 +58,7 @@ export const tableConfigOf = (config: V2TableConfig, t: V2Words, locale: string)
     size: config.baseSize,
     rules: config.rules,
     fields: config.fields,
+    examples: config.examples,
     versions: config.versions.map((version) => ({
       version: version.version,
       by: { name: version.by.name, color: colourOf(version.by.name) },
@@ -86,18 +87,25 @@ export const dryRunOf = (preview: SchemaPreview, table: string, changes: FieldCh
   };
 };
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 
 /** The fields screen against the base's API; every refusal is worded from its code. */
 export const apiFieldsStore = (base: string, table: string, t: () => V2Words, locale: () => string): FieldsStore => {
   const codeOf = (body: unknown) => (typeof body === "object" && body !== null && "code" in body ? String(body.code) : "");
   /** A refused write: a base a restore holds, or one that is briefly unavailable, may take it in a moment. */
-  const refusedWrite = async (response: { status: number; json(): Promise<unknown> }): Promise<FieldsSaved> => {
+  const refusedWrite = async (response: { status: number; json(): Promise<unknown> }, held = t().fieldsHeld): Promise<FieldsSaved> => {
     if (response.status === 503) return { ok: false, reason: t().changeFailed, retry: true };
     if (response.status !== 409) return { ok: false, reason: refusal(response) };
     const code = codeOf(await response.json().catch(() => undefined));
     if (code === "BASE_RESTORING") return { ok: false, reason: t().baseRestoring, retry: true };
-    if (code === "PURGE_HELD") return { ok: false, reason: t().fieldsHeld };
+    if (code === "PURGE_HELD") return { ok: false, reason: held };
+    if (code === "BASE_BACKUP_CAPACITY") return { ok: false, reason: t().backupCapacity };
+    if (code === "BASE_STORAGE_QUOTA") return { ok: false, reason: t().storageQuota };
+    if (code === "RESTORE_CONTENT_DESTROYED") return { ok: false, reason: t().restoreContentDestroyed };
+    if (code === "RESTORE_DESTRUCTION_PENDING") return { ok: false, reason: t().restoreDestructionPending };
+    if (code === "RESTORE_DESTRUCTION_UNKNOWN") return { ok: false, reason: t().restoreDestructionUnknown };
+    if (code === "SCHEMA_REFERENCE") return { ok: false, reason: t().referenceTargetMissing };
+    if (code === "SCHEMA_TRASH_SCHEMA") return { ok: false, reason: t().referenceTargetTrashed };
     return { ok: false, reason: refusal(response) };
   };
   const refusal = (response: { status: number }) => {
@@ -127,11 +135,14 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
           return { ok: false, reason: t().issue({ code: issue.code, field: name }) };
         }
         if (!preview) return { ok: false, reason: t().changeFailed };
+        if (preview.trashReferences.some((entry) => entry.records > 0)) return { ok: false, reason: t().referenceTargetTrashed };
+        if (preview.references.some((entry) => entry.missing > 0)) return { ok: false, reason: t().referenceTargetMissing };
         const rows = preview.violations.reduce((sum, entry) => sum + entry.rows, 0);
         if (rows > 0) return { ok: false, reason: t().rowsBreak({ count: number(rows) }) };
         const repeat = preview.duplicates[0];
         if (repeat) {
-          const name = fields.find((field) => field.id === repeat.field)?.name ?? repeat.field;
+          const names = repeat.fields ?? (repeat.field ? [repeat.field] : []);
+          const name = names.map((id) => fields.find((field) => field.id === id)?.name ?? id).join(", ");
           return { ok: false, reason: t().valuesRepeat({ field: name }) };
         }
         return { ok: true, dryRun: dryRunOf(preview, table, changes) };
@@ -154,7 +165,7 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     async restore(version, made) {
       try {
         const restored = await client[":id"].restore.$post({ param: { id: base }, json: { version, before: made } });
-        if (!restored.ok) return refusedWrite(restored);
+        if (!restored.ok) return refusedWrite(restored, t().backupHeld);
         // The table as the backup has it; a table the backup does not know is gone again.
         const read = await client[":id"].tables[":table"].$get({ param: { id: base, table } });
         if (!read.ok) return { ok: false, reason: t().changeFailed };

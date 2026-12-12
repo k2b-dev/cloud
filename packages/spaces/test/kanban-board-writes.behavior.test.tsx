@@ -117,9 +117,8 @@ const renderBoard = async (columns: SpaceColumn[], initialBuckets: KanbanBucketI
   dom.root.className = "k2b-ui";
   const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
   const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
-  const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
-  const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
-  const stopKeyboard = attachCommandShortcuts((command) => void runContextAwareCommand(command));
+  const { attachTestCommandShortcuts } = await import("@k2b/cloud/browser/testing");
+  const stopKeyboard = attachTestCommandShortcuts();
   const dispose = render(
     () =>
       createComponent(KanbanBoard, {
@@ -221,9 +220,8 @@ describe("Spaces Kanban writes", () => {
     const { Workspace } = await import("@k2b/ui/v2");
     const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
     const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
-    const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
-    const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
-    const stopKeyboard = attachCommandShortcuts((command) => void runContextAwareCommand(command));
+    const { attachTestCommandShortcuts } = await import("@k2b/cloud/browser/testing");
+    const stopKeyboard = attachTestCommandShortcuts();
     const [shown, setShown] = createSignal(true);
     // the page's Workspace owns the one toaster; the board is one of its parts
     const dispose = render(

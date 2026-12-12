@@ -1,7 +1,15 @@
+import {
+  CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
+  CLOUD_RESOURCE_ID_MAX_LENGTH,
+  CloudResourceRefSchema,
+} from "@k2b/cloud/contracts/resource-reference";
 import { type PanesLayout, type PanesNode, parsePanesLayout } from "@k2b/ui";
 import { z } from "zod";
 import { isWebAddress } from "./web-address";
 
+// A ref's ID may escape every UTF-16 unit as six JSON characters; the chat ID is at most 80 characters.
+const RESOURCE_TAB_KEY_MAX =
+  JSON.stringify(["resource", "", "", ""]).length + 80 + CAPABILITY_QUALIFIED_ID_MAX_LENGTH + CLOUD_RESOURCE_ID_MAX_LENGTH * 6;
 export const ChatWorkspaceTabSchema = z.object({
   id: z
     .string()
@@ -11,16 +19,24 @@ export const ChatWorkspaceTabSchema = z.object({
   key: z
     .string()
     .min(1)
-    .max(600)
+    .max(Math.max(600, RESOURCE_TAB_KEY_MAX))
     .refine((key) => {
       // Other tab kinds stay opaque; web addresses have one rule at creation, storage and restore.
       try {
         const parts: unknown = JSON.parse(key);
+        if (Array.isArray(parts) && parts[0] === "resource")
+          return (
+            parts.length === 4 &&
+            typeof parts[1] === "string" &&
+            parts[1].length <= 80 &&
+            CloudResourceRefSchema.safeParse({ type: parts[2], id: parts[3] }).success
+          );
+        if (key.length > 600) return false;
         return (
           !Array.isArray(parts) || parts[0] !== "web" || (parts.length === 3 && typeof parts[2] === "string" && isWebAddress(parts[2]))
         );
       } catch {
-        return true;
+        return key.length <= 600;
       }
     }, "Web tabs require an HTTP or HTTPS address without credentials"),
   title: z.string().max(200),

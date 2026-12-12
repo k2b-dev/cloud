@@ -462,7 +462,7 @@ export default function EditorToolbar(props: Props) {
       <Toolbar
         editor={props.editor}
         label={t().formatting}
-        class="k2b-pill nb-pill k2-floatbar k2-floatbar-dock"
+        class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain k2-floatbar-dock"
         toolsClass="notebooks-editor-toolbar__tools nb-pill-tools no-scrollbar min-w-0 overflow-x-auto"
         liftAboveKeyboard
         groups={[

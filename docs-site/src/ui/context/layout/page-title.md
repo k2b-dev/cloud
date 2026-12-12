@@ -12,10 +12,10 @@ everywhere:
 
 The row above the title is 1 rem high with 12 px text, the title 1.25 rem
 with 14 px text, so a 46 px header keeps its height at every depth and two
-headers side by side stay aligned. Below 48 rem (768 px) a back arrow left of
+headers side by side stay aligned. Below 64 rem (1024 px) a back arrow left of
 the title replaces the row; its accessible name names the parent, for example
 "Back to Users". Every depth takes the height of the deepest form, 2.25 rem
-from 48 rem and the arrow's 2 rem below, so a header around the title keeps
+from 64 rem and the arrow's 2 rem below, so a header around the title keeps
 its height when the depth changes, also one without a height of its own.
 Nothing moves on hover.
 
@@ -129,7 +129,7 @@ costs no extra layout. Both return a disposer.
 `PageTitle` renders on the server, and its links work without JavaScript.
 Collapsing a path that does not fit requires a `PageTitle` with browser code or
 `installPageTitleController()`. The phone arrow and the row above the title
-switch with CSS at 48 rem, so a page arrives in its final form. A trail
+switch with CSS at 64 rem, so a page arrives in its final form. A trail
 published with `PageTrailProvider` travels as JSON in a
 `script[data-k2b-page-trail]` element; `setPageTrail()` replaces it in place.
 

@@ -26,7 +26,6 @@ type Props = {
   primary?: Action;
   /** A detail opens beside the columns (the open source). */
   detail?: true | number;
-  detailEmpty?: { icon: string; text: string };
   children: JSX.Element;
 };
 
@@ -46,7 +45,6 @@ export default function BaseFrame(props: Props) {
         sidebar={<Nav title={t().appName} icon="activity-heartbeat" groups={nav.groups()} />}
         sidebarLabel={words().bases}
         detail={props.detail}
-        detailEmpty={props.detailEmpty}
         primary={props.primary}
         head={
           <Bar

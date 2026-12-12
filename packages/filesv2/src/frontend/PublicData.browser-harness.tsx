@@ -3,7 +3,8 @@ import { render } from "solid-js/web";
 import type { PublicShare } from "../contracts";
 import { PublicShareView } from "./PublicShareView";
 
-const state = new URL(location.href).searchParams.get("state");
+const params = new URL(location.href).searchParams;
+const state = params.get("state");
 const share: PublicShare = {
   kind: state === "inbox" ? "inbox" : "download",
   title: "Project files",
@@ -11,7 +12,8 @@ const share: PublicShare = {
   note: null,
   expiresAt: null,
   path: "",
-  next: "next-page",
+  // with `more`, the server says there is a next page, which the list loads at once: its end is in view
+  next: params.has("more") ? "next-page" : null,
   maxFileSize: 10_000_000,
   maxTotalSize: 100_000_000,
   showUploadNames: true,

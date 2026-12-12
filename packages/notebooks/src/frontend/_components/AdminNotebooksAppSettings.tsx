@@ -26,7 +26,7 @@ import {
   toast,
   useLocale,
 } from "@k2b/ui";
-import { createEffect, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
 import { notebooksAdminMessages } from "../admin-messages";
 
@@ -95,19 +95,21 @@ const unitSuffixForKey = (key: string): string | null => {
  * through the backend validator.
  */
 const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (value: unknown) => void }) => {
+  // Input focus handlers read the entry value outside a Solid owner.
+  const entry = createMemo(() => props.entry);
   const locale = useLocale();
   const t = () => notebooksAdminMessages.resolve([locale()]).t;
-  const entryValue = () => props.entry.value ?? props.entry.default ?? "";
+  const entryValue = () => entry().value ?? entry().default ?? "";
   const [value, setValue] = createSignal("");
   createEffect(() => {
     const next = entryValue();
     setValue(typeof next === "string" ? next : String(next));
   });
 
-  const isNumber = props.entry.kind === "number";
-  const suffix = unitSuffixForKey(props.entry.key);
-  const label = () => t().settingLabel({ key: props.entry.key, label: props.entry.label });
-  const description = () => t().settingDescription({ key: props.entry.key, description: props.entry.description });
+  const isNumber = entry().kind === "number";
+  const suffix = unitSuffixForKey(entry().key);
+  const label = () => t().settingLabel({ key: entry().key, label: entry().label });
+  const description = () => t().settingDescription({ key: entry().key, description: entry().description });
 
   const handleValue = (raw: string) => {
     setValue(raw);
@@ -127,19 +129,19 @@ const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (val
       <Switch
         fallback={
           <TextInput
-            id={`setting-${props.entry.key}`}
+            id={`setting-${entry().key}`}
             label={label()}
             description={description()}
             value={value}
             onValueChange={handleValue}
-            placeholder={typeof props.entry.default === "string" ? props.entry.default : String(props.entry.default ?? "")}
+            placeholder={String(entry().default ?? "")}
             error={() => props.error}
           />
         }
       >
         <Match when={isNumber}>
           <NumberInput
-            id={`setting-${props.entry.key}`}
+            id={`setting-${entry().key}`}
             label={label()}
             description={description()}
             value={() => (value().trim() === "" ? null : Number(value()))}
@@ -148,9 +150,9 @@ const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (val
             error={() => props.error}
           />
         </Match>
-        <Match when={props.entry.kind === "string_list"}>
+        <Match when={entry().kind === "string_list"}>
           <TagsInput
-            id={`setting-${props.entry.key}`}
+            id={`setting-${entry().key}`}
             label={label()}
             description={description()}
             value={() => (Array.isArray(entryValue()) ? (entryValue() as unknown[]).map(String) : [])}
@@ -159,7 +161,7 @@ const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (val
           />
         </Match>
       </Switch>
-      <Show when={props.entry.unreadable}>
+      <Show when={entry().unreadable}>
         <InlineGuidance tone="warning" icon="ti ti-alert-triangle">
           {t().settingUnreadable}
         </InlineGuidance>

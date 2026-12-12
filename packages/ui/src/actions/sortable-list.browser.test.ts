@@ -485,7 +485,7 @@ describe(`sortable list in ${browserName}`, () => {
       try {
         await settled(page);
         expect((await page.evaluate(layoutProblems, { root: "#app" })).problems).toEqual([]);
-        if (width < 768) {
+        if (width < 1024) {
           // A phone does not drag grouped lists; the single list still drags by its grip.
           const grip = await center(page, '[data-sortable-handle="alpha"]');
           const beta = await center(page, ".single .k2b-sortable-list__item >> nth=2");

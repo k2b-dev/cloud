@@ -1,4 +1,5 @@
 import type { Worker } from "@k2b/sync";
+import { withoutRequestSql } from "../runtime/request-sql";
 import {
   isQuiesceTimeout,
   processQuiesce,
@@ -116,7 +117,7 @@ export const createRuntimeTaskTracker = ({ controller = processQuiesce }: { cont
     },
     run: <T>(operation: () => Promise<T>): Promise<T> | null => {
       if (!accepting || controller.quiesced) return null;
-      const task = Promise.resolve().then(operation);
+      const task = withoutRequestSql(() => Promise.resolve().then(operation));
       tasks.add(task);
       const remove = () => tasks.delete(task);
       task.then(remove, remove);
@@ -128,6 +129,53 @@ export const createRuntimeTaskTracker = ({ controller = processQuiesce }: { cont
 
 const isAbort = (error: unknown, signal: AbortSignal): boolean =>
   error === signal.reason || (error instanceof Error && error.name === "AbortError");
+
+/** Renew the lease of work already in flight, also while maintenance drains it.
+ * One heartbeat runs at a time, outside the request SQL scope. The work's owner
+ * stops future ticks before finalizing its lease. A heartbeat already running
+ * may settle later, so its write must ignore leases that are already finished.
+ */
+export const startRuntimeHeartbeat = ({
+  run,
+  intervalMs,
+  onError,
+}: {
+  run(): Promise<unknown>;
+  intervalMs: number;
+  onError(error: unknown): void;
+}): { stop(): void } => {
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) throw new RangeError("Runtime heartbeat must be positive and finite");
+  return withoutRequestSql(() => {
+    let active: Promise<void> | undefined;
+    let stopped = false;
+    const tick = () => {
+      if (stopped || active) return;
+      active = (async () => {
+        try {
+          await run();
+        } catch (error) {
+          try {
+            onError(error);
+          } catch {
+            // Reporting must not leave an unhandled rejection.
+          }
+        }
+      })();
+      void active.finally(() => {
+        active = undefined;
+      });
+    };
+    // runtime-timer: renew an owned in-flight lease while maintenance drains it; its owner stops this handle.
+    const timer = setInterval(tick, intervalMs);
+    if (typeof timer === "object" && "unref" in timer) timer.unref();
+    return {
+      stop: () => {
+        stopped = true;
+        clearInterval(timer);
+      },
+    };
+  });
+};
 
 /**
  * Run `run` now and every `intervalMs`, one run at a time. While the process

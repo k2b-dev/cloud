@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { groupDisplayName } from "./account-display";
 
 describe("groupDisplayName", () => {
+  test("explicit group labels are verbatim in every locale, while legacy names retain their display form", () => {
+    for (const locale of ["de", "en", undefined]) {
+      expect(groupDisplayName({ name: "bro-it-ops", label: "büro IT-OPS" }, locale)).toBe("büro IT-OPS");
+    }
+    expect(groupDisplayName({ name: "finance-team" }, "de")).toBe("Finance-Team");
+  });
   test("capitalises each whitespace- or hyphen-separated word in German", () => {
     expect(groupDisplayName("buchhaltung", "de")).toBe("Buchhaltung");
     expect(groupDisplayName("foo bar", "de")).toBe("Foo Bar");

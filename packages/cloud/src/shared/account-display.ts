@@ -17,13 +17,16 @@ export const getSupplementalRoleLabel = (role: SupplementalRole): string => (rol
 const isGerman = (locale: string | null | undefined): boolean => locale?.toLowerCase().split(/[-_]/)[0] === "de";
 
 /**
- * Display form of a group name for people. In German, the first letter of each
+ * Person-chosen labels are displayed verbatim. For a legacy group name in German, the first letter of each
  * word separated by whitespace or a hyphen is capitalised (`buchhaltung` →
  * `Buchhaltung`); other locales get the name unchanged. Use it only for rendered
  * text: stored names, identifiers, URLs, search input, and API or JSON output
- * keep the original name.
+ * keep the original name. Pass the group object when a label is available.
  */
-export const groupDisplayName = (name: string, locale: string | null | undefined): string =>
-  isGerman(locale)
+export const groupDisplayName = (group: string | { name: string; label?: string | null }, locale: string | null | undefined): string => {
+  if (typeof group !== "string" && group.label != null) return group.label;
+  const name = typeof group === "string" ? group : group.name;
+  return isGerman(locale)
     ? name.replace(/(^|[\s-])(\p{L})/gu, (_, separator: string, letter: string) => separator + letter.toLocaleUpperCase("de"))
     : name;
+};

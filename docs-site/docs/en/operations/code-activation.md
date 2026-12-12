@@ -5,7 +5,7 @@ section: Operations
 order: 1255
 description: Upgrade and recover Code activation while preserving normal shares and version entries.
 tags: [code, operations, recovery]
-updated: 2026-11-30
+updated: 2026-12-08
 ---
 
 # Code activation recovery
@@ -111,7 +111,7 @@ before removing the adapter. Core's target journal cannot reconstruct them.
 New Code version entries belong to app `runner` and have `policy IS NULL`.
 Existing `core`-owned mandates retain their policies until a new version is
 explicitly activated. Do not clear those restrictions during an upgrade.
-Grids execution accounts remain separate workloads. Mail rules are retired;
+Mail rules are retired;
 mailbox Code needs its own reviewed version and current grants.
 
 The Cloud administrator's Code policy decides for each actual call which

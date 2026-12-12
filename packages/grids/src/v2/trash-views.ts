@@ -2,7 +2,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { BaseCaller } from "./access";
 import { getBase, listBases, listTrashedBases, openEngine, type TrashBase, type V2Base, type V2BaseListItem } from "./bases";
 import { people, type V2Person } from "./people";
-import { listTrashedRecords, type TrashRecord } from "./records";
+import { listTrashedRecords, type TrashRecordsPage } from "./records";
 import type { TrashPage, TrashPageInput } from "./trash-contracts";
 
 export type TrashBasesPage = TrashPage<TrashBase> & { people: Record<string, V2Person> };
@@ -10,7 +10,7 @@ export type TrashRecordsView = {
   base: V2Base;
   bases: V2BaseListItem[];
   table?: { name: string; label: string; fields: { name: string; type: string }[] };
-  page: TrashPage<TrashRecord> | null;
+  page: TrashRecordsPage | null;
 };
 
 /** One authorized page and one batched actor lookup, never a lookup per trash entry. */
@@ -38,7 +38,7 @@ export async function trashRecordsPage(
   const base = await getBase(baseId, caller, { activity: false });
   if (!base.ok) return base;
   // getBase already authorized this caller; no second permission check to read its schema.
-  const opened = await openEngine(baseId);
+  const opened = await openEngine(base.data.id);
   if (!opened.ok) return opened;
   const selected = input.table ? opened.data.schema.tables.find((item) => item.name === input.table) : opened.data.schema.tables[0];
   if (input.table && !selected) return fail(err.notFound("Table not found."));
@@ -52,7 +52,7 @@ export async function trashRecordsPage(
       }
     : undefined;
   const [page, bases] = await Promise.all([
-    table ? listTrashedRecords(baseId, table.name, { after: input.after, limit: 100 }, caller) : undefined,
+    table ? listTrashedRecords(base.data.id, table.name, { after: input.after, limit: 100 }, caller) : undefined,
     listBases(caller, { limit: 1000 }),
   ]);
   if (page && !page.ok && page.error.status !== 503) return page;
@@ -60,6 +60,6 @@ export async function trashRecordsPage(
     base: base.data,
     bases: bases.ok ? bases.data : [],
     table,
-    page: page ? (page.ok ? page.data : null) : { entries: [], next: null },
+    page: page ? (page.ok ? page.data : null) : { entries: [], next: null, total: 0, totalCapped: false },
   });
 }

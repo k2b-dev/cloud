@@ -155,3 +155,31 @@ test("at the very top new entries show up", async () => {
     expect(await topOf(page, "Neu 1")).toBe(0);
   });
 });
+
+// A list mounts with its page: reading its place at once laid the whole page out a second time while it was first
+// drawn (in WebKit about 180 ms for Mail's mailbox, #5605). It reads it with the next frame's own layout.
+test("a list that mounts reads no layout of its rows or its column before the next frame", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    const spy = `(() => {
+      const reads = { n: 0 };
+      window.__k2Reads = reads;
+      const ours = (element) => element instanceof Element && element.matches(".k2-list > .k2-row, .k2-pane > .k2-scroll");
+      const rect = Element.prototype.getBoundingClientRect;
+      Element.prototype.getBoundingClientRect = function () { if (ours(this)) reads.n++; return rect.call(this); };
+      const top = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+      Object.defineProperty(Element.prototype, "scrollTop", { ...top, get() { if (ours(this)) reads.n++; return top.get.call(this); } });
+    })();`;
+    // the spy, the list and the count in one task: what the list reads while it mounts, before any frame
+    await page.addScriptTag({ content: `${spy}\n${client}\nwindow.__k2ReadsAtMount = window.__k2Reads.n;` });
+    expect(await page.evaluate(() => (window as unknown as { __k2ReadsAtMount: number }).__k2ReadsAtMount)).toBe(0);
+    // with the frame it knows its place: new entries on top still leave a scrolled list where it was (tests above)
+    await settled(page);
+    expect(await page.evaluate(() => (window as unknown as { __k2Reads: { n: number } }).__k2Reads.n)).toBeGreaterThan(0);
+  } finally {
+    await page.close();
+  }
+});

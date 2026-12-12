@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { ssr } from "../config";
 import codePage from "./[mailboxId]/code/page";
 import draftComposePage from "./[mailboxId]/compose/[draftId]/page";
+import draftPanelPage from "./[mailboxId]/compose/[draftId]/panel/page";
 import draftSeedComposePage from "./[mailboxId]/compose/local/[seedId]/page";
 import draftReadPage from "./[mailboxId]/drafts/[draftId]/page";
 import mailboxPage from "./[mailboxId]/page";
@@ -21,6 +22,7 @@ export default new Hono<AuthContext>()
   .get("/", auth.requireRole("user", ssr.access), ...page)
   .get("/:mailboxId/compose/local/:seedId", auth.requireRole("user", ssr.access), ...draftSeedComposePage)
   .get("/:mailboxId/compose/:draftId", auth.requireRole("user", ssr.access), ...draftComposePage)
+  .get("/:mailboxId/compose/:draftId/panel", auth.requireRole("user", ssr.access), ...draftPanelPage)
   .get("/:mailboxId/drafts/:draftId", auth.requireRole("user", ssr.access), ...draftReadPage)
   // The retired rules' history is a step of the mailbox's Code page: the old address keeps its day, entry and run.
   .get("/:mailboxId/automations/log", auth.requireRole("user", ssr.access), (c) =>

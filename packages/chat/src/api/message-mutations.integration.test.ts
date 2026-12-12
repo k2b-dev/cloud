@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { resolveConversation } from "../conversation-entry";
 import { chatService } from "../service";
 import { MessageViewSchema, SEND_CONVERSATION_LIMIT } from "../service/contracts";
+import { value } from "../service/transaction-failure";
 import { messageFixtures } from "./messages.test-fixture";
 
 suiteFor(
@@ -56,8 +58,13 @@ suiteFor(
     });
     expect(deletedReply.status).toBe(200);
     // Tombstones must never reach text-only sidebar, thread or For You previews.
-    expect((await chatService.threads.list({ ...author.context, conversationId: chat.shortId })).ok).toBe(true);
-    expect((await chatService.messages.snapshot({ ...author.context, conversationId: chat.shortId })).ok).toBe(true);
+    expect(
+      (await chatService.threads.list({ ...value(await resolveConversation({ ...author.context, conversationId: chat.shortId })) })).ok,
+    ).toBe(true);
+    expect(
+      (await chatService.messages.snapshot({ ...value(await resolveConversation({ ...author.context, conversationId: chat.shortId })) }))
+        .ok,
+    ).toBe(true);
     expect((await chatService.conversations.list(author.context)).ok).toBe(true);
     const incoming = await f.request(other.headers, `/${chat.shortId}/messages`, "POST", {
       clientId: "incoming-reply",

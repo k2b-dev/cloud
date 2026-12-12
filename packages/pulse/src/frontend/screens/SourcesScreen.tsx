@@ -942,7 +942,7 @@ function SourceDetail(props: {
               <Show when={deeds().length > 0}>
                 <Menu label={t().moreSourceActions} items={deeds()} />
               </Show>
-              <Button variant="ghost" icon="x" label={t().closeSourceDetails} href={props.closeHref} />
+              <Button variant="ghost" icon="x" closes label={t().closeSourceDetails} href={props.closeHref} />
             </>
           }
         />

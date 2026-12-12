@@ -203,3 +203,13 @@ client result is refused. This check grants no execution permission.
 `code_job_failed`. Busy means
 retry later. Administration > Code bounds pending jobs and queue allowance;
 no caller waits indefinitely. Forward the request's cancellation signal.
+
+## Project summary
+
+A project may include one root `README.md` alongside its TypeScript files. The
+README counts toward the existing source-byte and file budgets and source
+hash, travels with exported source, and is never compiled, imported or used
+as the executable entry. When there is no generated explanation, Core presents
+its first paragraph after any leading heading as a plain text description,
+within 800 characters and with an ellipsis when shortened. The same target
+permissions apply as for generated explanations.

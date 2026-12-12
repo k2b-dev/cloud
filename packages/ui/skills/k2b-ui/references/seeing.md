@@ -9,7 +9,7 @@ and fix what the cheaper one finds before you pay for the next.
 | types | free with the build | wrong or missing props, an icon button without a name, two `Chip` kinds |
 | the layout rule (Cloud's repository checks it; elsewhere the diff) | ~1 s | `class`, `style`, spreads, `innerHTML`, stylesheets outside `Canvas`; a `Canvas` in the wrong place; a `*.port.tsx` component outside a `Canvas`, its root without `data-port`, `style` in it |
 | outline (`describeV2`) | ~30 lines of text | the structure, every text, counts, hidden parts, `Problems` |
-| layout (`measureV2Layout`) | a browser | lines short of the edge, double lines, a line inside one band or group, cut control labels, controls that stick out of their bar or pane, wrapped one-line texts, text off the four type roles, grips off their line |
+| layout (`measureV2Layout`) | a browser | lines short of the edge, double lines, a line inside one band or group, cut control labels, controls that stick out of their bar or pane, wrapped one-line texts, text off the four type roles, grips off their line, a box moved by a transform onto a fraction of a device pixel (`pixel`: centre it in layout, never with `translate: -50%`) |
 | screenshot | an image per width | everything else; only when in doubt |
 
 ## The outline

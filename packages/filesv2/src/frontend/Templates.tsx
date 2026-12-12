@@ -104,7 +104,9 @@ export function TemplateList(props: { admin?: boolean; onSelect?: (template: Fil
           await read(await apiClient.templates.admin[":id"].grants[":accessId"].$delete({ param: { id: item.id, accessId } }), t().failed);
         },
         // the dialog is v2: its own note in v2 type, after the list
-        extraSections: <TemplateAccessNote text={t().grantsHint} />,
+        get extraSections() {
+          return <TemplateAccessNote text={t().grantsHint} />;
+        },
         signal: owner.signal,
       });
     } catch (error) {

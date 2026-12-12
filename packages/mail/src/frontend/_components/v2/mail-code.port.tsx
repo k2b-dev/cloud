@@ -2,8 +2,8 @@ import { For, type JSX, Show } from "solid-js";
 
 /*
  * PORT (MOCKUP-PORT STANDARD, 29.11.) of the approved mockup cloud-dev/m-mail-v2 v2, frame "06-code" (Code des
- * Postfachs, 1440): the tinted object head with its facts and tabs, and the history rows (index.html `code()`, taste.css
- * `.ohead .orow .facts .tabs .mark .state .dot`, mail.css `.daypick .hent .hrow .hsub`). Styled by
+ * Postfachs, 1440): the history rows of Mail's tab in the shared Code view (index.html `code()`, taste.css
+ * `.mark .state .dot`, mail.css `.daypick .hent .hrow .hsub`). Styled by
  * `styles/mail-code.port.css` under `.mail-cp`. These parts only draw; links are plain addresses and every control with
  * behaviour (the day field, buttons) comes in as a slot from @k2b/ui.
  */
@@ -14,7 +14,7 @@ export type PortTone = "neutral" | "warn" | "bad";
 const Dot = (props: { tone: PortTone }) => <span class="dot" data-tone={props.tone} aria-hidden="true" />;
 
 /** The Code's sign: the code symbol on a tint of violet, the mark of a mailbox's Code everywhere on the page. */
-const CodeMark = (props: { size: 18 | 40 }) => (
+const CodeMark = (props: { size: 18 }) => (
   <span class="mark" data-size={props.size} aria-hidden="true">
     <i class="ti ti-code" />
   </span>
@@ -40,56 +40,52 @@ const Face = (props: { name: string }) => {
   );
 };
 
-export type CodeHeadFact = { label: string; value: string; tone?: PortTone };
-export type CodeHeadTab = { label: string; note?: string; href: string; current: boolean };
+/** The body of Mail's tab in the shared Code view: the head's edge and the content's measure of 1040 px. */
+export const CodeBodyPort = (props: { children: JSX.Element }) => <div class="mail-cp cbody">{props.children}</div>;
 
-/** The head: the Code's mark, its name and meta line, three facts at the end, and the tabs under them. */
-export const CodeHeadPort = (props: {
-  title: string;
-  meta: string;
-  factsLabel: string;
-  facts: CodeHeadFact[];
-  tabsLabel: string;
-  tabs: CodeHeadTab[];
+/**
+ * The retired rules above the history (code-ueberall v4, Mail's tab `mailRules()`): a quiet lead, then one row per rule
+ * with its name and when it last ran (the mockup's `.tb`); a count of the rest under it, or a quiet sentence for none.
+ */
+export const RulesPort = (props: {
+  label: string;
+  lead: string;
+  columns: { rule: string; until: string };
+  rows: { name: string; until: string }[];
+  more?: string | undefined;
+  none: string;
 }) => (
-  <div class="mail-cp ohead">
-    <div class="orow">
-      <CodeMark size={40} />
-      <div class="oname">
-        <h1 title={props.title}>{props.title}</h1>
-        <p class="ometa">{props.meta}</p>
-      </div>
-      <Show when={props.facts.length > 0}>
-        <dl class="facts" aria-label={props.factsLabel}>
-          <For each={props.facts}>
-            {(fact) => (
-              <div>
-                <dt>{fact.label}</dt>
-                <dd>
-                  <Show when={fact.tone}>{(tone) => <Dot tone={tone()} />}</Show>
-                  {fact.value}
-                </dd>
-              </div>
+  <section class="sec rules" aria-label={props.label}>
+    <p class="lead">{props.lead}</p>
+    <Show when={props.rows.length > 0} fallback={<p class="quiet">{props.none}</p>}>
+      <table class="tb">
+        <thead>
+          <tr>
+            <th scope="col" class="w">
+              {props.columns.rule}
+            </th>
+            <th scope="col" class="end">
+              {props.columns.until}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <For each={props.rows}>
+            {(row) => (
+              <tr>
+                <td class="w nm" title={row.name}>
+                  {row.name}
+                </td>
+                <td class="end until">{row.until}</td>
+              </tr>
             )}
           </For>
-        </dl>
-      </Show>
-    </div>
-    <nav class="tabs" aria-label={props.tabsLabel}>
-      <For each={props.tabs}>
-        {(tab) => (
-          <a href={tab.href} aria-current={tab.current ? "page" : undefined}>
-            {tab.label}
-            <Show when={tab.note}>{(note) => <em>{note()}</em>}</Show>
-          </a>
-        )}
-      </For>
-    </nav>
-  </div>
+        </tbody>
+      </table>
+    </Show>
+    <Show when={props.more}>{(more) => <p class="more">{more()}</p>}</Show>
+  </section>
 );
-
-/** The body under the head: the page's edge and the content's measure of 1040 px. */
-export const CodeBodyPort = (props: { children: JSX.Element }) => <div class="mail-cp cbody">{props.children}</div>;
 
 /** The day's field with its quiet hint beside it (the mockup's `.daypick`); an error of the address stands under it. */
 export const DayPickPort = (props: { field: JSX.Element; hint: string; error?: string | undefined }) => (

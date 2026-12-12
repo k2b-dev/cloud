@@ -73,7 +73,7 @@ test("manifest refuses ambiguous once/cron timing and incomplete one-time metada
 });
 
 test("runner SDK registers once and cron handlers without starting either during module loading", async () => {
-  const runtime = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime).toString("base64")}`);
+  const runtime = await import(`data:text/javascript;base64,${Buffer.from(`${sdk.runtime}\n// one-time schedules`).toString("base64")}`);
   let executions = 0;
   runtime.app.schedule({ ...once, name: "reminder", title: "Send summary" }, () => {
     executions++;

@@ -60,7 +60,7 @@ export const v2Screens = {
     render: () => <MailScreen open={false} />,
   },
   "mail-tablet": {
-    title: "Mail · Tablet",
+    title: "Mail · 1024 px",
     description:
       "The inbox in a window of 1024 px: the sidebar does not fit beside the list and the reader, so it is a drawer from the start of the window, opened here by its button at the start of the head. The workspace keeps room for the reader also while no message is open, so opening a message never moves the sidebar. In a wider window the sidebar is a column.",
     mockup: "mail.html (concept: Schublade am Tablet)",
@@ -80,7 +80,7 @@ export const v2Screens = {
   record: {
     title: "Kundenakte · Überblick",
     description:
-      "One customer record of Warenfluss: the identity in the head, tabs, a pinned note, three statements, what is due, the latest deliveries, the contact history and the info column with its map.",
+      "One customer record of a consuming app: the identity in the head, tabs, a pinned note, three statements, what is due, the latest deliveries, the contact history and the info column with its map.",
     mockup: "akte.html",
     phone: { back: "Kunden" },
     rail: kundenRail,
@@ -134,7 +134,7 @@ export const v2Screens = {
   articles: {
     title: "Filtern · Artikel",
     description:
-      "The articles of Warenfluss, filtered by readable statements: fixed values with counts, a price range, a consignor that loads while you type, sort and group in words, and views saved „für mich“ (the store for everyone is locked for this person). Each statement opens its editor; „+ Filter“ adds one; the address holds everything.",
+      "The articles of a consuming app, filtered by readable statements: fixed values with counts, a price range, a consignor that loads while you type, sort and group in words, and views saved „für mich“ (the store for everyone is locked for this person). Each statement opens its editor; „+ Filter“ adds one; the address holds everything.",
     mockup: "ui-v2-filter-konzept v4 (Bilder 01–09, 13–15)",
     app: "#2563eb",
     phone: { app: "Artikel" },

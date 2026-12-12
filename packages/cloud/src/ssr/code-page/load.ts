@@ -7,6 +7,8 @@ import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "../../c
 import type { CapabilityCaller } from "../../capabilities/server-invoke";
 import { nameCodeGrantTargets } from "../../code/read-model-targets";
 import { type CloudResourceRef, cloudResourceRefAppId, resolveCapabilityResourceReader } from "../../contracts/capabilities";
+import { codeFolder } from "../../contracts/code-folder";
+import { CODE_LIST_MAX_ITEMS, type CodeOwnerPages } from "../../contracts/code-owner-pages";
 import {
   CodeActivityReadModelSchema,
   type CodeRunReadModel,
@@ -14,9 +16,11 @@ import {
   type CodeVersionReadModel,
   CodeVersionReadModelSchema,
 } from "../../contracts/code-read-model";
+import { canDescribeCodePages, codeOwnPath } from "../../contracts/code-routes";
 import { cloudResourcePageHref } from "../../contracts/resource-pages";
 import { sql } from "../../runtime/clients";
 import { auth, getDateConfig, getLocale, isAppSessionActor } from "../../server";
+import { readCodeOwnerAccount } from "../../server/code-owner-account";
 import { CORE_SETTINGS } from "../../services/settings/core-settings";
 import { type CodePeopleViewer, codePersonName, secretSetter, visiblePersonIds } from "../../shared/code-people";
 import { visiblePanelProviders } from "../app-navigation";
@@ -32,6 +36,7 @@ import {
   type CodePageDiff,
   type CodePageEvent,
   type CodePageInvoke,
+  type CodePageLatestRun,
   type CodePagePerson,
   type CodePageReady,
   type CodePageRefusal,
@@ -47,20 +52,24 @@ import {
   type CodeRunFilter,
   coreQuery,
   ManifestSchema,
+  RouteCountsSchema,
   RunDaysSchema,
+  RunFailuresSchema,
   RunListSchema,
   RunReadSchema,
   SecretListSchema,
   VersionListSchema,
   VersionReadSchema,
 } from "./data";
+import { linkedRoutes } from "./launch";
+import { loadCodeOwnerPages } from "./owner-pages";
 import { nameRecentResults } from "./recent-names";
 import { loadSourceTabInitial } from "./source-tab-load";
 import { type CodeOperationLabel, codeActivationRows, codeTargetsOf, permissionRef, targetKey } from "./targets";
 
 /** Core pages run metadata and versions in pages of 20. */
 const PAGE = 20;
-/** The run strip shows the last 30 runs; the runs tab lists the same page. */
+/** The run strip shows the last 30 runs; the v1 runs tab lists the same page. */
 const RUN_STRIP = 30;
 /** The runs tab charts the last 30 days, today included. */
 const RUN_DAYS = 30;
@@ -92,6 +101,16 @@ export type LoadCodePageOptions = {
   href: string;
   /** The person administers the owner, so an empty page offers to create Code. The owner app decides this. */
   canManageOwner: boolean;
+  /**
+   * The page that shows the data. `"v2"` (`CodeProject`) lists runs in pages of Core's 50 and reads Core's sentences
+   * only for the chosen run, never one per listed row; the v1 `CodePage` (the default) reads them for its first 20 rows.
+   */
+  ui?: "v2";
+  /**
+   * The owner's page links this request already asked for with `loadCodeOwnerPages` (for its navigation). For Code the
+   * person may not see, the page shows them instead of asking Core a second time; null leaves the pages out.
+   */
+  ownerPages?: Promise<CodeOwnerPages | null>;
 };
 
 /** The caller's own credentials, forwarded unchanged: Core decides what this person may see. */
@@ -112,8 +131,14 @@ const requestAuthority = (c: Context) => {
   }
 };
 
-const readTab = (value: string | null): CodePageTab =>
-  value === "runs" || value === "versions" || value === "secrets" || value === "code" ? value : "overview";
+const PLATFORM_TABS: readonly CodePageTab[] = ["overview", "runs", "routes", "code", "rights", "versions", "secrets"];
+const readTab = (value: string | null): CodePageTab => PLATFORM_TABS.find((tab) => tab === value) ?? "overview";
+/** An app's own tab of the project view: a short slug that names no platform tab. */
+const readHostTab = (value: string | null): string | null =>
+  value && /^[a-z][a-z0-9-]{0,31}$/.test(value) && !PLATFORM_TABS.some((tab) => tab === value) ? value : null;
+
+/** The window of the head's "failures" fact. */
+const FAILURE_DAYS = 7;
 const readRunFilter = (value: string | null): CodeRunFilter => (value === "failed" || value === "skipped" ? value : "all");
 
 /** The local calendar day of an instant in a time zone, as `YYYY-MM-DD`. */
@@ -243,7 +268,8 @@ export const describeOperations = async (
           : undefined;
       // Hints carry no input/result. Templates requiring values use the same localized title with a state word.
       const done = past && !/[{}]/.test(past) ? past : `${entry.title} · ${locale.startsWith("de") ? "erledigt" : "done"}`;
-      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done }] as const;
+      const kind = app.data.manifest.queries.some((candidate) => candidate.localId === localId) ? "query" : "action";
+      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done, kind }] as const;
     }),
   );
   return Object.fromEntries(entries.filter((entry) => entry !== null));
@@ -262,6 +288,7 @@ const capabilityTitle = async (capability: string, catalog: ReturnType<typeof ca
 const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: string) => {
   let text = "";
   let pages: z.infer<typeof VersionReadSchema>["pages"] = null;
+  let fileCount: number | null = null;
   let offset: number | null = 0;
   for (let chunk = 0; offset !== null && chunk < MANIFEST_CHUNKS; chunk++) {
     const from: number = offset;
@@ -271,13 +298,16 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
     );
     const content: { text: string; nextOffset: number | null } | null = read.ok ? read.data.data.content : null;
     if (!content) return null;
-    if (chunk === 0 && read.ok) pages = read.data.data.pages ?? null;
+    if (chunk === 0 && read.ok) {
+      pages = read.data.data.pages ?? null;
+      fileCount = read.data.data.version.files?.length ?? null;
+    }
     text += content.text;
     offset = content.nextOffset;
   }
   if (offset !== null) return null;
   try {
-    return { ...ManifestSchema.parse(JSON.parse(text)), pages: pages?.versionId === versionId ? pages : null };
+    return { ...ManifestSchema.parse(JSON.parse(text)), pages: pages?.versionId === versionId ? pages : null, fileCount };
   } catch {
     return null;
   }
@@ -285,7 +315,7 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
 
 const versionView = (
   receipt: Pick<z.infer<typeof VersionListSchema>["items"][number], "version"> &
-    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision">>,
+    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active" | "summary">>,
   people: Map<string, CodePagePerson>,
   activeVersionId: string | null,
 ): CodePageVersion => ({
@@ -299,6 +329,8 @@ const versionView = (
   decisionComment: receipt.decision?.comment ?? null,
   decidedAt: receipt.decision?.decidedAt ?? null,
   active: receipt.version.id === activeVersionId,
+  ran: receipt.active ?? null,
+  summary: receipt.summary ?? null,
 });
 
 /** Statuses that keep a newer version waiting to be switched on. */
@@ -332,12 +364,15 @@ const loadReady = async (
 ): Promise<CodePageReady> => {
   const catalog = catalogCache(getLocale(c), requestAuthority(c));
   const code = listed;
-  const [versionsResult, runsResult, attentionResult, automationResult, chatBinding] = await Promise.all([
+  // The v2 runs tab lists a page of Core's 50; every other view reads the strip's 30.
+  const v2Runs = options.ui === "v2" && tab === "runs";
+  const user = c.get("user");
+  const [versionsResult, runsResult, attentionResult, automationResult, chatBinding, failures] = await Promise.all([
     invoke(coreQuery("code.version.list", { codeId: code.id, limit: PAGE }), VersionListSchema),
-    invoke(coreQuery("code.run.list", { codeId: code.id, limit: RUN_STRIP }), RunListSchema),
+    invoke(coreQuery("code.run.list", { codeId: code.id, limit: v2Runs ? CODE_LIST_MAX_ITEMS : RUN_STRIP }), RunListSchema),
     // The same answer the owner's navigation gets, so its dot and this page agree.
     invoke(coreQuery("code.attention", { owner: codeOwner }), AttentionSchema).catch(() => null),
-    // Only the next run comes from here; without it the row simply does not name one.
+    // The next and the newest run of each automation; without it the rows name neither.
     invoke(coreQuery("code.automation.list", { codeId: code.id }), AutomationListSchema).catch(() => null),
     // Personal Code writes to one chat; the page names it and lets its owner choose another one.
     codeOwner.kind === "person"
@@ -345,6 +380,14 @@ const loadReady = async (
           .then((result) => (result.ok ? result.data.data : null))
           .catch(() => null)
       : Promise.resolve(undefined),
+    // The head's "failures" fact on every tab: one grouped count in Core. Null: the fact stays out.
+    invoke(coreQuery("code.run.failures", { codeId: code.id, days: FAILURE_DAYS }), RunFailuresSchema)
+      .then((result): CodePageReady["failures"] => {
+        if (!result.ok) return null;
+        const { failed, latestFailure } = result.data.data;
+        return { count: failed, latest: latestFailure ? { id: latestFailure.runId, createdAt: latestFailure.at } : null };
+      })
+      .catch(() => null),
   ]);
   const receipts = versionsResult.ok ? versionsResult.data.data.items : [];
   const latest = receipts[0];
@@ -371,9 +414,30 @@ const loadReady = async (
     ? runsResult.data.data.items.map((run) => ({ ...run, versionNumber: numbers.get(run.versionId) ?? null }))
     : null;
 
-  // Selection: a run on the runs tab (the newest by default), a version on the versions tab.
+  // The runs tab's filters: failures or skipped runs, and on v2 one automation (`?automation=` names its entrypoint).
+  const runFilter = readRunFilter(url.searchParams.get("filter"));
+  const runAutomation = v2Runs ? (url.searchParams.get("automation")?.slice(0, 200) ?? undefined) : undefined;
+  const runsListed =
+    tab === "runs"
+      ? (runs ?? []).filter(
+          (run) =>
+            (runFilter === "failed"
+              ? run.state === "failed" || run.state === "cancelled"
+              : runFilter === "skipped"
+                ? run.state === "skipped"
+                : true) &&
+            (runAutomation === undefined || run.entrypoint === runAutomation),
+        )
+      : [];
+  // Selection: a run on the runs tab (the newest by default; on v2 the newest the filters list), a version on the
+  // versions tab.
   const runParam = url.searchParams.get("run");
-  const selectedRunId = tab === "runs" ? (runParam && uuid.safeParse(runParam).success ? runParam : (runs?.[0]?.id ?? null)) : null;
+  const selectedRunId =
+    tab === "runs"
+      ? runParam && uuid.safeParse(runParam).success
+        ? runParam
+        : ((v2Runs ? runsListed : (runs ?? []))[0]?.id ?? null)
+      : null;
   const versionParam = url.searchParams.get("version");
   const selectedVersionId =
     tab === "versions"
@@ -383,8 +447,10 @@ const loadReady = async (
       : null;
   // The newest run that ended; "skipped" and "cancelled" are not a run's result.
   const lastRun = runs?.find((run) => run.state === "succeeded" || run.state === "failed") ?? null;
-  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core.
-  const lastRefused = tab === "overview" && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
+  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core. The
+  // rights tab marks the refused right with it.
+  const lastRefused =
+    (tab === "overview" || tab === "rights") && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
   // The page shows versions in words; the source difference stays in the code tab and in `cld code diff`.
   const [runCalls, olderActive, olderSelected, lastRead] = await Promise.all([
     selectedRunId ? loadCodeRunCallsForDetail(invoke, code.id, selectedRunId, getLocale(c)) : Promise.resolve(null),
@@ -517,6 +583,12 @@ const loadReady = async (
   const nextRunStates = new Map(
     automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.nextRunState]) : [],
   );
+  // Each automation's newest run as Core counts it, not only among the runs this page loaded (a frequent automation
+  // fills those, a weekly one would read as "none yet").
+  const latestRuns = new Map(automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.lastRun]) : []);
+  // Null: it never ran. An automation Core did not list (or no answer at all) is not known.
+  const latestRunOf = (entrypoint: string): CodePageLatestRun | null | "unavailable" =>
+    latestRuns.has(entrypoint) ? (latestRuns.get(entrypoint) ?? null) : "unavailable";
   const lastRunOf = (entrypoint: string) =>
     runs?.find((run) => run.entrypoint === entrypoint && run.state !== "skipped" && run.state !== "cancelled") ?? null;
   const defaultTimeZone = c.get("settings")?.app?.timezone ?? CORE_SETTINGS["app.timezone"].default;
@@ -548,6 +620,7 @@ const loadReady = async (
       ...(entry.at === undefined ? {} : { at: entry.at, timeZone: entry.timeZone ?? defaultTimeZone }),
       isNew: isNew(entry.entrypoint),
       lastRun: lastRunOf(entry.entrypoint),
+      latestRun: isNew(entry.entrypoint) ? null : latestRunOf(entry.entrypoint),
       nextRunAt: isNew(entry.entrypoint) ? null : (nextRuns.get(entry.entrypoint) ?? null),
       nextRunState: isNew(entry.entrypoint)
         ? "none"
@@ -657,7 +730,13 @@ const loadReady = async (
   const diff: CodePageDiff | null = selectedVersion
     ? { version: selectedVersion, comparison: null, staleComparison: false, internet: null, files: [], permissions: [] }
     : null;
-  const secrets = tab === "secrets" && code.permission === "editor" ? await loadSecrets() : null;
+  const secrets = (tab === "secrets" || tab === "rights") && code.permission === "editor" ? await loadSecrets() : null;
+  // "Give access" on the rights tab proposes the Code account in the refused target's access dialog. At most one Core
+  // lookup per page: only a person who manages the owner, only for a target refusal; a failure offers the handle.
+  const account =
+    tab === "rights" && code.permission === "editor" && options.canManageOwner && ownerRef && refusal?.call?.target
+      ? await readCodeOwnerAccount(ownerRef, callerOf(c)).catch(() => null)
+      : undefined;
 
   // The Code in words: Core's read models carry every sentence the page shows about versions, runs and effects.
   const proposalReceipt =
@@ -687,24 +766,14 @@ const loadReady = async (
     // A name that cannot be read leaves Core's sentence with the target's type, never an empty row.
     return model ? nameCodeGrantTargets(model, invoke, readerOf, c.req.raw.signal).catch(() => model) : null;
   };
-  const runFilter = readRunFilter(url.searchParams.get("filter"));
-  const runsListed =
-    tab === "runs"
-      ? (runs ?? []).filter((run) =>
-          runFilter === "failed"
-            ? run.state === "failed" || run.state === "cancelled"
-            : runFilter === "skipped"
-              ? run.state === "skipped"
-              : true,
-        )
-      : [];
+  // v2 lists runs without Core's sentences; only its chosen run reads one, so the page costs the same for any page size.
   const wordRunIds = new Set([
-    ...runsListed.slice(0, PAGE).map((run) => run.id),
+    ...(v2Runs ? [] : runsListed.slice(0, PAGE).map((run) => run.id)),
     ...(selectedRunId ? [selectedRunId] : []),
     ...(tab === "overview" && lastRun ? [lastRun.id] : []),
   ]);
   const dates = getDateConfig(c);
-  const [currentWords, proposalWords, selectedWords, activity, runWords, sourceTab, runDays] = await Promise.all([
+  const [currentWords, proposalWords, selectedWords, activity, runWords, sourceTab, runDays, routeCounts] = await Promise.all([
     versionWords(currentId),
     proposalReceipt && proposalReceipt.version.id !== currentId ? versionWords(proposalReceipt.version.id) : Promise.resolve(null),
     tab === "versions" && selectedVersionId && selectedVersionId !== currentId && selectedVersionId !== proposalReceipt?.version.id
@@ -733,6 +802,12 @@ const loadReady = async (
     tab === "runs"
       ? invoke(coreQuery("code.run.days", { codeId: code.id, days: RUN_DAYS, timeZone: dates.timeZone ?? "UTC" }), RunDaysSchema)
           .then((result) => (result.ok ? result.data.data.days : null))
+          .catch(() => null)
+      : Promise.resolve(null),
+    // The routes tab's numbers: one grouped count over seven days. Null: not readable now; the routes still show.
+    tab === "routes" && automations
+      ? invoke(coreQuery("code.run.routes", { codeId: code.id, days: 7 }), RouteCountsSchema)
+          .then((result) => (result.ok ? result.data.data : null))
           .catch(() => null)
       : Promise.resolve(null),
   ]);
@@ -771,8 +846,15 @@ const loadReady = async (
     if (!model || index < 0 || model.versionId !== (automation.isNew ? waitingReceipt?.version.id : currentId)) return undefined;
     return model.timing.items[index]?.text;
   };
+  let folder: string | undefined;
+  try {
+    folder = codeFolder(codeOwner.kind === "person" ? codeOwner : { kind: "resource", ref: codeOwner.ref }, code.id);
+  } catch {
+    // an owner type that names no plain folder: the bar then names the file alone
+  }
   return {
     kind: "ready",
+    ...(folder ? { folder } : {}),
     code: {
       id: code.id,
       title: code.title,
@@ -827,10 +909,26 @@ const loadReady = async (
     secretNames,
     secretOrigins,
     runFilter,
+    ...(runAutomation === undefined ? {} : { runAutomation }),
     runSelected: tab === "runs" && Boolean(runParam && uuid.safeParse(runParam).success),
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
+    routeCounts: tab === "routes" && automations ? routeCounts : undefined,
+    // Route URLs come from this one projection, under Core's page-link selection (`canDescribeCodePages`).
+    routeLinks:
+      (tab === "overview" || tab === "routes") && automations
+        ? canDescribeCodePages({
+            codeId: code.id,
+            person: user ? { id: user.id, profile: user.profile } : null,
+            permission: code.permission,
+          })
+          ? { base: codeOwnPath(code.id, "/").replace(/\/$/, ""), items: linkedRoutes(code.id, automations) }
+          : null
+        : undefined,
+    fileCount: activeManifest?.fileCount ?? null,
+    failures,
+    ...(account === undefined ? {} : { account }),
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };
@@ -878,6 +976,7 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
     owner,
     href: options.href,
     tab,
+    hostTab: readHostTab(url.searchParams.get("tab")),
     canManageOwner: options.canManageOwner,
     activation,
     editor: editorPanel ? { provider: editorPanel.id, label: editorPanel.label, icon: editorPanel.icon } : null,
@@ -900,7 +999,14 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
     ).catch(() => null);
     if (!listed?.ok) return { ...base, state: { kind: "error" } };
     code = listed.data.data.items[0];
-    if (!code) return { ...base, state: { kind: options.canManageOwner ? "none" : "no-access" } };
+    if (!code && options.canManageOwner) return { ...base, state: { kind: "none" } };
+    if (!code) {
+      // Core lists no Code this person sees. The pages they may open are the owner's navigation links, read as the
+      // sidebar reads them (Core authorizes them, within the attention budget); nothing else of the Code is read, and a
+      // slow or failed answer leaves the pages out.
+      const pages = await (options.ownerPages ?? loadCodeOwnerPages(c, ownerRefForList)).catch(() => null);
+      return { ...base, state: { kind: "no-access", pages } };
+    }
   } else {
     // Personal Code is read by its ID; Core answers "not found" for Code the person may not see.
     const read = await invoke(coreQuery("code.read", { codeId: options.owner.codeId }), CodeReadSchema).catch(() => null);
@@ -920,8 +1026,8 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
   try {
     // Like directory search: members see other people's names, guests only their own.
     const viewer = { id: user?.id ?? null, directory: Boolean(user?.roles.includes("user")) };
-    // Secrets and the code are for editors; anyone else following such a link lands on the overview.
-    const shown = (tab === "secrets" || tab === "code") && code.permission !== "editor" ? "overview" : tab;
+    // Secrets, rights and the code are for editors; anyone else following such a link lands on the overview.
+    const shown = (tab === "secrets" || tab === "rights" || tab === "code") && code.permission !== "editor" ? "overview" : tab;
     return {
       ...base,
       tab: shown,

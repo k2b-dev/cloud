@@ -295,6 +295,8 @@ const open = async (view: View, state: State, theme: "light" | "dark" = "light",
       if (preview) await preview;
       return route.fulfill({ contentType: "image/svg+xml", body: url.searchParams.get("size") === "small" ? PHOTO : POSTER });
     }
+    // a list's next page stays on its way: the end row shows that it loads, never a failure of a page read as HTML
+    if (url.pathname.endsWith("/api") && url.searchParams.has("after")) return;
     if (url.pathname.startsWith("/share/"))
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
@@ -363,8 +365,15 @@ describe("filesv2 share pages on v2", () => {
           const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
-          // the first view comes with its data: nothing loads
-          expect(await tab.locator('[data-k2-part="Loading"], [aria-busy="true"]').count()).toBe(0);
+          // the first view comes with its data: nothing loads; a list with a next page shows where it goes on
+          expect(
+            await tab
+              .locator('[data-k2-part="Loading"]:not(.k2-virtual-end > [data-k2-part="Loading"]), [aria-busy="true"]:not(.k2-virtual-end)')
+              .count(),
+          ).toBe(0);
+          expect(await tab.locator(".k2-virtual-end").count()).toBe(state.endsWith("worst") ? 1 : 0);
+          // the list's end loads in the shape of its rows: three placeholder rows in row slots
+          expect(await tab.locator(".k2-virtual-end > .k2-virtual-slot").count()).toBe(state.endsWith("worst") ? 3 : 0);
           expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(headings[state]);
           // one primary action in sight: the head's on the desktop, the column's on the phone
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
@@ -378,7 +387,7 @@ describe("filesv2 share pages on v2", () => {
           const column = await tab.locator(".minimal-reception-col").boundingBox();
           const measure = state === "locked" || state === "gone" ? 360 : 640;
           expect(Math.round(column!.width)).toBe(Math.min(measure, view.width - 32));
-          if (view.width >= 768) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
+          if (view.width >= 1024) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
           if (state === "file") {
             // one file: its name and size in the quiet line, the note of who shared it, its first page
             expect(await tab.locator(".fp-meta").textContent()).toBe("Werkstattfest-Plakat-A2.pdf · 2,4 MB · bis 14. Dezember 2026, 18:00");
@@ -391,7 +400,7 @@ describe("filesv2 share pages on v2", () => {
           if (state === "download" || state === "download-worst") {
             // each file downloads from its own row; a folder opens from its row; a photo shows its small preview
             const share = shares[state] as PublicShare;
-            expect(await tab.locator(".fp-rows > .fp-row").count()).toBe(share.items.length);
+            expect(await tab.locator(".fp-rows .k2-virtual-item .fp-row:visible").count()).toBe(share.items.length);
             const name = share.items.find((item) => !item.directory)!.name;
             expect(await tab.getByRole("button", { name: `${name} herunterladen` }).count()).toBe(1);
             expect(await tab.locator(".fp-row button.fp-row-face").count()).toBe(share.items.filter((item) => item.directory).length);
@@ -452,7 +461,7 @@ describe("the approved file on the reception wash", () => {
         release = resolve;
       });
       const { context, tab, errors } = await open(
-        { ...view, name: String(view.width), touch: view.width < 768 },
+        { ...view, name: String(view.width), touch: view.width < 1024 },
         "file",
         view.theme,
         pending,
@@ -509,9 +518,9 @@ describe("the approved file on the reception wash", () => {
         expect(server.preview.x).toBe(server.head.x);
         expect(server.preview.width).toBe(Math.min(400, view.width - 32));
         expect(server.preview.height / server.preview.width).toBeCloseTo(1.2, 2);
-        expect(server.plate.y).toBe(view.width < 768 ? 40 : 64);
-        expect(server.head.y - server.plate.bottom).toBe(view.width < 768 ? 28 : 40);
-        if (view.width < 768) {
+        expect(server.plate.y).toBe(view.width < 1024 ? 40 : 64);
+        expect(server.head.y - server.plate.bottom).toBe(view.width < 1024 ? 28 : 40);
+        if (view.width < 1024) {
           expect(server.action.width).toBe(server.head.width);
           expect(server.action.height).toBe(44);
           expect(server.action.y - server.meta.bottom).toBe(18);

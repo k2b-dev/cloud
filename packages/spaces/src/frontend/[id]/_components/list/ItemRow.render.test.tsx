@@ -70,6 +70,7 @@ const renderRow = (item: SpaceItem, canWrite = true, locale = "en", columnColor:
           leaving: createLeavingItems<SpaceItem>(),
           list: () => undefined,
           retryToast: () => {},
+          toast: Object.assign(() => "", { dismiss: () => {} }),
         });
       },
     }),

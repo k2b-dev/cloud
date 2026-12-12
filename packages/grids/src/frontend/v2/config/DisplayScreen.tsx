@@ -1,9 +1,8 @@
 import { Canvas, Input, Pane, Select, TagsInput, useLocale } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createComputed, createSignal, type JSX, on, Show } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
-import { recordsMessages } from "../records-messages";
 import TileGrid from "../tiles/TileGrid";
 import type { TileRecord } from "../tiles/tiles-model";
 import { fileSize } from "../transfer/ExportDialog";
@@ -11,6 +10,7 @@ import ConfigHead from "./ConfigHead";
 import { displayMessages } from "./display-messages";
 import { type DisplaySettings, fieldsOfType, HEAD_FACTS, readableFields, TILE_FIELDS } from "./display-model";
 import SetRow from "./SetRow";
+import { configOnPhone } from "./wide-note";
 
 export type DisplayScreenProps = {
   base: Base;
@@ -22,6 +22,8 @@ export type DisplayScreenProps = {
   preview: { values: Record<string, string>; picture: { color: string; icon: string }; colour: string };
   /** Every change applies at once (no schema change): the page saves it. */
   onChange?: (settings: DisplaySettings) => void;
+  /** The page's mark of settings it could not save (an `UnsavedBar`), last in the pane. */
+  unsaved?: JSX.Element;
 };
 
 /**
@@ -38,6 +40,14 @@ export default function DisplayScreen(props: DisplayScreenProps) {
   const tv = () => v2Messages.resolve([locale()]).t;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const [settings, setSettings] = createSignal(props.settings);
+  // the page may set the settings back, such as to what is stored after "Verwerfen"
+  createComputed(
+    on(
+      () => props.settings,
+      (next) => setSettings(() => next),
+      { defer: true },
+    ),
+  );
   const change = (next: DisplaySettings) => {
     setSettings(next);
     props.onChange?.(next);
@@ -57,6 +67,9 @@ export default function DisplayScreen(props: DisplayScreenProps) {
     const current = settings();
     const [meta, start, end] = current.tiles.fields;
     const choice = value(current.tiles.choice);
+    const choiceField = props.config.fields.find((field) => field.id === current.tiles.choice);
+    const color =
+      choiceField?.type === "select" && Object.hasOwn(choiceField.colors ?? {}, choice) ? choiceField.colors?.[choice] : undefined;
     return {
       id: "preview",
       href: "#",
@@ -64,7 +77,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
       meta: meta ? { text: value(meta) } : undefined,
       foot: [start ? { text: value(start) } : undefined, end ? { text: value(end) } : undefined],
       picture: current.tiles.picture ? props.preview.picture : null,
-      choice: choice ? { label: choice, tone: "warn" } : undefined,
+      choice: choice ? { label: choice, ...(color ? { color } : {}) } : undefined,
     };
   };
   const title = () => tv().configTitle({ table: props.config.name });
@@ -73,7 +86,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
   return (
     <GridsV2Frame base={props.base} current={props.config.id}>
       {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
-      <Pane label={title()} scrollKey="grids-config-darstellung" wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}>
+      <Pane label={title()} scrollKey="grids-config-darstellung" wideOnly={configOnPhone(locale(), props.base.id, props.config.id)}>
         <Canvas label={title()}>
           <div class="gv-cfg">
             <ConfigHead
@@ -101,7 +114,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
                   <SetRow label={t().title}>
                     <Select
                       label={t().title}
-                      options={options(fieldsOfType(fields(), "text", "sequence"))}
+                      options={options(fieldsOfType(fields(), "text", "sequence", "reference"))}
                       value={settings().title}
                       onChange={(title) => change({ ...settings(), title })}
                     />
@@ -143,6 +156,14 @@ export default function DisplayScreen(props: DisplayScreenProps) {
                       options={options(fieldsOfType(fields(), "select"), true)}
                       value={settings().tiles.choice ?? ""}
                       onChange={(choice) => change({ ...settings(), tiles: { ...settings().tiles, choice: choice || null } })}
+                    />
+                  </SetRow>
+                  <SetRow label={t().columnSum} hint={t().columnSumHint}>
+                    <Select
+                      label={t().columnSum}
+                      options={options(fieldsOfType(fields(), "integer", "decimal", "money", "sum"), true)}
+                      value={settings().tiles.sum ?? ""}
+                      onChange={(sum) => change({ ...settings(), tiles: { ...settings().tiles, sum: sum || null } })}
                     />
                   </SetRow>
                 </section>
@@ -192,6 +213,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
             </div>
           </div>
         </Canvas>
+        {props.unsaved}
       </Pane>
     </GridsV2Frame>
   );

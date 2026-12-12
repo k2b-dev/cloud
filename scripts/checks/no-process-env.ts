@@ -22,7 +22,6 @@ const allowed: RegExp[] = [
   // Operator verification tools that run against a live installation, not application runtime.
   /^packages\/oauth\/src\/verification\//,
   // Test-only worker process; the parent test passes its targets explicitly.
-  /^packages\/grids\/src\/service\/document-workflow-crash\.worker\.ts$/,
   /^packages\/grids\/src\/service\/document-zip-crash\.worker\.ts$/,
   // Browser-safe module with zero imports; must not pull the registry's schema dependency.
   /^packages\/cloud\/src\/desktop\/index\.ts$/,

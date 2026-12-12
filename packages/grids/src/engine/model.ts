@@ -1,3 +1,4 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { MoneyRounding } from "@k2b/stdlib";
 
 /** Rounding is a field setting. Same names as @k2b/stdlib money. */
@@ -40,9 +41,13 @@ export type ScalarField =
   | (Base & { type: "money"; currency: string; scale?: number; rounding?: Rounding; formula?: Formula })
   /** A day (`2026-11-30`) or, with `time`, a moment in UTC (`2026-11-30T09:15:00Z`). */
   | (Base & { type: "date"; time?: boolean })
-  | (Base & { type: "select"; options: string[] });
+  /** `colors`: an option's colour of the platform palette (`CAPABILITY_RESOURCE_COLORS`), by option; only what it shows. */
+  | (Base & { type: "select"; options: string[]; colors?: Record<string, CapabilityResourceColor> });
 
-export type ListField = Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" | "select" }>;
+/** A list's column: its choice column shows plain words, so it has no `colors`. */
+export type ListField =
+  | Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" }>
+  | Omit<Extract<ScalarField, { type: "select" }>, "colors">;
 
 export type Field =
   | ScalarField
@@ -68,6 +73,10 @@ export type TableRules = {
   reversal?: { negate: string[]; invert: { list: string; column: string } };
   /** Cross-field rules that hold for every write path (compiled to a CHECK). */
   checks?: { name: string; when: Condition; message: string }[];
+  /** Inclusive dates or half-open times must not overlap for the same referenced record while the condition holds. */
+  noOverlap?: { name: string; reference: string; start: string; end: string; when?: Condition; message: string }[];
+  /** One tuple per matching live record; tuples containing NULL do not conflict. */
+  unique?: { name: string; fields: string[]; when?: Condition; message: string }[];
   search?: string[];
 };
 

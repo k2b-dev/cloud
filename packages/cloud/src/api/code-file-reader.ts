@@ -20,7 +20,8 @@ export async function readCodeAiFile(input: {
 }): Promise<Uint8Array> {
   const { ref, claims, request, dependencies } = input;
   const continuation = codeFileBinding(claims);
-  const source = await inspectCodeStream(ref.id, continuation).catch(() => {
+  const source = await inspectCodeStream(ref.id, continuation).catch((error) => {
+    if (error instanceof CodeBridgeRefusal) throw error;
     throw new CodeBridgeRefusal("code_file_invalid");
   });
   if (

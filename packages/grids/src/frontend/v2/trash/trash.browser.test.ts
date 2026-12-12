@@ -22,14 +22,14 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-const HOME = `/app/grids/v2/${WERKSTATT_BASE.id}`;
+const HOME = `/app/grids/${WERKSTATT_BASE.id}`;
 const RECORDS = `${HOME}/-/papierkorb`;
-const BASES = "/app/grids/v2/papierkorb";
+const BASES = "/app/grids/papierkorb";
 type Call = { method: string; path: string; query: string; body: unknown };
 const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { status: number; json: unknown } | undefined) => {
   let page = initial;
   const calls: Call[] = [];
-  await tab.route(`${origin}/api/grids/v2/trash/**`, async (route) => {
+  await tab.route(`${origin}/api/grids/trash/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const call = {
@@ -43,7 +43,11 @@ const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { s
     if (response) return route.fulfill(response);
     if (call.method === "GET") return route.fulfill({ json: rawTrashFixture(page) });
     const id = call.path.split("/").at(-1) === "restore" ? call.path.split("/").at(-2) : call.path.split("/").at(-1);
-    page = { ...page, entries: page.entries.filter((entry) => entry.id !== id) };
+    page = {
+      ...page,
+      total: page.total === undefined || page.totalCapped ? page.total : page.total - 1,
+      entries: page.entries.filter((entry) => entry.id !== id),
+    };
     return route.fulfill({ json: null });
   });
   return calls;
@@ -56,6 +60,21 @@ const purge = async (tab: Page, name: string, base = false) => {
 };
 
 describe("Grids v2 trash", () => {
+  test("the draft count comes from the server total, never the number of loaded rows", async () => {
+    const { context, tab } = await openV2(wide, RECORDS, async (tab) => {
+      await serve(tab, { ...trashFixture(), total: 1000, totalCapped: true });
+    });
+    try {
+      await tab.getByText("12 Entwürfe", { exact: true }).waitFor();
+      await row(tab, trashFixture().entries[0]!.name)
+        .getByRole("button", { name: /^Wiederherstellen:/ })
+        .click();
+      await tab.getByText("Mehr als 1.000 Entwürfe", { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("initial data, long names, missing people and both trash lists fit the shell at 1440, 1024 and 390", async () => {
     for (const view of [wide, { ...wide, width: 1024, name: "1024" }, phone]) {
       for (const [address, motif] of [
@@ -71,6 +90,15 @@ describe("Grids v2 trash", () => {
         try {
           expect(await tab.getByText(page.entries[0]!.name, { exact: true }).count()).toBe(1);
           expect(calls).toEqual([]);
+          if (motif === "trash-records") {
+            const selector = await tab.getByRole("button", { name: "Rechnungen", exact: true }).boundingBox();
+            const count = await tab.getByText("12 Entwürfe", { exact: true }).boundingBox();
+            expect(selector).not.toBeNull();
+            expect(count).not.toBeNull();
+            expect(count!.x - selector!.x - selector!.width).toBeGreaterThanOrEqual(0);
+            expect(count!.x - selector!.x - selector!.width).toBeLessThanOrEqual(24);
+            expect(Math.abs(count!.y + count!.height / 2 - selector!.y - selector!.height / 2)).toBeLessThan(3);
+          }
           expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
           expect(await tab.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
           expect(
@@ -135,7 +163,9 @@ describe("Grids v2 trash", () => {
   }, 60_000);
 
   test("a thousand deleted drafts keep the initial payload and DOM at one hundred rows", async () => {
+    let calls: Call[] = [];
     const { context, tab, errors } = await openV2(phone, `${RECORDS}?huge`, async (tab) => {
+      calls = await serve(tab, largeTrashFixture());
       await tab.addInitScript(() => {
         const observer = new MutationObserver(() => {
           // all-forms: Readiness includes every DOM row, including those below the viewport.
@@ -149,6 +179,9 @@ describe("Grids v2 trash", () => {
     try {
       // all-forms: This asserts the DOM bound, including rows below the viewport.
       expect(await tab.locator(".k2-row").count()).toBe(100);
+      expect(await tab.locator(".k2-row-l1").allTextContents()).toEqual(largeTrashFixture().entries.map((entry) => entry.name));
+      expect(await tab.getByText("1.000 Entwürfe", { exact: true }).count()).toBe(1);
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
       expect(await tab.getByRole("link", { name: "Nächste Seite", exact: true }).getAttribute("href")).toContain("after=100");
       const timing = await tab.evaluate(() => ({
         ready: performance.getEntriesByName("trash-ready")[0]?.startTime,
@@ -161,10 +194,13 @@ describe("Grids v2 trash", () => {
       }));
       console.info("Trash full-page timing", timing);
       expect(timing.foundations).toBe(1);
-      expect(timing.ready).toBeLessThan(1500);
+      // Navigation timing includes the intercepted shell response, styles and harness module loading.
+      // Keep it diagnostic: the contract is one complete page with no confirming or scroll-triggered read,
+      // not a deadline derived from a sample maximum on a shared runner (#5796).
       await expectClean(tab);
       await tab.locator(".k2-row").last().scrollIntoViewIfNeeded();
       await tab.locator(".k2-row").last().waitFor({ state: "visible" });
+      expect(calls).toEqual([]);
       expect(errors).toEqual([]);
       console.info("Trash full-page payload bytes", new TextEncoder().encode(JSON.stringify(largeTrashFixture())).byteLength);
     } finally {
@@ -189,7 +225,7 @@ describe("Grids v2 trash", () => {
         expect(calls.filter((call) => call.method === "POST")).toEqual([
           {
             method: "POST",
-            path: `/api/grids/v2/trash/bases/${WERKSTATT_BASE.id}/tables/rechnungen/records/1/restore`,
+            path: `/api/grids/trash/bases/${WERKSTATT_BASE.id}/tables/rechnungen/records/1/restore`,
             query: "",
             body: { revision: 3 },
           },
@@ -282,7 +318,7 @@ describe("Grids v2 trash", () => {
         expect(text).toBe(expected);
         expect(text).not.toMatch(/REQUIRED|CHECK|UNIQUE|grids:/);
         expect(await toast.getByRole("link", { name: "Tabellenregeln anpassen", exact: true }).getAttribute("href")).toBe(
-          `/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen/konfiguration/regeln`,
+          `/app/grids/${WERKSTATT_BASE.id}/rechnungen/konfiguration/regeln`,
         );
         expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
         expect(await toast.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
@@ -323,6 +359,67 @@ describe("Grids v2 trash", () => {
         expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
         await toast.getByRole("button", { name: "Aktualisieren", exact: true }).waitFor();
         expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("retention refusals explain why a draft stays in trash without offering a pointless retry", async () => {
+    for (const [code, expected] of [
+      ["PURGE_HELD", "Eine Aufbewahrungssperre schützt diesen Entwurf. Er lässt sich nicht aus dem Papierkorb entfernen."],
+      [
+        "RETENTION_POLICY_REQUIRED",
+        "Für diese Tabelle muss eine Aufbewahrungsfrist festgelegt sein, bevor Entwürfe aus dem Papierkorb entfernt werden können.",
+      ],
+      ["RETENTION_PENDING", "Die Aufbewahrungsfrist für diesen Entwurf ist noch nicht abgelaufen. Er bleibt im Papierkorb."],
+    ] as const) {
+      const page = trashFixture();
+      const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
+        await serve(tab, page, (call) =>
+          call.method === "DELETE" ? { status: 409, json: { code, message: "Internal English diagnostic" } } : undefined,
+        );
+      });
+      try {
+        const dialog = await purge(tab, page.entries[0]!.name);
+        await dialog.getByRole("button", { name: "Aus Papierkorb entfernen", exact: true }).click();
+        const toast = tab.locator(".k2-toast");
+        await toast.waitFor();
+        expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
+        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        await toast.getByRole("button", { name: "Aktualisieren", exact: true }).waitFor();
+        expect(await row(tab, page.entries[0]!.name).count()).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("retention refusals of a base purge speak of the base, not of a draft", async () => {
+    for (const [code, expected] of [
+      ["PURGE_HELD", "Eine Aufbewahrungssperre schützt diese Base. Sie lässt sich nicht endgültig löschen."],
+      [
+        "RETENTION_POLICY_REQUIRED",
+        "Eine Tabelle dieser Base bewahrt ihre Einträge ohne Frist auf. Stelle die Base wieder her, um die Aufbewahrung zu ändern.",
+      ],
+      ["RETENTION_PENDING", "Eine Aufbewahrungsfrist einer Tabelle dieser Base ist noch nicht abgelaufen. Die Base bleibt im Papierkorb."],
+    ] as const) {
+      const page = trashFixture(true);
+      const { context, tab, errors } = await openV2(phone, BASES, async (tab) => {
+        await serve(tab, page, (call) =>
+          call.method === "DELETE" ? { status: 409, json: { code, message: "Internal English diagnostic" } } : undefined,
+        );
+      });
+      try {
+        const dialog = await purge(tab, page.entries[0]!.name, true);
+        await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+        const toast = tab.locator(".k2-toast");
+        await toast.waitFor();
+        expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
+        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        expect(await row(tab, page.entries[0]!.name).count()).toBe(1);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -409,7 +506,7 @@ describe("Grids v2 trash", () => {
         await serve(tab, page, (call) =>
           call.method === "POST" ? { status: 503, json: { code: "UNAVAILABLE", message: "Speicher nicht erreichbar." } } : undefined,
         );
-        if (network) await tab.route(`${origin}/api/grids/v2/trash/**/restore`, (route) => route.abort("failed"));
+        if (network) await tab.route(`${origin}/api/grids/trash/**/restore`, (route) => route.abort("failed"));
       });
       try {
         const entry = page.entries[0]!;
@@ -486,7 +583,7 @@ describe("Grids v2 trash", () => {
         .click();
       await row(tab, entry.name).waitFor({ state: "detached" });
       expect(calls.find((call) => call.method === "POST")?.body).toEqual(entry.version);
-      expect(await tab.getByRole("link", { name: "Öffnen", exact: true }).getAttribute("href")).toBe(`/app/grids/v2/${entry.id}`);
+      expect(await tab.getByRole("link", { name: "Öffnen", exact: true }).getAttribute("href")).toBe(`/app/grids/${entry.id}`);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -535,7 +632,7 @@ describe("Grids v2 trash", () => {
     });
     let query = "";
     const { context, tab, errors } = await openV2(phone, `${RECORDS}?failed&table=kunden&after=opaque`, async (tab) => {
-      await tab.route(`${origin}/api/grids/v2/trash/**`, async (route) => {
+      await tab.route(`${origin}/api/grids/trash/**`, async (route) => {
         query = new URL(route.request().url()).search;
         await gate;
         await route.fulfill({ json: rawTrashFixture(trashFixture()) });

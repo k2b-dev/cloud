@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { launchHookMs, settled } from "../../../ui/test/browser";
 import { createScreenBrowser, layoutProblems, narrow, phone, type View, wide } from "../../test/v2-screen-browser";
-import { OVERVIEW_NOW, overviewWorkFor } from "./overview.fixture";
+import { OVERVIEW_NOW, overviewSpaces, overviewWorkFor } from "./overview.fixture";
 
 // The Spaces home on v2: the work of a view, what changed lately, the Spaces in the sidebar and a new Space. The test
 // stands in for the server: the page renders invented data, and the overview API answers from the same sample.
@@ -58,12 +58,77 @@ describe("the Spaces home on v2", () => {
         const { context, tab, errors } = await open(view, "/app/spaces", state);
         try {
           expect(await layoutProblems(tab)).toEqual([]);
-          expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+          expect(await tab.locator('[data-k2-part^="Loading"]').count()).toBe(0);
           expect(errors).toEqual([]);
         } finally {
           await context.close();
         }
       }, 60_000);
+
+  // Nothing to do (the shared rule of 06.12.): the check alone in the middle of the free list, its sentence for
+  // assistive technology only, no Empty with words beside it. Where the list and the activity stack (a content width
+  // of 601 to 960 px, such as 1024 px beside the sidebar) the activity stands under the list, or is gone without any,
+  // so the free list is the height above it; at 768 px beside the sidebar the list is the page, as on the phone.
+  const tablet: View = { width: 768, height: 1024, touch: true, name: "768" };
+  for (const [view, state] of [
+    [wide, "empty"],
+    [narrow, "empty"],
+    [narrow, "empty-quiet"],
+    [tablet, "empty"],
+    [phone, "empty"],
+  ] as const)
+    test(`${view.name} ${state}: a view with nothing left to do shows the check alone in the middle of the free list`, async () => {
+      const { context, tab, errors } = await open(view, "/app/spaces", state);
+      try {
+        if (process.env.SPACES_SCREENSHOTS) {
+          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+          await mkdir(directory, { recursive: true });
+          await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}-${state}.png`) });
+        }
+        const found = await tab.evaluate(() => {
+          const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
+          const room = done.parentElement!.getBoundingClientRect();
+          const sign = done.querySelector(".k2-sign")!.getBoundingClientRect();
+          const split = done.closest<HTMLElement>(".xp-split")!;
+          const stacked = getComputedStyle(split).flexDirection === "column";
+          const under = [...split.children].filter((part) => part !== done.parentElement && part.getBoundingClientRect().height > 0);
+          const limit =
+            stacked && under.length
+              ? Math.min(...under.map((part) => part.getBoundingClientRect().top))
+              : split.getBoundingClientRect().bottom;
+          return {
+            place: done.parentElement!.className,
+            role: done.getAttribute("role"),
+            words: done.textContent,
+            across: sign.left + sign.width / 2 - (room.left + room.width / 2),
+            height: sign.top + sign.height / 2 - (room.top + room.height / 2),
+            empties: document.querySelectorAll('.xp-lpane [data-k2-part="Empty"]').length,
+            // the list pane reaches the activity under it, or the split's bottom: a pane that shrank to the check
+            // would centre it trivially
+            reach: room.bottom - limit,
+            stacked,
+            content: Math.round(split.getBoundingClientRect().width),
+          };
+        });
+        expect(found.place).toContain("xp-lpane");
+        expect(found.role).toBe("status");
+        expect(found.words).toEndWith("You are all caught up.");
+        expect(Math.abs(found.across)).toBeLessThanOrEqual(1);
+        expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
+        expect(found.empties).toBe(0);
+        expect(Math.abs(found.reach)).toBeLessThanOrEqual(1);
+        // 1024 px is a stacked width between the phone and the side-by-side split
+        if (view === narrow)
+          expect({ stacked: found.stacked, inRange: found.content > 600 && found.content <= 960 }).toEqual({
+            stacked: true,
+            inRange: true,
+          });
+        expect(await layoutProblems(tab)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   test("a view opens in place, keeps its address, and Back returns", async () => {
     const { context, tab, errors, visited } = await open(wide);
@@ -324,7 +389,7 @@ for (const view of [wide, phone]) {
       expect(reads).toEqual([]);
       const before = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
       await tab.getByRole("link", { name: /^Today/ }).click();
-      await tab.locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]").first().waitFor();
+      await tab.locator('.xp-lpane .xp-it .xp-tm > [data-k2-part="Loading.Text"]').first().waitFor();
       const during = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
       expect(during.length).toBe(before.length);
       if (view === wide) expect(during).toEqual(before);
@@ -338,12 +403,11 @@ for (const view of [wide, phone]) {
           view.width,
           { before, during },
           await tab
-            .locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]")
+            .locator('.xp-lpane .xp-it .xp-tm > [data-k2-part="Loading.Text"]')
             .first()
             .evaluate((element) => ({
               width: element.getBoundingClientRect().width,
               height: element.getBoundingClientRect().height,
-              firstLine: element.querySelector(".k2-row-l1")?.getBoundingClientRect().height,
               rowHeight: element.closest(".xp-it")?.getBoundingClientRect().height,
             })),
         );
@@ -404,9 +468,10 @@ for (const view of [wide, phone]) {
   }, 60_000);
 }
 
-// The rows of the work reach the pane's edges; what stands in their place keeps the text edge of a row.
+// The rows of the work reach the pane's edges; a failed read in their place keeps the text edge of a row. Nothing to do
+// is `Done` in the middle of the free list instead (its own test above).
 for (const view of [wide, phone])
-  test(`${view.name}: the empty state and a failed read of the work start on the rows' text edge`, async () => {
+  test(`${view.name}: after nothing to do, a failed read of the work starts on the rows' text edge`, async () => {
     let phase: "empty" | "failed" = "empty";
     const { context, tab, errors } = await screen.open(view, "/app/spaces", {
       pages: ["/app/spaces"],
@@ -443,7 +508,7 @@ for (const view of [wide, phone])
           );
         });
       await change();
-      expect(Math.abs((await left("Empty")) - row)).toBeLessThanOrEqual(1);
+      await pane.locator("[data-k2-part=Done]").waitFor();
       phase = "failed";
       await tab
         .getByRole("link", { name: /^Upcoming/ })
@@ -493,7 +558,7 @@ test("retrying a failed server activity read keeps its side column and shows a l
 }, 60_000);
 
 for (const view of [wide, phone])
-  test.skip(`${view.name}: Loading keeps the work row height (waits for the shared Loading row height, lane UP #5059 item 34)`, async () => {
+  test(`${view.name}: Loading keeps the work row height: each place of the row holds a bar as high as its words`, async () => {
     let finish!: (value: Response) => void;
     const pending = new Promise<Response>((resolve) => {
       finish = resolve;
@@ -504,18 +569,66 @@ for (const view of [wide, phone])
       api: (url) => (url.pathname === "/api/spaces/overview/work" ? pending : undefined),
     });
     try {
-      const before = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+      // each row's height; a row after the "now" mark draws that mark's line on its top (1 px more on the phone), which
+      // a loading list cannot know: that row may differ by its line and no more
+      const rows = () =>
+        tab.locator(".xp-lpane .xp-it").evaluateAll((items) =>
+          items.map((row) => ({
+            line: row.previousElementSibling?.classList.contains("xp-now") ? Number.parseFloat(getComputedStyle(row).borderTopWidth) : 0,
+            height: row.getBoundingClientRect().height,
+          })),
+        );
+      const before = await rows();
+      // the loading rows' heights, each taken as the loaded row's where it differs by no more than that row's line
+      const boxes = async () =>
+        (await rows()).map((row, index) => {
+          const loaded = before[index];
+          return loaded && Math.abs(loaded.height - row.height) <= loaded.line ? loaded.height : row.height;
+        });
+      const expected = before.map((row) => row.height);
+      // each row's lead: where it stands in its row, its size, and round (a task's tick) or the event's sign
+      const leads = (selector: string) =>
+        tab.locator(".xp-lpane .xp-it").evaluateAll(
+          (items, lead) =>
+            items.map((row) => {
+              const box = row.querySelector(lead);
+              if (!box) return null;
+              const at = box.getBoundingClientRect();
+              const of = row.getBoundingClientRect();
+              return {
+                left: Math.round(at.left - of.left),
+                top: Math.round(at.top - of.top),
+                width: at.width,
+                height: at.height,
+                round: getComputedStyle(box).borderTopLeftRadius === "50%" || box.matches(".xp-tick"),
+              };
+            }),
+          selector,
+        );
+      const realLeads = await leads(":scope > :is(.xp-tick, .xp-evm)");
+      expect(realLeads.some((lead) => lead?.round)).toBe(true);
+      expect(realLeads.some((lead) => lead && !lead.round)).toBe(true);
       await tab.getByRole("link", { name: /^Today/ }).click();
-      const loading = tab.locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]").first();
+      const loading = tab.locator('.xp-lpane .xp-it .xp-tm [data-k2-part="Loading.Text"]').first();
       await loading.waitFor();
       const size = await loading.evaluate((element) => ({
         loading: element.getBoundingClientRect().height,
         row: element.closest(".xp-it")!.getBoundingClientRect().height,
       }));
       expect(size.loading).toBeLessThanOrEqual(size.row);
-      expect(await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))).toEqual(
-        before,
-      );
+      expect(await boxes()).toEqual(expected);
+      // each loading row holds its lead in the real row's place and shape (#5101); the top may move by the row's line
+      const loadingLeads = await leads(':scope > .xp-lead > [data-k2-part="Loading.Lead"]');
+      expect(
+        loadingLeads.map((lead, index) =>
+          lead && realLeads[index] && Math.abs(lead.top - realLeads[index].top) <= before[index]!.line
+            ? { ...lead, top: realLeads[index].top }
+            : lead,
+        ),
+      ).toEqual(realLeads);
+      // the bars stand in the row's own places, hidden from assistive technology, and the load is said once
+      expect(await tab.locator('.xp-lpane [data-k2-part="Loading.Text"]:not([aria-hidden="true"])').count()).toBe(0);
+      expect(await tab.locator(".xp-lpane .xp-load [role=status]").count()).toBe(1);
     } finally {
       finish(Response.json(work("today")));
       await context.close();
@@ -561,13 +674,81 @@ test("a quiet refresh keeps the focused row mounted and a failed refresh says so
     await refresh();
     expect(await tick.getAttribute("data-retained")).toBe("true");
     expect(await tick.evaluate((element) => element === document.activeElement)).toBe(true);
-    expect(await tab.locator(".xp-lpane [data-k2-part=Loading]").count()).toBe(0);
+    expect(await tab.locator(".xp-lpane [data-k2-part^=Loading]").count()).toBe(0);
     refuse = true;
     await refresh();
     await tab.getByText("Could not load work", { exact: true }).waitFor();
     expect(await tab.locator(".xp-lpane .xp-t").count()).toBe(overviewWorkFor("mine").items.length);
     expect(errors).toEqual([]);
   } finally {
+    await context.close();
+  }
+}, 60_000);
+
+// #1528: the sidebar's counts follow a change made in place. The numbers on screen stay while they are read again,
+// and the read that arrives last stands.
+test("a task ticked off in For me lowers its Space's count and My work in the sidebar once they are read again", async () => {
+  const reads: (string | null)[] = [];
+  let started!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let readAgain!: () => void;
+  const readingAgain = new Promise<void>((resolve) => {
+    readAgain = resolve;
+  });
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const { context, tab, errors } = await screen.open(wide, "/app/spaces", {
+    pages: ["/app/spaces"],
+    now: OVERVIEW_NOW,
+    api: async (url, route) => {
+      if (url.pathname === "/api/spaces/overview/work") return overviewWorkFor("mine");
+      if (url.pathname === "/api/spaces/overview/activity") return { data: [], nextCursor: null };
+      if (url.pathname.endsWith("/completed") && route.request().method() === "POST") return {};
+      if (url.pathname === "/api/spaces/overview/sidebar") {
+        reads.push(url.searchParams.get("open"));
+        if (reads.length === 1) started();
+        else readAgain();
+        await answered;
+        return {
+          spaces: overviewSpaces.map((space) => (space.id === "Space1" ? { ...space, openItemCount: 8 } : space)),
+          unlistedSpaceCount: 0,
+          myWorkCount: 2,
+        };
+      }
+      return undefined;
+    },
+  });
+  try {
+    const nav = tab.locator('[data-k2-part="Nav"]');
+    const countOf = (href: string) => nav.locator(`a[href="${href}"] .k2-ni-count`).textContent();
+    expect(await countOf("/app/spaces/Space1")).toBe("9");
+    expect(await countOf("/app/spaces")).toBe("3");
+    await tab.getByRole("button", { name: "Complete “Agree on the route plan for week 43”" }).click();
+    await tab.waitForFunction(() => document.querySelector('.xp-tick[aria-pressed="true"]') !== null);
+    await Promise.race([reading, Bun.sleep(10_000)]);
+    expect(reads).toEqual([null]);
+    // while the read waits, the sidebar keeps the numbers it shows
+    expect(await countOf("/app/spaces/Space1")).toBe("9");
+    answer();
+    await tab.waitForFunction(
+      () => document.querySelector('[data-k2-part="Nav"] a[href="/app/spaces/Space1"] .k2-ni-count')?.textContent === "8",
+    );
+    expect(await countOf("/app/spaces")).toBe("2");
+    // a change that reads the view again, as in a Space or from live events, reads the counts too
+    await tab.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent("spaces-data-invalidated", { detail: { domains: ["view"], cursor: null, itemId: null, cover: () => undefined } }),
+      ),
+    );
+    await Promise.race([readingAgain, Bun.sleep(10_000)]);
+    expect(reads).toEqual([null, null]);
+    expect(errors).toEqual([]);
+  } finally {
+    answer();
     await context.close();
   }
 }, 60_000);

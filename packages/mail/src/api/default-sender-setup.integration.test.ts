@@ -112,10 +112,10 @@ suite("Mail default sender setup through the API", () => {
     const [owner, reader, outsider] = rows.map(userFor);
     if (!owner || !reader || !outsider) throw new Error("Failed to create sender setup users");
     userIds.push(owner.id, reader.id, outsider.id);
-    tokens.set("owner", owner).set("reader", reader).set("outsider", outsider);
+    tokens.set("owner", owner).set("owner-write", owner).set("reader", reader).set("outsider", outsider);
     verifyAccessToken = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token: string) => {
       const user = tokens.get(token);
-      return user ? { kind: "user", payload: {}, user, scopes: ["read", "write"] } : null;
+      return user ? { kind: "user", payload: {}, user, scopes: token === "owner-write" ? ["read", "write"] : ["admin"] } : null;
     });
 
     const ownerContext = contextFor(owner);
@@ -184,6 +184,7 @@ suite("Mail default sender setup through the API", () => {
   test("keeps mailbox admin access required for sender setup", async () => {
     // A reader is refused; the mailbox answers an outsider like an unknown one.
     for (const [token, status] of [
+      ["owner-write", 403],
       ["reader", 403],
       ["outsider", 404],
     ] as const) {

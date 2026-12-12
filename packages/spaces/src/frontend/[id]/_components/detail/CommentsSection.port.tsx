@@ -1,7 +1,8 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
+import { MarkdownField } from "@k2b/editor/field";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { announce, MarkdownEditor } from "@k2b/ui";
+import { announce } from "@k2b/ui";
 import { Avatar, Button, confirm, Dialog, Failed, Field, Input, Loading, Menu, Notice, Prose, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -34,7 +35,7 @@ type Props = {
 export default function CommentsSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(toast);
   const createCommentMutation = mutations.create({
     mutation: async (content: string) => {
       const res = await apiClient[":id"].items[":itemId"].comments.$post({
@@ -88,8 +89,7 @@ export default function CommentsSection(props: Props) {
       props.onUpdate();
     },
     // The edit dialog has closed, so Retry saves the captured text again instead of losing it, and stays until closed.
-    onError: (err, context) =>
-      retryToast(err.message, t.retry, () => context && updateCommentMutation.mutate(context.edit), { untilClosed: true }),
+    onError: (err, context) => retryToast(err.message, () => context && updateCommentMutation.mutate(context.edit), { keep: true }),
   });
   const [draft, setDraft] = createSignal("");
   const [editing, setEditing] = createSignal<SpaceComment | null>(null);
@@ -136,7 +136,7 @@ export default function CommentsSection(props: Props) {
         </Show>
       </h3>
       <Show when={props.loaded && readFailed()}>
-        <Notice inset tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
+        <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
           {t.commentsRefreshFailed}
         </Notice>
       </Show>
@@ -191,22 +191,21 @@ export default function CommentsSection(props: Props) {
         </For>
       </Show>
       <Show when={props.canWrite}>
-        {/* main's composer: the Markdown editor of @k2b/ui, as v1's Discussion.Composer embedded it. Ctrl or Cmd with Enter
-            sends, Enter starts a new line or the next list entry, and the formatting keys format. */}
+        {/* The comment is written in the Markdown field of @k2b/editor: it reads as the comment will, and loads the editor with
+            the first edit. Ctrl or Cmd with Enter sends, Enter starts a new line, and the formatting keys format. A failed
+            send keeps the draft and says so under the field. */}
         <div class="it-composer">
-          <MarkdownEditor
-            aria-label={t.addComment}
-            value={draft}
-            onValueChange={setDraft}
-            placeholder={t.commentPlaceholder}
-            lines={4}
-            noToolbar
-            showStats={false}
-            font="sans"
-            disabled={createCommentMutation.loading()}
-            error={createCommentMutation.error()?.message}
-            onSubmit={() => void post()}
-          />
+          <Field error={createCommentMutation.error()?.message}>
+            <MarkdownField
+              label={t.addComment}
+              value={draft()}
+              onChange={setDraft}
+              placeholder={t.commentPlaceholder}
+              rows={4}
+              disabled={createCommentMutation.loading()}
+              onSubmit={() => void post()}
+            />
+          </Field>
           <div class="it-cf">
             <Button busy={createCommentMutation.loading()} disabled={!draft().trim()} onClick={() => void post()}>
               {t.postComment}

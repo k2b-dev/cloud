@@ -63,7 +63,7 @@ export async function requireCodeRunFence(claims: CodeRunTokenClaims, db: SQL): 
     denied("runner_lease_lost", 409);
 }
 async function lockCall(call: CodeBridgeCall, db: SQL) {
-  const wallMs = await codeSettings.get("core.code.wall_clock_ms");
+  const wallMs = await codeSettings.get("core.code.wall_clock_ms", { cacheMissDb: db });
   // Dependencies enforce the shared policy -> Code -> run lock order. Each locked
   // row supplies its current values even when a concurrent writer made us wait.
   const [entry] = await db<
@@ -279,8 +279,8 @@ export function createCodeBridgeHost(
       !codeAiReservesAttemptBudget(call.call.capability);
     const recordReceipt = async (tx: SQL, locked?: Awaited<ReturnType<typeof lockCall>>) => {
       const current = locked ?? (await lockCall(call, tx));
-      const limit = await codeSettings.get("core.code.calls_per_run");
-      const payloadLimit = await codeSettings.get("core.code.payload_bytes");
+      const limit = await codeSettings.get("core.code.calls_per_run", { cacheMissDb: tx });
+      const payloadLimit = await codeSettings.get("core.code.payload_bytes", { cacheMissDb: tx });
       try {
         const receipt = await appendLockedCodeCall(
           {
@@ -332,11 +332,17 @@ export function createCodeBridgeHost(
           aiReservation = await sql.begin(async (tx) => {
             // Resolve current group policy before reserving; issuance rechecks it before the model is called.
             await authorizeCodeCall(call, tx);
-            const reservation = await reserveCodeAiBudget(call.claims, aiOrdinal, await codeSettings.get("core.code.ai_budget_usd"), tx, {
-              code: await codeSettings.get("core.code.ai_daily_budget_usd"),
-              owner: await codeSettings.get("core.code.ai_owner_daily_budget_usd"),
-              timeZone: (await coreSettings.get<string>("app.timezone")) || "UTC",
-            });
+            const reservation = await reserveCodeAiBudget(
+              call.claims,
+              aiOrdinal,
+              await codeSettings.get("core.code.ai_budget_usd", { cacheMissDb: tx }),
+              tx,
+              {
+                code: await codeSettings.get("core.code.ai_daily_budget_usd", { cacheMissDb: tx }),
+                owner: await codeSettings.get("core.code.ai_owner_daily_budget_usd", { cacheMissDb: tx }),
+                timeZone: (await coreSettings.get<string>("app.timezone", { cacheMissDb: tx })) || "UTC",
+              },
+            );
             if (!reservation.ok) denied(reservation.code);
             return reservation.reserved;
           });

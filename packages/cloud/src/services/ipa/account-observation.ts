@@ -7,10 +7,12 @@ export const accountObservationSql = (params: {
   locked: boolean;
   observedAt: string;
   entryId?: string | null;
+  /** The account's source; FreeIPA for Core's own directory sync. */
+  source?: string;
 }): SQLQuery => sql`
   previous_state AS MATERIALIZED (
     SELECT id, status, status_observed_at FROM auth.users
-    WHERE id = ${params.userId}::uuid AND source = 'freeipa' FOR UPDATE
+    WHERE id = ${params.userId}::uuid AND source = ${params.source ?? "freeipa"} FOR UPDATE
   ), account_state AS (
     UPDATE auth.users u SET
       status = CASE WHEN previous_state.status NOT IN ('active', 'locked') THEN previous_state.status

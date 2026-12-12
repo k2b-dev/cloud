@@ -7,7 +7,6 @@ import {
   CodeOwnerUnavailableError,
   type CodePageViewerAuthority,
   codePageOwnerPersonName,
-  codePermission,
   isCodePageMember,
   readCodeOwner,
 } from "./access";
@@ -15,8 +14,9 @@ import { codeAllowsTrigger } from "./admission";
 import type { Code } from "./contracts";
 import type { CodePageAdmission } from "./page-admission";
 import type { CodePageLabel, CodePageOwner, CodePageProvenance } from "./page-provenance-contracts";
+import { type CodeProjectionCandidate, codeProjectionGrants, codeProjectionPermission } from "./projection-access";
 import type { CodeRequestOwner } from "./requests";
-import { findCode } from "./store";
+import { type CodeRow, codeRowOwner, findCode } from "./store";
 
 /** Like the Administration sidebar's count, the pill is a hint that may delay its page by at most this long. */
 export const CODE_PAGE_LABEL_BUDGET_MS = 250;
@@ -72,7 +72,7 @@ async function visitorProvenance(owner: CodeRequestOwner, locale: string): Promi
 /**
  * The card's facts for one viewer after `admitCodePage` let the request in and its version value matched. Visitors
  * learn nothing beyond the pill. Members learn who owns the page: a person by name (F26), an app by name, a resource by type and
- * by name only when the owner's reader names it to them. Readers of the Code (`codePermission`) also learn the
+ * by name only when the owner's reader names it to them. Readers of the Code also learn the
  * automation; the right to the Code never lets them read the owner's name by itself.
  */
 export async function readCodePageProvenance(input: {
@@ -87,26 +87,39 @@ export async function readCodePageProvenance(input: {
   const { admission, authority } = input;
   if (!admission.member || !authority) return visitorProvenance(admission.version.owner, input.locale);
   const context: CodeContext = { authority, locale: input.locale, signal: input.signal };
-  const code = await findCode(input.codeId);
-  if (!code || !codeAllowsTrigger(code, "path") || code.activeVersionId !== admission.version.versionId) throw new CodePageChangedError();
-  // One owner read per card: the permission check and the "Gehört zu" row ask the same provider.
+  const [identity] = await sql<(CodeProjectionCandidate & Pick<CodeRow, "state" | "active_version_id" | "pause_reason">)[]>`
+    SELECT c.id,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,c.state,c.active_version_id,c.pause_reason,grants.*
+    FROM code.codes c CROSS JOIN LATERAL (${codeProjectionGrants(context)}) grants WHERE c.id=${input.codeId}`;
+  const codeOwner = identity && codeRowOwner(identity);
+  if (
+    !identity ||
+    !codeOwner ||
+    !codeAllowsTrigger({ state: identity.state, pauseReason: identity.pause_reason ?? null }, "path") ||
+    identity.active_version_id !== admission.version.versionId
+  )
+    throw new CodePageChangedError();
+  // One owner read per card: the permission check and the owner row ask the same provider.
   let ownerRead: ReturnType<typeof readCodeOwner> | undefined;
   const readOwner = () => {
-    ownerRead ??= readCodeOwner(code.owner, context);
+    ownerRead ??= readCodeOwner(codeOwner, context);
     return ownerRead;
   };
-  const permission = await codePermission(code, context, sql, "read", readOwner).catch((error: unknown) => {
-    if (error instanceof CodeOwnerUnavailableError) return null;
-    throw error;
-  });
+  const permission = await codeProjectionPermission({ id: identity.id, owner: codeOwner }, context, identity, readOwner).catch(
+    (error: unknown) => {
+      if (error instanceof CodeOwnerUnavailableError) return null;
+      throw error;
+    },
+  );
+  const code = permission ? await findCode(identity.id) : null;
+  if (permission && !code) throw new CodePageChangedError();
   const owner = await cardOwner(admission.version.owner, authority, input.locale, readOwner);
   const [report] = await sql<{ created_at: Date }[]>`SELECT created_at FROM code.page_reports
     WHERE reporter_id=${authority.accessSubject.type === "user" ? authority.accessSubject.userId : null}::uuid
-      AND code_id=${code.id} AND path=${input.path} AND state='open'`;
+      AND code_id=${identity.id} AND path=${input.path} AND state='open'`;
   return {
     viewer: permission ? "reader" : "member",
     owner,
-    automation: permission ? await cardAutomation(code, admission.version.versionId, owner, authority, input.locale) : null,
+    automation: code ? await cardAutomation(code, admission.version.versionId, owner, authority, input.locale) : null,
     gives: admission.isPublic ? "nothing" : "account",
     report: { reportedAt: report ? report.created_at.toISOString() : null },
   };

@@ -40,13 +40,13 @@ const typeDe: Record<FieldType, string> = {
 const roundingEn: Record<Rounding, string> = { "half-up": "Commercial", "half-even": "To the even digit", "toward-zero": "Cut off" };
 const roundingDe: Record<Rounding, string> = { "half-up": "Kaufmännisch", "half-even": "Zur geraden Ziffer", "toward-zero": "Abschneiden" };
 
-/** Words of the v2 screens of Grids (the rebuild on SQLite, behind the `grids.v2_preview` switch). */
+/** Words of the screens of Grids (the rebuild on SQLite). */
 export const v2Messages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      liveFailed: "Live updates stopped. Refresh the data to continue.",
-      retryLive: "Refresh data",
+      liveFailed: "Live updates stopped. Changes made elsewhere no longer appear here.",
+      retryLive: "Follow again",
       app: "Grids",
       sidebarWidth: "Width of the sidebar",
       navActions: "Search and new",
@@ -54,6 +54,7 @@ export const v2Messages = i18n.define({
       newIn: ({ name }: { name: string }) => `New in ${name}`,
       switchBase: ({ name }: { name: string }) => `Switch base, now ${name}`,
       pages: "Pages",
+      sqlConsole: "SQL console",
       bases: "Bases",
       type: (type: FieldType) => typeEn[type],
       rounding: (rounding: Rounding) => roundingEn[rounding],
@@ -110,6 +111,8 @@ export const v2Messages = i18n.define({
       requiredField: "Required field",
       sumOf: "Adds up",
       choices: "Options",
+      choiceColors: "Colours",
+      choiceColor: ({ choice }: { choice: string }) => `Colour of ${choice}`,
       close: "Close",
       fieldActions: ({ name }: { name: string }) => `Actions for ${name}`,
       changeType: "Change type",
@@ -176,7 +179,6 @@ export const v2Messages = i18n.define({
       countOf: ({ formatted, table }: { formatted: string; table: string }) => `${formatted} ${table}`,
       countOfTotal: ({ formatted, total }: { formatted: string; total: string }) => `${formatted} of ${total}`,
       selectedCount: ({ formatted }: { formatted: string }) => `${formatted} selected`,
-      selectedWord: "selected",
       ofTotal: ({ total }: { total: string }) => `of ${total}`,
       clearSelection: "Clear selection",
       selectAll: "Select all on this page",
@@ -224,6 +226,18 @@ export const v2Messages = i18n.define({
       changeFailed: "The fields could not be changed. Try again.",
       baseRestoring: "The base is being restored right now. Try again in a moment.",
       fieldsHeld: "A preservation hold protects these contents. The fields cannot be changed.",
+      referenceTargetMissing: "Some linked records are missing from the new table. Keep the current table or adjust the references first.",
+      referenceTargetTrashed:
+        "Deleted records in the trash still refer to the current table. Restore them first or permanently remove them.",
+      backupCapacity:
+        "Unpublished working copies fill the backup budget. Retry after cleanup, or ask a Cloud administrator to check storage.",
+      storageQuota: "The storage quota is full. Ask a Cloud administrator to increase storage, then retry the change.",
+      restoreContentDestroyed:
+        "Content was permanently destroyed in this base. Backup restore is unavailable for this base. Reloading will not enable it.",
+      restoreDestructionPending: "Content destruction is pending. Finish or cancel the destruction job before restoring a backup.",
+      restoreDestructionUnknown:
+        "The destruction outcome is unresolved. Ask a base manager to retry or reconcile the affected job item before restoring a backup.",
+      backupHeld: "A preservation hold protects tables in this base. The backup cannot be restored.",
       changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
       fieldsNeedManage: "Changing fields needs Manage on the base.",
       rowsBreak: ({ count }: { count: string }) => `${count} records do not fit the new rules.`,
@@ -239,8 +253,8 @@ export const v2Messages = i18n.define({
         })[code] ?? `${field}: cannot be saved like this.`,
     },
     de: {
-      liveFailed: "Live-Updates sind unterbrochen. Aktualisiere die Daten, um fortzufahren.",
-      retryLive: "Daten aktualisieren",
+      liveFailed: "Live-Updates sind unterbrochen. Änderungen von anderswo erscheinen hier nicht mehr.",
+      retryLive: "Wieder verfolgen",
       app: "Grids",
       sidebarWidth: "Breite der Seitenleiste",
       navActions: "Suchen und Neu",
@@ -248,6 +262,7 @@ export const v2Messages = i18n.define({
       newIn: ({ name }: { name: string }) => `Neu in ${name}`,
       switchBase: ({ name }: { name: string }) => `Base wechseln, jetzt ${name}`,
       pages: "Seiten",
+      sqlConsole: "SQL-Konsole",
       bases: "Basen",
       type: (type: FieldType) => typeDe[type],
       rounding: (rounding: Rounding) => roundingDe[rounding],
@@ -302,6 +317,8 @@ export const v2Messages = i18n.define({
       requiredField: "Pflichtfeld",
       sumOf: "Zählt zusammen",
       choices: "Optionen",
+      choiceColors: "Farben",
+      choiceColor: ({ choice }: { choice: string }) => `Farbe von ${choice}`,
       close: "Schließen",
       fieldActions: ({ name }: { name: string }) => `Aktionen für ${name}`,
       changeType: "Typ ändern",
@@ -365,7 +382,6 @@ export const v2Messages = i18n.define({
       countOf: ({ formatted, table }: { formatted: string; table: string }) => `${formatted} ${table}`,
       countOfTotal: ({ formatted, total }: { formatted: string; total: string }) => `${formatted} von ${total}`,
       selectedCount: ({ formatted }: { formatted: string }) => `${formatted} ausgewählt`,
-      selectedWord: "ausgewählt",
       ofTotal: ({ total }: { total: string }) => `von ${total}`,
       clearSelection: "Auswahl aufheben",
       selectAll: "Alle auf dieser Seite auswählen",
@@ -412,6 +428,21 @@ export const v2Messages = i18n.define({
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
       baseRestoring: "Die Base wird gerade zurückgeholt. Versuche es gleich noch einmal.",
       fieldsHeld: "Eine Aufbewahrungssperre schützt diese Inhalte. Die Felder lassen sich nicht ändern.",
+      referenceTargetMissing:
+        "Einige verknüpfte Datensätze fehlen in der neuen Tabelle. Behalte die bisherige Tabelle oder passe zuerst die Verweise an.",
+      referenceTargetTrashed:
+        "Gelöschte Datensätze im Papierkorb verweisen noch auf die bisherige Tabelle. Stelle sie zuerst wieder her oder entferne sie endgültig.",
+      backupCapacity:
+        "Unveröffentlichte Arbeitskopien füllen das Sicherungsbudget. Versuche es nach dem Aufräumen erneut oder bitte die Cloud-Administration, den Speicher zu prüfen.",
+      storageQuota:
+        "Das Speicherbudget ist voll. Bitte die Cloud-Administration, den Speicher zu erhöhen, und versuche die Änderung danach erneut.",
+      restoreContentDestroyed:
+        "In dieser Base wurden Inhalte endgültig vernichtet. Sicherungen lassen sich für diese Base nicht mehr zurückholen. Neuladen ändert daran nichts.",
+      restoreDestructionPending:
+        "Eine Vernichtung von Inhalten steht noch aus. Schließe den Löschauftrag ab oder brich ihn ab, bevor du eine Sicherung zurückholst.",
+      restoreDestructionUnknown:
+        "Das Ergebnis einer Vernichtung ist ungeklärt. Bitte eine Person mit Verwaltungszugriff, den betroffenen Auftragsschritt erneut auszuführen oder sein Ergebnis zu klären, bevor du eine Sicherung zurückholst.",
+      backupHeld: "Eine Aufbewahrungssperre schützt Tabellen dieser Base. Die Sicherung lässt sich nicht zurückholen.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
       fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",
       rowsBreak: ({ count }: { count: string }) => `${count} Datensätze passen nicht zu den neuen Regeln.`,

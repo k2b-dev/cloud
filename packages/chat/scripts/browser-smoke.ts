@@ -59,7 +59,7 @@ const TIMEOUT = Number(options["timeout-ms"]);
  */
 const relayLiveSocket = async (context: BrowserContext, sessionToken: string) => {
   if (APP_ORIGIN === new URL(BASE_URL).origin) return;
-  // As in the Grids smoke (`sendMutationsFromPublicOrigin`): reads and other hosts pass unchanged.
+  // Reads and other hosts pass unchanged.
   const base = new URL(BASE_URL).origin;
   await context.route(
     (url) => url.origin === base,

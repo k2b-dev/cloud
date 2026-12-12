@@ -1,8 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { completionStatus } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
+import type { InferResponseType } from "hono/client";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
+import type { apiClient } from "@/api/client";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import { NOTE_EDITOR_MAX_LENGTH } from "./table-structure";
@@ -21,6 +23,32 @@ const load = async () => {
 };
 const loaded = isServer ? undefined : await load();
 
+type Api = typeof apiClient;
+type Tags = InferResponseType<Api[":id"]["tags"]["$get"], 200>;
+type Attachments = InferResponseType<Api[":id"]["attachments"]["$get"], 200>;
+type PageTemplates = InferResponseType<Api[":id"]["page-templates"]["$get"], 200>;
+type Annotations = InferResponseType<Api["notes"][":noteId"]["annotations"]["$get"], 200>;
+type VersionBefore = InferResponseType<Api[":id"]["notes"][":noteId"]["version-before"]["$get"], 200>;
+/** The notebook API as the editor and its details read it for an empty notebook; each body has its route's response type. */
+const routes = (markdown: string): Array<[RegExp, () => Response]> => [
+  [/\/api\/notebooks\/Book01\/tags$/, () => Response.json([] satisfies Tags)],
+  [/\/api\/notebooks\/Book01\/attachments$/, () => Response.json([] satisfies Attachments)],
+  [/\/api\/notebooks\/Book01\/page-templates$/, () => Response.json([] satisfies PageTemplates)],
+  [
+    /\/api\/notebooks\/notes\/Note01\/annotations$/,
+    () =>
+      Response.json({
+        text: markdown,
+        contentHash: "hash0",
+        cursor: null,
+        restoreRevision: "0",
+        items: [],
+        nextCursor: null,
+      } satisfies Annotations),
+  ],
+  [/\/api\/notebooks\/Book01\/notes\/Note01\/version-before$/, () => Response.json({ version: null } satisfies VersionBefore)],
+];
+
 const mount = async (markdown: string) => {
   const dom = createDomTestHarness();
   delegateEvents(["click", "mousedown"], dom.document);
@@ -33,6 +61,23 @@ const mount = async (markdown: string) => {
   const href = "/app/notebooks/Book01/notes/Note01?mode=write";
   window.history.replaceState({}, "", href);
   const { NoteEditor, LocaleProvider, yjs } = loaded!;
+  // The editor and its sources reach the notebook API through fetch: each answer has its route's response type, and a
+  // request outside the table or an error the editor only logs (a completion source that throws) fails the test.
+  const unexpected: string[] = [];
+  const answers = routes(markdown);
+  const network = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
+        const route = answers.find(([path]) => path.test(url.pathname));
+        if (route) return route[1]();
+        unexpected.push(url.pathname);
+        return new Response(null, { status: 404 });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  const logged = spyOn(console, "error");
   // Keep the real editor, collaboration binding, attachment event and ScrollArea handlers;
   // only the network provider is inert. No service is contacted by this fixture.
   let options: Parameters<typeof yjs.createYjsProvider>[0] | undefined;
@@ -140,11 +185,16 @@ const mount = async (markdown: string) => {
       await Promise.resolve();
       device.mockRestore();
       provider.mockRestore();
+      network.mockRestore();
+      const errors = logged.mock.calls;
+      logged.mockRestore();
       for (const [name, previous] of previousBindings) {
         if (previous) Object.defineProperty(globalThis, name, previous);
         else Reflect.deleteProperty(globalThis, name);
       }
       dom.cleanup();
+      expect(unexpected).toEqual([]);
+      expect(errors).toEqual([]);
     },
   };
 };
@@ -187,9 +237,6 @@ describe("Notebook attachment and recovery surface integration", () => {
 
   test("the details' tags follow the note's text: a tag typed after \"+ Tag\", and its undo", async () => {
     await using app = await mount("Intro\n\n#ware");
-    const network = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(async () => Response.json({ version: null }), { preconnect: fetch.preconnect }),
-    );
     const { default: NoteDetails } = await import("../detail/NoteDetails");
     const { LocaleProvider } = loaded!;
     const panel = document.body.appendChild(document.createElement("div"));
@@ -246,7 +293,6 @@ describe("Notebook attachment and recovery surface integration", () => {
     } finally {
       dispose();
       panel.remove();
-      network.mockRestore();
     }
   });
 

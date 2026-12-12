@@ -45,6 +45,14 @@ export const OverviewWorkSchema = z.object({
     .optional(),
   counts: z.object({ mine: z.number(), today: z.number(), upcoming: z.number() }),
 });
+/** What the sidebar shows before a search, read again after a change so its counts follow it. */
+export const OverviewSidebarSchema = z.object({
+  spaces: z
+    .array(z.object({ id: ResourceShortIdSchema, name: z.string(), color: z.string(), openItemCount: z.number().int().min(0) }))
+    .describe("The pinned, the recent and the open Space, and the first 20 by name, each with its open tasks"),
+  unlistedSpaceCount: z.number().int().min(0).describe("The Spaces you reach that the list leaves out"),
+  myWorkCount: z.number().int().min(0).describe("What My work lists: your open tasks and your events that have not ended"),
+});
 export type OverviewView = z.infer<typeof OverviewViewSchema>;
 export type OverviewWork = z.infer<typeof OverviewWorkSchema>;
 

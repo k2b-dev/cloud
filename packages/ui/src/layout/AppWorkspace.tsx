@@ -79,8 +79,8 @@ import { useWorkspaceMessages } from "./workspace-messages";
 
 export type { AppWorkspaceWidthShare } from "./app-workspace-width";
 
-/** The narrowest container of each levels width class, as the stylesheet's breakpoints define them (48rem, 80rem). */
-const LEVEL_CLASS_WIDTH = { 1: 0, 2: 768, 3: 1280 } as const;
+/** The narrowest container of each levels width class, as the stylesheet's breakpoints define them (64rem, 80rem). */
+const LEVEL_CLASS_WIDTH = { 1: 0, 2: 1024, 3: 1280 } as const;
 /** The last shown level's minimum width when the level does not declare one; the stylesheet uses the same value. */
 const LEVEL_LAST_MIN = 320;
 /** The width the last shown level keeps at least: its declared minimum, never below the default. */
@@ -143,7 +143,7 @@ const navTreeItemSlot = (value: unknown): value is NavTreeItemSlot =>
   Boolean(value && typeof value === "object" && "kind" in value && (value as NavTreeItemSlot).kind === NAV_TREE_ITEM);
 
 export type AppWorkspaceHeadProps = {
-  /** Below 48rem, show this head only with this active Main region. Unsplit Mains keep their head. */
+  /** Below 64rem, show this head only with this active Main region. Unsplit Mains keep their head. */
   mobilePane?: string;
   /** View tabs, usually a ViewTabs. */
   views?: JSX.Element;
@@ -159,7 +159,7 @@ export type AppWorkspaceHeadProps = {
   /** Secondary actions at the end of the row. Never a filled button. */
   actions?: JSX.Element;
   /**
-   * The one filled primary action. Below 48rem it becomes a round icon button beside the host's bottom bar. `popup`
+   * The one filled primary action. Below 64rem it becomes a round icon button beside the host's bottom bar. `popup`
    * says it opens a menu, such as one a `Dropdown` with `attach` shows: server HTML then carries `aria-haspopup`, and a
    * chevron follows the label.
    */
@@ -245,7 +245,7 @@ function ResizeHandle(props: ResizeHandleProps): JSX.Element {
 export type AppWorkspaceProps = {
   children: JSX.Element;
   class?: string;
-  /** A host with its own phone chrome can use the full canvas below 48rem (768 px). */
+  /** A host with its own phone chrome can use the full canvas below 64rem (1024 px). */
   mobileSurface?: "contained" | "flush";
   /** Removes the workspace's own border, radius, and shadow for an overview that is the page itself.
    * A host may frame the outermost workspace as its app card, as Cloud does from 1024 px on signed-in pages. */
@@ -289,7 +289,7 @@ export type AppWorkspaceMainProps = {
   width?: "full" | "content";
   /**
    * The width in px or a workspace width share that Main keeps beside the sidebar and an open Detail,
-   * from 48rem (768 px); at least the default 320. A Detail that does not fit
+   * from 64rem (1024 px); at least the default 320. A Detail that does not fit
    * beside it waits behind the head's Details button, and from 64rem of host
    * width a sidebar that does not fit becomes the overlay. CSS decides, so
    * the server renders the first frame.
@@ -380,7 +380,7 @@ export type AppWorkspaceDetailProps = {
   id: string;
   class?: string;
   width?: AppWorkspaceDetailWidth;
-  /** Below 48rem, a full page without sheet gestures for a destination such as chat info; defaults to "sheet". */
+  /** Below 64rem, a full page without sheet gestures for a destination such as chat info; defaults to "sheet". */
   phone?: "sheet" | "page";
   viewTransitionName?: string;
   resizable?: boolean;
@@ -423,13 +423,14 @@ export type AppWorkspaceSidebarProps = {
   children: JSX.Element;
   class?: string;
   /**
-   * Below 48rem (768 px) the sidebar is hidden and the host's mobile
-   * navigation takes over; from 48 to 64rem it is an overlay that a button in
-   * the workspace's head opens. `"stacked"` is for overviews whose sidebar is
-   * the primary object list: below 64rem its items become one row of chips
-   * above the content, and "All" at the end of the row opens the complete
-   * sidebar in a sheet (a centered dialog from 48rem). From 64rem it is the
-   * regular sidebar column; the element is a `nav` landmark either way.
+   * Below 64rem (1024 px) the sidebar is hidden and the host's mobile
+   * navigation takes over; in a host narrower than 64rem on a wider window it
+   * is an overlay that a button in the workspace's head opens. `"stacked"` is
+   * for overviews whose sidebar is the primary object list: below 64rem its
+   * items become one row of chips above the content, and "All" at the end of
+   * the row opens the complete sidebar in a sheet (a centered dialog from
+   * 64rem). From 64rem it is the regular sidebar column; the element is a
+   * `nav` landmark either way.
    */
   mobile?: "hidden" | "stacked";
   resizable?: boolean;
@@ -2485,7 +2486,7 @@ function AppWorkspaceHead(props: { sidebarId: () => string; nested: boolean; hea
   const mobilePaneRule = (pane: string) => {
     const main = `.k2b-app-workspace__main.has-panes:not([data-workspace-levels]) > [data-workspace-mobile-active="true"]:not([data-workspace-main-region="${pane}"])`;
     const host = `.k2b-ui .k2b-app-workspace:has(> .k2b-app-workspace__head[data-workspace-head-pane="${pane}"]):has(> .k2b-app-workspace__content > ${main}, > .k2b-app-workspace__content > :is(solid-island, solid-client) > ${main})`;
-    return `@media not all and (min-width:48rem){${host} > .k2b-app-workspace__head,${host} > .k2b-app-workspace__content > .k2b-app-workspace__detail-toggle,${host} > .k2b-app-workspace__content > :is(solid-island, solid-client) > .k2b-app-workspace__detail-toggle{display:none}}`;
+    return `@media not all and (min-width:64rem){${host} > .k2b-app-workspace__head,${host} > .k2b-app-workspace__content > .k2b-app-workspace__detail-toggle,${host} > .k2b-app-workspace__content > :is(solid-island, solid-client) > .k2b-app-workspace__detail-toggle{display:none}}`;
   };
   const resetContent = () => filters().reset;
   const primaryContent = () => (

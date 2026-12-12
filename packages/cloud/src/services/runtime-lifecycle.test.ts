@@ -2,14 +2,59 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   createRuntimeLifecycle,
   createRuntimeTaskTracker,
+  startRuntimeHeartbeat,
   startRuntimeInterval,
   stopRuntimeJobs,
   stopRuntimeResources,
   superviseRuntimeTask,
 } from "./runtime-lifecycle";
-import { createQuiesceController, QuiesceTimeoutError } from "./runtime-quiesce";
+import { createQuiesceController, processQuiesce, QuiesceTimeoutError } from "./runtime-quiesce";
 
 describe("runtime lifecycle", () => {
+  test("an owned heartbeat runs during maintenance and stops new ticks without awaiting a queued renewal", async () => {
+    let tick = () => {};
+    const timer = spyOn(globalThis, "setInterval").mockImplementation(((handler: () => void) => {
+      tick = handler;
+      return 0;
+    }) as unknown as typeof setInterval);
+    const release = Promise.withResolvers<void>();
+    const reported = Promise.withResolvers<void>();
+    const failures: unknown[] = [];
+    let runs = 0;
+    const heartbeat = startRuntimeHeartbeat({
+      intervalMs: 10,
+      run: async () => {
+        runs++;
+        await release.promise;
+        throw new Error("lease lost");
+      },
+      onError: (error) => {
+        failures.push(error);
+        reported.resolve();
+      },
+    });
+    try {
+      await processQuiesce.quiesce();
+      expect(runs).toBe(0);
+      tick();
+      tick();
+      expect(runs).toBe(1);
+      expect(heartbeat.stop()).toBeUndefined();
+      tick();
+      expect(runs).toBe(1);
+      release.resolve();
+      await reported.promise;
+      expect(failures).toEqual([new Error("lease lost")]);
+      tick();
+      expect(runs).toBe(1);
+    } finally {
+      release.resolve();
+      heartbeat.stop();
+      timer.mockRestore();
+      await processQuiesce.resume();
+    }
+  });
+
   test("restarts failed and unexpectedly completed tasks", async () => {
     const controller = new AbortController();
     const failures: Array<{ failureCount: number; retryInMs: number; message: string }> = [];

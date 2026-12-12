@@ -297,7 +297,10 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
         expect(await page.locator('input[placeholder="What needs to be done?"]').inputValue()).toStartWith("Weekly report week ");
         await shoot(page, `${label}-02-template`);
 
-        // Another proposal changes values only; no row grows or jumps.
+        // Another proposal changes values only; no row grows or jumps. On the phone the form is taller than the sheet, so
+        // the proposals come into sight first, as a person scrolls to them; the tap then has nothing left to scroll.
+        await dates.scrollIntoViewIfNeeded();
+        await settle(page);
         const filled = await layout(page);
         await tap(page, dates.getByText(formatTemplateDate(proposals[1]!, "en"), { exact: true }));
         await settle(page);

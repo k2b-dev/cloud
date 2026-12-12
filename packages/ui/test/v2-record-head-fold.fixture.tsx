@@ -1,4 +1,4 @@
-import { Button, List, Menu, Pane, RecordHead, Row, Workspace } from "../src/v2";
+import { Button, List, Menu, menuPanel, Pane, RecordHead, Row, Workspace } from "../src/v2";
 
 export type FoldFixtureProps = {
   /** The record's name: short, or long enough that its deeds no longer fit beside it. */
@@ -7,6 +7,8 @@ export type FoldFixtureProps = {
   back?: boolean;
   /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
   noMenu?: boolean;
+  /** The "…" is `Menu hosted`: a host's bar (the page marks `data-k2-host-menu`) holds it on the phone. */
+  hosted?: boolean;
 };
 
 // A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
@@ -30,7 +32,23 @@ export const Fixture = (props: FoldFixtureProps) => (
               <Button icon="bell-off">Stummschalten</Button>
               <Button icon="share">Teilen</Button>
               <Button icon="pencil">Bearbeiten</Button>
-              {props.noMenu ? null : <Menu label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />}
+              {props.noMenu ? null : (
+                <Menu
+                  hosted={props.hosted}
+                  label="Weitere Aktionen"
+                  items={
+                    props.hosted
+                      ? [
+                          { label: "Später", icon: "clock", items: [{ label: "Morgen" }, { label: "Gesperrt", disabled: true }] },
+                          { label: "Andere Zeit …", panel: menuPanel(() => <p>Kalender</p>) },
+                          { label: "Löschen", icon: "trash" },
+                          // an entry that moves the focus on purpose keeps it where it put it
+                          { label: "Suchen", icon: "search", onClick: () => document.querySelector<HTMLElement>("#suche")?.focus() },
+                        ]
+                      : [{ label: "Löschen", icon: "trash" }]
+                  }
+                />
+              )}
             </>
           }
         />

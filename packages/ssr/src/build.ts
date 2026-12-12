@@ -22,6 +22,12 @@ const getSelector = (type: ComponentType, id: string) =>
 
 const fmt = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`);
 const GENERATED_ASSET = /^(?:[a-f0-9]{12}|chunk-[a-z0-9]+)\.js(?:\.map)?$/i;
+/**
+ * A production build is one whatever `NODE_ENV` the building process has: Bun adds the `development` export condition
+ * to every build unless `process.env.NODE_ENV` is `production`, also beside an explicit `production` condition. A
+ * package's development-only checks then ship to the browser and run there (#5633).
+ */
+const PRODUCTION_DEFINE = { "process.env.NODE_ENV": JSON.stringify("production") };
 
 /** Rejects nested island/client imports in the browser module graph. */
 const rejectNestedComponentImports = (
@@ -239,6 +245,8 @@ const browserSources = async (entrypoints: string[], external?: string[]): Promi
     entrypoints,
     target: "browser",
     conditions: ["browser", "production"],
+    // the same modules as the production bundle below
+    define: PRODUCTION_DEFINE,
     external: [...(external ?? []), "solid-js/jsx-runtime", "solid-js/jsx-dev-runtime"],
     jsx: { runtime: "automatic", importSource: "solid-js" },
     metafile: true,
@@ -378,6 +386,7 @@ export const buildIslands = async (options: {
       naming: { entry: "[name].js", chunk: "chunk-[hash].js" },
       target: "browser",
       conditions: ["browser", dev ? "development" : "production"],
+      ...(dev ? {} : { define: PRODUCTION_DEFINE }),
       external,
       minify: !dev,
       splitting: true,

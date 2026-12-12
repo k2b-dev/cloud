@@ -6,9 +6,9 @@ export type FloatingBarParts = {
   bars?: string;
   /** The controls in a bar: the one furthest right sets its corner. */
   controls?: string;
-  /** Words in a bar that must reach 4.5:1 on its surface. */
+  /** Words in a bar, the words of its keys included, that must reach 4.5:1 on its surface. */
   words?: string;
-  /** Symbols and keys in a bar that must reach 3:1 on its surface. */
+  /** Symbols in a bar (not text) that must reach 3:1 on its surface. */
   marks?: string;
   /** The filled action, whose words stand on the bar's ink. */
   filled?: string;
@@ -22,9 +22,15 @@ export type FloatingBarReading = {
   /** The bar's radius, and the radius of the control in its right corner. */
   radius: number;
   cornerRadius: number;
-  /** The room between that control and the bar's right edge and top edge (inside its border). */
+  /** The room between that control and the bar's right, top and bottom edge (inside its border). */
   right: number;
   top: number;
+  bottom: number;
+  /**
+   * The room between the control furthest left and the bar's left edge (inside its border), or null where the bar
+   * leads with words of its own (a count, a statement), whose edge is a text edge, not a control's.
+   */
+  left: number | null;
   /** The lowest contrast of its words and of its symbols, and of the filled action's words (null without one). */
   words: number;
   marks: number;
@@ -34,16 +40,17 @@ export type FloatingBarReading = {
 const defaults: Required<FloatingBarParts> = {
   bars: ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar",
   controls: ".k2-btn",
-  words: ".k2-btn:not([data-variant='primary']) .k2-btn-label, .k2-selbar-count, .k2-unsaved-text",
-  marks: ".k2-btn:not([data-variant='primary']) > .k2-icon, kbd",
+  words: ".k2-btn:not([data-variant='primary']) .k2-btn-label, .k2-selbar-count, .k2-unsaved-text, kbd",
+  marks: ".k2-btn:not([data-variant='primary']) > .k2-icon",
   filled: ".k2-btn[data-variant='primary']",
 };
 
 /**
  * Reads every floating bar on the page from its computed styles and painted colours, never from numbers of its own, so
  * a style contract cannot break quietly when a height or a room changes. One look: compare `look` across the bars.
- * Concentric: `top` equals `right`, and `radius` is `cornerRadius` plus that room. Readable: `words` at least 4.5,
- * `marks` at least 3, `filled` at least 4.5.
+ * Even room: `top`, `bottom` and `right` are equal, and so is `left` where the bar leads with a control (not null).
+ * Concentric: `radius` is `cornerRadius` plus that room. Readable: `words` at least 4.5
+ * (the words of keys too, as they are text), `marks` (symbols) at least 3, `filled` at least 4.5.
  */
 export const readFloatingBars = (page: Page, parts: FloatingBarParts = {}): Promise<FloatingBarReading[]> =>
   page.evaluate(
@@ -71,7 +78,9 @@ export const readFloatingBars = (page: Page, parts: FloatingBarParts = {}): Prom
         const [a, b] = [luminance(one), luminance(two)].sort((x, y) => y - x);
         return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100;
       };
-      const seen = (part: Element) => part.getClientRects().length > 0;
+      // in sight: drawn and not hidden, so a copy a bar keeps out of sight to measure its room (a toolbar's overflow) is
+      // never read as one of its controls
+      const seen = (part: Element) => part.getClientRects().length > 0 && getComputedStyle(part).visibility === "visible";
       return [...document.querySelectorAll<HTMLElement>(selectors.bars)].filter(seen).map((bar) => {
         const style = getComputedStyle(bar);
         const ground = rgb(style.backgroundColor);
@@ -82,6 +91,19 @@ export const readFloatingBars = (page: Page, parts: FloatingBarParts = {}): Prom
           control.getBoundingClientRect().right > far.getBoundingClientRect().right ? control : far,
         );
         const place = corner.getBoundingClientRect();
+        // the control furthest left, and whether words of the bar itself (outside every control) stand before it
+        const lead = controls.reduce((near, control) =>
+          control.getBoundingClientRect().left < near.getBoundingClientRect().left ? control : near,
+        );
+        const start = lead.getBoundingClientRect().left;
+        const walker = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
+        let ownWords = Number.POSITIVE_INFINITY;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim() || node.parentElement?.closest(selectors.controls)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) if (rect.width > 0) ownWords = Math.min(ownWords, rect.left);
+        }
         const on = (selector: string) =>
           [...bar.querySelectorAll<HTMLElement>(selector)]
             .filter((part) => seen(part) && !part.closest(selectors.filled))
@@ -100,6 +122,8 @@ export const readFloatingBars = (page: Page, parts: FloatingBarParts = {}): Prom
           cornerRadius: Number.parseFloat(getComputedStyle(corner).borderTopRightRadius),
           right: box.right - place.right - bar.clientLeft,
           top: place.top - box.top - bar.clientTop,
+          bottom: box.bottom - place.bottom - bar.clientTop,
+          left: ownWords < start ? null : start - box.left - bar.clientLeft,
           words: Math.min(...on(selectors.words)),
           marks: Math.min(...on(selectors.marks)),
           filled,

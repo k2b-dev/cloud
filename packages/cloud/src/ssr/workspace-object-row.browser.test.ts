@@ -72,19 +72,20 @@ describe("phone object row", () => {
     }
   }
 
-  test("island-owned objects retain order through phone/tablet resizes", async () => {
+  test("island-owned objects retain order through phone/desktop resizes", async () => {
     const { context, page } = await open(phone, "/app/mail/inbox?overview=1&objects=contacts&object-host=island");
     try {
       const nav = page.locator("#overview-navigation");
       const head = page.locator(".k2b-app-workspace__head");
       const original = await head.elementHandle();
-      for (const width of [390, 834, 390]) {
+      for (const width of [390, 834, 1024, 390]) {
         await page.setViewportSize({ width, height: phone.height });
         await settled(page);
         const navBox = (await nav.boundingBox())!;
         const headBox = (await head.boundingBox())!;
-        if (width === 390) expect(navBox.y + navBox.height).toBeLessThanOrEqual(headBox.y);
-        else expect(headBox.y + headBox.height).toBeLessThanOrEqual(navBox.y);
+        // The phone stacks the objects above the card; the desktop sets them beside it.
+        if (width < 1024) expect(navBox.y + navBox.height).toBeLessThanOrEqual(headBox.y);
+        else expect(navBox.x + navBox.width).toBeLessThanOrEqual(headBox.x);
         expect(await original!.evaluate((el) => el === document.querySelector(".k2b-app-workspace__head"))).toBe(true);
         expect(await nav.locator("..").evaluate((el) => getComputedStyle(el).display)).toBe("contents");
       }
@@ -110,17 +111,12 @@ describe("phone object row", () => {
     }
   });
 
-  for (const width of [768, 834, 1440]) {
-    test(`${width}px retains the tablet/desktop card`, async () => {
+  for (const width of [1024, 1440]) {
+    test(`${width}px retains the desktop card`, async () => {
       const { context, page } = await open({ ...phone, width }, "/app/mail/inbox?overview=1&objects=contacts");
       try {
         await settled(page);
         expect(await page.locator(".k2b-app-workspace").evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
-        if (width < 1024) {
-          const head = (await page.locator(".k2b-app-workspace__head").boundingBox())!;
-          const nav = (await page.locator("#overview-navigation").boundingBox())!;
-          expect(head.y + head.height).toBeLessThanOrEqual(nav.y);
-        }
       } finally {
         await context.close();
       }

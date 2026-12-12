@@ -19,6 +19,7 @@ import {
   Text,
   useLocale,
   useToast,
+  VirtualList,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
@@ -353,6 +354,7 @@ export function createCodeReview(props: CodeReviewProps) {
   const [opened, setOpened] = createSignal<CodeDiffLocation | null>(null);
   const [deleteFailed, setDeleteFailed] = createSignal<string | null>(null);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
+  const [olderFailed, setOlderFailed] = createSignal<Error | null>(null);
   const threads = createMemo(() => threadsOf(comments()));
   const [file, setFile] = createSignal<string>();
 
@@ -360,6 +362,7 @@ export function createCodeReview(props: CodeReviewProps) {
     const before = olderCursor();
     if (!before || loadingOlder()) return;
     setLoadingOlder(true);
+    setOlderFailed(null);
     try {
       const page = await postCodeAdmin(
         "comments/list",
@@ -371,10 +374,18 @@ export function createCodeReview(props: CodeReviewProps) {
       setOlderCursor(page.nextBefore);
       setTotal(page.total);
     } catch {
-      toast(t().olderFailed, { status: "bad", retry: () => void loadOlder() });
+      // the list's end says so, with its retry
+      setOlderFailed(new Error(t().olderFailed));
     } finally {
       setLoadingOlder(false);
     }
+  };
+  /** The older comments as the list's next pages: they load as its end comes near. */
+  const olderPages = {
+    hasMore: () => olderCursor() !== null,
+    loadingMore: loadingOlder,
+    error: olderFailed,
+    loadMore: loadOlder,
   };
 
   const post = async (path: string, line: number, body: string, parentId?: string) => {
@@ -491,9 +502,7 @@ export function createCodeReview(props: CodeReviewProps) {
     explainFailed,
     explain,
     comments,
-    olderCursor,
-    loadingOlder,
-    loadOlder,
+    olderPages,
     total,
     threads,
     opened,
@@ -712,20 +721,23 @@ export function ReviewExtras(props: { review: CodeReview }) {
           count={review.total()}
           actions={[{ label: t().seeInCode, icon: "code", onClick: () => review.setTab("code") }]}
           summary={p.next === "cli" ? t().commentsFootCli({ who: p.recipient }) : t().commentsFoot({ who: p.recipient })}
-          more={review.olderCursor() ? { label: t().olderComments, onClick: () => void review.loadOlder() } : undefined}
         >
-          <For each={review.threads().flatMap((thread) => thread.entries.map((comment) => ({ thread, comment })))}>
-            {(item) => (
+          {/* a review's comments grow without end: only those in view are drawn, and older ones load at the end */}
+          <VirtualList
+            label={t().commentsTitle}
+            items={review.threads().flatMap((thread) => thread.entries)}
+            rowKey={(comment) => comment.id}
+            lines={2}
+            marked
+            paging={review.olderPages}
+            row={(comment) => (
               <Row
-                avatar={{ name: item.comment.author.name ?? t().unknownAuthor }}
-                lines={[
-                  item.comment.body,
-                  item.comment.author.id === p.viewerId ? t().youCap : (item.comment.author.name ?? t().unknownAuthor),
-                ]}
-                time={when(item.comment.createdAt)}
+                avatar={{ name: comment().author.name ?? t().unknownAuthor }}
+                lines={[comment().body, comment().author.id === p.viewerId ? t().youCap : (comment().author.name ?? t().unknownAuthor)]}
+                time={when(comment().createdAt)}
               />
             )}
-          </For>
+          />
         </Section>
       </Show>
     </>

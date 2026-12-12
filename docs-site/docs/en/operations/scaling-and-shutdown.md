@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-12-03
+updated: 2026-12-08
 ---
 
 # Scaling and shutdown
@@ -14,14 +14,53 @@ Cloud can run multiple replicas behind one stable service address. Cloud
 registers one logical entry per application ID, and the gateway routes to that
 service address.
 
-Each gateway process sticks to one resolved address per service name. Behind
-Docker Compose DNS with several A records, one gateway sends all its traffic to
-one replica; the other replicas get traffic only from other gateway processes.
-A per-connection balancer, such as a Kubernetes ClusterIP service through
-kube-proxy, is expected to spread connections between replicas. Cloud has
-measured the Docker Compose behavior, not the ClusterIP behavior. When the
-replica a gateway uses stops, the gateway's next requests reach another
-replica.
+For HTTP requests, the gateway resolves the service hostname on each request
+and rotates between addresses in the resolver's preferred IP family. Concurrent
+requests share a lookup while it is running; completed answers are not cached.
+The gateway connects to the selected address while preserving the service's HTTP Host and HTTPS certificate identity. This
+avoids Bun's HTTP address cache retaining a stopped Docker replica. A service
+that returns one virtual address, such as a Kubernetes ClusterIP, still owns
+the distribution behind that address; Cloud has tested Docker DNS, not ClusterIP.
+
+The gateway waits at most ten seconds for DNS and stops waiting when the client
+disconnects. The system resolver may finish its shared work afterward.
+After a refused or unreachable connection, a bodyless idempotent request may
+make one fresh lookup and one attempt at a different address. POST, PATCH,
+streamed uploads, peer resets, timeouts and HTTP error responses are not
+retried. Existing request deadlines cover both attempts.
+
+After a refused or unreachable connect, the gateway remembers the last failed
+address per service origin for ten seconds, matching its DNS-wait budget. New
+requests prefer another currently resolved address while that timer runs. A
+service with only one returned address can reconnect there immediately.
+
+## Known limits during replica replacement
+
+Fresh resolution removes the runtime cache delay, but Docker DNS can briefly
+return a stopped container while its network detaches. A connect may first be
+refused, then stall on the same address. The gateway retries the refusal under
+the rules above; it does not replay a timeout with unknown delivery.
+
+A Docker/Core test with probes every 50 ms measured 137/0/0 failed probes and
+a nine-second cache outage before the fix. With DNS refresh alone, an instrumented
+three-switch series measured 1/0/1 failed probes, each at the two-second client
+deadline, while other probes continued succeeding. Both failures started after
+container termination but before Docker stop completed; that interval measured
+203/301/265 ms. With the address preference, a repeated three-switch series had zero failed
+probes in all runs (1,391 total probes), with maximum post-stop response times
+of 46/32/56 ms and request distribution of 26/24, 24/26 and 24/26.
+
+The short address preference covers this observed sequence of refusals before
+a stalled connect. A first connection that stalls without an earlier refusal
+can still fail; the gateway does not replay a timeout with unknown delivery.
+
+Publish only ready replicas in service DNS and remove retiring addresses
+before stopping them. Drain accepted work before termination: a request that
+already reached a stopping process or a response stream can still fail.
+Established WebSockets remain attached to their replica. New WebSocket upgrades
+still use Bun's hostname resolution and can retain a stopped replica's address;
+the HTTP refresh and distribution behaviour does not cover WebSockets yet
+([tracked separately](https://github.com/k2b-dev/cloud/issues/5746)).
 
 The nightly [scale acceptance](/en/docs/contributing/testing#scale-acceptance)
 runs Core, Mail, Chat, and Notebooks with two replicas each in a disposable
@@ -195,7 +234,7 @@ grow with the replica count.
 | Dashboard (`dashboard`) | Yes | Postgres rows per person | None |
 | Files (`filesv2`) | Yes | NATS mutexes and Postgres reservations for operations and uploads | 4 uploads |
 | Gateway operations (`gateway-ops`) | Yes | NATS scheduler and slot-keyed jobs; one durable NATS consumer for telemetry | Metrics collected by every replica |
-| Grids (`grids`) | Yes | Postgres outbox claims, NATS mutexes and schedulers | Workflow slots (`grids.workflow_concurrency`, default 10); extra Postgres pools for queries (`grids.query_pool_size`, default 12 connections), workflow effects (10) and number series (4) |
+| Grids (`grids`) | Yes | Per-base change cursors and transfer claims in Postgres, a NATS job queue for transfers and a NATS scheduler for the file sweep | SQL console queries admitted per process (`grids.query_concurrency`, at most `grids.query_pool_size`, default 12) |
 | Hosts (`ipa-hosts`) | Yes | NATS scheduler and slot-keyed sync job | None |
 | Mail (`mail`) | Yes | NATS lease for IMAP IDLE, NATS draft leases, NATS jobs and Postgres claims | 4 provider jobs per kind, 2 workflow slots |
 | Notebooks (`notebooks`) | Yes | Shared NATS document log; snapshot job partitioned by note | 2 PDF conversions |
@@ -397,15 +436,13 @@ Keep database changes backward-compatible until the rollout completes.
 
 Platform live updates and application events wake outbox dispatchers across
 instances after their database transaction commits. Core wakes event delivery
-across its instances after accepting an event. Grids workflow workers
-also use distributed wake signals. Outbox dispatchers and Core event delivery
+across its instances after accepting an event. Outbox dispatchers and Core event delivery
 retain a **five-second safety scan** for missed signals. Workflow workers use a
 **30-second safety scan** for missed signals, due retries, deadlines and expired
 claims. Under idle conditions this means twelve scans per minute per outbox
 and two per workflow worker, plus startup. Workflow workers probe their execution
 slots before and after recovery. With C free execution slots, this costs at
-most 4 × C slot probes per idle minute. Grids probes both execution and dry-run
-queues, so its claim-query budget is 8 × C.
+most 4 × C slot probes per idle minute.
 Local and distributed workflow hints still wake workers immediately. A lost
 hint, a due retry or deadline, or an expired claim may wait up to 30 seconds
 for the next workflow recovery scan, before backlog and execution time.
@@ -425,33 +462,10 @@ retains the work, and the existing claim and retry rules still apply. Core's
 event gap and retention checks run once per minute, independently of signal
 volume. No new service or operator setting is required.
 
-Grids starts its 32 record-event workflow partition readers only while at least
-one enabled record-event workflow exists in a base outside the trash. Workflow
-changes and base trash/restore actions wake the runtime across replicas; the existing minute reconciliation
-recovers missed hints. Readers drain when the last such workflow is disabled,
-removed, or its base is trashed. A drain runs outside the runtime topic reader,
-so it does not hold up schedule changes or subsequent hints.
-
-The PostgreSQL record-event outbox also supplies the change feed and snapshot
-anchors. These rows keep their existing retention even without workflows.
-Before forwarding an event to NATS, the dispatcher checks committed workflow
-demand for its base and occurrence time in its existing database read. Without
-an eligible workflow, it completes that outbox entry without publishing workflow
-work. Enabling a workflow before writing records guarantees that its first
-event can be queued even before any replica starts the readers. An activation
-still in an uncommitted transaction does not claim events already dispatched
-without it; activation does not replay earlier record changes.
-
-The durable queue, partition positions, delivery budgets, and per-record
-ordering remain. During a mixed-version rollout, older publishers can still
-queue idle events. On activation, readers acknowledge historical messages
-without a workflow SQL query when both their occurrence and publication times
-precede the earliest active workflow's activation. Recently published events,
-delayed outbox publications, and manual replays still query current definitions;
-this also covers activations not yet reflected in a reader's cached minimum.
-Existing backlogs still require transport reads and acknowledgments.
-The existing 30-day / 1 GiB queue limit remains, and older
-publishers must finish rolling out before idle writes stop adding queue work.
+Grids delivers a base's record changes after every write. Every 30 seconds it
+retries bases whose delivery failed and reads the next page of a sweep over all
+bases, so changes left by a replica that stopped mid-delivery are delivered by
+another.
 
 Only Core registers the hourly [one-time link cleanup](/en/docs/identity/one-time-links#operations-notes).
 Other applications still provision the shared links table before setup.

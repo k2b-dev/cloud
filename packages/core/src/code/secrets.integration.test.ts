@@ -9,6 +9,7 @@ import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { resolvePublicNetworkAddresses } from "@k2b/cloud/services/network-security";
 import { createSync, type Sync } from "@k2b/sync";
 import { acceptanceProvider } from "../../../../scripts/fixtures/code-acceptance-provider";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
@@ -27,6 +28,7 @@ import * as authoringChecks from "./authoring-check";
 import { createCodeBridgeHost } from "./bridge";
 import * as origins from "./origins";
 import { openCodeOutput } from "./output";
+import { createCodeResourceContext } from "./permissions";
 import { dispatchCodeSecretHttp } from "./secret-http";
 import {
   CODE_SECRET_PURPOSE,
@@ -142,11 +144,49 @@ suiteFor(
   async function fixture(value = "test-only-private-credential") {
     const codeId = `c_c11${String(++ordinal).padStart(4, "0")}`;
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by) VALUES(${codeId},'person',${authorId}::uuid,'Fixture',${authorId}::uuid)`;
-    const { secret } = await setCodeSecret({ codeId, name: "API", binding_revision: null, binding: destination, value }, context());
+    const { secret } = await setCodeSecret(
+      { codeId, name: "API", binding_revision: null, binding: destination, value },
+      createCodeResourceContext(context()),
+    );
     expect(JSON.stringify(secret)).not.toContain(value);
     const { configured: _configured, ...binding } = secret;
     return { codeId, secret, binding };
   }
+  test("a changed request ID cannot redirect an authorized secret write", async () => {
+    const first = await fixture(),
+      other = await fixture();
+    const request = { codeId: first.codeId, name: "NEW", binding_revision: null, binding: destination, value: "private" };
+    const pending = setCodeSecret(request, createCodeResourceContext(context()));
+    request.codeId = other.codeId;
+    await pending;
+    expect(await sql<{ code_id: string }[]>`SELECT code_id FROM code.secrets WHERE name='NEW'`).toEqual([{ code_id: first.codeId }]);
+  });
+  test("secret entries have a fixed authorization statement budget", async () => {
+    const f = await fixture();
+    await sql`INSERT INTO auth.access(user_id,permission) VALUES(${reviewerId}::uuid,'write') RETURNING id`.then(async ([grant]) => {
+      await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${f.codeId},${grant!.id}::uuid)`;
+    });
+    const meter = await meterSql();
+    try {
+      for (const ctx of [context(), context(reviewerId)]) {
+        const request = { codeId: f.codeId, name: "API", binding_revision: f.secret.binding_revision };
+        for (const [operation, call] of [
+          ["list", async () => listCodeSecrets({ codeId: f.codeId, limit: 10 }, createCodeResourceContext(ctx))],
+          ["set", async () => setCodeSecret({ ...request, value: "budget-value", binding: destination }, createCodeResourceContext(ctx))],
+          ["review", async () => reviewCodeSecretDeletion(request, createCodeResourceContext(ctx))],
+          ["check", async () => checkCodeSecretBinding({ codeId: f.codeId, binding: destination }, createCodeResourceContext(ctx))],
+          ["delete", async () => deleteCodeSecret(request, createCodeResourceContext(ctx))],
+        ] as const) {
+          const statements = await meter.during(call);
+          expect(statements).toHaveLength({ list: 6, set: 7, review: 6, check: 2, delete: 6 }[operation]);
+          expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+        }
+        await setCodeSecret({ ...request, value: "budget-value", binding: destination }, createCodeResourceContext(context()));
+      }
+    } finally {
+      await meter.close();
+    }
+  });
   async function submit(
     codeId: string,
     binding: CodeSecretVersionBinding,
@@ -173,13 +213,13 @@ suiteFor(
           hashes: { source: codeSourceHash(sourceFiles, "code.ts"), bundle: codeBundleHash(bundle), sdk: "a".repeat(64) },
         },
       },
-      context(),
+      createCodeResourceContext(context()),
     );
   }
   async function running(codeId: string, binding: CodeSecretVersionBinding, internet = [destination.origin]) {
     const submission = await submit(codeId, binding, null, internet);
     expect(submission.status).toBe("pending");
-    await decideCodeVersion(submission.binding, { outcome: "approved" }, context(reviewerId));
+    await decideCodeVersion(submission.binding, { outcome: "approved" }, createCodeResourceContext(context(reviewerId)));
     await sql`UPDATE code.codes SET active_version_id=${submission.version.id}::uuid,state='active' WHERE id=${codeId}`;
     const mandate = await mandates.create({
       authority: { kind: "admin", userId: authorId },
@@ -340,7 +380,10 @@ suiteFor(
     const response = await invoke(claims, async (input) => {
       if (++sent === 1) {
         expect(input.headers.authorization).toBe("Bearer " + oldValue);
-        await setCodeSecret({ codeId, name: "API", binding_revision: secret.binding_revision, value: newValue }, context());
+        await setCodeSecret(
+          { codeId, name: "API", binding_revision: secret.binding_revision, value: newValue },
+          createCodeResourceContext(context()),
+        );
         return { status: 307, headers: {}, body: new Uint8Array(), redirectLocation: "/v1/next" };
       }
       expect(input.headers.authorization).toBe("Bearer " + newValue);
@@ -363,7 +406,9 @@ suiteFor(
     }));
     expect(await response.json()).toEqual({ ok: false, error: { code: "code_http_origin_undeclared" } });
     expect(
-      JSON.stringify(await readCodeRun({ codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 }, context())).toLowerCase(),
+      JSON.stringify(
+        await readCodeRun({ codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 }, createCodeResourceContext(context())),
+      ).toLowerCase(),
     ).not.toContain(value.toLowerCase());
   });
   test("declared private/internal addresses and private DNS answers still never reach the transport", async () => {
@@ -451,11 +496,19 @@ suiteFor(
         throw new Error(value);
       });
       expect(await failed.json()).toEqual({ ok: false, error: { code: "code_http_failed" } });
-      expect(JSON.stringify(await listCodeSecrets({ codeId }, context()))).not.toContain(value);
+      expect(JSON.stringify(await listCodeSecrets({ codeId }, createCodeResourceContext(context())))).not.toContain(value);
       expect(
-        JSON.stringify(await reviewCodeSecretDeletion({ codeId, name: "API", binding_revision: binding.binding_revision }, context())),
+        JSON.stringify(
+          await reviewCodeSecretDeletion(
+            { codeId, name: "API", binding_revision: binding.binding_revision },
+            createCodeResourceContext(context()),
+          ),
+        ),
       ).not.toContain(value);
-      const run = await readCodeRun({ codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 }, context());
+      const run = await readCodeRun(
+        { codeId, runId: claims.runId, cursor: 0, offset: 0, length: 16384 },
+        createCodeResourceContext(context()),
+      );
       expect(JSON.stringify(run)).not.toContain(value);
       const rawCalls = await sql`SELECT * FROM code.calls WHERE run_id=${claims.runId}::uuid`;
       expect(JSON.stringify(rawCalls)).not.toContain(value);
@@ -477,7 +530,7 @@ suiteFor(
         binding: { ...destination, origin: "https://new.example" },
         value: "new-value-credential",
       },
-      context(),
+      createCodeResourceContext(context()),
     );
     expect(changed.secret.binding_revision).not.toBe(binding.binding_revision);
     let count = 0;
@@ -495,8 +548,13 @@ suiteFor(
     const { configured: _configured, ...newBinding } = changed.secret;
     const pending = await submit(codeId, newBinding, submission.version.id);
     expect(pending.status).toBe("pending");
-    expect((await diffCodeVersion({ codeId, versionId: pending.version.id }, context())).secrets).toEqual([newBinding]);
-    const cleared = await deleteCodeSecret({ codeId, name: "API", binding_revision: changed.secret.binding_revision }, context());
+    expect((await diffCodeVersion({ codeId, versionId: pending.version.id }, createCodeResourceContext(context()))).secrets).toEqual([
+      newBinding,
+    ]);
+    const cleared = await deleteCodeSecret(
+      { codeId, name: "API", binding_revision: changed.secret.binding_revision },
+      createCodeResourceContext(context()),
+    );
     expect(cleared.deleted).toBe(true);
     expect(await (await invoke(claims, send)).json()).toEqual({ ok: false, error: { code: "code_http_secret_unavailable" } });
     expect(count).toBe(1);
@@ -512,7 +570,10 @@ suiteFor(
         await tx`SELECT id FROM code.codes WHERE id=${codeId} FOR UPDATE`;
         await tx`SELECT name FROM code.secrets WHERE code_id=${codeId} FOR UPDATE`;
       });
-      await setCodeSecret({ codeId, name: "API", binding_revision: secret.binding_revision, value: "replacement" }, context());
+      await setCodeSecret(
+        { codeId, name: "API", binding_revision: secret.binding_revision, value: "replacement" },
+        createCodeResourceContext(context()),
+      );
       return { status: 204, headers: {}, body: new Uint8Array() };
     });
     expect(await response.json()).toMatchObject({ ok: true });
@@ -558,9 +619,18 @@ suiteFor(
         expect(await listed.text()).not.toContain(privateValue);
         expect(await written.text()).not.toContain(privateValue);
       }
-      await expect(checkCodeSecretBinding({ codeId, binding: destination }, context(reviewerId))).rejects.toBeInstanceOf(CodeDataError);
-      expect(await checkCodeSecretBinding({ codeId, binding: destination }, context())).toEqual({ allowed: true });
-      expect(await checkCodeSecretBinding({ codeId, binding: { ...destination, origin: "https://cloud.example" } }, context())).toEqual({
+      await expect(
+        (async () => checkCodeSecretBinding({ codeId, binding: destination }, createCodeResourceContext(context(reviewerId))))(),
+      ).rejects.toBeInstanceOf(CodeDataError);
+      expect(await checkCodeSecretBinding({ codeId, binding: destination }, createCodeResourceContext(context()))).toEqual({
+        allowed: true,
+      });
+      expect(
+        await checkCodeSecretBinding(
+          { codeId, binding: { ...destination, origin: "https://cloud.example" } },
+          createCodeResourceContext(context()),
+        ),
+      ).toEqual({
         allowed: false,
       });
       expect(JSON.stringify(logs.mock.calls)).not.toContain(privateValue);
@@ -571,28 +641,40 @@ suiteFor(
   test("metadata and all mutations require an editor, including for Cloud administrators", async () => {
     const { codeId, secret } = await fixture();
     for (const operation of [
-      () => listCodeSecrets({ codeId }, context(reviewerId)),
-      () => setCodeSecret({ codeId, name: "API", binding_revision: secret.binding_revision, value: "replacement" }, context(reviewerId)),
-      () => deleteCodeSecret({ codeId, name: "API", binding_revision: secret.binding_revision }, context(reviewerId)),
+      async () => listCodeSecrets({ codeId }, createCodeResourceContext(context(reviewerId))),
+      async () =>
+        setCodeSecret(
+          { codeId, name: "API", binding_revision: secret.binding_revision, value: "replacement" },
+          createCodeResourceContext(context(reviewerId)),
+        ),
+      async () =>
+        deleteCodeSecret(
+          { codeId, name: "API", binding_revision: secret.binding_revision },
+          createCodeResourceContext(context(reviewerId)),
+        ),
     ])
       await expect(operation()).rejects.toBeInstanceOf(CodeDataError);
-    await expect(setCodeSecret({ codeId, name: "API", binding_revision: null, value: "replacement" }, context())).rejects.toMatchObject({
+    await expect(
+      (async () =>
+        setCodeSecret({ codeId, name: "API", binding_revision: null, value: "replacement" }, createCodeResourceContext(context())))(),
+    ).rejects.toMatchObject({
       code: "CONFLICT",
     });
     await expect(
-      setCodeSecret(
-        {
-          codeId,
-          name: "OWN",
-          binding_revision: null,
-          value: "replacement",
-          binding: {
-            ...destination,
-            origin: "https://cloud.example",
+      (async () =>
+        setCodeSecret(
+          {
+            codeId,
+            name: "OWN",
+            binding_revision: null,
+            value: "replacement",
+            binding: {
+              ...destination,
+              origin: "https://cloud.example",
+            },
           },
-        },
-        context(),
-      ),
+          createCodeResourceContext(context()),
+        ))(),
     ).rejects.toMatchObject({ code: "BAD_INPUT" });
     const delegated = context();
     delegated.authority.credentialKind = "invocation";
@@ -603,7 +685,11 @@ suiteFor(
       invocationId: authorId,
     };
     await expect(
-      setCodeSecret({ codeId, name: "API", binding_revision: secret.binding_revision, value: "replacement" }, delegated),
+      (async () =>
+        setCodeSecret(
+          { codeId, name: "API", binding_revision: secret.binding_revision, value: "replacement" },
+          createCodeResourceContext(delegated),
+        ))(),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   test("historical binding evidence is immutable, submission refuses foreign evidence and root re-encryption preserves current decryptability", async () => {

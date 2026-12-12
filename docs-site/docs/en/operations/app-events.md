@@ -5,7 +5,7 @@ section: Operations
 order: 585
 description: Inspect event subscriptions and deliveries, diagnose blocked handlers, and redeliver retained work.
 tags: [events, operations, retries, retention]
-updated: 2026-11-07
+updated: 2026-12-08
 ---
 
 # Operate app events
@@ -363,15 +363,14 @@ imports and bulk edits still share the **0.3 events/s aggregate** seven-day
 outage planning rate. Higher sustained volume needs more capacity or a shorter
 outage target. The normal outbox and subscriber retries can add delivery delay.
 
-Grids record events are discrete transactional facts with empty data and public
-record/base refs. Each base transaction publishes up to 10,000 individual record
-events, then one bounded overflow summary per affected table. The event budget
-never rejects a domain write. Table/base deletion and restoration emit one
-parent event each, without record fan-out. There is no cross-transaction throttle. Include
-imports and bulk edits when planning peak ingestion, delivery fan-out, and
-outage retention. See [Grids events](/en/docs/reference/grids-events) for the
-mutation and rollback contract. This producer uses the existing platform outbox
-and broker; it needs no additional service or configuration.
+Grids publishes one record event per logged record write, with small data
+that holds no field values, and one event per whole-base restore or trash
+change. Grids publishes a base's pending changes in batches of 100. There is
+no summary event and no throttle, so include bulk record edits when
+planning peak ingestion, delivery fan-out and outage retention. See
+[Grids events](/en/docs/reference/grids-events) for the delivery contract.
+This producer uses the existing platform outbox and broker; it needs no
+additional service or configuration.
 
 Core retains unresolved deliveries for **30 days** from creation or the latest
 administrator redelivery, then marks them

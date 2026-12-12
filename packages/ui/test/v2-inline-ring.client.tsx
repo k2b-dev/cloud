@@ -24,11 +24,17 @@ render(
           <Inline>
             <Inline>
               <Chip remove={{ name: "Ada Lovelace entfernen", onClick: () => {} }}>Ada Lovelace</Chip>
-              <Popover title="Personen" variant="ghost" icon="plus" content={<Text>Suche</Text>}>
+              <Popover title="Personen" variant="ghost" flush icon="plus" content={<Text>Suche</Text>}>
                 Hinzufügen
               </Popover>
             </Inline>
             <Button variant="primary">Freigeben</Button>
+          </Inline>
+          {/* the picker before anyone is picked: "Hinzufügen" starts the line, its surface and ring past the edge */}
+          <Inline wrap>
+            <Popover title="Gruppen" variant="ghost" flush icon="plus" content={<Text>Suche</Text>}>
+              Gruppe hinzufügen
+            </Popover>
           </Inline>
         </Pane>
       </Workspace>

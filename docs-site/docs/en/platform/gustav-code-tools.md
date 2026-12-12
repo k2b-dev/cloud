@@ -5,7 +5,7 @@ section: Platform services
 order: 970
 description: Build, check, test and submit lasting Code in a Gustav conversation.
 tags: [code, ai, sdk, versions]
-updated: 2026-11-19
+updated: 2026-12-08
 ---
 
 # Build Code in Gustav
@@ -31,7 +31,7 @@ background tasks cannot use these tools to edit lasting Code.
 | `code_check({codeId})` | Checks the draft and lists permissions with source file and line. The checked bundle stays on the server; its hash is in `manifest.hashes.bundle`. |
 | `code_test({codeId})` | Checks the draft and runs its `test/NAME.json` fixtures against fake data. Write fixtures through `code_write`. |
 | `code_simulate({codeId,fixture})` | Checks the draft and simulates one fixture with exactly one invocation. |
-| `code_submit({codeId})` | Checks and saves the draft as an immutable version against its saved base. Core runs the draft's fixtures and shows the result to reviewers; a successful submit advances the draft's base to that version. |
+| `code_submit({codeId, summary})` | Checks and saves the draft as an immutable version against its saved base. Core runs the draft's fixtures and shows the result to reviewers; a successful submit advances the draft's base to that version. `summary` is one line (at most 120 characters) on what the version changes; the Code page's version switcher shows it. |
 | `code_diff` | Returns complete file differences and permissions for a submitted version. |
 
 Guests are offered neither these authoring tools nor the `code-authoring` Skill; Gustav explains that creating Code and submitting versions requires a Cloud member.
@@ -167,21 +167,18 @@ async function as with other script runs:
 import { grids, sheet } from "@sdk";
 
 export default async () => {
-  const result = await grids.base("Base001").gql.execute({
-    query: "from table Orders\nselect Name\nlimit 100",
-    pageSize: 100,
-    limit: 100,
-    showTableToUser: false,
+  const { data } = await grids.base("00000000-0000-4000-8000-0000000000b1").records.list({
+    table: "orders",
+    limit: 50,
   });
-  if (!result.data.ok) throw new Error(result.data.diagnostics.map(item => item.message).join("; "));
-  if (result.page?.hasMore) throw new Error("Select a smaller export or follow the query cursor.");
-  return sheet.toCsv(result.data.rows.map(row => row.values));
+  if (data.matching > data.rows.length) throw new Error("Select a smaller export or read on with offset.");
+  return sheet.toCsv(data.rows.map(row => ({ name: row.name })));
 };
 ```
 
 Replace the fictional base and table with discovered sources. This example
-exports at most 100 selected rows. For a larger export, follow the Query's
-cursor within a deliberate page and row budget. Query methods return domain
+exports at most 50 records. For a larger export, read further pages with
+`offset` within a deliberate page and record budget. Query methods return domain
 `data` and optional `page`; an Action returns its domain data directly. `sheet` uses the existing runtime spreadsheet helpers. Writes
 still use the normal capability permissions and approval dialogs.
 

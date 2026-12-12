@@ -70,3 +70,46 @@ test("a partly failed upload keeps accepted media and retries only the failed fi
     await context.close();
   }
 }, 60_000);
+
+test("an attachment is deleted from the Lightbox's deeds: the tile leaves and the Lightbox closes with the last one", async () => {
+  const deleted: string[] = [];
+  const { context, tab, errors } = await screen.open(wide, "/attachments", {
+    pages: ["/attachments"],
+    api: (url, route) => {
+      const method = route.request().method();
+      if (method === "DELETE" && url.pathname.endsWith("/attachments/Clip01")) {
+        deleted.push(url.pathname);
+        return new Response(null, { status: 204 });
+      }
+      if (method !== "POST" || !url.pathname.endsWith("/attachments")) return undefined;
+      return Response.json({
+        id: "Clip01",
+        filename: "clip.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 4,
+        kind: "file",
+        createdAt: "2026-10-15T07:00:00.000Z",
+      });
+    },
+  });
+  try {
+    await tab.evaluate(() => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["test"], "clip.mp4", { type: "video/mp4" }));
+      const target = document.querySelector(".it-sec")!;
+      for (const type of ["dragenter", "dragover", "drop"])
+        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer }));
+    });
+    const tile = tab.locator(".it-sec [data-k2-part=Tiles]").getByRole("button", { name: "clip.mp4", exact: true });
+    await tile.click();
+    await tab.waitForSelector("dialog.k2b-lightbox[open]");
+    await tab.locator(".k2b-lightbox__actions").getByRole("button", { name: "Delete attachment", exact: true }).click();
+    await tab.getByRole("button", { name: "Delete", exact: true }).click();
+    await tab.waitForSelector("dialog.k2b-lightbox", { state: "detached" });
+    expect(deleted).toEqual(["/api/spaces/Space1/items/Item01/attachments/Clip01"]);
+    expect(await tab.locator(".it-sec [data-k2-part=Tiles]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

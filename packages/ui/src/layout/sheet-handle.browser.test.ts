@@ -222,15 +222,49 @@ test("a press that catches a glide and lifts off the handle without a click lets
   const tab = await open({ reducedMotion: "no-preference" });
   try {
     await settled(tab);
+    // The glide to full height, held a third of the way: the handle stands still where the eye sees it, so the press
+    // lands on it. (A press at the handle's place from before the glide hits the list once the sheet has risen, and
+    // then proves nothing.)
+    await tab.evaluate(() => {
+      document.querySelector<HTMLElement>("#handle")!.click();
+      for (const animation of document.querySelector<HTMLElement>("#sheet")!.getAnimations()) {
+        animation.pause();
+        animation.currentTime = 90;
+      }
+    });
     const start = await handleCenter(tab);
-    await tab.evaluate(() => document.querySelector<HTMLElement>("#handle")!.click());
+    const pressed = tab.evaluate(
+      () =>
+        new Promise<{ target: string; id: number }>((resolve) =>
+          document.addEventListener("pointerdown", (event) => resolve({ target: (event.target as HTMLElement).id, id: event.pointerId }), {
+            once: true,
+            capture: true,
+          }),
+        ),
+    );
     await tab.mouse.move(start.x, start.y);
     await tab.mouse.down();
-    // Lifting outside the handle sends no click on it.
+    const press = await pressed;
+    expect(press.target).toBe("handle");
     await tab.mouse.move(start.x, start.y - 3);
-    await tab.evaluate(() => document.querySelector<HTMLElement>("#handle")!.releasePointerCapture?.(1));
-    await tab.mouse.move(start.x + 300, start.y - 400);
+    // The press loses the handle without a click, as a touch screen's cancelled press does. WebKit still sends the
+    // mouse's click to the handle after the capture is gone (a click switches, as every press does), so the page
+    // takes that one click away.
+    await tab.evaluate((id) => {
+      window.addEventListener(
+        "click",
+        (event) => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        },
+        { once: true, capture: true },
+      );
+      document.querySelector<HTMLElement>("#handle")!.releasePointerCapture(id);
+    }, press.id);
+    await tab.mouse.move(start.x + 100, start.y + 100);
     await tab.mouse.up();
+    // The caught glide lands where it was going.
+    await tab.waitForFunction(() => document.querySelector<HTMLElement>("#sheet")!.getAnimations().length === 0);
     await settled(tab);
     expect(await place(tab)).toEqual({ layout: 700, visible: 700, detent: "full", inline: "" });
   } finally {

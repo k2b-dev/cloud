@@ -15,12 +15,7 @@ const LIBRARIES = new Set(["ui", "ssr", "editor"]);
  * the file, relative to the repository, and why the flow keeps its dialog. A pure "look at this file" dialog never
  * belongs here.
  */
-export const ALLOWED: Readonly<Record<string, string>> = {
-  "packages/grids/src/frontend/_components/documents/DocumentGenerateDialog.tsx":
-    "Generating a Document: the PDF previews the record, file name and tags chosen in the same dialog before Generate issues it.",
-  "packages/grids/src/frontend/_components/workflows/WorkflowScannerSurface.tsx":
-    "The video is the live camera of the scanner, not a file; its dialogs ask about scanned codes.",
-};
+export const ALLOWED: Readonly<Record<string, string>> = {};
 
 /*
  * The check reads one module at a time: a viewer counts when the same module also opens a dialog. That covers how apps

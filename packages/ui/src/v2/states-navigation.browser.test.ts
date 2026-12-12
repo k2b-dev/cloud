@@ -44,6 +44,9 @@ const origin = "http://k2.test";
  */
 const withPage = async (run: (page: Page, hold: { requests: Route[] }) => Promise<void>, { width = 1440, live = true } = {}) => {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
+  // Popups inherit the context's limits; setting only the opener's timeout leaves their waits at 30 s.
+  context.setDefaultTimeout(2000);
+  context.setDefaultNavigationTimeout(2000);
   const hold = { requests: [] as Route[] };
   await context.route(`${origin}/**`, async (route) => {
     if (new URL(route.request().url()).pathname.startsWith("/app/")) {
@@ -56,7 +59,6 @@ const withPage = async (run: (page: Page, hold: { requests: Route[] }) => Promis
     });
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
@@ -313,21 +315,60 @@ describe("navigation: real links that may open their page in place", () => {
     });
   });
 
-  for (const modifier of ["Control", "Shift"] as const)
-    test(`${modifier} and a click open a new tab or window, on the link and anywhere on a table row; the handler never sees it`, async () => {
+  for (const modifier of ["ControlOrMeta", "Shift"] as const)
+    for (const place of ["link", "table row"] as const)
+      test(`${modifier} and a click open a new tab or window on the ${place}; the handler never sees it`, async () => {
+        await withPage(async (page) => {
+          await setState(page, "loaded");
+          const target =
+            place === "link" ? page.getByRole("link", { name: "Holzwerk Brandt" }) : page.locator(".k2-table td", { hasText: "617,00 €" });
+          const address = place === "link" ? "#m1" : "#AU-2";
+          // A popup can navigate while its subresources are still pending. Keep its load unfinished deliberately:
+          // a wait for load instead of the navigation outcome must fail this guard, not depend on runner timing.
+          await page.context().route(`${origin}/popup-pending`, () => {});
+          await page
+            .context()
+            .route(`${origin}/`, (route) =>
+              route.fulfill({ contentType: "text/html", body: '<!doctype html><img src="/popup-pending" alt="">' }),
+            );
+          // Each gesture has its own test budget; arm the real page event before delivering the click.
+          const [opened] = await Promise.all([page.context().waitForEvent("page"), target.click({ modifiers: [modifier] })]);
+          try {
+            // Playwright's WebKit on Linux creates a native-link popup but never loads it (also on a bare anchor).
+            // The row opens its address itself. Its commit proves navigation; waiting for load adds no evidence.
+            if (browserName === "chromium" || place === "table row") {
+              await opened.waitForURL(`${origin}/${address}`, { waitUntil: "commit" });
+              await opened.waitForFunction(() => document.readyState === "interactive");
+            }
+            await settled(page);
+            expect(await seen(page)).toEqual([]);
+            expect(page.url()).toBe(`${origin}/`);
+          } finally {
+            await opened.close();
+          }
+        });
+      });
+
+  for (const modifier of ["ctrlKey", "metaKey"] as const)
+    test(`${modifier} leaves the link's default navigation to the browser`, async () => {
       await withPage(async (page) => {
         await setState(page, "loaded");
-        for (const [target, address, browserOwn] of [
-          [page.getByRole("link", { name: "Holzwerk Brandt" }), "#m1", true],
-          // anywhere on a table row: WebKit would follow a click handed on to the link in this tab, so the row opens it
-          [page.locator(".k2-table td", { hasText: "617,00 €" }), "#AU-2", false],
-        ] as const) {
-          const [opened] = await Promise.all([page.context().waitForEvent("page"), target.click({ modifiers: [modifier] })]);
-          // Playwright's WebKit on Linux opens the new page of a modifier click on a link but never loads it (measured
-          // 23.11. on a bare anchor): there the new page itself is the proof; everywhere else also its address
-          if (browserName === "chromium" || !browserOwn) await opened.waitForURL(`${origin}/${address}`);
-          await opened.close();
-        }
+        const prevented = await page.getByRole("link", { name: "Holzwerk Brandt" }).evaluate((link, modifier) => {
+          let prevented: boolean | undefined;
+          // Observe after Solid's delegated click handler, then stop the synthetic click's default navigation.
+          // Native Meta-click is platform-specific; this guards both modifier branches on every test host.
+          window.addEventListener(
+            "click",
+            (event) => {
+              prevented = event.defaultPrevented;
+              event.preventDefault();
+            },
+            { once: true },
+          );
+          link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, [modifier]: true }));
+          return prevented;
+        }, modifier);
+        expect(prevented).toBe(false);
         await settled(page);
         expect(await seen(page)).toEqual([]);
         expect(page.url()).toBe(`${origin}/`);

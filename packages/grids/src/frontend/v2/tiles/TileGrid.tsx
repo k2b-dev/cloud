@@ -38,7 +38,7 @@ export default function TileGrid(props: TileGridProps) {
                   </Show>
                   <Show when={tile.choice}>
                     {(choice) => (
-                      <span class="gk-chip" data-tone={choice().tone}>
+                      <span class="gk-chip" data-color={choice().color}>
                         {choice().label}
                       </span>
                     )}

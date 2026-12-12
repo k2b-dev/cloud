@@ -6,7 +6,7 @@
  * from depending on Cloud's broad legacy UI entrypoint.
  */
 
-export { AccessDialog, type AccessDialogProps, type FoundServiceAccount, openAccessDialog } from "./AccessDialog";
+export { AccessDialog, type AccessDialogProps, type FoundServiceAccount, openAccessDialog, type PendingAccessEntry } from "./AccessDialog";
 export { AccessLevelMenu, type AccessLevelOption, AccessRowControls, AccessRowFrame, serviceAccountLevels } from "./AccessRow";
 export { AccessSummary } from "./AccessSummary";
 export { type AppAccessEditorProps, default as AppAccessEditor } from "./AppAccessEditor";

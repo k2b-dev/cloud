@@ -649,7 +649,7 @@ test("a loaded version moving onto the first page keeps one row and its focus", 
     allQuestions,
     approvals: approvals.map((item) => item.request),
   };
-  const h = mount(server, here);
+  const h = mount(server, here, null, "page");
   await openWaitingPage(h);
   waitingMore(h)!.click();
   await waitFor(() => versionRow(h) !== null);
@@ -660,8 +660,8 @@ test("a loaded version moving onto the first page keeps one row and its focus", 
   server.questions = questionPage(server.allQuestions);
   server.approvals = [];
   await h.changed("Wart42");
-  // The live read settles with the snapshot: the page says how much waits now.
-  await waitFor(() => h.sidebarLoads.length > 0 && h.root.querySelector(WAITING)?.textContent?.includes("1 offen") === true);
+  // The sidebar owns the aggregate. Wait until it reflects the new snapshot.
+  await waitFor(() => h.sidebarLoads.length > 0 && h.navCount() === "1");
   expect(h.root.querySelectorAll(`[data-waiting-question="${version.id}"]`)).toHaveLength(1);
   expect(versionRow(h) === row).toBe(true);
   expect(h.document.activeElement).toBe(action);

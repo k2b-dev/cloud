@@ -161,25 +161,26 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const cases = [
+// A portrait window with an app host below 64 rem (beside a panel) holds the closed overlay sidebar.
+const cases: { width: number; height: number; flat: boolean; hasTouch: boolean; inset: boolean; host?: number }[] = [
   { width: 1366, height: 768, flat: false, hasTouch: false, inset: false },
   { width: 1366, height: 768, flat: true, hasTouch: false, inset: false },
   { width: 1180, height: 820, flat: false, hasTouch: true, inset: false },
   { width: 1180, height: 820, flat: true, hasTouch: true, inset: false },
   { width: 1180, height: 820, flat: false, hasTouch: true, inset: true },
-  { width: 820, height: 1180, flat: false, hasTouch: true, inset: false },
-  { width: 820, height: 1180, flat: true, hasTouch: true, inset: false },
+  { width: 1024, height: 1366, flat: false, hasTouch: true, inset: false, host: 820 },
+  { width: 1024, height: 1366, flat: true, hasTouch: true, inset: false, host: 820 },
 ];
 
 describe("island sidebar reload keeps the server and client frames identical", () => {
-  for (const { width, height, flat, hasTouch, inset } of cases) {
-    test(`${width}x${height} ${flat ? "flat" : "framed"}${inset ? " installed-app inset" : ""}`, async () => {
+  for (const { width, height, flat, hasTouch, inset, host } of cases) {
+    test(`${width}x${height}${host ? ` in a ${host}px host` : ""} ${flat ? "flat" : "framed"}${inset ? " installed-app inset" : ""}`, async () => {
       const page = await browser.newPage({ viewport: { width, height }, hasTouch, isMobile: hasTouch });
       try {
         const markup = renderToString(() => tree({ AppWorkspace, Button, IconButton, createComponent, Dynamic }, { flat }));
         const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}${inset ? ".k2b-ui .k2b-app-workspace{--k2b-workspace-inset-bottom:20px}" : ""}</style></head>
 <body class="k2b-ui" data-flat="${flat}" style="margin:0">
-<div style="height:100dvh;display:flex;flex-direction:column">
+<div style="height:100dvh;display:flex;flex-direction:column${host ? `;container:k2b-app-area / inline-size;width:${host}px` : ""}">
 <solid-island id="island" style="display:contents">${markup}</solid-island></div>
 <script>window.measure = ${measure}; requestAnimationFrame(() => { window.serverFrame = window.measure(); });</script>
 </body></html>`;
@@ -218,8 +219,8 @@ describe("island sidebar reload keeps the server and client frames identical", (
           expect(frame.footer.top).toBeGreaterThanOrEqual(frame.body.bottom);
           expect(frame.current.top).toBeGreaterThanOrEqual(frame.body.top);
           expect(frame.current.bottom).toBeLessThanOrEqual(frame.body.bottom);
-          // Portrait uses a closed compact overlay outside the viewport.
-          if (width > 1000) expect(frame.headersHit).toEqual(frame.headers.map(() => true));
+          // A narrow host uses a closed overlay outside the viewport.
+          if (!host) expect(frame.headersHit).toEqual(frame.headers.map(() => true));
         }
       } finally {
         await page.close();

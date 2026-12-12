@@ -1,38 +1,62 @@
 import { sql } from "@k2b/cloud";
 import type { AccessEntry } from "@k2b/cloud/contracts";
+import { CODE_LIST_MAX_ITEMS } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
+  authorizedId,
   buildAccessPrincipalCondition,
   codeAccountPresenter,
   createAccess,
+  createPermissionContext,
   deleteAccess,
   ensureManagerRemains,
   getEffectivePermission,
   getEffectivePermissions,
-  getMemberPermission,
+  grantRule,
   listAccessRecipientUserIds,
   lockAccessMutationAuthority,
+  type PermissionContext,
   type PermissionLevel,
   type Principal,
   type RequestActor,
+  type RequestAuthority,
   updateAccess,
   userFromActor,
 } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
-import { app } from "../config";
-import { gridsLive, gridsLiveKey } from "../service/live";
-import { permissionFromCredentialScopes } from "../service/permission-resolver";
+import { z } from "zod";
+import { gridsLive, gridsLiveKey } from "./live";
 
 /** The resource as a resource-bound API key names it. */
-export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "v2_base" } as const;
+export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "base" } as const;
 
 /** Request identity: `accessSubject` decides grants, `actor` caps them (credential scopes, resource binding) and audits. */
-export type BaseCaller = { actor: RequestActor; accessSubject: AccessSubject; locale?: string };
+type BaseIdentity = { actor: RequestActor; accessSubject: AccessSubject };
+export type BaseCaller = BaseIdentity & { locale?: string; timeZone?: string } & (
+    | { authority: RequestAuthority; permissions: PermissionContext }
+    | { destruction: true }
+  );
+export function baseCaller(authority: RequestAuthority | undefined | null) {
+  if (!authority) throw err.forbidden("Access denied");
+  return {
+    actor: authority.actor,
+    accessSubject: authority.accessSubject,
+    authority,
+    permissions: createPermissionContext(authority, { app: "grids" }),
+  };
+}
 
 const RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK[a] <= RANK[b] ? a : b);
+/** The most a credential's scopes allow. */
+const permissionFromCredentialScopes = (scopes: readonly string[]): PermissionLevel => {
+  if (scopes.includes("admin") || scopes.includes("grids:admin") || scopes.includes("grids:*")) return "admin";
+  if (scopes.includes("write") || scopes.includes("grids:write")) return "write";
+  if (scopes.includes("read") || scopes.includes("grids:read")) return "read";
+  return "none";
+};
 /** A service account that does not act as its person is capped by its credential scopes; scopes never grant. */
 export const scopeCap = (actor: RequestActor): PermissionLevel =>
   actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"
@@ -55,44 +79,95 @@ const accessIds = async (baseId: string, db: SQL) =>
   (
     await db<
       { access_id: string }[]
-    >`SELECT access_id FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND b.deleted_at IS NULL`
+    >`SELECT access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND b.deleted_at IS NULL`
   ).map((row) => row.access_id);
 
-/** The permission a caller holds on one base: the highest grant, lowered to the credential's scopes. */
-export const basePermission = async (baseId: string, caller: BaseCaller, db: SQL = sql): Promise<PermissionLevel> =>
-  boundElsewhere(caller.actor, baseId) ? "none" : (await basePermissions(baseId, [caller], db))[0]!;
+const binding = ({ actor }: RequestAuthority, id: string) => !boundElsewhere(actor, id);
+const activeBase = grantRule({
+  name: "grids.base",
+  binding,
+  accessIds: (id) => sql`SELECT ba.access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id
+    WHERE ba.base_id = ${id}::uuid AND b.deleted_at IS NULL`,
+});
+export const includingTrash = grantRule({
+  name: "grids.base.including-trash",
+  binding,
+  accessIds: (id) =>
+    sql`SELECT ba.access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id WHERE ba.base_id = ${id}::uuid`,
+});
+export const memberBase = grantRule({
+  name: "grids.base.member",
+  binding,
+  accessIds: (
+    id,
+  ) => sql`SELECT ba.access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id JOIN auth.access a ON a.id = ba.access_id
+    WHERE ba.base_id = ${id}::uuid AND b.deleted_at IS NULL
+      AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL OR a.authenticated_only)`,
+});
 
-/** `basePermission` for several callers at once (the viewers of a live subscription), in one statement. */
-export const basePermissions = async (baseId: string, callers: readonly BaseCaller[], db: SQL = sql): Promise<PermissionLevel[]> => {
-  return directoryPermissions(baseId, callers, db, false);
+/** Preserve the distinction between an invisible base and a visible one without the required grant. */
+export async function requireBase(
+  id: string,
+  caller: BaseCaller,
+  need: Exclude<PermissionLevel, "none">,
+  db?: SQL,
+  rule: typeof activeBase | typeof includingTrash | typeof memberBase = activeBase,
+) {
+  if ("destruction" in caller) {
+    if (!db || need !== "admin" || rule !== activeBase) return null;
+    const [permission] = await basePermissions(id, [caller], db);
+    return !permission || permission === "none" ? null : { id: permission === "admin" ? id : null, permission };
+  }
+  const permissions = db ? createPermissionContext(caller.authority, { app: "grids", db }) : caller.permissions;
+  const grant = await permissions.require(rule, id, need);
+  const permission = await permissions.level(rule, id);
+  return permission === "none" ? null : { id: grant.ok ? authorizedId(grant.data, rule, need) : null, permission };
+}
+
+/** Batch projection of the admin tier, with the same grant, binding and credential rules. */
+export const managedV2Bases = async (ids: string[], caller: BaseIdentity) => {
+  if (scopeCap(caller.actor) !== "admin") return [];
+  const allowed = ids.filter((id) => !boundElsewhere(caller.actor, id));
+  if (!allowed.length) return [];
+  return sql<{ id: string; name: string }[]>`SELECT b.id, b.name FROM grids.bases b
+    WHERE b.id=ANY(${sql.array(allowed, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
+      SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
+      WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
 };
 
-/** Explicit trash services only; normal entry points always use the active-directory predicate. */
-export const basePermissionIncludingTrash = async (baseId: string, caller: BaseCaller, db: SQL = sql): Promise<PermissionLevel> =>
-  (await directoryPermissions(baseId, [caller], db, true))[0]!;
+/** Exact ID or case-insensitive name, restricted to live management before bounding the result. */
+export const lookupManagedV2Bases = async (reference: string, caller: BaseIdentity) => {
+  if (scopeCap(caller.actor) !== "admin") return [];
+  const boundId =
+    caller.actor.kind === "service_account" && caller.actor.serviceAccount.kind === "resource_bound"
+      ? caller.actor.serviceAccount.resourceId
+      : null;
+  if (boundId && boundElsewhere(caller.actor, boundId)) return [];
+  const managed = sql`b.deleted_at IS NULL
+      AND (${boundId}::text IS NULL OR b.id::text=${boundId}) AND EXISTS (
+        SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
+        WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)})`;
+  if (z.uuid().safeParse(reference).success) {
+    const exact = await sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.bases b
+      WHERE b.id=${reference}::uuid AND ${managed}`;
+    if (exact.length) return exact;
+  }
+  return sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.bases b
+    WHERE lower(b.name)=lower(${reference}) AND ${managed}
+    ORDER BY b.id LIMIT ${CODE_LIST_MAX_ITEMS + 1}`;
+};
 
-const directoryPermissions = async (
-  baseId: string,
-  callers: readonly BaseCaller[],
-  db: SQL,
-  includeTrash: boolean,
-): Promise<PermissionLevel[]> => {
+/** Batched live viewer projection. The destruction worker also reads current grants under its transaction lock. */
+export const basePermissions = async (baseId: string, callers: readonly BaseIdentity[], db: SQL = sql): Promise<PermissionLevel[]> => {
   // The base's grants as a subquery: the permission is one statement, and a base that does not exist has none.
   const granted = await getEffectivePermissions(
     {
-      accessIds: db`SELECT access_id FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND (${includeTrash} OR b.deleted_at IS NULL)`,
+      accessIds: db`SELECT access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND b.deleted_at IS NULL`,
       subjects: callers.map((caller) => caller.accessSubject),
     },
     db,
   );
   return callers.map((caller, n) => (boundElsewhere(caller.actor, baseId) ? "none" : lower(granted[n] ?? "none", scopeCap(caller.actor))));
-};
-
-/** Access of one's own (direct, group, all signed-in people), never the public tier: who may see the member list. */
-export const baseMemberPermission = async (baseId: string, caller: BaseCaller): Promise<PermissionLevel> => {
-  if (boundElsewhere(caller.actor, baseId)) return "none";
-  const member = await getMemberPermission({ accessIds: await accessIds(baseId, sql), subject: caller.accessSubject });
-  return lower(member, scopeCap(caller.actor));
 };
 
 /** Canonical principal predicate over joined `auth.access a` rows, for list queries. */
@@ -134,7 +209,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql): Promise<Acc
       u.avatar_hash AS user_avatar_hash, g.name AS group_name, account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle,
       account.status AS service_account_status
-    FROM grids.v2_base_access ba
+    FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
     LEFT JOIN auth.users u ON u.id = a.user_id
@@ -194,6 +269,7 @@ const auditAccess = (caller: BaseCaller, baseId: string, action: string, accessI
       action,
       outcome: "allowed",
       actor: { userId: userFromActor(caller.actor)?.id },
+      // Stored audit entries carry this target type; it keeps the preview's name so a base's history stays one.
       target: { type: "grids_v2_base", id: baseId },
       metadata: { accessId },
     },
@@ -201,7 +277,12 @@ const auditAccess = (caller: BaseCaller, baseId: string, action: string, accessI
   );
 
 /** Grant access on a base. Needs Manage; the new entry is linked in the same transaction or not at all. */
-export const grantBaseAccess = async (params: {
+export const grantBaseAccess = async ({
+  baseId: requestedId,
+  principal,
+  permission,
+  caller,
+}: {
   baseId: string;
   principal: Principal;
   permission: Exclude<PermissionLevel, "none">;
@@ -210,21 +291,27 @@ export const grantBaseAccess = async (params: {
   sql.begin(async (tx): Promise<Result<AccessEntry>> => {
     // As for changes and revocations: the caller's and the recipient's standing is locked first, so an expiring
     // account or a group change cannot slip between the check and the new grant.
-    if (!(await lockAccessMutationAuthority({ subject: params.caller.accessSubject, principal: params.principal }, tx)))
-      return fail(err.forbidden("Access denied"));
-    const [base] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx))) return fail(err.forbidden("Access denied"));
+    const [base] = await tx`SELECT id FROM grids.bases WHERE id = ${requestedId}::uuid FOR UPDATE`;
     if (!base) return fail(err.notFound("Base"));
-    if ((await basePermission(params.baseId, params.caller, tx)) !== "admin") return fail(err.forbidden("Access denied"));
-    const created = await createAccess({ principal: params.principal, permission: params.permission }, tx);
+    const admitted = await requireBase(requestedId, caller, "admin", tx);
+    if (!admitted?.id) return fail(err.forbidden("Access denied"));
+    const baseId = admitted.id;
+    const created = await createAccess({ principal, permission }, tx);
     if (!created.ok) return created;
-    await tx`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${params.baseId}::uuid, ${created.data.id}::uuid)`;
-    await auditAccess(params.caller, params.baseId, "grids.v2_base.access.grant", created.data.id, tx);
-    const entry = (await listBaseAccess(params.baseId, tx)).find((row) => row.id === created.data.id);
+    await tx`INSERT INTO grids.base_access (base_id, access_id) VALUES (${baseId}::uuid, ${created.data.id}::uuid)`;
+    await auditAccess(caller, baseId, "grids.base.access.grant", created.data.id, tx);
+    const entry = (await listBaseAccess(baseId, tx)).find((row) => row.id === created.data.id);
     return entry ? ok(entry) : fail(err.notFound("Access entry"));
   });
 
 /** Change or revoke a grant. Serialized on the base; the caller needs Manage and one manager always remains. */
-const mutate = async (params: {
+const mutate = async ({
+  baseId: requestedId,
+  accessId,
+  permission,
+  caller,
+}: {
   baseId: string;
   accessId: string;
   permission?: Exclude<PermissionLevel, "none">;
@@ -232,33 +319,27 @@ const mutate = async (params: {
 }): Promise<Result<void>> =>
   sql
     .begin(async (tx): Promise<Result<void>> => {
-      if (!(await lockAccessMutationAuthority({ subject: params.caller.accessSubject, accessId: params.accessId }, tx)))
+      if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, accessId }, tx)))
         return fail(err.forbidden("Access denied"));
-      const [base] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
+      const [base] = await tx`SELECT id FROM grids.bases WHERE id = ${requestedId}::uuid FOR UPDATE`;
       if (!base) return fail(err.notFound("Base"));
-      if ((await basePermission(params.baseId, params.caller, tx)) !== "admin") return fail(err.forbidden("Access denied"));
-      const before = await listBaseAccess(params.baseId, tx);
-      if (!before.some((entry) => entry.id === params.accessId)) return fail(err.notFound("Access entry for this base"));
+      const admitted = await requireBase(requestedId, caller, "admin", tx);
+      if (!admitted?.id) return fail(err.forbidden("Access denied"));
+      const baseId = admitted.id;
+      const before = await listBaseAccess(baseId, tx);
+      if (!before.some((entry) => entry.id === accessId)) return fail(err.notFound("Access entry for this base"));
       const after =
-        params.permission === undefined
-          ? before.filter((entry) => entry.id !== params.accessId)
-          : before.map((entry) => (entry.id === params.accessId ? { ...entry, permission: params.permission! } : entry));
-      const guarded = ensureManagerRemains({ before, after, locale: params.caller.locale });
+        permission === undefined
+          ? before.filter((entry) => entry.id !== accessId)
+          : before.map((entry) => (entry.id === accessId ? { ...entry, permission } : entry));
+      const guarded = ensureManagerRemains({ before, after, locale: caller.locale });
       if (!guarded.ok) return guarded;
       const changed =
-        params.permission === undefined
-          ? await deleteAccess({ id: params.accessId }, tx)
-          : await updateAccess({ id: params.accessId, permission: params.permission }, tx);
+        permission === undefined ? await deleteAccess({ id: accessId }, tx) : await updateAccess({ id: accessId, permission }, tx);
       if (changed.ok) {
         // Open live screens of the base check their viewers again before the next update reaches them.
-        await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(params.baseId), access: true });
-        await auditAccess(
-          params.caller,
-          params.baseId,
-          params.permission === undefined ? "grids.v2_base.access.revoke" : "grids.v2_base.access.update",
-          params.accessId,
-          tx,
-        );
+        await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), access: true });
+        await auditAccess(caller, baseId, permission === undefined ? "grids.base.access.revoke" : "grids.base.access.update", accessId, tx);
       }
       return changed;
     })
@@ -281,8 +362,7 @@ export const revokeBaseAccess = (params: { baseId: string; accessId: string; cal
  * the platform), kept when their effective permission is Manage. Core asks for them to resolve who may grant access.
  */
 export async function listV2BaseManagers(input: { id: string; afterId?: string; userId?: string; limit: number }, signal: AbortSignal) {
-  // While Grids v2 is switched off, its bases exist for nobody, also not for notices about them.
-  if (!/^[0-9a-f-]{36}$/.test(input.id) || !(await app.settings.get("grids.v2_preview"))) return [];
+  if (!z.uuid().safeParse(input.id).success) return [];
   const ids = await accessIds(input.id, sql);
   const result: string[] = [];
   let afterId = input.afterId ?? "00000000-0000-0000-0000-000000000000";

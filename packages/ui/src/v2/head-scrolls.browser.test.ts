@@ -7,7 +7,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-head-scrolls.client";
 
-// A head that scrolls away (`Pane headScrolls`, recipe record-scroll.tsx; mockup warenfluss/waren-app-grob v46): the
+// A head that scrolls away (`Pane headScrolls`, recipe record-scroll.tsx; a consuming app's mockup, v46): the
 // server draws the full head and its line unseen; scrolled until no more of the head is in sight than the line covers,
 // the line shows over the pane's top and the tabs stick under it. Nothing jumps, the state changes once each way, the
 // line is hidden from assistive technology and the Tab key, and the focus never lands behind it.
@@ -112,7 +112,7 @@ const look = (page: Page) =>
   }, pane);
 
 for (const width of [1440, 390]) {
-  if (width >= 768)
+  if (width >= 1024)
     test(`${width}: the server draws the full head and its line unseen, out of reach`, async () => {
       await withPage(width, "server", async (page) => {
         const found = await look(page);
@@ -170,14 +170,14 @@ for (const width of [1440, 390]) {
         expect(found.drift).toBe(1);
         expect(found.grew).toBe(0);
         // on the phone no line comes: the pane never turns
-        expect(found.marks).toEqual(width < 768 ? [] : [true, false]);
+        expect(found.marks).toEqual(width < 1024 ? [] : [true, false]);
       });
     }, 30_000);
 
   // The name wins over the facts: the facts go whole first, and only a name longer than the line itself is cut, once
   // no fact stands beside it (Mail's reader head, cloud-dev/mail-composer-v4 v2).
   // (the line of a wide screen; on the phone the head scrolls away whole)
-  if (width >= 768)
+  if (width >= 1024)
     test(`${width}: in the line the name stays whole while facts give way, and is cut only once no fact stands`, async () => {
       await withPage(width, "render", async (page) => {
         await scrollTo(page, 400);
@@ -255,7 +255,7 @@ for (const width of [1440, 390]) {
       });
     });
 
-  if (width >= 768)
+  if (width >= 1024)
     test(`${width}: scrolled away, the line shows over the pane's top and the tabs stick under it`, async () => {
       await withPage(width, "render", async (page) => {
         await scrollTo(page, 400);
@@ -321,7 +321,7 @@ for (const width of [1440, 390]) {
       });
     });
 
-  if (width >= 768)
+  if (width >= 1024)
     test(`${width}: a row that takes the focus stands below the line and the tabs`, async () => {
       await withPage(width, "render", async (page) => {
         await scrollTo(page, 400);
@@ -340,7 +340,7 @@ for (const width of [1440, 390]) {
       });
     });
 
-  if (width >= 768)
+  if (width >= 1024)
     test(`${width}: a link in the head under the line, such as in its problem, comes out from under it when it takes the focus`, async () => {
       await withPage(width, "render", async (page) => {
         // the head scrolled just past its turn: its last line (the problem) stands under the line
@@ -403,18 +403,18 @@ for (const width of [1440, 390]) {
     await withPage(width, "render", async (page) => {
       for (const top of [0, 400]) {
         await scrollTo(page, top);
-        await rolledNow(page, width >= 768 && top > 0);
+        await rolledNow(page, width >= 1024 && top > 0);
         const names = await reachable(page);
         expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([
           1,
           1,
-          width < 768 ? 1 : 0,
+          width < 1024 ? 1 : 0,
         ]);
       }
     });
   });
 
-  if (width >= 768)
+  if (width >= 1024)
     test(`${width}: a deed keeps the focus while the head scrolls away and back`, async () => {
       await withPage(width, "render", async (page) => {
         const where = () =>
@@ -464,7 +464,7 @@ for (const width of [1440])
         [".k2-ohead .k2-ohead-end", 400, true, "line"],
         [".k2-ohead-line-end", 0, false, "head"],
       ] as const) {
-        await page.locator(`${pane} ${side} .k2-btn[aria-label='Weitere Aktionen']`).focus();
+        await page.locator(`${pane} ${side} > .k2-btn[aria-label='Weitere Aktionen']`).focus();
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => document.activeElement?.closest("[role='menu']") !== null);
         await scrollTo(page, top);
@@ -628,7 +628,7 @@ for (const width of [1440, 390])
   test(`${width}: beside its list, the line or the deeds at the way back's end stand on top of the pane`, async () => {
     await withPage(width, "split", async (page) => {
       await scrollTo(page, 400);
-      if (width >= 768) await rolledNow(page, true);
+      if (width >= 1024) await rolledNow(page, true);
       await settled(page);
       // neither the column's fade nor anything else covers them
       const top = await page.evaluate(
@@ -649,9 +649,9 @@ for (const width of [1440, 390])
             fade: getComputedStyle(column).maskImage !== "none",
           };
         },
-        { pane, wide: width >= 768 },
+        { pane, wide: width >= 1024 },
       );
-      expect(top).toEqual({ onTop: true, fade: width >= 768 });
+      expect(top).toEqual({ onTop: true, fade: width >= 1024 });
     });
   });
 
@@ -669,7 +669,7 @@ for (const width of [1440, 390])
         );
       // at the top: the head's deeds; on the phone those at the way back's end, without the ones for a wide screen only
       expect(await names()).toEqual(
-        width < 768
+        width < 1024
           ? ["Laufzettel", "Weitere Aktionen"]
           : ["Archivieren", "Später", "Markieren", "Hinweis", "Laufzettel", "Weitere Aktionen"],
       );
@@ -682,7 +682,7 @@ for (const width of [1440, 390])
             .map((fact) => fact.querySelector("dt")!.textContent),
         pane,
       );
-      expect(facts).toEqual(width < 768 ? ["Stand", "Voraussichtlich", "Listen"] : ["Stand", "Voraussichtlich", "Listen", "Vertrag"]);
+      expect(facts).toEqual(width < 1024 ? ["Stand", "Voraussichtlich", "Listen"] : ["Stand", "Voraussichtlich", "Listen", "Vertrag"]);
     });
   });
 
@@ -744,7 +744,7 @@ test("narrowed at the top, the deeds at the way back's end are within reach and 
 
 test("a deed's menu open while the window narrows stays open or closes; then the deed at the way back's end has the focus", async () => {
   await withPage(1440, "render", async (page) => {
-    await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='Weitere Aktionen']`).focus();
+    await page.locator(`${pane} .k2-ohead .k2-ohead-end > .k2-btn[aria-label='Weitere Aktionen']`).focus();
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.activeElement?.closest("[role='menu']") !== null);
     await page.setViewportSize({ width: 390, height: 700 });
@@ -764,7 +764,7 @@ for (const [deed, overlay] of [
 ] as const)
   test(`a ${overlay} of a deed that drops away (${deed}) closes when the window narrows, and the focus stays on a deed in sight`, async () => {
     await withPage(1440, "split", async (page) => {
-      await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='${deed}']`).click();
+      await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='${deed}']:visible`).click();
       await page.getByRole(overlay).waitFor();
       await page.setViewportSize({ width: 390, height: 700 });
       // closed the usual way, not left open beside a button that has gone

@@ -124,7 +124,7 @@ afterAll(async () => {
 const open = async (width: number, who: "person" | "worst", lang: "de" | "en"): Promise<Page> => {
   const response = await server.request(`/app/axe?who=${who}`, { headers: { "Accept-Language": lang } });
   expect(response.status).toBe(200);
-  const phone = width < 768;
+  const phone = width < 1024;
   const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone });
   await page.setContent(await response.text());
   await page.addStyleTag({ content: css });

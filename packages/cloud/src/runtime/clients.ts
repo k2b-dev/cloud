@@ -2,6 +2,7 @@ import { RedisClient, type RedisOptions, SQL } from "bun";
 import { postgresApplicationOptions } from "../_internal/postgres-application-name";
 import { env } from "../config/env";
 import { connections } from "./connections";
+import { requestSqlPool } from "./request-sql-pool";
 
 export type SqlPoolOptions = SQL.PostgresOrMySQLOptions;
 
@@ -40,7 +41,7 @@ const clientUrlOptions = new Set<string>(
   ).map((key) => key.toLowerCase()),
 );
 
-/** Only the pre-start placeholder is proxied; initialized clients are native Bun objects. */
+/** Fail before initialization; request-aware SQL delegates to native Bun clients after startup. */
 const notStarted = <T>(name: string): T => {
   const fail = (): never => {
     throw new Error(`${name} used before platform start`);
@@ -92,11 +93,13 @@ export const createSql = (options: SqlPoolOptions = {}): SQL => {
     throw new Error("SQL URL contains a client option; use createSql options or CLOUD_DATABASE_POOL_MAX");
   }
   const connection = { ...postgresApplicationOptions(state.appId, url.toString()), ...options.connection };
-  return new SQL({
-    ...options,
-    url,
-    ...(Object.keys(connection).length ? { connection } : {}),
-  });
+  return requestSqlPool(
+    new SQL({
+      ...options,
+      url,
+      ...(Object.keys(connection).length ? { connection } : {}),
+    }),
+  );
 };
 
 /** Own connection and lifecycle, using the installation's Valkey URL. */
@@ -109,7 +112,7 @@ export const initializeClients = async (): Promise<void> => {
     database = createSql({ max });
   } catch {
     throw new Error(
-      "Postgres client configuration is invalid; check DATABASE_URL and keep client options outside its query string; use CLOUD_DATABASE_POOL_MAX or createSql options",
+      "Postgres client configuration is invalid; check DATABASE_URL and keep client options outside its query string; use CLOUD_DATABASE_POOL_MAX, CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS or createSql options",
     );
   }
   try {

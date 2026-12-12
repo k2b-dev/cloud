@@ -318,8 +318,8 @@ export function popupPart<P extends Primitive>(
   const content = () => (wrap ? wrap(element) : element());
   return (
     <Show when={shown()}>
-      <Show when={isServer ? null : portalTarget(undefined)} fallback={content()}>
-        {(mount) => <Portal mount={mount()}>{content()}</Portal>}
+      <Show when={isServer ? null : portalTarget(undefined)} fallback={content()} keyed>
+        {(mount) => <Portal mount={mount}>{content()}</Portal>}
       </Show>
     </Show>
   );

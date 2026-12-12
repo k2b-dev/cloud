@@ -21,6 +21,24 @@ afterAll(() => {
 });
 
 const { AssistantChatContextBox } = await import("./AssistantChatContextBox");
+const { PresentedResourceCard } = await import("../chat-code/PresentedResourceCard");
+
+test("resource cards render the delivered title or a stable placeholder without reading a provider during SSR", () => {
+  for (const title of ["Delivered provider title", undefined]) {
+    const html = renderToString(() =>
+      createComponent(PresentedResourceCard, {
+        reference: { type: "sketches.item", id: "one", ...(title ? { title } : {}) },
+        open: () => {
+          throw new Error("SSR cannot open a resource");
+        },
+      }),
+    );
+    expect(html).toContain(title ?? "Resource");
+    expect(html).toContain("assistant-presented-resource");
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain("href=");
+  }
+});
 
 const noop = () => undefined;
 const actions = { onOpen: noop, onJump: noop, onOpenAll: noop, onOpenSources: noop, onOpenContext: noop };

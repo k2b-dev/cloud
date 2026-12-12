@@ -316,7 +316,7 @@ describe("Mail connection settings recovery", () => {
 
       const dialog = view.dom.document.querySelector("dialog[open]");
       expect(dialog?.querySelector('[role="status"]')?.textContent).toContain("Synchronisierung läuft");
-      expect(dialog?.textContent).toContain("Deine Eingaben bleiben erhalten");
+      expect(dialog?.textContent).toContain("Versuche es in einem Moment erneut.");
       expect(view.dom.document.querySelector('[role="alertdialog"]')).toBeNull();
 
       view.button("Erneut versuchen").click();

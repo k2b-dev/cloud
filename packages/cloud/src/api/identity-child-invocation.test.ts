@@ -488,7 +488,11 @@ test("the child route preserves application-scoped credentials, resource binding
     const f = await fixture(options);
     expect((await f.request()).status).toBe(403);
     expect(f.providerCalls()).toBe(0);
-    expect(records.at(-1)).toMatchObject({ parentInvocationId: parentId, status: "denied", errorCode: "app_access_denied" });
+    expect(records.at(-1)).toMatchObject({
+      parentInvocationId: parentId,
+      status: "denied",
+      errorCode: options.serviceAccount === "standalone" ? "FORBIDDEN" : "app_access_denied",
+    });
   }
 });
 

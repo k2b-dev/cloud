@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../../core/src/migrate/core/group-labels";
 import { sql } from "../../runtime/clients";
 import * as localGroups from "./local-groups";
 
@@ -14,6 +15,7 @@ databaseSuite()("local group nesting transactions", () => {
     await sql`CREATE TABLE auth.groups (
       id uuid PRIMARY KEY, provider text NOT NULL, name text NOT NULL, description text, gid_number integer
     )`.simple();
+    await migrateGroupLabels();
     await sql`CREATE TABLE auth.personal_groups (group_id uuid PRIMARY KEY REFERENCES auth.groups(id))`.simple();
     await sql`CREATE TABLE auth.group_groups_v2 (
       parent_group_id uuid REFERENCES auth.groups(id), child_group_id uuid REFERENCES auth.groups(id),

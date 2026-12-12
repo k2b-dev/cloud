@@ -1,0 +1,6 @@
+### The month calendar drew entries that end at midnight onto the next day
+
+- **What happened:** In the `@k2b/ui` month view, an event from 23:30 to midnight showed as a bar into the next day. A deadline late in a day, such as a Spaces task due at 23:30, showed as a two-day bar. Near the 1st of a month, an entry showed on the 1st although it belonged to the last day of the month before.
+- **Root cause:** `normalizeEvents` took the last day of an entry from the instant its range ends. A range ends exclusively at midnight, and only all-day ranges took that into account. An entry without a real end gets an hour of room, and that hour can run past midnight.
+- **Error class:** An exclusive end treated as an inclusive day: the last day comes from the end instant instead of the last moment the entry covers.
+- **Guard:** The last day now comes from the last moment the entry covers: the start for a deadline or an entry without an end, and the moment before midnight for a range that stops at one. `calendar-events.test.ts` checks the month's days for nine cases, and checks that the week view still keeps them off the next day. `content-contract.render.test.tsx` renders both cases from the issue and finds no bar of two or more days. Both tests fail without the change.

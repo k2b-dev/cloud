@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { logger } from "@k2b/cloud/services";
+import { logger, withoutRequestSql } from "@k2b/cloud/services";
 import { type SharedTextSyncEvent, sharedText } from "@k2b/cloud/shared-text";
 import { fail } from "@k2b/stdlib";
 import { RetentionGapError, StoreFullError, type TopicEvent } from "@k2b/sync";
@@ -96,7 +96,7 @@ export const enableDraftDocumentPruning = (): void => {
 export const requestDraftDocumentPrune = (): void => {
   if (!enabled) return;
   requested = true;
-  pending ??= (async () => {
+  pending ??= withoutRequestSql(async () => {
     do {
       requested = false;
       try {
@@ -105,7 +105,7 @@ export const requestDraftDocumentPrune = (): void => {
         log.error("Draft document pruning failed; accepted events remain retained", { error });
       }
     } while (requested);
-  })().finally(() => {
+  }).finally(() => {
     pending = undefined;
     if (requested) requestDraftDocumentPrune();
   });

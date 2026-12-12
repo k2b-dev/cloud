@@ -1,33 +1,24 @@
-import { mutation } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Chip, Dialog, Field, Inline, Input, Notice, Pane, StatusRow, Table, Tabs, Text, Workspace } from "@k2b/ui/v2";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
-import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
 import { useRequestMessages } from "./messages";
-import { REQUEST_STATUSES, type RequestStatusView, requestHref, requestsHref } from "./requests-url";
+import { type RequestRow, requestRow } from "./request-rows";
+import { REQUEST_STATUSES, REQUESTS_PER_PAGE, type RequestStatusView, requestHref, requestsHref } from "./requests-url";
 
-export type RequestRow = {
-  id: string;
-  name: string;
-  firstName: string;
-  email: string;
-  status: "pending" | "completed" | "denied";
-  /** When it was requested, formatted by the server. */
-  requested: string;
-  /** How long a pending request has waited, worded by the server, only where it waits longer than a week. */
-  waited: string | null;
-  comment: string | null;
-};
+export type { RequestRow } from "./request-rows";
 
 export type RequestsScreenProps = {
   status: RequestStatusView;
+  /** The server's first page. */
   requests: RequestRow[];
   total: number;
-  page: number;
-  pages: number;
+  /** The person's time zone, for the dates of the pages the list loads at its end. */
+  timeZone: string;
   /** Creating an account from a request needs FreeIPA, as before v2. */
   freeIpaEnabled: boolean;
   /** Of the pending requests on this page: when the oldest came, formatted, and how many wait longer than a week. */
@@ -38,17 +29,59 @@ export type RequestsScreenProps = {
 
 const statusTone = { pending: "warn", completed: "ok", denied: "bad" } as const;
 
+type FirstPage = Pick<RequestsScreenProps, "requests" | "total" | "status">;
+/** One page of the list, and the number of the page after it while there is one. */
+type RequestPage = { rows: RequestRow[]; next: number | null };
+const firstPage = (first: FirstPage): RequestPage => ({ rows: first.requests, next: first.total > first.requests.length ? 2 : null });
+
 /** Account requests on v2: the status views as tabs, one row per request, create and deny at the row's end. */
 export default function RequestsScreen(props: RequestsScreenProps) {
   const t = useAccountsMessages();
   const r = useRequestMessages();
-  const words = useListMessages();
+  const locale = useLocale();
   const { showChanges } = usePageSwap();
   const [denying, setDenying] = createSignal<RequestRow | null>(null);
   const statusLabel = (value: RequestStatusView) =>
     value === "all" ? t().all : value === "pending" ? t().pending : value === "completed" ? t().completed : t().denied;
 
   const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
+
+  // The server sends the first page; the next ones load as the table's end comes near (#6152). A new first page (after
+  // a denial) starts the list again, without asking the server for it once more.
+  const list = query.createInfinite<FirstPage, RequestPage, number>({
+    source: () => ({ requests: props.requests, total: props.total, status: props.status }),
+    isSameSource: (left, right) => left.requests === right.requests && left.status === right.status,
+    initial: { source: { requests: props.requests, total: props.total, status: props.status }, pages: [firstPage(props)] },
+    loadPage: async (first, { cursor, abortSignal }) => {
+      if (cursor === undefined) return firstPage(first);
+      const response = await apiClient["account-requests"].$get(
+        {
+          query: {
+            page: String(cursor),
+            per_page: String(REQUESTS_PER_PAGE),
+            ...(first.status === "all" ? { scope: "all" as const } : { status: first.status }),
+          },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(`Requests page ${cursor} failed with ${response.status}`);
+      const answer = await response.json();
+      const format = { locale: locale(), timeZone: props.timeZone, now: Date.now(), waited: (days: number) => r().waited({ days }) };
+      return { rows: answer.requests.map((request) => requestRow(request, format)), next: answer.pagination.has_next ? cursor + 1 : null };
+    },
+    getNextCursor: (page) => page.next,
+  });
+  const rows = createMemo(() => {
+    const known = new Set<string>();
+    // a request that moved up a page since an earlier one was read stands once
+    return list.pages().flatMap((page) =>
+      page.rows.filter((request) => {
+        if (known.has(request.id)) return false;
+        known.add(request.id);
+        return true;
+      }),
+    );
+  });
 
   return (
     <Workspace
@@ -95,13 +128,16 @@ export default function RequestsScreen(props: RequestsScreenProps) {
           />
         }
       >
-        {/* k2b-ui gap: virtualized list (lane MW). Until it lands the page bounds the rows to 100 per page. */}
         {/* k2b-ui gap: a table with column widths (data-grid) draws a line under its last row; the look rules want none. */}
         <Table
           label={t().requests}
-          rows={props.requests}
+          rows={rows()}
           rowKey={(request) => request.id}
           sticky
+          // only the rows in view stand; while the next page loads, its rows have a request's shape: the avatar and its name
+          virtual={{ restoreKey: `accounts-requests:${props.status}` }}
+          paging={list}
+          loadingShape={{ lead: "avatar" }}
           // k2b-ui gap: a Table opens every row or none; only pending requests have a page to open (the new-user form
           // with the request). In the pending view every row opens it, so the phone keeps "create" and "deny" there.
           open={props.status === "pending" && props.freeIpaEnabled ? (request) => ({ href: requestHref(request.id) }) : undefined}
@@ -185,21 +221,6 @@ export default function RequestsScreen(props: RequestsScreenProps) {
               : []),
           ]}
         />
-        <Show when={props.pages > 1}>
-          <Bar
-            start={<Text type="meta">{words().pageOf({ page: props.page, pages: props.pages })}</Text>}
-            end={
-              <>
-                <Button icon="chevron-left" href={requestsHref(props.status, props.page - 1)} disabled={props.page <= 1}>
-                  {words().previous}
-                </Button>
-                <Button href={requestsHref(props.status, props.page + 1)} disabled={props.page >= props.pages} forward>
-                  {words().next}
-                </Button>
-              </>
-            }
-          />
-        </Show>
       </Pane>
     </Workspace>
   );

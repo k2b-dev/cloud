@@ -63,9 +63,10 @@ export async function readFilePreview(source: Pick<PreviewSource, "key" | "revis
     filePreviewSource({ id: baseId, stableIds: info.stableIds === true }, path, node).key !== source.key
   )
     throw new PreviewSourceChanged();
-  const response = binding.storage
-    ? await root.contentRaw(target, signal)
-    : await client.downloadRaw(await root.directDownload(target, { expiresIn: 60 }), signal);
+  const response =
+    binding.storage || root.s3
+      ? await root.contentRaw(target, signal)
+      : await client.downloadRaw(await root.directDownload(target, { expiresIn: 60 }), signal);
   // Re-stat after opening the bytes too, so a replacement during lease creation cannot populate an old revision.
   try {
     const current = await root.stat(target);

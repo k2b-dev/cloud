@@ -36,7 +36,7 @@ const ACTION_SETTLE_MS = 500;
 /** Failures that land this close together are announced as one message. */
 const FAILURE_GATHER_MS = 1500;
 /** On a phone the panel starts as one line, so the running upload covers little of the screen. */
-const PHONE_QUERY = "(max-width: 47.999rem)";
+const PHONE_QUERY = "(max-width: 63.999rem)";
 
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -60,12 +60,12 @@ import {
   searchSort,
 } from "../contracts";
 import { activityRecoveryRecord } from "../data/activity-recovery";
-import { type Binding, bindings, type NewBinding } from "../data/bases";
+import { type Binding, type BindingInspection, bindings, type NewBinding } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { machineStorage } from "../data/machine-storage";
 import { favorites, type RecentKind, recent } from "../data/marks";
 import { operations, rootLockWait, withRootLock, withUploadLock } from "../data/operations";
-import { entryRef, persistedEntryRefId, resolveEntryRefId } from "../data/references";
+import { entryRef, persistedEntryRefId, resolveEntryRefId, resolveEntryRefIds } from "../data/references";
 import { maintainShareAccess } from "../data/share-access";
 import { shares } from "../data/shares";
 import { sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, uploads } from "../data/uploads";
@@ -104,9 +104,11 @@ import {
   filesSubject,
   grantStorage,
   listMachineStorage,
+  lookupStorageCandidates,
   machineActor,
   machineOwner,
   principalMetadata,
+  readableStoragePaths,
   readTransferTicket,
   revokeStorage,
   type StorageGrantAccounts,
@@ -122,6 +124,7 @@ import { createPdfOperation, FilesPdfError } from "./pdf";
 import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
+import { S3_ROOT } from "./s3-root";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
@@ -138,6 +141,7 @@ type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding
 const STORAGE_FACES = 4;
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
+const basesLog = logger("filesv2:bases");
 /** Covers a tab left open overnight; every WOPI call re-checks permissions, the token only names user and file. */
 const EDITOR_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 /** Collabora hands over whole documents; Cloud holds one in memory while forwarding it to Filegate. */
@@ -333,6 +337,7 @@ export function createFilesService(
     call?: UserFilesCall,
     readOnly = false,
     budget?: ActivityReadBudget,
+    facts?: BindingInspection,
   ): Promise<Inspection> {
     const summary: BaseSummary = {
       id: `${item.area}:${item.kind}:${item.identity_id}`,
@@ -362,13 +367,13 @@ export function createFilesService(
       binding,
     });
     if (item.area === "freeipa" && !info.execution) return result("unknown", "execution_disabled");
-    let existing = await readStep(budget, () => deps.bindings.find(item));
-    if (!existing.length && (await readStep(budget, () => operations.retiredPath(item.root, item.path))))
+    let existing = facts ? facts.bindings : await readStep(budget, () => deps.bindings.find(item));
+    if (!existing.length && (facts ? facts.retired : await readStep(budget, () => operations.retiredPath(item.root, item.path))))
       return result("retired", "retired");
     if (existing.some((binding) => !sameBinding(binding, item))) return result("conflict", "binding_conflict");
     if (existing.some((binding) => ["retired", "archived", "deleted"].includes(binding.lifecycle)))
       return result("retired", "retired", existing[0] ?? null);
-    if (await readStep(budget, () => operations.pending(item.root, item.path)))
+    if (facts ? facts.pending : await readStep(budget, () => operations.pending(item.root, item.path)))
       return result("unknown", "operation_pending", existing[0] ?? null);
     let node: Node;
     try {
@@ -394,12 +399,12 @@ export function createFilesService(
     if (self.user.profile !== "user") throw new FilesError("forbidden", 403);
     return self;
   }
-  async function context(actor: RequestActor, budget?: ActivityReadBudget) {
+  async function context(actor: RequestActor, budget?: ActivityReadBudget, lookupBaseIds?: string[]) {
     if (machineActor(actor)) {
       const account = await currentMachine(actor);
       if (filesScope(actor) === "none") throw new FilesError("forbidden", 403);
       const config = await readStep(budget, () => deps.readConfiguration());
-      const candidates = await grantedStorage(actor, config);
+      const { candidates } = await grantedStorage(actor, config, lookupBaseIds);
       return {
         actor,
         machine: account,
@@ -449,12 +454,42 @@ export function createFilesService(
         );
     // Personal Linux groups are not offered as group areas; links that already name such a base keep working.
     const personalGroupIds = new Set(groups.filter((group) => group.personal).map((group) => group.id));
-    candidates.push(...(await grantedStorage(actor, config)));
+    // A Cloud account's or group's base stays on the backend it has. The storage read names the actor's bases that live
+    // in S3, whose own root then routes every call.
+    const cloud = candidates.filter((item) => item.area === "cloud");
+    const granted = await grantedStorage(
+      actor,
+      config,
+      lookupBaseIds,
+      cloud.map((item) => item.identity_id),
+    );
+    for (const item of cloud) if (granted.s3.has(`${item.kind}:${item.identity_id}`)) item.root = S3_ROOT;
+    candidates.push(...granted.candidates);
     return { actor, self, config, unix, candidates, personalGroupIds, machine: null };
   }
-  async function grantedStorage(actor: RequestActor, config: Config): Promise<Candidate[]> {
-    if (config.unreadable || !config.cloud.enabled) return [];
-    const rows = await storageCandidates(actor);
+  /** Storage bases granted to the actor, and which of the actor's own Cloud bases live in S3, read together. */
+  async function grantedStorage(
+    actor: RequestActor,
+    config: Config,
+    lookupBaseIds?: string[],
+    ownIdentityIds: readonly string[] = [],
+  ): Promise<{ candidates: Candidate[]; s3: Set<string> }> {
+    if (config.unreadable || !config.cloud.enabled) return { candidates: [], s3: new Set() };
+    if (lookupBaseIds) {
+      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return { candidates: [], s3: new Set() };
+      const { rows, s3 } = await lookupStorageCandidates(actor, lookupBaseIds, ownIdentityIds);
+      const candidates = rows
+        .filter(
+          (row) =>
+            row.server_url === config.url &&
+            row.area === "cloud" &&
+            row.root === config.cloud.root &&
+            row.path === joinPath(config.cloud.prefix, config.cloud.homes, row.identity_name),
+        )
+        .map((row) => ({ ...row, name: row.identity_name, storage: row }));
+      return { candidates, s3 };
+    }
+    const { rows, s3 } = await storageCandidates(actor, ownIdentityIds);
     const result: Candidate[] = [];
     for (const row of rows) {
       if ((await machineStorage.server(row.id)) !== config.url) continue;
@@ -466,7 +501,7 @@ export function createFilesService(
         continue;
       result.push({ ...row, name: row.identity_name, storage: row, owner: (await machineOwner(row.id))! });
     }
-    return result;
+    return { candidates: result, s3 };
   }
   function guardedRoot(
     root: FilesRoot,
@@ -564,6 +599,7 @@ export function createFilesService(
     readOnly = false,
     budget?: ActivityReadBudget,
     signal?: AbortSignal,
+    facts?: BindingInspection,
   ) {
     const state = snapshot ?? (await context(actor, budget));
     const item = state.candidates.find((candidate) => `${candidate.area}:${candidate.kind}:${candidate.identity_id}` === baseId);
@@ -577,7 +613,7 @@ export function createFilesService(
     signal?.throwIfAborted();
     const service = deps.connect(state.config, signal ?? budget?.signal).root(item.root);
     const info = await readStep(budget, () => service.info());
-    let inspection = await inspect(service, item, info, state.config.url, actor, false, undefined, readOnly, budget);
+    let inspection = await inspect(service, item, info, state.config.url, actor, false, undefined, readOnly, budget, facts);
     if (!readOnly && !item.storage && inspection.summary.status === "missing" && item.area === "cloud" && state.config.cloud.autoCreate) {
       await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
       inspection = await inspect(service, item, info, state.config.url, actor);
@@ -712,6 +748,8 @@ export function createFilesService(
       modifiedAfter: input.modifiedAfter,
       modifiedBefore: input.modifiedBefore,
       path: current.target,
+      // An S3 root holds every storage and counts search slots per storage.
+      storage: current.inspection.candidate.path,
       maxEntries: SEARCH_SCAN_LIMIT,
     };
     if (!q && !hasSearchFilters(options) && (input.type ?? "all") === "all") throw new FilesError("invalid_input");
@@ -1187,7 +1225,7 @@ export function createFilesService(
       invocationId: null,
       callingApp: null,
     };
-    return { ...current, actor, call };
+    return { ...current, canWrite: payload.canWrite && current.canWrite, actor, call };
   }
   /** Stale favorites a preview of the start page may pass over before it stops checking (see `startMarks`). */
   const STALE_FAVORITES = 4;
@@ -2015,11 +2053,26 @@ export function createFilesService(
           output.issues.push({ area, code: issue });
           if (issue !== "local_linux_disabled") continue;
         }
-        try {
-          const root = deps.connect(state.config).root(state.config[area].root);
-          const info = await root.info();
-          for (const item of items) {
-            if (issue === "local_linux_disabled" && !item.storage) continue;
+        // Bases of one area may live in its Filegate root or in S3; each root is asked once. The first failure in a root
+        // hides that root's remaining bases without asking it again, so a hanging root costs one timeout, not one per
+        // base; the bases in other roots stay listed.
+        const roots = new Map<string, Promise<{ root: FilesRoot; info: RootInfo }>>();
+        const failed = new Set<string>();
+        const rootOf = (name: string) => {
+          let found = roots.get(name);
+          if (!found) {
+            const root = deps.connect(state.config).root(name);
+            found = root.info().then((info) => ({ root, info }));
+            roots.set(name, found);
+          }
+          return found;
+        };
+        let unavailable = false;
+        for (const item of items) {
+          if (issue === "local_linux_disabled" && !item.storage) continue;
+          if (failed.has(item.root)) continue;
+          try {
+            const { root, info } = await rootOf(item.root);
             let entry = await inspect(root, item, info, state.config.url, actor, false, call);
             if (!item.storage && entry.summary.status === "missing" && area === "cloud" && state.config.cloud.autoCreate) {
               await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
@@ -2036,9 +2089,16 @@ export function createFilesService(
               }
             }
             output.items.push(entry.summary);
+          } catch (error) {
+            basesLog.warn("A storage root could not list its bases; they are hidden for this request", {
+              area,
+              root: item.root,
+              error: String(error),
+            });
+            failed.add(item.root);
+            if (!unavailable) output.issues.push({ area, code: "unavailable" });
+            unavailable = true;
           }
-        } catch {
-          output.issues.push({ area, code: "unavailable" });
         }
       }
       return output;
@@ -2696,7 +2756,7 @@ export function createFilesService(
       });
       return { url: lease.url, method: "GET", expires: lease.expires };
     },
-    async editor(call: UserFilesCall, input: { baseId: string; path: string }): Promise<EditorLaunch> {
+    async editor(call: UserFilesCall, input: { baseId: string; path: string; canWrite: boolean }): Promise<EditorLaunch> {
       const actor = call.actor;
       if (isMarkdown(input.path)) {
         const current = await authorized(actor, input.baseId, input.path, false);
@@ -2712,19 +2772,20 @@ export function createFilesService(
             ...fileEntry(current.inspection.summary, current.relative, current.node),
             resourceId: await entryRef(input.baseId, fileEntry(current.inspection.summary, current.relative, current.node)),
           },
-          canWrite: actions.write,
+          canWrite: input.canWrite && actions.write,
           url: lease.url,
         };
       }
 
       const current = await editableFile(actor, input.baseId, input.path);
+      const canWrite = input.canWrite && current.canWrite;
       const collabora = editorConfig(current.state.config);
       const action = await discoverEditor(
         {
           url: collabora.url,
           internalUrl: collabora.internalUrl,
           extension: current.extension,
-          action: current.canWrite ? "edit" : "view",
+          action: canWrite ? "edit" : "view",
         },
         deps.transfer,
       );
@@ -2745,6 +2806,7 @@ export function createFilesService(
           baseId: input.baseId,
           path: current.relative,
           expiresAt,
+          canWrite,
           ...(actor.kind === "service_account"
             ? {
                 machine: {
@@ -2758,7 +2820,7 @@ export function createFilesService(
             : {}),
         }),
         tokenTtl: expiresAt,
-        canWrite: current.canWrite,
+        canWrite,
         managed: current.info.managed,
       };
     },
@@ -2962,6 +3024,89 @@ export function createFilesService(
       await uploads.finish(row.id, "aborted", null);
     },
     entry: (call: UserFilesCall, input: { baseId: string; path: string }) => entry(call.actor, input),
+    /** One bounded search lookup: resolve refs together, inspect each base once, and check current path access. */
+    async lookupEntries(call: UserFilesCall, ids: string[], signal?: AbortSignal) {
+      const paths = await resolveEntryRefIds(ids);
+      const baseIds = [
+        ...new Set(
+          ids.flatMap((id) => {
+            const ref = parseStableEntryRefId(id) ?? paths.get(id);
+            return ref ? [ref.baseId] : [];
+          }),
+        ),
+      ];
+      if (!baseIds.length) return [];
+      const state = await context(call.actor, undefined, baseIds);
+      const inspections = await deps.bindings.inspectMany(
+        state.candidates.filter((item) => baseIds.includes(`${item.area}:${item.kind}:${item.identity_id}`)),
+      );
+      const bases = new Map<string, Awaited<ReturnType<typeof authorizedBase>> | null>();
+      const located: { id: string; base: Awaited<ReturnType<typeof authorizedBase>>; path: string; fileId?: string }[] = [];
+      for (const id of new Set(ids)) {
+        signal?.throwIfAborted();
+        const stable = parseStableEntryRefId(id);
+        const ref = stable ?? paths.get(id);
+        if (!ref) continue;
+        try {
+          if (!bases.has(ref.baseId)) {
+            try {
+              bases.set(
+                ref.baseId,
+                await authorizedBase(call.actor, ref.baseId, state, true, undefined, signal, inspections.get(ref.baseId)),
+              );
+            } catch (error) {
+              if (!unreachable(error)) throw error;
+              bases.set(ref.baseId, null);
+            }
+          }
+          const base = bases.get(ref.baseId);
+          if (!base) continue;
+          let path = paths.get(id)?.path;
+          if (stable) {
+            let node: Node;
+            try {
+              node = await base.service.resolve(stable.fileId);
+            } catch (error) {
+              if (error instanceof FilegateError && [400, 404, 409].includes(error.status)) continue;
+              throw error;
+            }
+            if (node.root !== base.item.root || !node.path.startsWith(`${base.item.path}/`)) continue;
+            path = node.path.slice(base.item.path.length + 1);
+          }
+          if (path === undefined || path.split("/")[0] === "trash") continue;
+          try {
+            userPath(path);
+          } catch {
+            continue;
+          }
+          located.push({ id, base, path, ...(stable ? { fileId: stable.fileId } : {}) });
+        } catch (error) {
+          if (!unreachable(error)) throw error;
+        }
+      }
+      const readable = await readableStoragePaths(
+        call.actor,
+        located.flatMap(({ id, base, path }) => (base.item.storage ? [{ id, bindingId: base.item.storage.id, path }] : [])),
+        Boolean(state.machine),
+      );
+      const output: { id: string; base: BaseSummary; entry: FileEntry }[] = [];
+      for (const entry of located) {
+        signal?.throwIfAborted();
+        if (entry.base.item.storage && !readable.has(entry.id)) continue;
+        try {
+          // The batch above authorized this exact storage path. Unix bases retain their execution-scoped root.
+          const base = entry.base.item.storage ? { ...entry.base, root: entry.base.service } : entry.base;
+          const current = await authorizedPath(base, entry.path);
+          if (entry.fileId && current.node.id !== entry.fileId) continue;
+          const summary = current.inspection.summary;
+          const projected = fileEntry(current.relative ? summary : { id: summary.id }, current.relative, current.node);
+          output.push({ id: entry.id, base: summary, entry: { ...projected, name: current.relative ? projected.name : summary.name } });
+        } catch (error) {
+          if (!unreachable(error)) throw error;
+        }
+      }
+      return output;
+    },
     /** Canonical discussion presentation uses the same current path authority as API reads. */
     async resourceEntry(call: UserFilesCall, id: string, folder = false, signal?: AbortSignal) {
       const current = await located(call.actor, id, folder ? true : undefined, signal);
@@ -3173,7 +3318,7 @@ export function createFilesService(
       const actor = call.actor;
       const current = await located(actor, input.id, false);
       if (markdownRevision(current.node) !== input.revision) throw new FilesError("write_conflict", 409);
-      if (current.inspection.candidate.storage) return current.root.contentRaw(current.target, signal);
+      if (current.inspection.candidate.storage || current.root.s3) return current.root.contentRaw(current.target, signal);
       const lease = await current.root.directDownload(current.target, { expiresIn: 60 });
       return deps.connect(current.state.config).downloadRaw(lease, signal);
     },
@@ -3266,11 +3411,12 @@ export function createFilesService(
       const current = await authorized(actor, input.baseId, input.path, false);
       const name = current.relative.split("/").at(-1)!;
       if (!isPdfName(name)) throw new FilesError("not_pdf");
-      const response = current.inspection.candidate.storage
-        ? await current.root.contentRaw(current.target, signal)
-        : await deps
-            .connect(current.state.config)
-            .downloadRaw(await current.root.directDownload(current.target, { expiresIn: 60 }), signal);
+      const response =
+        current.inspection.candidate.storage || current.root.s3
+          ? await current.root.contentRaw(current.target, signal)
+          : await deps
+              .connect(current.state.config)
+              .downloadRaw(await current.root.directDownload(current.target, { expiresIn: 60 }), signal);
       return { name, length: response.headers.get("content-length"), body: await pdfBody(response) };
     },
     async saveConfiguration(call: UserFilesCall, input: ConfigurationInput) {

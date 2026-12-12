@@ -14,9 +14,11 @@ import {
   CapabilitySubscriptionManifestSchema,
   CodeAccountTypeLabelsSchema,
 } from "../contracts/capabilities";
+import { codeOwnerLookup } from "../contracts/code-owner-lookup";
+import { codeOwnerRead } from "../contracts/code-owner-read";
 import { RESOURCE_PAGES_PER_TYPE, resourcePageIssue } from "../contracts/resource-pages";
 import { sql } from "../runtime/clients";
-import { hasOAuthScope } from "../server/oauth-scope";
+import { hasCredentialScope } from "../server/credential-scope";
 import { capabilityMessages } from "../shared/capability-messages";
 import { assertAppEventDeclarationSize, assertBoundedAppEventSchema, compileAppEventSchema } from "./app-event-schemas";
 import { capabilityVia } from "./capability-origin";
@@ -27,6 +29,7 @@ export { capabilityHash } from "./capability-schemas";
 
 import { isServiceError, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
+import { accountSourceIssues } from "../contracts/account-source";
 import { calendarSourceIssues } from "../contracts/calendar-source";
 import {
   CAPABILITY_ERROR_STATUSES,
@@ -35,11 +38,14 @@ import {
   CAPABILITY_MAX_REVIEW_RESPONSE_BYTES,
   CAPABILITY_PROTOCOL_VERSION,
   CAPABILITY_RESOURCE_COLORS,
+  type CapabilityAccountSourceDeclaration,
+  CapabilityAccountSourceManifestSchema,
   type CapabilityActionDefinition,
   type CapabilityActionManifest,
   CapabilityActionPolicySchema,
   type CapabilityActionReviewResult,
   type CapabilityActionSentences,
+  CapabilityAppCallersSchema,
   type CapabilityAppExecutionContext,
   type CapabilityCalendarSourceDeclaration,
   CapabilityCalendarSourceManifestSchema,
@@ -57,6 +63,8 @@ import {
   CapabilityLocalIdSchema,
   type CapabilityManifest,
   CapabilityManifestSchema,
+  type CapabilityMessageDraftsDeclaration,
+  CapabilityMessageDraftsManifestSchema,
   type CapabilityOperationPresentationTranslation,
   type CapabilityPresentationCatalog,
   type CapabilityPresentationTranslation,
@@ -65,6 +73,7 @@ import {
   type CapabilityResourceTypeDefinition,
   type CapabilityResourceTypeModel,
   type CapabilityResult,
+  CapabilityRevisionSchema,
   type CapabilitySearchTagDefinition,
   type CapabilityStreamDefinition,
   type CapabilityUniversalSearchDefinition,
@@ -80,6 +89,7 @@ import {
 } from "../contracts/capabilities";
 import { discussionContainersPageIssues, discussionsIssues } from "../contracts/discussions";
 import { fileProviderIssues } from "../contracts/file-provider";
+import { messageDraftsIssues } from "../contracts/message-drafts";
 import { typeViewIssues } from "../contracts/resource-types";
 import { canonicalLocale, localeFallbackChain, normalizeLocale } from "../shared/locale";
 import { capabilityActionReceiptIssues, capabilityActionReviewIssues, capabilityQueryChecksActionOutcome } from "./capability-reviews";
@@ -136,7 +146,9 @@ const DECLARATION_FIELDS = {
   commands: true,
   fileProvider: true,
   calendarSource: true,
+  accountSource: true,
   discussions: true,
+  messageDrafts: true,
   appStatus: true,
   events: true,
   subscribes: true,
@@ -155,6 +167,13 @@ const FILE_PROVIDER_FIELDS = {
   title: true,
   icon: true,
 } satisfies DefinedFields<CapabilityFileProviderDeclaration>;
+const ACCOUNT_SOURCE_FIELDS = {
+  title: true,
+  signIn: true,
+  manageHref: true,
+  adminHref: true,
+} satisfies DefinedFields<CapabilityAccountSourceDeclaration>;
+const MESSAGE_DRAFTS_FIELDS = { senders: true, create: true } satisfies DefinedFields<CapabilityMessageDraftsDeclaration>;
 const TYPE_FIELDS = {
   assistant: true,
   codeAccount: true,
@@ -184,6 +203,7 @@ const QUERY_FIELDS = {
   codeResourceTitle: true,
   code: true,
   inputRefs: true,
+  revision: true,
   run: true,
 } satisfies DefinedFields<CapabilityQueryDefinition>;
 const ACTION_FIELDS = {
@@ -203,6 +223,7 @@ const ACTION_FIELDS = {
   approval: true,
   policy: true,
   review: true,
+  revision: true,
   run: true,
 } satisfies DefinedFields<Omit<CapabilityActionDefinition, "appOnly">>;
 const COMMAND_FIELDS = {
@@ -897,8 +918,11 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
     throw new Error(`${label} input field "idempotencyKey" is reserved for capability transports`);
   }
   if (definition.app !== undefined) {
-    assertDefinedFields(definition.app, { permission: true, run: true }, `${label} app`);
+    assertDefinedFields(definition.app, { permission: true, run: true, callers: true }, `${label} app`);
     if (typeof definition.app.run !== "function") throw new Error(`${label} app.run must be a function`);
+    const callers = definition.app.callers;
+    if (callers !== undefined && (!CapabilityAppCallersSchema.safeParse(callers).success || new Set(callers).size !== callers.length))
+      throw new Error(`${label} app.callers lists 1 to 16 distinct application IDs`);
     if (definition.stream) throw new Error(`${label} app calls cannot use streams`);
   }
   const resultZodSchema = capabilityResultSchema(definition.data);
@@ -917,10 +941,17 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
         ? { unattended: z.literal(false).parse(definition.unattended) }
         : {}),
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
+      ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...("appOnly" in definition && definition.appOnly !== undefined ? { appOnly: definition.appOnly } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
     }),
   };
+};
+
+const operationRevision = (revision: number, label: string): number => {
+  const parsed = CapabilityRevisionSchema.safeParse(revision);
+  if (!parsed.success) throw new Error(`${label} revision must be an integer from 2 to 1000`);
+  return parsed.data;
 };
 
 /** An app describes its known resources through one search Query, so a lookup of them is one request per app. */
@@ -944,9 +975,18 @@ export const compileCapabilities = (
     CapabilityCalendarSourceManifestSchema.parse(definitions.calendarSource);
   }
   if (definitions.fileProvider) assertDefinedFields(definitions.fileProvider, FILE_PROVIDER_FIELDS, "fileProvider");
+  if (definitions.accountSource !== undefined) {
+    assertDefinedFields(definitions.accountSource, ACCOUNT_SOURCE_FIELDS, "accountSource");
+    assertDefinedFields(definitions.accountSource.signIn, { verify: true, changeExpired: true }, "accountSource.signIn");
+    CapabilityAccountSourceManifestSchema.parse(definitions.accountSource);
+  }
 
   if (definitions.appStatus !== undefined) CapabilityAppStatusManifestSchema.parse(definitions.appStatus);
   if (definitions.discussions !== undefined) CapabilityDiscussionsManifestSchema.parse(definitions.discussions);
+  if (definitions.messageDrafts !== undefined) {
+    assertDefinedFields(definitions.messageDrafts, MESSAGE_DRAFTS_FIELDS, "messageDrafts");
+    CapabilityMessageDraftsManifestSchema.parse(definitions.messageDrafts);
+  }
   for (const [localId, type] of Object.entries(definitions.types ?? {})) {
     const visited = new Set([localId]);
     let container = type.container;
@@ -1142,7 +1182,9 @@ export const compileCapabilities = (
         ? { unattended: z.literal(false).parse(definition.unattended) }
         : {}),
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
+      ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
+      ...(definition.revision !== undefined ? { revision: operationRevision(definition.revision, label) } : {}),
       openWorld: definition.openWorld,
       universalSearch: normalizeSearchTags(definition, label),
       ...(widget ? { widget } : {}),
@@ -1251,7 +1293,9 @@ export const compileCapabilities = (
         ? { unattended: z.literal(false).parse(definition.unattended) }
         : {}),
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
+      ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
+      ...(definition.revision !== undefined ? { revision: operationRevision(definition.revision, label) } : {}),
       destructive: definition.destructive,
       openWorld: definition.openWorld,
       idempotency: definition.idempotency,
@@ -1348,6 +1392,7 @@ export const compileCapabilities = (
   );
   const fileProvider = definitions.fileProvider;
   const calendarSource = definitions.calendarSource;
+  const accountSource = definitions.accountSource && CapabilityAccountSourceManifestSchema.parse(definitions.accountSource);
   const resourcePages = Object.entries(definitions.types ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
     .flatMap(([type, definition]) => (definition.pages ?? []).map((path) => ({ type, path })));
@@ -1373,6 +1418,8 @@ export const compileCapabilities = (
       ? {
           code: {
             owners: [...(definitions.code?.owners ?? [])].sort(),
+            ...(definitions.code?.ownerRead ? { ownerRead: definitions.code.ownerRead } : {}),
+            ...(definitions.code?.ownerLookup ? { ownerLookup: definitions.code.ownerLookup } : {}),
             ...(definitions.code?.pages ? { pages: { ...definitions.code.pages } } : {}),
             ...(definitions.code?.publicRoutes === false ? { publicRoutes: false as const } : {}),
           },
@@ -1380,6 +1427,7 @@ export const compileCapabilities = (
       : {}),
     ...(definitions.appStatus ? { appStatus: definitions.appStatus } : {}),
     ...(definitions.discussions ? { discussions: definitions.discussions } : {}),
+    ...(definitions.messageDrafts ? { messageDrafts: { ...definitions.messageDrafts } } : {}),
     ...(resourcePages.length ? { resourcePages } : {}),
     protocolVersion: CAPABILITY_PROTOCOL_VERSION,
     appId,
@@ -1393,6 +1441,7 @@ export const compileCapabilities = (
     ...(Object.keys(policies).length ? { policies } : {}),
     // Omitted when unused so manifests without a provider keep their earlier hash.
     ...(calendarSource ? { calendarSource: { ...calendarSource } } : {}),
+    ...(accountSource ? { accountSource } : {}),
     ...(fileProvider
       ? {
           fileProvider: {
@@ -1411,6 +1460,25 @@ export const compileCapabilities = (
     manifestHash: capabilityHash(manifestBase),
   });
   // Exact schema identity is a producer check; deployed consumers allow compatible versions.
+  for (const [binding, contract] of [
+    ["ownerRead", codeOwnerRead],
+    ["ownerLookup", codeOwnerLookup],
+  ] as const) {
+    const queryId = manifest.code?.[binding];
+    if (!queryId) continue;
+    const reader = queries.get(queryId);
+    if (
+      !reader ||
+      reader.manifest.target ||
+      reader.manifest.appOnly ||
+      Object.keys(reader.manifest.refs ?? {}).length ||
+      Object.keys(reader.manifest.inputRefs ?? {}).length ||
+      reader.manifest.code !== false ||
+      capabilityHash(reader.manifest.inputSchema) !== capabilityHash(projectSchema(contract.input, "Code owners input", "input")) ||
+      capabilityHash(reader.manifest.dataSchema) !== capabilityHash(projectSchema(contract.data, "Code owners data", "output"))
+    )
+      throw new Error(`Code ${binding} must name an app-wide code:false Query using its public input and data.`);
+  }
   for (const type of manifest.types) {
     if (!type.assistant) continue;
     const provider = manifest.queries.find((query) => query.localId === type.assistant!.provider);
@@ -1427,10 +1495,20 @@ export const compileCapabilities = (
   const discussionIssues = discussionsIssues(manifest);
   if (discussionIssues.length)
     throw new Error(`discussions: ${discussionIssues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`);
+  const draftIssues = messageDraftsIssues(manifest);
+  if (draftIssues.length)
+    throw new Error(
+      `messageDrafts does not match the message-drafts contract:\n- ${draftIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
+    );
   const calendarIssues = calendarSourceIssues(manifest);
   if (calendarIssues.length)
     throw new Error(
       `calendarSource does not match the calendar-source contract:\n- ${calendarIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
+    );
+  const sourceIssues = accountSourceIssues(manifest);
+  if (sourceIssues.length)
+    throw new Error(
+      `accountSource does not match the account-source contract:\n- ${sourceIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
     );
   const providerIssues = fileProviderIssues(manifest);
   if (providerIssues.length > 0) {
@@ -1662,8 +1740,10 @@ export const resolveCapabilityManifestPresentation = (
       ...(current.code ? { code: current.code } : {}),
       ...(current.appStatus ? { appStatus: current.appStatus } : {}),
       ...(current.discussions ? { discussions: current.discussions } : {}),
+      ...(current.messageDrafts ? { messageDrafts: current.messageDrafts } : {}),
       ...(current.resourcePages ? { resourcePages: current.resourcePages } : {}),
       ...(current.calendarSource ? { calendarSource: current.calendarSource } : {}),
+      ...(current.accountSource ? { accountSource: current.accountSource } : {}),
       ...(current.fileProvider
         ? {
             fileProvider:
@@ -1718,6 +1798,7 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
     ...("code" in operation && operation.code !== undefined ? { code: operation.code } : {}),
     ...("unattended" in operation && operation.unattended !== undefined ? { unattended: operation.unattended } : {}),
     ...(operation.appPermission ? { appPermission: operation.appPermission } : {}),
+    ...(operation.appCallers ? { appCallers: operation.appCallers } : {}),
     ...("appOnly" in operation && operation.appOnly !== undefined ? { appOnly: operation.appOnly } : {}),
     ...(operation.stream ? { stream: operation.stream } : {}),
   });
@@ -1736,8 +1817,8 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
 };
 
 /**
- * Accept the current search schema and the earlier versions before `group`, metadata `format`, and result
- * `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
+ * Accept the current search schema and the earlier versions before per-row `tag`, `group`, metadata `format`, and
+ * result `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
  * Results still parse, because the newer fields are optional.
  */
 let searchInputHashes: string[] | undefined;
@@ -1752,8 +1833,9 @@ const universalSearchInputHashes = () => {
 let searchDataHashes: string[] | undefined;
 const universalSearchDataHashes = () => {
   if (searchDataHashes) return searchDataHashes;
+  const withoutTag = CloudResourceViewSchema.omit({ tag: true });
   // the shapes before result Actions (`actions`) and places (`location`) came
-  const withoutActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+  const withoutActions = withoutTag.omit({ actions: true, location: true });
   const withoutGroup = withoutActions.omit({ group: true });
   const untypedMetadata = withoutGroup.extend({
     metadata: z
@@ -1764,6 +1846,7 @@ const universalSearchDataHashes = () => {
   });
   searchDataHashes = [
     UniversalSearchDataSchema,
+    z.array(withoutTag).max(100),
     z.array(withoutActions).max(100),
     z.array(withoutGroup).max(100),
     z.array(untypedMetadata).max(100),
@@ -2034,6 +2117,7 @@ export const capabilityManifestEvolutionIssues = (previous: CapabilityManifest, 
       continue;
     }
     if (operation.openWorld !== current.openWorld) issues.push(`Query ${operation.localId} openWorld changed`);
+    if ((current.revision ?? 1) < (operation.revision ?? 1)) issues.push(`Query ${operation.localId} revision went down`);
     const currentSearchTokens = searchTokens(current);
     for (const token of searchTokens(operation)) {
       if (!currentSearchTokens.has(token)) issues.push(`Query ${operation.localId} removed Universal Search token ${token}`);
@@ -2052,6 +2136,7 @@ export const capabilityManifestEvolutionIssues = (previous: CapabilityManifest, 
       continue;
     }
     if (operation.openWorld !== current.openWorld) issues.push(`Action ${operation.localId} openWorld changed`);
+    if ((current.revision ?? 1) < (operation.revision ?? 1)) issues.push(`Action ${operation.localId} revision went down`);
     if (operation.destructive !== current.destructive) issues.push(`Action ${operation.localId} destructive changed`);
     if (operation.idempotency !== current.idempotency) issues.push(`Action ${operation.localId} idempotency changed`);
     if (operation.review && !current.review) issues.push(`Action ${operation.localId} review was removed`);
@@ -2243,8 +2328,8 @@ export const invokeCompiledCapability = async (params: {
   context: CapabilityExecutionContext | CapabilityAppExecutionContext;
   onUnexpectedError?: (error: unknown) => void;
 }): Promise<CapabilityInvocationResult<unknown>> => {
-  if (!hasOAuthScope(params.context.authority, params.kind === "query" ? "read" : "write", "admin"))
-    return { ok: false, error: { code: "FORBIDDEN", message: "Insufficient OAuth scope", status: 403 } };
+  if (!hasCredentialScope(params.context.authority, params.compiled.appId, params.kind === "query" ? "read" : "write", "admin"))
+    return { ok: false, error: { code: "FORBIDDEN", message: "Insufficient credential scope", status: 403 } };
   const operation = params.kind === "query" ? params.compiled.queries.get(params.localId) : params.compiled.actions.get(params.localId);
   if (!operation) {
     return {
@@ -2394,7 +2479,9 @@ export const invokeCompiledCapability = async (params: {
     let invoked: CapabilityInvocationResult<unknown>;
     if (isAppCapabilityContext(context)) {
       const definition = operation.definition;
-      if (definition.app && context.actor.keyId) {
+      if (definition.app?.callers && !definition.app.callers.includes(context.actor.appId)) {
+        return { ok: false, error: { code: "FORBIDDEN", message: "App caller is not allowed", status: 403 } };
+      } else if (definition.app && context.actor.keyId) {
         invoked = await definition.app.run(input.data, context);
       } else if (params.kind === "query" && "appOnly" in definition && definition.appOnly === true) {
         invoked = await definition.run(input.data, context);
@@ -2402,7 +2489,8 @@ export const invokeCompiledCapability = async (params: {
         return { ok: false, error: { code: "FORBIDDEN", message: "App caller is not allowed", status: 403 } };
       }
     } else {
-      if (operation.definition.appOnly) return { ok: false, error: { code: "FORBIDDEN", message: "App authority required", status: 403 } };
+      if (operation.definition.appOnly || operation.definition.app?.callers)
+        return { ok: false, error: { code: "FORBIDDEN", message: "App authority required", status: 403 } };
       if (params.kind === "action" && context.actor.delegation?.workloadType === "code.version") {
         // Version consent never widens a call that the owning app requires a person to confirm.
         const policy = capabilityActionPolicy(params.compiled.manifest, params.localId);

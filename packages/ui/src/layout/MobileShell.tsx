@@ -10,7 +10,7 @@ export type MobileShellProps = {
   /** Usually a `TabBar`; it sits below the scroll area and pads the bottom safe area itself. */
   footer?: JSX.Element;
   /**
-   * Usually `MobileShell.Sidebar` with the footer's destinations and more. From 48rem of window width it stands at
+   * Usually `MobileShell.Sidebar` with the footer's destinations and more. From 64rem of window width it stands at
    * the start edge and the footer goes; below, it is not shown. The server renders both, so CSS alone decides.
    */
   sidebar?: JSX.Element;
@@ -447,7 +447,7 @@ function MobileShellSidebar(props: MobileShellSidebarProps): JSX.Element {
 
 /**
  * The full-screen frame of a phone app: a header, one scroll area, and an optional footer such as a `TabBar`. With a
- * `sidebar`, a window of 48rem and wider shows the sidebar at the start edge instead of the footer, and the toast rail
+ * `sidebar`, a window of 64rem and wider shows the sidebar at the start edge instead of the footer, and the toast rail
  * stays in the area beside it. While it is mounted, the document itself never scrolls, pinch zoom and rubber-banding
  * are off, and the toast rail sits above the footer. Mount one per page, as the page's layout.
  */

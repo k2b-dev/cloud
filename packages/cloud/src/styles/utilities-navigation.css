@@ -65,7 +65,7 @@
   @apply shrink-0 items-center justify-center text-xs text-dimmed select-none;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .segmented-control-item,
   .pagination-item {
     min-height: 2.5rem;
@@ -815,8 +815,8 @@
   border-radius: var(--ui-radius-surface);
 }
 
-/* Phones have no app bar, so its editor offers the names setting from 768 px. */
-@media not all and (min-width: 768px) {
+/* Phones have no app bar, so its editor offers the names setting from 1024 px. */
+@media not all and (min-width: 1024px) {
   .rail-editor-names {
     display: none;
   }
@@ -1044,7 +1044,7 @@
   color: var(--k2b-danger-text);
 }
 
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .rail-editor-link-form {
     margin-left: 0;
   }
@@ -1317,7 +1317,7 @@
 .cloud-theme-cycle__label::after { content: attr(data-reserve-b); }
 .cloud-theme-cycle__label::before, .cloud-theme-cycle__label::after { height: 0; overflow: hidden; visibility: hidden; }
 
-@media (width < 48rem) {
+@media (width < 64rem) {
   .cloud-theme-cycle__label[data-compact] { display: none; }
 }
 
@@ -1405,14 +1405,14 @@
    surface and its own padding, and its content sits on the page background.
    Pure CSS on the same markup: the server response is already in its final
    form. The second selector outranks an elevated @k2b/ui Paper.
-   The query is the exact opposite of `md:`, so a page that moves its own
-   padding or columns with `md:` switches at the same width as the card, also
-   with a larger default font size. `(width < 48rem)` is not: the build lowers
-   it to `max-width: calc(48rem - .001px)`, which Chromium still matches at
-   48rem. Without a frame there is nothing left to clip, so the card also
+   The query is the exact opposite of `lg:`, so a page that moves its own
+   padding or columns with `lg:` switches at the same width as the card, also
+   with a larger default font size. `(width < 64rem)` is not: the build lowers
+   it to `max-width: calc(64rem - .001px)`, which Chromium still matches at
+   64rem. Without a frame there is nothing left to clip, so the card also
    stops clipping: its content then reaches the card edge, and a clipping card
    would cut the outer focus ring of a full-width button or field. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .standalone-card,
   .k2b-ui .k2b-paper.standalone-card {
     padding: 0;

@@ -4,6 +4,7 @@ import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { ItemFilterSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { backfillClaimAssignees } from "../migrate";
+import { testAuthority } from "../permissions.test-fixture";
 import { get, listFiltered, setAssignees, setCompleted, update } from "./items";
 import { change, read } from "./task-work";
 
@@ -47,7 +48,7 @@ const createFixture = async (spaceId: string, holderId: string, writerId: string
   const itemId = await newTask();
   const holder = { kind: "user" as const, id: holderId };
   const writer = { kind: "user" as const, id: writerId };
-  const context = (actor = holder) => ({ itemId, spaceId, actor, subject: { type: "user" as const, userId: actor.id, groupIds: [] } });
+  const context = (actor = holder) => ({ itemId, spaceId, actor, authority: testAuthority({ type: "user", userId: actor.id }) });
   const assignees = async (id = itemId) =>
     (await sql<{ user_id: string }[]>`SELECT user_id FROM spaces.item_assignees WHERE item_id = ${id}::uuid ORDER BY user_id`).map(
       (row) => row.user_id,
@@ -287,6 +288,39 @@ suite("Spaces user claim assignments", () => {
       await backfillClaimAssignees();
       expect(await f.assignees()).toEqual([f.holder.id]);
       for (const id of [deletedItemId, serviceItemId, malformedServiceItemId]) expect(await f.assignees(id)).toEqual([]);
+    });
+  });
+
+  test("planning a task into time is refused while it is claimed or carries an estimate, and it stays a task (#1701)", async () => {
+    await withFixture(async (f) => {
+      const slot = { startsAt: "2026-10-09T09:15:00.000Z", endsAt: "2026-10-09T10:15:00.000Z", allDay: false };
+      const timeOf = async (id: string) =>
+        (
+          await sql<{ starts_at: Date | null; ends_at: Date | null }[]>`
+          SELECT starts_at, ends_at FROM spaces.items WHERE id = ${id}::uuid`
+        )[0];
+
+      await f.claim();
+      expect(await update({ id: f.itemId, data: slot, actor: f.holder })).toEqual({
+        ok: false,
+        status: 409,
+        error: "Release the task claim before converting it to an event",
+      });
+      expect(await timeOf(f.itemId)).toEqual({ starts_at: null, ends_at: null });
+
+      const estimated = await f.newTask();
+      expect(await update({ id: estimated, data: { estimatedDurationMinutes: 45 }, actor: f.writer })).toMatchObject({ ok: true });
+      expect(await update({ id: estimated, data: slot, actor: f.writer })).toEqual({
+        ok: false,
+        status: 400,
+        error: "Estimated duration is only available for tasks",
+      });
+      expect(await timeOf(estimated)).toEqual({ starts_at: null, ends_at: null });
+
+      // Without either, the same plan takes the slot: the drop the tray still offers.
+      const plain = await f.newTask();
+      expect(await update({ id: plain, data: slot, actor: f.writer })).toMatchObject({ ok: true });
+      expect(await timeOf(plain)).toEqual({ starts_at: new Date(slot.startsAt), ends_at: new Date(slot.endsAt) });
     });
   });
 });

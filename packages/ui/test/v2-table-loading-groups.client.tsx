@@ -33,9 +33,13 @@ const Fixture = () => {
           rows={items()}
           rowKey={(row) => row.id}
           virtual={new URLSearchParams(location.search).has("virtual") ? { restoreKey: "loading-groups" } : undefined}
-          sticky
+          sticky={!new URLSearchParams(location.search).has("nosticky")}
           loading={loading()}
-          group={plain ? undefined : (row) => ({ key: row.day, head: () => row.day })}
+          group={
+            plain
+              ? undefined
+              : (row) => ({ key: row.day, head: () => row.day, meta: "2 files", action: { label: "Open day", onClick: () => undefined } })
+          }
           columns={[
             { title: "File", cell: (row) => row.name },
             { title: "Change", cell: (row) => row.detail },

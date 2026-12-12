@@ -73,6 +73,7 @@ test.each([
   "settled(page)",
   "launcher.settled(page)",
   "page.waitForFunction(() => ready)",
+  "waitInPage(page, 'ready', () => ready)",
   "expect.poll(() => ready)",
   "page.locator('p').waitFor()",
   "keptThrough(locator, change)",

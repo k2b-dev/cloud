@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { DIRECTORY_ACCEPTED } from "../../contracts";
 
 // Hosts on v2, from invented hosts: the screen keeps the v2 layout rules at desktop, tablet and phone width with normal,
 // worst-case and no data; a group and a host open beside the list, and their deeds ask before they change anything.
@@ -72,7 +73,8 @@ const tablet: View = { width: 1024, height: 800, touch: false };
 const phone: View = { width: 390, height: 844, touch: true };
 
 /** How the API answers: `fail` names requests ("METHOD path" plus the group of a body) that fail, each only `times` often. */
-type Failures = { request: string; times: number }[];
+/** Requests that fail a number of times; with a code they answer 500 with that error code, as the API does. */
+type Failures = { request: string; times: number; code?: string }[];
 
 const open = async (view: View, address: string, state = "normal", failures: Failures = []) => {
   const context: BrowserContext = await browser.newContext({
@@ -116,6 +118,7 @@ const open = async (view: View, address: string, state = "normal", failures: Fai
       const failure = left.find((candidate) => candidate.request === request && candidate.times > 0);
       if (failure) {
         failure.times -= 1;
+        if (failure.code) return route.fulfill({ status: 500, json: { message: "Not mirrored", code: failure.code } });
         return route.fulfill({ status: 503, json: { message: "Unavailable" } });
       }
       if (url.pathname === "/api/ipa-hosts/settings/sync-cron" && method === "GET")
@@ -304,6 +307,31 @@ describe("Hosts on v2", () => {
       // closing after a success shows the result
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await tab.waitForSelector('body[data-ready="true"]');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a group FreeIPA took that Cloud does not show yet is named as such and sent again", async () => {
+    const { context, tab, errors, calls } = await open(desktop, host, "normal", [
+      { request: "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras", times: 1, code: DIRECTORY_ACCEPTED },
+    ]);
+    try {
+      await tab.getByRole("button", { name: "Zu Hostgruppe hinzufügen" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("searchbox").fill("ka");
+      await dialog.getByRole("option", { name: /kameras/ }).click();
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await dialog.getByText("FreeIPA hat den Host zu kameras hinzugefügt, Cloud zeigt es noch nicht.").waitFor();
+      expect(await dialog.innerText()).not.toContain("Nicht zu kameras hinzugefügt");
+      // again: the retry completes Cloud's copy, and the dialog closes
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await closed(tab);
+      expect(calls).toEqual([
+        "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras",
+        "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras",
+      ]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

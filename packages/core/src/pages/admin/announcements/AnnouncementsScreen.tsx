@@ -13,6 +13,7 @@ import {
   Dialog,
   Field,
   Input,
+  Menu,
   type NavProps,
   Notice,
   Pane,
@@ -24,7 +25,7 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { leavePage } from "../../leave-page";
-import CacheSection from "../_area/CacheSection";
+import { useClearCache } from "../_area/clear-cache";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
 
@@ -149,7 +150,6 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal(false);
   const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
-  const count = (state: AnnouncementRow["state"]) => props.rows.filter((row) => row.state === state).length;
   const message = async (response: { json(): Promise<unknown> }, fallback: string) => {
     const body = await response.json().catch(() => null);
     return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
@@ -221,32 +221,36 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
   const remove = async () => removeMutation.mutate();
   const required = (value: string) => (tried() && !value.trim() ? t().required : undefined);
   const newAction = { label: t().newAnnouncement, icon: "plus", href: `${ANNOUNCEMENTS_PATH}?entry=new` };
+  const cache = useClearCache("announcements");
 
   return (
     <AdminWorkspace
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={props.open && (creating() || entry()) ? 460 : undefined}
-      detailEmpty={{ icon: "speakerphone", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={props.open && (creating() || entry()) ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().newAnnouncement} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
           label={t().announcements}
+          // no head row of actions alone: the deed ends the list's title row; on the phone it floats
+          // the cache clears itself on every save, so clearing it by hand is a rare deed behind "…"
+          head={
+            <Bar
+              end={
+                <>
+                  <Menu items={[{ label: cache.label(), icon: "eraser", disabled: cache.busy(), onClick: cache.clear }]} />
+                  <Button variant="primary" icon="plus" label={t().newAnnouncement} href={newAction.href} floats />
+                </>
+              }
+            />
+          }
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={props.open && (creating() || entry()) ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-announcements"
-          status={
-            <StatusRow
-              lead={t().entriesCount({ count: props.rows.length })}
-              facts={[
-                { value: String(count("active")), after: t().activeLower },
-                { value: String(count("scheduled")), after: t().scheduledLower },
-              ]}
-            />
-          }
+          // the list's title row: how many; each entry's state stands at its row, so no count of states repeats it
+          status={<StatusRow lead={t().entriesCount({ count: props.rows.length })} />}
         >
           <Table
             label={t().announcements}
@@ -276,7 +280,6 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               { title: t().expires, width: { min: 140, default: 140 }, drop: true, cell: (row) => row.expires },
             ]}
           />
-          <CacheSection area="announcements" />
         </Pane>
         {props.open && (creating() || entry()) ? (
           <Pane
@@ -286,7 +289,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{creating() ? t().newAnnouncement : (entry()?.title ?? "")}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={ANNOUNCEMENTS_PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={ANNOUNCEMENTS_PATH} />}
               />
             }
           >

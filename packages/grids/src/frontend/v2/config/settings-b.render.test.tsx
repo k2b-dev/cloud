@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import "../../_components/ssr-test-plugin";
+import "../_harness/ssr-test-plugin";
 
 const { default: DisplayScreen } = await import("./DisplayScreen.island.tsx");
 const { WERKSTATT } = await import("../_fixtures/werkstatt");
@@ -52,6 +52,20 @@ describe("Konfiguration › Darstellung on the server", () => {
     expect(html).toContain("Bremsbelag Shimano B01S");
     expect(html).toContain("Do., 03.12. · Regal B");
     expect(html).not.toContain('data-k2-part="Loading"');
+  });
+
+  test("a reference can be the title: the chosen supplier shows as the title in the first HTML", () => {
+    const html = inLocale("de", () =>
+      createComponent(DisplayScreen, {
+        base: WERKSTATT,
+        config: DISPLAY_CONFIGS.ersatzteile!,
+        settings: { ...DISPLAY_SETTINGS.ersatzteile!, title: "lieferant" },
+        preview: PREVIEW_RECORDS.ersatzteile!,
+        views: 2,
+      }),
+    );
+    const title = html.slice(html.indexOf(">Titel<"), html.indexOf(">Fakten im Kopf<"));
+    expect(title).toContain("Lieferant");
   });
 
   test("speaks English from the same catalog", () => {

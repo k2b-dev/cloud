@@ -3,13 +3,14 @@ import { request as httpRequest } from "node:http";
 import type { RequestOptions } from "node:https";
 import { request as httpsRequest } from "node:https";
 import { sql } from "@k2b/cloud";
+import { authorizedId } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { pinnedNetworkLookup } from "@k2b/cloud/services/network-security";
 import { awaitNetworkOperation, readNetworkResponse, withNetworkDeadline } from "@k2b/cloud/services/network-transport";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { RemoteContentRuleInput, RemoteContentRuleScope } from "../contracts";
-import { requireMailboxAccess, requireVisibleMessages } from "./access";
+import { admitMailbox, mailboxRule, requireMailboxAccess, requireVisibleMessages, withOneAccessRead } from "./access";
 import { normalizeEmailAddress, normalizeEmailDomain } from "./address-normalization";
 import { auditActorFromRequest, type MailRequestContext, type PersonalPrincipal, personalPrincipal } from "./auth";
 import { resolvePublicEndpoint } from "./connectors/endpoint-policy";
@@ -101,26 +102,32 @@ export const listRemoteContentRules = async (context: MailRequestContext, mailbo
   return ok((await listRulesForPrincipal(mailboxId, personalPrincipal(context))).map(mapRule));
 };
 
-export const createRemoteContentRule = async (params: {
+export const createRemoteContentRule = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   input: RemoteContentRuleInput;
 }): Promise<Result<RemoteContentRule>> => {
-  const access = await resolveMailExecution({ mailboxId: params.mailboxId, operation: "actorRead", context: params.context });
+  const access = await admitMailbox(params.context, params.mailboxId, "read");
   if (!access.ok) return access;
+  const target = authorizedId(access.data.proof, mailboxRule, "read");
   const normalized = normalizeRemoteContentRule(params.input);
   if (!normalized.ok) return normalized;
   const principal = personalPrincipal(params.context);
   const result = await sql.begin(async (tx): Promise<Result<RemoteContentRuleRow>> => {
     await tx`
       SELECT pg_advisory_xact_lock(
-        hashtextextended(${`mail.remote-content-rules:${params.mailboxId}:${principal.kind}:${principal.id}`}, 0)
+        hashtextextended(${`mail.remote-content-rules:${target}:${principal.kind}:${principal.id}`}, 0)
       )
     `;
+    const current = await admitMailbox(params.context, target, "read", tx);
+    if (!current.ok) return current;
+    const mailboxId = authorizedId(current.data.proof, mailboxRule, "read");
     const [existing] = await tx<RemoteContentRuleRow[]>`
       SELECT id, mailbox_id, scope, value, created_at
       FROM mail.remote_content_rules
-      WHERE mailbox_id = ${params.mailboxId}::uuid
+      WHERE mailbox_id = ${mailboxId}::uuid
         AND actor_kind = ${principal.kind}
         AND actor_id = ${principal.id}::uuid
         AND scope = ${normalized.data.scope}
@@ -130,7 +137,7 @@ export const createRemoteContentRule = async (params: {
     const [usage] = await tx<{ count: string | number }[]>`
       SELECT count(*) AS count
       FROM mail.remote_content_rules
-      WHERE mailbox_id = ${params.mailboxId}::uuid
+      WHERE mailbox_id = ${mailboxId}::uuid
         AND actor_kind = ${principal.kind}
         AND actor_id = ${principal.id}::uuid
     `;
@@ -140,7 +147,7 @@ export const createRemoteContentRule = async (params: {
     const [inserted] = await tx<RemoteContentRuleRow[]>`
       INSERT INTO mail.remote_content_rules (mailbox_id, actor_kind, actor_id, scope, value)
       VALUES (
-        ${params.mailboxId}::uuid,
+        ${mailboxId}::uuid,
         ${principal.kind},
         ${principal.id}::uuid,
         ${normalized.data.scope},
@@ -157,7 +164,7 @@ export const createRemoteContentRule = async (params: {
         actor: auditActorFromRequest(params.context),
         target: { type: "remote_content_rule", id: inserted.id, label: inserted.value },
         requestId: params.context.requestId,
-        metadata: { mailboxId: params.mailboxId, scope: inserted.scope },
+        metadata: { mailboxId, scope: inserted.scope },
       },
       tx,
     );
@@ -166,19 +173,22 @@ export const createRemoteContentRule = async (params: {
   return result.ok ? ok(mapRule(result.data)) : result;
 };
 
-export const deleteRemoteContentRule = async (params: {
+export const deleteRemoteContentRule = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   ruleId: string;
 }): Promise<Result<{ id: string }>> => {
-  const access = await resolveMailExecution({ mailboxId: params.mailboxId, operation: "actorRead", context: params.context });
-  if (!access.ok) return access;
   const principal = personalPrincipal(params.context);
   return sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+    const access = await admitMailbox(params.context, params.mailboxId, "read", tx);
+    if (!access.ok) return access;
+    const mailboxId = authorizedId(access.data.proof, mailboxRule, "read");
     const [deleted] = await tx<RemoteContentRuleRow[]>`
       DELETE FROM mail.remote_content_rules
       WHERE id = ${params.ruleId}::uuid
-        AND mailbox_id = ${params.mailboxId}::uuid
+        AND mailbox_id = ${mailboxId}::uuid
         AND actor_kind = ${principal.kind}
         AND actor_id = ${principal.id}::uuid
       RETURNING id, mailbox_id, scope, value, created_at
@@ -191,7 +201,7 @@ export const deleteRemoteContentRule = async (params: {
         actor: auditActorFromRequest(params.context),
         target: { type: "remote_content_rule", id: deleted.id, label: deleted.value },
         requestId: params.context.requestId,
-        metadata: { mailboxId: params.mailboxId, scope: deleted.scope },
+        metadata: { mailboxId, scope: deleted.scope },
       },
       tx,
     );
@@ -428,9 +438,13 @@ const requestRemoteImage = (url: URL, options: RemoteImageOptions = {}): Promise
     },
   );
 
-export const __test = { requestRemoteImage };
+const transport = { requestRemoteImage };
 
-export const loadRemoteImage = async (params: {
+export { transport as __test };
+
+export const loadRemoteImage = async ({
+  ...params
+}: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
@@ -445,8 +459,8 @@ export const loadRemoteImage = async (params: {
   if (!assessment.ok) return assessment;
   if (assessment.data.linksDisabled) return fail(err.forbidden("Remote content is blocked for this message"));
   try {
-    const image = await requestRemoteImage(new URL(source.data), { signal: params.signal });
-    const currentSource = await remoteImageSource(params);
+    const image = await transport.requestRemoteImage(new URL(source.data), { signal: params.signal });
+    const currentSource = await remoteImageSource({ ...params, context: withOneAccessRead(params.context) });
     if (!currentSource.ok) return currentSource;
     if (currentSource.data !== source.data) return fail(err.notFound("Remote image"));
     return ok(image);

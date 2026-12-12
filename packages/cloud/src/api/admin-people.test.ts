@@ -1,7 +1,10 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import type { MiddlewareHandler } from "hono";
+import { generateSpecs } from "hono-openapi";
+import { type PersonRecord, PersonRecordSchema } from "../contracts";
 import type { AuthContext } from "../server";
+import { accountsAppService } from "../services";
 import { buildProjectedUser } from "../services/session/user";
 import { createAdminPeopleRoutes } from "./admin-people";
 
@@ -33,6 +36,86 @@ const routes = () => {
     app.request(path, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   return { user, mails, send };
 };
+
+test("the person API and OpenAPI keep via as direct group names, with labels in groups", async () => {
+  const record: PersonRecord = {
+    id: person,
+    kind: "person",
+    name: "Nora Petersen",
+    handle: "nora",
+    mail: null,
+    avatarHash: null,
+    source: "core",
+    admin: false,
+    locked: false,
+    expires: null,
+    lastSeen: null,
+    need: null,
+    givenname: "Nora",
+    sn: "Petersen",
+    createdAt: "2026-12-01T09:00:00.000Z",
+    lockedAt: null,
+    groups: [
+      { id: "44444444-4444-4444-8444-444444444445", name: "buchhaltung", label: null, description: null, source: "core", manages: false },
+      {
+        id: "44444444-4444-4444-8444-444444444446",
+        name: "accounting-east",
+        label: "Buchhaltung",
+        description: null,
+        source: "core",
+        manages: false,
+      },
+    ],
+    inherited: [
+      {
+        id: group,
+        name: "all-teams",
+        via: ["buchhaltung", "accounting-east"],
+      },
+    ],
+    passkeys: { count: 0, lastUsedAt: null },
+  };
+  const read = spyOn(accountsAppService.people, "record").mockResolvedValue(ok(record));
+  try {
+    const app = createAdminPeopleRoutes(undefined, undefined, pass);
+    const response = await app.request(`/${person}`);
+    expect(response.status).toBe(200);
+    expect(PersonRecordSchema.parse(await response.json())).toEqual(record);
+    const spec = await generateSpecs(app);
+    expect(spec).toMatchObject({
+      paths: {
+        "/{id}": {
+          get: {
+            responses: {
+              "200": {
+                content: {
+                  "application/json": {
+                    schema: {
+                      properties: {
+                        inherited: {
+                          items: {
+                            properties: {
+                              via: {
+                                type: "array",
+                                items: { type: "string" },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  } finally {
+    read.mockRestore();
+  }
+});
 
 test("a new guest comes with its groups, its last day and the welcome mail of Core", async () => {
   const { user, mails, send } = routes();

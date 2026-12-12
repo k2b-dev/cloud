@@ -1,9 +1,11 @@
 import { CODE_CHECK_LIMITS, CodeCheckResultSchema, CodeTestCaseSchema, CodeTestMockSchema, CodeTestResultSchema } from "@k2b/cloud/code";
 import {
+  CapabilityAppIdSchema,
   CODE_READ_MODEL_LIST_LIMIT,
   CodeCheckedVersionManifestSchema,
   CodeReadModelExampleSchema,
   CodeReadModelNoticeSchema,
+  codeOwnerLookup,
 } from "@k2b/cloud/contracts";
 import { AppEventEnvelopeSchema } from "@k2b/cloud/events";
 import { z } from "zod";
@@ -13,7 +15,7 @@ import { codePolicyContracts } from "./policy-contracts";
 import { CodeReviewInputSchema, CodeReviewSchema, CodeReviewWaitInputSchema } from "./review-contracts";
 import { codeSchedulingContracts } from "./scheduling-contracts";
 import { codeSecretContracts } from "./secret-contracts";
-import { CodeVersionDiffFileSchema, codeVersionContracts } from "./version-contracts";
+import { CodeVersionDiffFileSchema, CodeVersionSummarySchema, codeVersionContracts } from "./version-contracts";
 
 /** Schedule returned by init for personal CLI and chat checkouts. */
 export const CODE_INITIAL_SOURCE =
@@ -208,6 +210,10 @@ export const codeAuthoringContracts = {
     input: z.object({ title: z.string().min(1).max(200), owner: CodeOwnerSchema.optional() }).strict(),
     data: pulled,
   },
+  ownerResolve: {
+    input: codeOwnerLookup.input.extend({ appId: CapabilityAppIdSchema }).strict(),
+    data: z.object({ version: z.literal(1), owner: CodeOwnerSchema, title: z.string().min(1).max(500) }).strict(),
+  },
   show: { input: codeQueryContracts.read.input, data: codeQueryContracts.read.data.extend({ version: z.literal(1) }) },
   pull: { input: z.object({ codeId: CodeIdSchema }).strict(), data: pulled },
   pullAll: {
@@ -252,8 +258,22 @@ export const codeAuthoringContracts = {
       .strict(),
     data: CodeTestResultSchema,
   },
-  push: { input: source.extend({ baseVersionId: z.uuid().nullable(), tests: CodeSourceFilesSchema.optional() }), data: submitted },
-  submit: { input: source.extend({ baseVersionId: z.uuid().nullable(), tests: CodeSourceFilesSchema.optional() }), data: submitted },
+  push: {
+    input: source.extend({
+      baseVersionId: z.uuid().nullable(),
+      tests: CodeSourceFilesSchema.optional(),
+      summary: CodeVersionSummarySchema.optional(),
+    }),
+    data: submitted,
+  },
+  submit: {
+    input: source.extend({
+      baseVersionId: z.uuid().nullable(),
+      tests: CodeSourceFilesSchema.optional(),
+      summary: CodeVersionSummarySchema.optional(),
+    }),
+    data: submitted,
+  },
   /** Submits the latest source once more, for a page without a local project: it picks up changed secret bindings. */
   resubmit: { input: z.object({ codeId: CodeIdSchema, baseVersionId: z.uuid() }).strict(), data: submitted },
   diff: {

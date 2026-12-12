@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiConversations } from "@k2b/cloud/ai";
+import * as aiServer from "@k2b/cloud/ai/server";
 import { createPanesLayout } from "@k2b/ui";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import { migrateChatCode } from "./chat-code/migrate";
@@ -91,6 +92,50 @@ databaseSuite()("personal chat workspace persistence", () => {
   test("the chat's context takes a handed chat only for its owner; anyone else gets the owner check", async () => {
     const conversation = await chat();
     expect(await loadAssistantChatContextSnapshot(other, conversation.shortId, { timeZone: "UTC", conversation })).toBeNull();
+  });
+
+  test("context uses delivered resource titles without discovery or readers and excludes retired code_open results", async () => {
+    const conversation = await chat();
+    const ref = { type: "sketches.item", id: "one" };
+    await aiConversations.indexConversationSource({
+      conversationId: conversation.id,
+      source: {
+        kind: "result",
+        key: `resource:${JSON.stringify([ref.type, ref.id])}`,
+        ref,
+        title: "Delivered provider title",
+        icon: "ti ti-note",
+      },
+    });
+    await aiConversations.indexConversationSource({
+      conversationId: conversation.id,
+      source: {
+        kind: "result",
+        key: "code_open:old",
+        ref: { type: "assistant.app", id: "old" },
+        title: "Retired Studio app",
+      },
+    });
+    const readers = spyOn(aiServer, "readAiResourcePresentations").mockRejectedValue(new Error("No provider reads during SSR"));
+    try {
+      const options = {
+        timeZone: "UTC",
+        locale: "en",
+        conversation,
+        // The old snapshot used request authority to discover and call providers.
+        // Snapshot loading must not ask for it, even when a caller still supplies it.
+        get authority() {
+          throw new Error("No provider authority during SSR");
+        },
+      };
+      const snapshot = await loadAssistantChatContextSnapshot(owner, conversation.shortId, options);
+      expect(snapshot?.results).toHaveLength(1);
+      expect(snapshot?.results[0]).toMatchObject({ kind: "resource", title: "Delivered provider title", resource: ref });
+      expect(JSON.stringify(snapshot?.results)).not.toContain("Retired Studio app");
+      expect(readers).not.toHaveBeenCalled();
+    } finally {
+      readers.mockRestore();
+    }
   });
 
   test("non-user access subjects are rejected", async () => {

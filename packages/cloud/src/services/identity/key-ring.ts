@@ -1,5 +1,6 @@
 import { crypto } from "@k2b/stdlib";
 import { CompactSign, compactVerify, exportJWK, generateKeyPair, importJWK, type JWK } from "jose";
+import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { logger } from "../logging";
 import {
@@ -472,6 +473,7 @@ export const revokeIdentitySigningKey = async (params: { kid: string; reason: st
   `;
   for (const row of rows) invalidateIdentitySignerCache(row.purpose);
   if (rows.length > 0) {
+    wakeIdentityAccessChanged();
     const purpose = rows[0]!.purpose;
     log.warn("Cloud identity signing key revoked", { kid: params.kid, purpose, reason });
     await prepareIdentitySigner(purpose);

@@ -18,7 +18,6 @@ const SELF = "scripts/checks/concurrent-index-builds.ts";
  * whose file no longer has one is reported, so the list only shrinks.
  */
 export const ALLOWED: Record<string, string> = {
-  "packages/grids/src/service/field-indexes.ts": "per-field indexes a person adds at runtime, not at startup",
   "packages/mail/src/migrate.ts": "Mail replacement UNIQUE indexes and BM25 access-method repair; optional builds use the shared helper",
 };
 

@@ -1,3 +1,5 @@
+import { withoutRequestSql } from "@k2b/cloud/services";
+
 /**
  * Runs lease-holding work and renews its leases every `intervalMs`.
  *
@@ -43,7 +45,7 @@ export const withLeaseHeartbeat = async <T>(params: {
     heartbeatChain = heartbeatChain.then(async () => {
       if (stopped || aborted) return;
       try {
-        await params.heartbeat(workSettled.signal);
+        await withoutRequestSql(() => params.heartbeat(workSettled.signal));
       } catch (error) {
         leaseLost = true;
         abort(error);

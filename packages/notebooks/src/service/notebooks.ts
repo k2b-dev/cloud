@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
-import { createAccess, deleteAccess, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { logger, serviceAccounts, get as settingsGet, toPgUuidArray } from "@k2b/cloud/services";
+import { createAccess, deleteAccess, type PermissionLevel } from "@k2b/cloud/server";
+import { escapeLikePattern, logger, serviceAccounts, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { publishNotebooksEvent } from "../app-events";
 import { isNoteDeletePermission, type NoteDeletePermission } from "../lib/note-delete-permission";
@@ -147,34 +147,7 @@ const noteExistsInNotebook = async (noteId: string, notebookId: string): Promise
 // Service
 // ==========================
 
-/**
- * Check if an actor has access to a notebook.
- */
-export const canAccess = async (params: {
-  notebookId: string;
-  userId?: string | null;
-  serviceAccountId?: string | null;
-  requiredLevel?: PermissionLevel;
-}): Promise<boolean> => {
-  const { notebookId, requiredLevel = "read" } = params;
-  const permission = await getNotebookPermission({
-    notebookId,
-    userId: params.userId ?? null,
-    serviceAccountId: params.serviceAccountId ?? null,
-  });
-  return hasPermission(permission, requiredLevel);
-};
-
-/**
- * Get the effective permission level for an actor on a notebook.
- */
-export const getPermission = async (params: {
-  notebookId: string;
-  userId?: string | null;
-  serviceAccountId?: string | null;
-}): Promise<PermissionLevel> => {
-  return getNotebookPermission(params);
-};
+export const getPermission = getNotebookPermission;
 
 /**
  * List all notebooks accessible to a user.
@@ -185,6 +158,7 @@ export type ListNotebooksParams = {
   boundNotebookId?: string | null;
   requiredLevel?: PermissionLevel;
   query?: string;
+  shortIds?: string[];
   pagination?: { limit: number; offset: number };
 };
 
@@ -195,7 +169,8 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
   const boundNotebookId = params.boundNotebookId ?? null;
   const requiredRank = params.requiredLevel === "admin" ? 3 : params.requiredLevel === "write" ? 2 : 1;
   const query = params.query?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
+  const requested = params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const rows =
     params.pagination === undefined
@@ -225,6 +200,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
               AND ${principalMatch}
           ) visible ON visible.permission_rank >= ${requiredRank}
           WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
+            AND ${requested}
             AND (
               ${pattern}::text IS NULL
               OR LOWER(n.name) LIKE ${pattern}
@@ -258,6 +234,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
               AND ${principalMatch}
           ) visible ON visible.permission_rank >= ${requiredRank}
           WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
+            AND ${requested}
             AND (
               ${pattern}::text IS NULL
               OR LOWER(n.name) LIKE ${pattern}
@@ -279,6 +256,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
         AND ${principalMatch}
     ) visible ON visible.permission_rank >= ${requiredRank}
     WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
+      AND ${requested}
       AND (
         ${pattern}::text IS NULL
         OR LOWER(n.name) LIKE ${pattern}
@@ -325,7 +303,7 @@ export const listAdmin = async (
   } & ActivityWindow,
 ): Promise<{ items: NotebookAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const view = params.view ?? null;
   const now = params.now ?? new Date();
   // the first moment of the window's first day in the reader's time zone, as `adminSummary` reads its window
@@ -402,7 +380,7 @@ export type NotebookAdminSummary = {
  */
 export const adminSummary = async (params: { search?: string } & ActivityWindow): Promise<NotebookAdminSummary> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const now = params.now ?? new Date();
   const last = ADMIN_ACTIVITY_DAYS - 1;
   const [row] = await sql<

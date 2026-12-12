@@ -91,7 +91,7 @@ export default function WorkspaceHostDemo(props: { host: number }) {
         .ui-workspace-host-area{flex:none;min-width:0;height:100%}
         .ui-workspace-host-card{height:calc(100% - 16px);margin:8px 8px 8px 64px}
         .ui-workspace-host-panel{flex:1;min-width:0;padding:1rem;color:var(--k2b-text-muted)}
-        @media(max-width:47.999rem){.ui-workspace-host-card{height:100%;margin:0}}
+        @media(max-width:63.999rem){.ui-workspace-host-card{height:100%;margin:0}}
       `}</style>
     </div>
   );

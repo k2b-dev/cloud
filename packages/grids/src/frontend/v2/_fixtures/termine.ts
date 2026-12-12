@@ -21,8 +21,8 @@ export const TERMINE = {
   // "Farbe nach: Art"
   legend: [
     { label: "Annahme", color: "#2563eb" },
-    { label: "Reparatur", color: "#008f4c" },
-    { label: "Abholung", color: "#d97706" },
+    { label: "Reparatur", color: "#047857" },
+    { label: "Abholung", color: "#b45309" },
     { label: "Lieferung", color: "#7c3aed" },
   ],
 } as const;
@@ -36,7 +36,7 @@ const entry = (id: string, title: string, meta: string, kind: string, start: str
   color: colour[kind] ?? "#71717a",
   start: `${start}:00+01:00`,
   end: `${end}:00+01:00`,
-  href: `/app/grids/v2/werkstatt/termine/${id}`,
+  href: `/app/grids/werkstatt/termine/${id}`,
 });
 
 const plain: CalendarEntry[] = [

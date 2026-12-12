@@ -7,7 +7,6 @@
  * no client-side filter, results stay deterministic.
  */
 
-import { hasRole } from "@k2b/cloud/contracts";
 import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
@@ -16,6 +15,7 @@ import { notebooksService } from "@/service";
 import { ssr } from "../../../config";
 import { requestedPresentationMode } from "../../../lib/presentation-url";
 import { parseSidebarFilter } from "../../../lib/sidebar-filter";
+import { workspacePermissions } from "../../../permissions";
 import { notebooksPageMessages } from "../../messages";
 import { buildAttachmentsUrl } from "../../params";
 import RememberNotebook from "../_components/RememberNotebook.island";
@@ -45,12 +45,8 @@ export default ssr<AuthContext>(async (c) => {
   if (!notebook) return ssr.error(c, 404, { action: { label: "Notebooks", href: "/app/notebooks" } });
   const notebookId = notebook.id;
 
-  const permission = hasRole(user, "admin")
-    ? "admin"
-    : await notebooksService.notebook.permission.get({
-        notebookId,
-        userId: user.id,
-      });
+  const permissions = workspacePermissions(c);
+  const permission = await notebooksService.notebook.permission.get({ notebookId, permissions });
   if (permission === "none")
     return ssr.error(c, 403, { description: t.accessDeniedDescription, action: { label: "Notebooks", href: "/app/notebooks" } });
   // Readers only use Book; inline attachment links remain available there.
@@ -88,7 +84,7 @@ export default ssr<AuthContext>(async (c) => {
     sort: settings.treeSort,
     locale: getLocale(c),
     filter: sidebarFilter,
-    permission,
+    permissions,
   });
   const totalPages = Math.max(1, Math.ceil(paginatedResult.total / paginatedResult.perPage));
   const presentationMode = requestedPresentationMode(new URL(c.req.url).searchParams);

@@ -5,7 +5,7 @@ section: Frontend
 order: 870
 description: Update an open page from its application's live channels while preserving reload and recovery behavior.
 tags: [realtime, websocket, cursors]
-updated: 2026-11-18
+updated: 2026-12-08
 ---
 
 # Realtime UI
@@ -20,7 +20,76 @@ state again when the server asks for it.
 The server side, channels, and access rules are described in
 [Live updates](/en/docs/automation/live-updates).
 
+## Follow a channel from an island
+
+In a Solid island, follow a channel with `live.create`. It subscribes through
+`liveConnection` below, ends with its owner, and keeps the cursor behind the
+reads that cover each event:
+
+```tsx
+import { live } from "@k2b/cloud/browser/live";
+import { query } from "@k2b/stdlib/solid";
+
+const warehouse = query.create({ source: () => props.warehouseId, load: readWarehouse });
+
+const updates = live.create({
+  url: "/api/inventory/live",
+  channel: "warehouse",
+  scope: () => ({ warehouse: props.warehouseId }),
+  cursor: props.cursor,
+  parse: (data) => InventoryEventSchema.parse(data),
+  refresh: [warehouse],
+  revoked: () => replacePage(),
+});
+
+<Show when={updates.status() === "failed"}>
+  <Notice tone="warn" actions={[{ label: t.retry, onClick: updates.retry }]}>{t.notCurrent}</Notice>
+</Show>;
+```
+
+- `refresh` lists the reads that follow the channel, such as `query.create()`
+  results. After every batch and every `resync`, each one is invalidated, and
+  the cursor moves only when all of them resolved. A read that fails is
+  retried like a failed `apply`. A read the query aborts (`AbortError`), such
+  as when its source changed or its owner was disposed, counts as covered:
+  a newer read started after the events arrived, or nothing shows the old
+  data. A paused query (`enabled` false) holds the batch until it reads again.
+- `apply(events, signal)` and `resync(signal)` add own work, awaited before
+  `refresh`. Give at least one of `refresh` or both of `apply` and `resync`.
+  `apply` must be idempotent. `signal` aborts when the subscription ends.
+- `scope` is reactive. Another scope (compared as JSON) subscribes again and
+  then closes the previous subscription, so the page's socket stays open.
+- `cursor` is the cursor the server-rendered state belongs to, or an accessor
+  of it; a new value subscribes again from there. With `null`, the
+  subscription starts at the current position and runs `resync` once the
+  server confirmed it, so nothing between the page's read and the
+  subscription is lost. Events and a server `resync` wait for that read, and
+  it is retried like `apply`.
+- `enabled` subscribes only while it is `true`. Enabled again for the same
+  scope and cursor, it resumes after the last applied batch.
+- `status()` is `"off"` while disabled, `"connecting"` until the server
+  confirmed the subscription (also after a disconnect or while a hidden tab
+  pauses it), `"catching-up"` while events or a covering read run, and
+  `"live"` when everything is applied. `"revoked"` ends the subscription and
+  calls `revoked`. `"failed"` ends it when the session ended, the socket was
+  refused, or `apply`, `resync` or the read after a `null` cursor kept
+  failing.
+- `retry()` subscribes again after `"failed"`, from the cursor of the last
+  applied batch, and does nothing in another status. Events after that batch
+  arrive again, also those a later `resync` already covered, so `apply` must
+  stay idempotent; a cursor the server no longer has gets a `resync`.
+- Disposal of the owner closes the subscription and aborts `signal`. No
+  callback runs after it. `live.create` throws without an owner.
+
+The page decides what `"failed"` shows: keep its content and offer a retry,
+as in the example, or reload as described in
+[Preserve reload behavior](#preserve-reload-behavior). `activity` is passed to
+`liveConnection`.
+
 ## Subscribe to a channel
+
+Use `liveConnection` directly for a store that lives outside a component, or
+for state that needs every callback of the subscription.
 
 ```tsx
 import { liveConnection } from "@k2b/cloud/browser/live";

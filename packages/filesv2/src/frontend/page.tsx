@@ -1,8 +1,10 @@
 import {
   type AuthContext,
+  auth,
   getLocale,
   getTimeZone,
   getUserBackedActor,
+  hasCredentialScope,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   setRequestTimeout,
 } from "@k2b/cloud/server";
@@ -252,7 +254,11 @@ export default ssr<AuthContext>(async (c) => {
         .then((items) => ({ items: items.slice(0, FAVORITES_PREVIEW), more: items.length > FAVORITES_PREVIEW }))
         .catch(() => null);
     else if (editView && selected?.status === "existing")
-      initial.editor = await filesService.editor(requestCall(c), { baseId: selected.id, path: requestedFile! });
+      initial.editor = await filesService.editor(requestCall(c), {
+        baseId: selected.id,
+        path: requestedFile!,
+        canWrite: hasCredentialScope(auth.getAuthority(c), "filesv2", "write", "admin"),
+      });
     else if (selected?.status === "existing" && !trashView) {
       initial.directory = await directoryPages(
         pages,

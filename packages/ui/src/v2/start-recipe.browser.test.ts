@@ -30,7 +30,7 @@ const html = (body: string) =>
   `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui">${body}</body></html>`;
 
 const open = async (width: number, state?: string): Promise<{ page: Page; errors: string[] }> => {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 1024, isMobile: width < 1024 });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   await page.route("http://k2-start.test/**", async (route) => {
@@ -126,7 +126,7 @@ for (const width of [1440, 390])
       });
       if (!found.scroll || !found.line || !found.button || !found.section || found.edge === null) throw new Error("start not found");
       const middle = found.scroll.center;
-      if (width >= 768) {
+      if (width >= 1024) {
         // the button stands centred like the line, the section's content is the start block: 920 px, centred
         expect(Math.abs(found.button.center - middle)).toBeLessThanOrEqual(1);
         expect(Math.abs(found.section.center - middle)).toBeLessThanOrEqual(1);

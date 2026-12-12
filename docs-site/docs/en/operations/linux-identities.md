@@ -111,6 +111,19 @@ Assigned GIDs are permanent; there is no conversion back to a logical group.
 Assignment grants no sudo permission and creates no files. A group referenced as a primary group
 cannot be deleted while that identity exists.
 
+### Core group display labels
+
+Core group display labels are separate from Linux and directory names. A
+group created as **Büro Leitung** keeps that label while its identifier remains
+`bro-leitung`. Grants, the `local:` CN, Linux attributes and identity lookups
+continue to use their existing IDs and names. The startup migration adds one
+nullable label column through bounded DDL; it does not rewrite existing groups
+or backfill labels. Deploy Core and let its startup migration finish before
+deploying applications built with the updated Cloud package: group reads,
+entity search and access display resolution in each app process read the new
+column. Older groups and groups created by an older release keep
+their existing display behavior. No operator data migration is required.
+
 ### Personal Linux groups
 
 The private primary group created for each local account is its personal Linux

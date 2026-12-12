@@ -2,6 +2,7 @@ import { standardKeymap } from "@codemirror/commands";
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, type Extension, Prec, Text } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, placeholder, runScopeHandlers } from "@codemirror/view";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { tags } from "@lezer/highlight";
 import { clipboardLoading } from "./clipboard-loading";
 import { commands } from "./format";
@@ -137,7 +138,7 @@ export function createTextEditor(options: TextEditorOptions) {
       event.target !== view.contentDOM ||
       event.key !== "Enter" ||
       event.keyCode !== 13 ||
-      event.isComposing ||
+      isComposingKey(event) ||
       view.composing ||
       event.defaultPrevented ||
       !/Android/.test(view.dom.ownerDocument.defaultView?.navigator.userAgent ?? "") ||

@@ -7,7 +7,7 @@ import {
   capabilityActionPolicy,
   type NormalizedCapabilityCall,
 } from "@k2b/cloud/contracts";
-import { isAppSessionActor } from "@k2b/cloud/server";
+import { authorizedId, isAppSessionActor } from "@k2b/cloud/server";
 import { audit, canRepairAppAccess } from "@k2b/cloud/services";
 import { cancelResourceEventSubscriptions } from "@k2b/cloud/services/app-events";
 import {
@@ -24,18 +24,20 @@ import {
 } from "@k2b/cloud/services/approvals";
 import type { SQL } from "bun";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError, codePerson, requireCodePermission } from "./access";
+import { type CodeContext, CodeDataError, codePerson } from "./access";
 import type { CodeActivationPreview } from "./activation-contracts";
 import { createCodeCheckRequest, verifyCodeSubmission } from "./authoring-check";
 import { CODE_INLINE_JSON_BYTES, type Code, type CodeVersion, CodeVersionSchema } from "./contracts";
 import { requireCodeEventAccess } from "./event-access";
 import { CODE_EVENT_CONSUMER, syncCodeEventSubscriptions } from "./event-subscriptions";
 import { persistCodeOutput } from "./output";
+import { type CodeResourceContext, codeEdit, codeRun, requireCodeEdit } from "./permissions";
 import { readCodePolicyGroups, readCodePolicySnapshot, replaceCodePolicyCoverage, requireCodePolicyAdmin } from "./policy";
 import { codeOperationPolicyRow } from "./policy-contracts";
 import { effective } from "./policy-effective";
 import { storeCodeVersionExplanation } from "./read-model/explanation";
 import { readModelNames } from "./read-model/names";
+import { canReadVersionWords } from "./read-model/present";
 import { assertCodeReviewTurn, enqueueCodeReviewChat } from "./review-chat-state";
 import {
   CODE_REVIEW_MAX_WAIT_MS,
@@ -55,11 +57,11 @@ import {
   codeBundleHash,
   codeSourceHash,
   codeTextChunk,
-  createCodeVersion,
   findCode,
-  lockCodeForEdit,
+  lockCode,
   readCode,
   readCodeVersion,
+  saveCodeVersion,
 } from "./store";
 import { testCode } from "./testing";
 import { CodeVersionError, manifestFor, requireCodeVersionApproval, type Snapshot, versionSnapshot } from "./version-approval";
@@ -218,11 +220,12 @@ function checkedSubmission(raw: z.input<typeof codeVersionContracts.submit.input
 /** Read-only submission preview: exact proposed content, owning Code and current saved base. */
 export async function reviewCodeVersionSubmission(
   raw: z.input<typeof codeVersionContracts.submit.input>,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CapabilityActionCallReview> {
-  const input = checkedSubmission(raw, context);
-  const { code } = await readCode(input.codeId, context);
-  await requireCodePermission(code, context, true);
+  const { codeId: id, ...proposal } = raw;
+  const codeId = authorizedId(await requireCodeEdit(id, context), codeEdit, "write");
+  const input = checkedSubmission({ ...proposal, codeId }, context);
+  const { code } = await readCode(codeId, context);
   await validateOperationRows(input.manifest, context, code.owner.kind);
   const comparison = input.baseVersionId ? await versionSnapshot(code.id, input.baseVersionId, sql) : null;
   const { t, locale } = messages(context);
@@ -260,7 +263,7 @@ const SUBMISSION_BUDGET_MS = 25_000;
 /** Run the author's fixtures once for reviewers. Their result informs the decision; a failure never refuses the version. */
 async function submissionEvidence(
   input: { codeId: string; sourceFiles: Record<string, string>; manifest: { entry: string }; tests?: Record<string, string> },
-  context: CodeContext,
+  context: CodeResourceContext,
   startedAt: number,
 ): Promise<CodeVersionEvidence> {
   if (!input.tests || !Object.keys(input.tests).length) return NO_TESTS_EVIDENCE;
@@ -268,7 +271,7 @@ async function submissionEvidence(
   const remaining = SUBMISSION_BUDGET_MS - (performance.now() - startedAt);
   if (remaining <= 0) return unavailableEvidence("code_test_runner_unavailable");
   const budget = AbortSignal.timeout(remaining);
-  const bounded: CodeContext = { ...context, signal: context.signal ? AbortSignal.any([context.signal, budget]) : budget };
+  const bounded: CodeResourceContext = { ...context, signal: context.signal ? AbortSignal.any([context.signal, budget]) : budget };
   try {
     const request = await createCodeCheckRequest(input.codeId, input.sourceFiles, input.manifest.entry, bounded);
     const manifest = CodeCheckedVersionManifestSchema.parse(input.manifest);
@@ -287,8 +290,10 @@ async function submissionEvidence(
 }
 /** Only a still-expired, undecided submission may start a fresh human-requested attempt. */
 async function expiredSubmission(codeId: string, versionId: string, db: SQL) {
-  const [submission] = await db<{ origin: unknown; created_by: string | null; expired: boolean; withdrawn: boolean; decided: boolean }[]>`
-    SELECT s.origin,v.created_by,(r.status='expired' OR (r.status='pending' AND r.expires_at<=now())) AS expired,
+  const [submission] = await db<
+    { origin: unknown; summary: string | null; created_by: string | null; expired: boolean; withdrawn: boolean; decided: boolean }[]
+  >`
+    SELECT s.origin,s.summary,v.created_by,(r.status='expired' OR (r.status='pending' AND r.expires_at<=now())) AS expired,
       EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=v.id) AS withdrawn,
       EXISTS(SELECT 1 FROM code.version_decisions d WHERE d.version_id=v.id) AS decided
     FROM code.version_submissions s JOIN code.versions v ON v.id=s.version_id
@@ -300,10 +305,10 @@ async function expiredSubmission(codeId: string, versionId: string, db: SQL) {
 }
 
 /** Reuse the checked immutable project as a new version and approval reference; never extend an old approval. */
-export async function requestCodeVersionApprovalAgain(input: { codeId: string; versionId: string }, context: CodeContext) {
+export async function requestCodeVersionApprovalAgain(input: { codeId: string; versionId: string }, context: CodeResourceContext) {
   const person = codePerson(context, true);
+  await requireCodeEdit(input.codeId, context);
   const { code } = await readCode(input.codeId, context);
-  await requireCodeSourcePermission(code, context);
   const submission = await expiredSubmission(code.id, input.versionId, sql);
   const snapshot = await versionSnapshot(code.id, input.versionId, sql);
   const origin = CodeSubmissionOriginSchema.parse(submission.origin);
@@ -311,13 +316,14 @@ export async function requestCodeVersionApprovalAgain(input: { codeId: string; v
     origin.kind === "ai_chat" && submission.created_by === person.id
       ? await sql`SELECT id FROM ai.conversations WHERE id=${origin.conversationId}::uuid AND created_by_user_id=${person.id}::uuid`
       : [];
-  return submitCodeVersion(
+  const submitted = await submitCodeVersion(
     {
       codeId: code.id,
       sourceFiles: snapshot.source_files,
       bundle: snapshot.bundle,
       manifest: CodeCheckedVersionManifestSchema.parse(snapshot.manifest),
       baseVersionId: input.versionId,
+      ...(submission.summary ? { summary: submission.summary } : {}),
     },
     {
       ...context,
@@ -326,16 +332,26 @@ export async function requestCodeVersionApprovalAgain(input: { codeId: string; v
     },
     { retryExpired: true },
   );
+  // The new version keeps the stored summary; this caller did not write it, so it reads it as any reader would.
+  if (submitted.summary === null || submitted.summary === undefined) return submitted;
+  const readable = await readableSummaries(
+    code,
+    [{ version_id: submitted.version.id, summary: submitted.summary, summary_manifest: snapshot.manifest }],
+    context,
+  );
+  return readable.size > 0 ? submitted : { ...submitted, summary: null };
 }
 
 /** Submit the exact checked source and bundle atomically. Pending approval never changes the running version. */
 export async function submitCodeVersion(
   raw: z.input<typeof codeVersionContracts.submit.input>,
-  context: CodeContext,
+  context: CodeResourceContext,
   options?: { retryExpired: true },
 ): Promise<CodeVersionSubmission> {
+  const { codeId: id, ...proposal } = raw;
+  const codeId = authorizedId(await requireCodeEdit(id, context), codeEdit, "write");
   const startedAt = performance.now();
-  const input = checkedSubmission(raw, context);
+  const input = checkedSubmission({ ...proposal, codeId }, context);
   const author = codePerson(context, true);
   const { code: authorizedCode } = await readCode(input.codeId, context);
   await validateOperationRows(input.manifest, context, authorizedCode.owner.kind);
@@ -352,7 +368,7 @@ export async function submitCodeVersion(
       WHERE s.code_id=${input.codeId} AND r.kind='code_version' AND r.status='pending'
       ORDER BY r.id FOR UPDATE OF r`;
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
-    const code = await lockCodeForEdit(input.codeId, context, tx);
+    const code = await lockCode(input.codeId, tx);
     await assertCodeReviewTurn(code.id, context, tx);
     if (options?.retryExpired) {
       if (!input.baseVersionId) throw new CodeDataError("BAD_INPUT", "A retry requires its expired version.");
@@ -376,7 +392,7 @@ export async function submitCodeVersion(
       tx,
     );
     await validateCodeSecretBindings(code.id, input.manifest.secrets ?? [], tx);
-    const version = await createCodeVersion({ ...input, entry: input.manifest.entry }, context, tx);
+    const version = await saveCodeVersion(codeId, { ...input, entry: input.manifest.entry }, author.id, tx);
     const snapshot = await versionSnapshot(code.id, version.id, tx);
     const comparison = await baseline(code, tx);
     const binding = bindingFor(code.id, snapshot, comparison);
@@ -416,8 +432,8 @@ export async function submitCodeVersion(
       approvalId = asked.id;
       reviewDigest = approvalReviewDigest(review);
     }
-    await tx`INSERT INTO code.version_submissions(version_id,code_id,binding,approval_id,review_digest,evidence,origin,locale)
-      VALUES(${version.id}::uuid,${code.id},${JSON.stringify(binding)}::text::jsonb,${approvalId}::uuid,${reviewDigest},${JSON.stringify(evidence)}::text::jsonb,${JSON.stringify(CodeSubmissionOriginSchema.parse(context.submissionOrigin ?? { kind: "cli" }))}::text::jsonb,${context.locale ?? "en"})`;
+    await tx`INSERT INTO code.version_submissions(version_id,code_id,binding,approval_id,review_digest,evidence,origin,locale,summary)
+      VALUES(${version.id}::uuid,${code.id},${JSON.stringify(binding)}::text::jsonb,${approvalId}::uuid,${reviewDigest},${JSON.stringify(evidence)}::text::jsonb,${JSON.stringify(CodeSubmissionOriginSchema.parse(context.submissionOrigin ?? { kind: "cli" }))}::text::jsonb,${context.locale ?? "en"},${input.summary ?? null})`;
     if (context.reviewTurn)
       await tx`UPDATE code.review_chat_work SET state='submitted',submitted_version_id=${version.id}::uuid,updated_at=now()
         WHERE version_id=${context.reviewTurn.versionId}::uuid AND turn_id=${context.reviewTurn.turnId}::uuid`;
@@ -441,6 +457,7 @@ export async function submitCodeVersion(
       status: approvalId ? ("pending" as const) : ("submitted" as const),
       decision: null,
       origin: CodeSubmissionOriginSchema.parse(context.submissionOrigin ?? { kind: "cli" }),
+      summary: input.summary ?? null,
     };
   });
   // The immutable version is already committed; missing model text never invalidates a submission.
@@ -458,12 +475,12 @@ export async function submitCodeVersion(
   return submitted;
 }
 /** Compare against the last approved or successfully activated version, including every row of every file. */
-export async function diffCodeVersion(input: z.infer<typeof codeVersionContracts.diff.input>, context: CodeContext) {
-  const { code: sourceCode } = await readCode(input.codeId, context);
-  await requireCodeSourcePermission(sourceCode, context);
+export async function diffCodeVersion(input: z.infer<typeof codeVersionContracts.diff.input>, context: CodeResourceContext) {
+  const codeId = authorizedId(await requireCodeSourcePermission(input.codeId, context), codeEdit, "read");
+  await readCode(codeId, context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-    const code = await findCode(input.codeId, tx);
+    const code = await findCode(codeId, tx);
     if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
     const version = await versionSnapshot(code.id, input.versionId, tx);
     const manifest = manifestFor(version);
@@ -489,13 +506,13 @@ export async function diffCodeVersion(input: z.infer<typeof codeVersionContracts
 /** Bounded, deterministic UTF-16 chunks of the complete CodeDiffFile[] JSON, including every row.
  * Assemble all chunks before rendering. Changed files use full replacement rows so immutable inputs always yield identical chunks.
  */
-export async function readCodeVersionDiff(input: z.infer<typeof codeVersionContracts.diffRead.input>, context: CodeContext) {
-  const { code: sourceCode } = await readCode(input.codeId, context);
-  await requireCodeSourcePermission(sourceCode, context);
+export async function readCodeVersionDiff(input: z.infer<typeof codeVersionContracts.diffRead.input>, context: CodeResourceContext) {
+  const codeId = authorizedId(await requireCodeSourcePermission(input.codeId, context), codeEdit, "read");
+  await readCode(codeId, context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-    const version = await versionSnapshot(input.codeId, input.versionId, tx);
-    const comparison = input.comparisonVersionId ? await versionSnapshot(input.codeId, input.comparisonVersionId, tx) : null;
+    const version = await versionSnapshot(codeId, input.versionId, tx);
+    const comparison = input.comparisonVersionId ? await versionSnapshot(codeId, input.comparisonVersionId, tx) : null;
     return {
       content: codeTextChunk(
         JSON.stringify(codeVersionDiff(comparison?.source_files ?? {}, version.source_files, "replacement")),
@@ -505,21 +522,57 @@ export async function readCodeVersionDiff(input: z.infer<typeof codeVersionContr
     };
   });
 }
-async function submissionFor(codeId: string, versionId: string, context: CodeContext, db: SQL = sql): Promise<CodeVersionSubmission> {
+async function submissionFor(
+  codeId: string,
+  versionId: string,
+  context: CodeResourceContext,
+  db: SQL = sql,
+): Promise<CodeVersionSubmission> {
   const { version } = await readCodeVersion({ codeId, versionId, offset: 0, length: 1 }, context);
   const [row] = await db<SubmissionRow[]>`
-    SELECT s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+    SELECT s.*,(SELECT v.manifest FROM code.versions v WHERE v.id=s.version_id AND s.summary IS NOT NULL) AS summary_manifest,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
       EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=s.version_id) AS revoked,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at FROM code.version_submissions s
       LEFT JOIN approvals.requests r ON r.id=s.approval_id LEFT JOIN code.version_decisions d ON d.version_id=s.version_id
       WHERE s.code_id=${codeId} AND s.version_id=${versionId}::uuid`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Code submission not found.");
-  return submissionReceipt(version, row, context);
+  const readable = row.summary !== null && (await readableSummaries((await readCode(codeId, context)).code, [row], context)).size > 0;
+  return submissionReceipt(version, row, context, readable);
+}
+/**
+ * The versions whose author's summary this reader may read: the same readers as the version's explanation
+ * (canReadVersionWords), as a summary may name the same places. The others show no summary. Names are read only for
+ * versions that have one.
+ */
+async function readableSummaries(
+  code: Code,
+  rows: readonly Pick<SubmissionRow, "version_id" | "summary" | "summary_manifest">[],
+  context: CodeContext,
+): Promise<Set<string>> {
+  const summarized = rows.flatMap((row) => {
+    const manifest = row.summary ? CodeCheckedVersionManifestSchema.safeParse(row.summary_manifest) : null;
+    return manifest?.success ? [{ id: row.version_id, manifest: manifest.data }] : [];
+  });
+  if (!summarized.length) return new Set();
+  const names = await readModelNames(
+    summarized.map((row) => row.manifest),
+    context,
+  );
+  const { accessSubject } = context.authority;
+  const reader = {
+    personal: code.owner.kind === "person",
+    viewerIsOwner: code.owner.kind === "person" && accessSubject.type === "user" && accessSubject.userId === code.owner.userId,
+  };
+  return new Set(summarized.filter((row) => canReadVersionWords(row.manifest, names, reader)).map((row) => row.id));
 }
 type SubmissionRow = {
+  version_id: string;
   binding: CodeVersionBinding;
   withdrawn: boolean;
   revoked: boolean;
   origin: CodeSubmissionOrigin;
+  summary: string | null;
+  /** The version's manifest, read only when it has a summary, to check who may read that summary. */
+  summary_manifest: unknown;
   approval_id: string | null;
   status: string | null;
   unexpired: boolean | null;
@@ -530,13 +583,19 @@ type SubmissionRow = {
   decided_by: string | null;
   decided_at: Date | null;
 };
-function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: CodeContext): CodeVersionSubmission {
+function submissionReceipt(
+  version: CodeVersion,
+  row: SubmissionRow,
+  context: CodeContext,
+  summaryReadable: boolean,
+): CodeVersionSubmission {
   const { t } = messages(context);
   return {
     version,
     binding: CodeVersionBindingSchema.parse(row.binding),
     approvalId: row.approval_id,
     origin: row.origin,
+    summary: summaryReadable ? row.summary : null,
     status: row.revoked
       ? "revoked"
       : row.withdrawn
@@ -572,10 +631,12 @@ function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: Co
   };
 }
 /** Bounded version history with durable decision receipts, including the sole-admin label. */
-export async function listCodeVersions(input: z.infer<typeof codeVersionContracts.list.input>, context: CodeContext) {
-  await readCode(input.codeId, context);
-  const rows = await sql<(SubmissionRow & { version: unknown; number: number })[]>`
-    SELECT v.number,s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+export async function listCodeVersions(input: z.infer<typeof codeVersionContracts.list.input>, context: CodeResourceContext) {
+  const { code } = await readCode(input.codeId, context);
+  // When each listed version last ran: its latest switch-on, until the next switch-on of the Code (always another
+  // version, as it is the version's latest). One pass over the Code's switch-ons, not one per listed version.
+  const rows = await sql<(SubmissionRow & { version: unknown; number: number; active_from: Date | null; active_until: Date | null })[]>`
+    SELECT v.number,s.*,CASE WHEN s.summary IS NOT NULL THEN v.manifest END AS summary_manifest,ran.active_from,ran.active_until,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
       EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=s.version_id) AS revoked,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at,
       jsonb_build_object('id',v.id,'codeId',v.code_id,'number',v.number,
         'files',ARRAY(SELECT path FROM jsonb_object_keys(v.source_files) path ORDER BY path COLLATE "C"),
@@ -583,13 +644,21 @@ export async function listCodeVersions(input: z.infer<typeof codeVersionContract
         'manifestAvailable',v.manifest IS NOT NULL,'createdBy',v.created_by,'createdAt',to_char(v.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS version
     FROM code.versions v JOIN code.version_submissions s ON s.version_id=v.id
       LEFT JOIN approvals.requests r ON r.id=s.approval_id LEFT JOIN code.version_decisions d ON d.version_id=v.id
+      LEFT JOIN (SELECT DISTINCT ON (on_.version_id) on_.version_id,on_.updated_at AS active_from,on_.next_at AS active_until
+        FROM (SELECT a.version_id,a.updated_at,lead(a.updated_at) OVER (ORDER BY a.updated_at,a.id) AS next_at
+          FROM code.activations a WHERE a.code_id=${input.codeId} AND a.state='active') on_
+        ORDER BY on_.version_id,on_.updated_at DESC) ran ON ran.version_id=v.id
     WHERE v.code_id=${input.codeId} AND (${input.before ?? null}::int IS NULL OR v.number<${input.before ?? null})
     ORDER BY v.number DESC LIMIT ${input.limit + 1}`;
   const items: CodeVersionSubmission[] = [];
+  const readable = await readableSummaries(code, rows.slice(0, input.limit), context);
   for (const row of rows.slice(0, input.limit)) {
     const version = CodeVersionSchema.parse(row.version);
     version.files.sort();
-    const item = submissionReceipt(version, row, context);
+    const item = {
+      ...submissionReceipt(version, row, context, readable.has(row.version_id)),
+      active: row.active_from ? { from: row.active_from.toISOString(), until: row.active_until?.toISOString() ?? null } : null,
+    };
     // Reserve the existing inline-content budget for the capability envelope and cursors.
     if (Buffer.byteLength(JSON.stringify([...items, item])) > CAPABILITY_MAX_RESULT_BYTES - CODE_INLINE_JSON_BYTES) {
       if (!items.length) throw new CodeDataError("BAD_INPUT", "Version metadata exceeds the response budget.");
@@ -788,15 +857,15 @@ export async function revokeCodeVersion(raw: z.infer<typeof codeVersionContracts
 }
 
 /** Withdrawal and decision acquire request then Code, like superseding submission. Neither can overtake the other. */
-export async function withdrawCodeVersion(input: { codeId: string; versionId: string }, context: CodeContext) {
+export async function withdrawCodeVersion(input: { codeId: string; versionId: string }, context: CodeResourceContext) {
   const person = codePerson(context, true);
-  const { code } = await readCode(input.codeId, context);
-  await requireCodePermission(code, context, true);
+  await requireCodeEdit(input.codeId, context);
+  await readCode(input.codeId, context);
   const approvalId = await sql.begin(async (tx) => {
     const [request] = await tx<{ id: string; status: string; unexpired: boolean }[]>`SELECT r.id,r.status,(r.expires_at>now()) AS unexpired
       FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
       WHERE s.code_id=${input.codeId} AND s.version_id=${input.versionId}::uuid FOR UPDATE OF r`;
-    await lockCodeForEdit(input.codeId, context, tx);
+    await lockCode(input.codeId, tx);
     if (!request || request.status !== "pending" || !request.unexpired)
       throw new CodeDataError("CONFLICT", "Only a pending review can be withdrawn.");
     await tx`INSERT INTO code.version_withdrawals(version_id,withdrawn_by) VALUES(${input.versionId}::uuid,${person.id}::uuid)`;
@@ -822,7 +891,7 @@ export async function withdrawCodeVersion(input: { codeId: string; versionId: st
 export async function decideCodeVersion(
   raw: CodeVersionBinding,
   rawDecision: CodeReviewDecision,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CodeVersionSubmission> {
   const decision = CodeReviewDecisionSchema.parse(rawDecision);
   const input = CodeVersionBindingSchema.parse(raw);
@@ -916,28 +985,26 @@ export async function codeVersionReadiness(
     return pendingCodeVersionReadiness(submission?.approval_id ?? null, db, context);
   }
 }
-async function requireExecutionEditor(code: Code, context: CodeContext, tx: SQL) {
+async function requireExecutionEditor(codeId: string, context: CodeResourceContext) {
   const person = codePerson(context, true);
   if (isAppSessionActor(context.authority.actor))
     throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
   if (person.roles.includes("admin") && canRepairAppAccess(context.authority)) requireCodePolicyAdmin(context, true);
-  else await requireCodePermission(code, context, true, tx);
+  const proof = await context.permissions.require(codeRun, codeId, "write");
+  if (!proof.ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
   return person;
 }
 /** Read-only pause/resume preview, naming the exact active version and its future execution effects. */
 export async function reviewCodeExecutionChange(
   codeId: string,
   paused: boolean,
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CapabilityActionCallReview> {
-  codePerson(context, true);
-  if (isAppSessionActor(context.authority.actor))
-    throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
+  await requireExecutionEditor(codeId, context);
   return sql.begin(async (tx) => {
     await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     const code = await findCode(codeId, tx);
     if (!code || code.state === "deleting") throw new CodeDataError("NOT_FOUND", "Code not found.");
-    await requireExecutionEditor(code, context, tx);
     if (!code.activeVersionId) throw new CodeDataError("CONFLICT", "Activate a version before pausing or resuming it.");
     const version = await versionSnapshot(codeId, code.activeVersionId, tx);
     const approval = paused ? null : await requireCodeVersionApproval(code, code.activeVersionId, tx);
@@ -978,16 +1045,14 @@ export async function reviewCodeExecutionChange(
   });
 }
 /** Pause/resume admissions immediately; events arriving while paused are not replayed. Pending newer versions stay pending. */
-export function setCodePaused(codeId: string, paused: true, context: CodeContext): Promise<{ state: "paused" }>;
-export function setCodePaused(codeId: string, paused: false, context: CodeContext): Promise<{ state: "active" }>;
-export async function setCodePaused(codeId: string, paused: boolean, context: CodeContext) {
-  const person = codePerson(context, true);
-  if (isAppSessionActor(context.authority.actor))
-    throw new CodeDataError("FORBIDDEN", "Phone sessions cannot change Code execution authority.");
+export function setCodePaused(codeId: string, paused: true, context: CodeResourceContext): Promise<{ state: "paused" }>;
+export function setCodePaused(codeId: string, paused: false, context: CodeResourceContext): Promise<{ state: "active" }>;
+export async function setCodePaused(codeId: string, paused: boolean, context: CodeResourceContext) {
+  const person = await requireExecutionEditor(codeId, context);
   let resumeVersionId: string | null = null;
   if (!paused) {
-    const { code } = await readCode(codeId, context);
-    await requireExecutionEditor(code, context, sql);
+    const code = await findCode(codeId);
+    if (!code) throw new CodeDataError("NOT_FOUND", "Code not found.");
     resumeVersionId = code.activeVersionId;
     if (resumeVersionId) await requireCodeEventAccess(code, resumeVersionId, context.signal);
   }
@@ -996,7 +1061,6 @@ export async function setCodePaused(codeId: string, paused: boolean, context: Co
     await tx`SELECT id FROM code.codes WHERE id=${codeId} FOR UPDATE`;
     const code = await findCode(codeId, tx);
     if (!code || code.state === "deleting") throw new CodeDataError("NOT_FOUND", "Code not found.");
-    await requireExecutionEditor(code, context, tx);
     if (!code.activeVersionId) throw new CodeDataError("CONFLICT", "Activate a version before pausing or resuming it.");
     if (!paused) await requireCodeVersionApproval(code, code.activeVersionId, tx);
     const state = paused ? ("paused" as const) : ("active" as const);
@@ -1028,7 +1092,7 @@ export async function setCodePaused(codeId: string, paused: boolean, context: Co
 export async function reviewCodeVersionDecision(
   input: CodeVersionBinding & { comment?: string },
   outcome: CodeReviewDecision["outcome"],
-  context: CodeContext,
+  context: CodeResourceContext,
 ): Promise<CapabilityActionCallReview> {
   CodeReviewDecisionSchema.parse({ outcome, comment: input.comment });
   const person = requireCodePolicyAdmin(context, true);

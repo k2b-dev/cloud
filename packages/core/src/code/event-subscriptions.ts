@@ -17,7 +17,7 @@ export async function syncCodeEventSubscriptions(code: Code, versionId: string, 
   const manifest = CodeCheckedVersionManifestSchema.parse(version?.manifest);
   const entries = manifest.entrypoints.filter((entry) => entry.kind === "event").sort((a, b) => a.entrypoint.localeCompare(b.entrypoint));
   if (!entries.length) return;
-  if (entries.length > (await codeSettings.get("core.code.event_backlog")))
+  if (entries.length > (await codeSettings.get("core.code.event_backlog", { cacheMissDb: db })))
     throw new CodeDataError("BAD_INPUT", "Event registrations exceed the event backlog budget.");
   const principal = codeEventPrincipal(code);
   if (!mandate) {

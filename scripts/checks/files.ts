@@ -56,3 +56,38 @@ export const parseSource = (file: string, source: string): { sourceFile: ts.Sour
     ],
   };
 };
+
+/**
+ * The functions of a file (`function load`, `const load = () => …`), found from a name where it is used: the nearest
+ * declaration of that name in an enclosing scope wins, so a parameter or a local that shadows a function hides it. Only
+ * a name in expression position is a use: the `next` of `wizard.next()`, of `{ next: 1 }` or of a JSX attribute names
+ * no function of the file. A name bound by destructuring is not seen and does not shadow.
+ */
+export const localFunctions = (sourceFile: ts.SourceFile): ((name: ts.Identifier) => ts.Node | undefined) => {
+  // per scope node, its names: the body of a function, or undefined for any other value
+  const scopes = new Map<ts.Node, Map<string, ts.Node | undefined>>();
+  const declare = (scope: ts.Node, name: string, body: ts.Node | undefined) => {
+    const names = scopes.get(scope) ?? new Map<string, ts.Node | undefined>();
+    scopes.set(scope, names.set(name, body));
+  };
+  const collect = (node: ts.Node) => {
+    if (ts.isFunctionDeclaration(node) && node.name) declare(node.parent, node.name.text, node.body);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const value = node.initializer;
+      const body = value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) ? value.body : undefined;
+      declare(node.parent.parent.parent, node.name.text, body);
+    }
+    if (ts.isParameter(node) && ts.isIdentifier(node.name)) declare(node.parent, node.name.text, undefined);
+    ts.forEachChild(node, collect);
+  };
+  collect(sourceFile);
+  return (name) => {
+    const parent = name.parent;
+    if (!ts.isShorthandPropertyAssignment(parent) && "name" in parent && parent.name === name) return undefined;
+    for (let scope: ts.Node | undefined = parent; scope; scope = scope.parent) {
+      const names = scopes.get(scope);
+      if (names?.has(name.text)) return names.get(name.text);
+    }
+    return undefined;
+  };
+};

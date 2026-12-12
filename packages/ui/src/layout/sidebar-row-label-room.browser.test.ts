@@ -18,6 +18,7 @@ import { createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
 import { AppWorkspace, IconButton } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
+const Fixture = () => {
 const label = (children) => createComponent(AppWorkspace.SidebarItemLabel, { children, marquee: false });
 const count = (children) => createComponent(AppWorkspace.SidebarItemMeta, { children });
 const dot = () => createComponent(AppWorkspace.SidebarItemIcon, { children: "•" });
@@ -73,7 +74,7 @@ const tree = () =>
       });
     },
   });
-render(() => createComponent(AppWorkspace, {
+return createComponent(AppWorkspace, {
   resizable: false,
   get children() { return [
     createComponent(AppWorkspace.Sidebar, {
@@ -91,7 +92,9 @@ render(() => createComponent(AppWorkspace, {
       get children() { return createComponent(AppWorkspace.Main, { children: "Board" }); },
     }),
   ]; },
-}), document.getElementById("app"));
+});
+};
+render(Fixture, document.getElementById("app"));
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the sidebar label room fixture.");

@@ -1,0 +1,6 @@
+### Cards and rows matched the task's holder by ID alone
+
+- **What happened:** A Space's board card and list row show the people of a task: whoever works on it first, then the other assignees, the holder once. Both left out every assignee with the holder's ID, whatever their kind. A service account working on a task and a person assigned to it with the same ID would have become one face. The v1 avatar stack had a test against that; when the v1 stack was removed as dead code (#5996), no v2 test held the rule.
+- **Root cause:** The board, the row and the names of the stack (`itemPeople`) each had their own copy of "holder first, then the others". None of them used `isClaimHolder` (`shared/claim/claim.ts`), which matches kind and ID.
+- **Error class:** A rule that the replaced UI tested lives on in the new UI as copies without its tests, and one copy loses half of the rule.
+- **Guard:** One `itemFaces` in `list/ItemRow.ts` builds the people for the card, the row and their names, and matches the holder by kind and ID. `list/ItemRow.test.ts` carries the v1 stack's cases over to it: the holder leads once, a service account and a person with the same ID stay two, an assigned service account stands once. The "same ID" case fails with the ID-only rule.

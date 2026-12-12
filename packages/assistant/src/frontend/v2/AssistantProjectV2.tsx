@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
-import { FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Menu, Pane, UnsavedBar } from "@k2b/ui/v2";
+import { confirmDiscardIfDirty, FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
+import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
 import {
@@ -37,6 +37,13 @@ const fileSign: Record<ReturnType<typeof fileKind>, { icon: string; colour?: str
  * and the files. Context shows everything the Project holds (Skills, knowledge, images, files, references), so no way
  * of v1's column is lost. State and deeds are the Project view's (`ProjectParts`). Styles: `styles/project.port.css`.
  */
+/**
+ * A chat's row of the port (project.port.css `.gp-r`): 46 px and its line. Where the Project is at most 600 px wide (its
+ * `gp` container), a chat's description stands under its name and the port's container query makes the row 51 px; the
+ * list's slot (whose least height this is) grows with it in the server's markup already, and the list measures it.
+ */
+const CHAT_ROW = 47;
+
 export default function AssistantProjectV2(
   p: ProjectParts & {
     newChat?: () => void;
@@ -46,11 +53,12 @@ export default function AssistantProjectV2(
 ) {
   const locale = useLocale();
   const t = () => assistantV2Messages.resolve([locale()]).t;
+  const settingsOf = createMemo(() => p.settingsOf);
   const [view, setView] = createSignal<"chats" | "context">("chats");
   // The settings' state (models, who has access) and the draft of the Project's fields, while that view is open.
   // Made once per opening: a later read of the page (its seed, the Project) never resets what the person typed.
   const openSettings = () => {
-    const open = p.settingsOf;
+    const open = settingsOf();
     if (!open) return null;
     const project = p.props.project;
     return {
@@ -63,15 +71,26 @@ export default function AssistantProjectV2(
       }),
     };
   };
-  const settingsOpen = createMemo(() => Boolean(p.settingsOf));
+  const settingsOpen = createMemo(() => Boolean(settingsOf()));
   const settings = createMemo(() => {
     if (!settingsOpen()) return null;
     return untrack(() => openSettings());
   });
   /** Another view of the Project: from its settings, the address leaves `?settings=1` first. */
-  const show = (next: "chats" | "context") => {
-    if (p.settingsOf) p.settingsOf.onLeave();
+  let lastField: HTMLElement | undefined;
+  const show = async (next: "chats" | "context", focus = false) => {
+    const current = settings();
+    if (current?.draft.dirty() && !(await confirmDiscardIfDirty(current.draft.dirty))) {
+      lastField?.focus();
+      return;
+    }
+    if (current !== settings()) return;
+    settingsOf()?.onLeave();
     setView(next);
+    if (focus) {
+      if (p.newChat) p.newChat();
+      else queueMicrotask(() => composer?.querySelector<HTMLElement>("textarea, [contenteditable='true']")?.focus());
+    }
   };
   let composer: HTMLDivElement | undefined;
   const project = () => p.props.project;
@@ -79,11 +98,6 @@ export default function AssistantProjectV2(
   const contextCount = () => {
     const data = p.context.data();
     return data ? data.knowledge.length + data.files.length + data.references.length : undefined;
-  };
-  // "New chat" in a Project starts it here: the composer below the head, which writes into this Project.
-  const startChat = () => {
-    setView("chats");
-    queueMicrotask(() => composer?.querySelector<HTMLElement>("textarea, [contenteditable='true']")?.focus());
   };
   const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -99,15 +113,9 @@ export default function AssistantProjectV2(
                 </span>
                 <div class="gp-oname">
                   <h1>{project().name}</h1>
-                  <p class="gp-ometa">
-                    {t().projectKind} · {project().description || t().projectRule}
-                  </p>
+                  <Show when={project().description}>{(description) => <p class="gp-ometa">{description()}</p>}</Show>
                 </div>
                 <dl class="gp-facts">
-                  <div>
-                    <dt>{t().projectChats}</dt>
-                    <dd>{p.chatTotal().toLocaleString(locale())}</dd>
-                  </div>
                   <Show when={p.chatItems()[0]}>
                     {(newest) => (
                       <div>
@@ -144,7 +152,7 @@ export default function AssistantProjectV2(
                   </button>
                 </Show>
                 <span class="gp-tabs__end">
-                  <button type="button" class="gp-btn gp-primary" onClick={() => (p.newChat ? p.newChat() : startChat())}>
+                  <button type="button" class="gp-btn gp-primary" onClick={() => void show("chats", true)}>
                     <i class="ti ti-plus" aria-hidden="true" />
                     {t().newChatPage}
                   </button>
@@ -154,7 +162,12 @@ export default function AssistantProjectV2(
 
             <Show when={settings()}>
               {(open) => (
-                <div class="gp-body gp-body--settings">
+                <div
+                  class="gp-body gp-body--settings"
+                  onFocusIn={(event) => {
+                    if (event.target instanceof HTMLElement) lastField = event.target;
+                  }}
+                >
                   <ProjectSettingsBody project={project()} draft={open().draft} settings={open().state} />
                 </div>
               )}
@@ -182,14 +195,8 @@ export default function AssistantProjectV2(
                     {p.props.composer}
                   </div>
                   <section class="gp-sec" aria-label={t().projectChats}>
-                    <div class="gp-shead">
-                      <h2>
-                        {t().projectChats}
-                        <em>{p.chatTotal().toLocaleString(locale())}</em>
-                      </h2>
-                      <span class="gp-act gp-muted">{t().lastUsedFirst}</span>
-                    </div>
-                    <Show when={p.chats.error()}>
+                    {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
+                    <Show when={p.chatItems().length === 0 && p.chats.error()}>
                       {(error) => <Failed text={error().message} onRetry={() => void p.chats.refresh()} />}
                     </Show>
                     <Show
@@ -200,43 +207,64 @@ export default function AssistantProjectV2(
                         </Show>
                       }
                     >
-                      <ul class="gp-rows">
-                        <For each={p.chatItems()}>
-                          {(chat) => (
-                            <li class="gp-r">
+                      {/* A Project keeps every chat, so the list draws only the rows in view and loads the next page
+                          before its end (#5064). */}
+                      <div class="gp-chats">
+                        <VirtualList
+                          items={p.chatItems()}
+                          rowKey={(chat) => chat.id}
+                          label={t().projectChats}
+                          restoreKey={`assistant-project-chats:${project().id}`}
+                          rowHeight={CHAT_ROW}
+                          paging={p.chats}
+                          loadingRow={() => (
+                            <div class="gp-r">
+                              <span class="gp-r__main">
+                                <span class="gp-r__sign">
+                                  <Loading.Text width={17} />
+                                </span>
+                                <span class="gp-main">
+                                  <span class="gp-nm">
+                                    <Loading.Text width={160} />
+                                  </span>
+                                </span>
+                              </span>
+                            </div>
+                          )}
+                          row={(chat, index) => (
+                            <div class="gp-r" data-first={index() === 0 ? "" : undefined}>
                               <Link
                                 class="gp-r__main"
-                                href={assistantConversationHref("/app/assistant", chat.id)}
+                                href={assistantConversationHref("/app/assistant", chat().id)}
                                 scroll="manual"
-                                onNavigate={(nav) => p.openConversation(chat.id, nav)}
+                                onNavigate={(nav) => p.openConversation(chat().id, nav)}
                               >
                                 <i class="ti ti-message gp-r__sign" aria-hidden="true" />
                                 <span class="gp-main">
-                                  <span class="gp-nm">{chat.title}</span>
-                                  <Show when={chat.description}>
-                                    <span class="gp-meta">{chat.description}</span>
+                                  <span class="gp-nm">{chat().title}</span>
+                                  <Show when={chat().description}>
+                                    <span class="gp-meta">{chat().description}</span>
                                   </Show>
                                 </span>
                               </Link>
                               <span class="gp-end">
-                                <ProjectChatState chat={chat} />
-                                <Format.RelativeTime class="gp-meta gp-tab" value={chat.lastUsedAt} />
+                                <ProjectChatState chat={chat()} />
+                                <Format.RelativeTime class="gp-meta gp-tab" value={chat().lastUsedAt} />
                                 <Menu
-                                  label={t().chatMenu({ title: chat.title })}
+                                  label={t().chatMenu({ title: chat().title })}
                                   items={[
-                                    { label: p.copy().editNamed({ name: chat.title }), icon: "pencil", onClick: () => p.editChat(chat) },
+                                    {
+                                      label: p.copy().editNamed({ name: chat().title }),
+                                      icon: "pencil",
+                                      onClick: () => p.editChat(chat()),
+                                    },
                                   ]}
                                 />
                               </span>
-                            </li>
+                            </div>
                           )}
-                        </For>
-                      </ul>
-                      <Show when={p.chats.hasMore()}>
-                        <button type="button" class="gp-more" disabled={p.chats.loadingMore()} onClick={() => void p.loadMore()}>
-                          {p.text("Load more chats")}
-                        </button>
-                      </Show>
+                        />
+                      </div>
                     </Show>
                   </section>
                 </div>
@@ -323,7 +351,7 @@ export default function AssistantProjectV2(
               onSave={async (fields) => {
                 if (!fields.name.trim()) throw new Error(t().settingsNameRequired);
                 await saveProjectFields(project().id, fields, p.text("Failed to save Project"));
-                p.settingsOf?.onDone();
+                settingsOf()?.onDone();
                 return fields;
               }}
             />

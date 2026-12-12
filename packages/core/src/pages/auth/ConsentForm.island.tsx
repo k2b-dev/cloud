@@ -150,7 +150,6 @@ export default function ConsentForm(props: {
           <VisitGap small>
             <Notice
               tone="bad"
-              inset
               actions={stale() ? [{ label: t().consentReload, icon: "refresh", onClick: () => window.location.reload() }] : undefined}
             >
               {message()}

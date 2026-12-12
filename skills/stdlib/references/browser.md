@@ -594,6 +594,27 @@ await clipboard.copy(JSON.stringify(data, null, 2));
 
 ---
 
+## keyboard
+
+### isComposingKey
+
+Whether a key event belongs to an input method's composition (Japanese, Chinese, Korean and others). While a person composes, Enter confirms the composed characters, so every handler that submits, sends or commits on Enter in a text field returns early. Checks `isComposing` and `keyCode` 229: Safari sends the Enter that ends a composition with `isComposing` false.
+
+```ts
+isComposingKey(event: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean
+```
+
+```ts
+input.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || isComposingKey(event)) return;
+  submit();
+});
+```
+
+A native form's own submission on Enter already waits for the composition; the check is for handlers of your own.
+
+---
+
 ## notifications
 
 Native browser notification permission management and display. SSR-safe: returns `null`/`false` in non-browser environments.

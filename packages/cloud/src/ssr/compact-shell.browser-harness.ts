@@ -436,7 +436,6 @@ export const ipadLandscape: Device = { name: "iPad landscape", width: 1194, heig
 export const laptop: Device = { name: "laptop", width: 1440, height: 900, touch: false };
 export const desktop: Device = { name: "desktop", width: 1920, height: 1080, touch: false };
 export const devices = [phone, ipadSplitView, ipadPortrait, smallLaptop, ipadLandscape, laptop, desktop];
-export const tabletBoundary: Device = { name: "tablet boundary", width: 1023, height: 768, touch: false };
 
 // The signed-in card's spacing and radius in whole pixels: 4 and 10 px at 1024 px, 8 and 14 px from 1440 px.
 export const cardInset = (width: number) => Math.round(Math.min(8, Math.max(4, 4 + (width - 1024) / 104)));

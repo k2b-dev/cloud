@@ -1,6 +1,6 @@
 # Kbd
 
-`Kbd` shows a shortcut as accessible key caps.
+`Kbd` shows a shortcut as one quiet, flat chip: a hairline drawn inside, no ground, no raised edge, its keys a small gap apart in the subtle ink. Its words are 12 px beside text of 14 px and more and 7/8 of smaller text, on the text's baseline, and the chip never makes a line taller. Assistive technology hears the keys by name.
 
 ## Use Kbd
 
@@ -76,6 +76,12 @@ immediately.
 `navigator.platform`, then `navigator.userAgent`, including on the server.
 Server code passes the request's User-Agent to `keyboardPlatform` or an
 explicit `platform` to `formatShortcut`.
+
+The v2 `Kbd` (`@k2b/ui/v2`) does not switch after mount: its markup holds both
+keyboards' caps, and `keyboardPlatformScript`, an inline script in the page's
+`<head>`, sets `<html data-k2-keyboard="apple">` on an Apple device before the
+first paint; see [Actions and menus](/en/ui/v2/actions-and-menus).
+
 `formatShortcut` accepts `{ platform, locale }`; omitted values use platform
 detection and the document language, or English on the server.
 `Kbd` uses the inherited `LocaleProvider` locale.

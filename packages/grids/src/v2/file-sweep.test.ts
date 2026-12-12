@@ -2,9 +2,10 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
-import type { BaseStore } from "../engine/store";
-import * as limits from "../service/file-limits";
+import { type BaseStore, GridsDbError } from "../engine/store";
 import * as directory from "./bases";
+import * as uploads from "./file-capabilities";
+import * as limits from "./file-limits";
 import { sweepBaseFiles, sweepV2Files } from "./file-sweep";
 import { PlatformHost } from "./platform-store";
 
@@ -16,8 +17,27 @@ afterEach(() => {
   mock.restore();
 });
 beforeEach(() => {
+  spyOn(uploads, "sweepFileUploads").mockResolvedValue(0);
   spyOn(app.settings, "get").mockResolvedValue(64 * 1024 * 1024);
   spyOn(directory, "fileSweepStart").mockResolvedValue(undefined);
+});
+
+test("the hourly pass drains expired capability receipts in pages before visiting bases", async () => {
+  const sweep = spyOn(uploads, "sweepFileUploads").mockResolvedValueOnce(1000).mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+  spyOn(limits, "getMaxFileSizeBytes").mockResolvedValue(1);
+  spyOn(directory, "fileSweepBasePage").mockResolvedValue([]);
+  let heartbeats = 0;
+  await sweepV2Files(
+    {
+      signal: new AbortController().signal,
+      heartbeat: async () => {
+        heartbeats++;
+      },
+    },
+    now,
+  );
+  expect(sweep.mock.calls).toEqual([[now], [now], [now]]);
+  expect(heartbeats).toBe(2);
 });
 
 test("resuming an old upload refreshes inactivity without changing its publication marker", async () => {
@@ -168,6 +188,26 @@ test("a failed base does not block later pages; stores are opened and swept seri
   expect(open).toHaveBeenCalledTimes(3);
   expect(peak).toBe(1);
   expect(heartbeats).toBe(7);
+});
+
+test("a legacy schema's refused collection logs its base and stable code and continues", async () => {
+  spyOn(limits, "getMaxFileSizeBytes").mockResolvedValue(1);
+  spyOn(directory, "fileSweepBasePage")
+    .mockResolvedValueOnce([{ id: "legacy", object: "legacy:g0" }])
+    .mockResolvedValue([]);
+  const base = await GridsBase.create(new MemoryHost(), "legacy", { version: 1, tables: [] }, () => old);
+  spyOn(PlatformHost.prototype, "open").mockResolvedValue(base.store);
+  spyOn(GridsBase.prototype, "collectUnusedFiles").mockRejectedValue(
+    new GridsDbError("cleanup request exceeds the storage budget", "file_collection_budget"),
+  );
+  const warning = spyOn(console, "warn");
+  await sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now);
+  expect(warning).toHaveBeenCalledWith("[grids:v2-file-sweep]", expect.stringContaining("cleanup failed"), {
+    baseId: "legacy",
+    code: "file_collection_budget",
+    error: "cleanup request exceeds the storage budget",
+  });
+  expect(warning).toHaveBeenCalledTimes(1);
 });
 
 test("cancellation between turns stops collection and never opens the next base", async () => {

@@ -63,6 +63,6 @@ platformTest("the tile reads the same few statements in every size and for every
 });
 
 /**
- * The registered apps, the last 24 hours of rollups, the Grids and AI signals and their SLO windows: seven statements.
+ * The registered apps, the last 24 hours of rollups, the Grids SLO windows and the AI signal: four statements.
  */
-const HEALTH_STATEMENTS = 7;
+const HEALTH_STATEMENTS = 4;

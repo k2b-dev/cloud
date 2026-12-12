@@ -54,7 +54,7 @@ export default ssr<AuthContext>(async (c) => {
       : null;
   const groups = groupsPage.items.map((group) => ({
     id: group.id,
-    name: groupDisplayName(group.name, locale),
+    name: groupDisplayName(group, locale),
     description: group.description,
     provider: group.provider,
     posix: Boolean(group.gidnumber),

@@ -347,6 +347,18 @@ suiteFor(
     expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left'`).toHaveLength(1);
   });
 
+  test("once the FreeIPA application owns the source, Core's full sync writes nothing", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    await sql`UPDATE auth.sources SET app_owned=true WHERE id='freeipa'`;
+    try {
+      await syncFromIpa();
+    } finally {
+      await sql`UPDATE auth.sources SET app_owned=false WHERE id='freeipa'`;
+    }
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await sql`SELECT 1 FROM auth.users WHERE uid='ada'`).toHaveLength(0);
+  });
+
   test("fills account and group source identities without changing compatibility values", async () => {
     directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
     await syncFromIpa();

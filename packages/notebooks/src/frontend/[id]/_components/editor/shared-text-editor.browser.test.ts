@@ -885,12 +885,13 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
-  test("tablet touch table menu keeps every alignment target at least 44 pixels", async () => {
+  // Below 1024 px every window is the phone: also at 834 px the touch table menu is the phone's sheet.
+  test("a phone of 834 px opens the table menu as a sheet with every alignment target at least 44 pixels", async () => {
     const { page, close } = await open({ device: { ...phone, viewport: { width: 834, height: 1194 } } });
     try {
       await cell(page, 1, 0).tap();
       await toolbarButton(page, "Table").tap();
-      const menu = page.locator(".k2b-ste-table-menu:visible");
+      const menu = page.locator(".k2b-bottom-sheet-frame:has(.k2b-ste-align-choice)");
       await menu.waitFor();
       await settled(page);
       expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);

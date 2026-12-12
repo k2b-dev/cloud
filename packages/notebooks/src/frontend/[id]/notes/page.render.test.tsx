@@ -4,6 +4,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
+import { notebookGrant } from "../../../permissions";
 import { notebooksService } from "../../../service";
 import { mockNoteTree } from "../page-tree.test-fixture";
 import "../_components/detail/ssr-test-plugin";
@@ -68,7 +69,10 @@ function fixtures(permission: PermissionLevel = "read", total = 1) {
   track(spyOn(cloudServices, "get")).mockResolvedValue("https://cloud.example.test");
   track(spyOn(notebooksService.notebook, "getByShortId")).mockResolvedValue(notebook);
   track(spyOn(notebooksService.notebook, "get")).mockResolvedValue(notebook);
-  track(spyOn(notebooksService.notebook.permission, "get")).mockResolvedValue(permission);
+  const check = notebooksService.notebook.permission.get;
+  track(spyOn(notebooksService.notebook.permission, "get")).mockImplementation(async (params) =>
+    params.permissions.rule === notebookGrant ? permission : check(params),
+  );
   track(spyOn(notebooksService.workspaceEvents, "latestCursor")).mockResolvedValue("1-0");
   for (const spy of mockNoteTree([])) track(spy);
   track(spyOn(notebooksService.attachment, "count")).mockResolvedValue(0);
@@ -102,6 +106,8 @@ const request = async (path: string, actor: User = user) => {
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: actor });
+    c.set("accessSubject", { type: "user", userId: actor.id });
+    c.set("credentialKind", "session");
     c.set("user", actor);
     c.set("runtime", { apps: [] });
     await next();

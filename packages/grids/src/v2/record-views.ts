@@ -7,6 +7,7 @@ import type { BaseCaller } from "./access";
 import { getBase, openBase, openEngine, type V2Base } from "./bases";
 import { people, type V2Person } from "./people";
 import type { V2RecordPage } from "./records";
+import { displayKey } from "./views";
 
 /**
  * What the table and record pages of Grids v2 render on the server, each in one read of the base's directory, the
@@ -43,10 +44,10 @@ const BOOKKEEPING = ["id", "revision", "created_at", "created_by", "updated_at",
   .map((name) => `'${name}'`)
   .join(", ");
 /** The columns a write changed, as a JSON array, compared in the base from its stored values before and after. */
-const CHANGED = `(SELECT json_group_array(a.key) FROM json_each(after) a WHERE a.key NOT IN (${BOOKKEEPING}) AND a.value IS NOT (SELECT b.value FROM json_each(before) b WHERE b.key = a.key))`;
+const CHANGED = `(CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.changed') ELSE (SELECT json_group_array(a.key) FROM json_each(after) a WHERE a.key NOT IN (${BOOKKEEPING}) AND a.value IS NOT (SELECT b.value FROM json_each(before) b WHERE b.key = a.key)) END)`;
 /** A write as its summary: the values stay in the base, only names and a count leave it. */
 const SUMMARY = `json_object('id', id, 'at', at, 'by', actor, 'op', op,
-  'finalised', CASE WHEN op = 'update' AND json_extract(before, '$.state') IS NOT json_extract(after, '$.state') THEN json('true') ELSE json('false') END,
+  'finalised', CASE WHEN CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.finalised') ELSE op = 'update' AND json_extract(before, '$.state') IS NOT json_extract(after, '$.state') END THEN json('true') ELSE json('false') END,
   'changed', CASE WHEN op = 'update' THEN json((SELECT json_group_array(value) FROM json_each(${CHANGED}) WHERE key < ${CHANGED_SHOWN})) ELSE json('[]') END,
   'more', CASE WHEN op = 'update' THEN max(0, json_array_length(${CHANGED}) - ${CHANGED_SHOWN}) ELSE 0 END)`;
 
@@ -55,7 +56,9 @@ const SUMMARY = `json_object('id', id, 'at', at, 'by', actor, 'op', op,
  * bound where it stands (the record page's latest writes, and a page of the whole Verlauf).
  */
 const changesPart = (bind: (value: string | number) => string, table: string, id: number, page: { before?: number; limit: number }) =>
-  `json((SELECT json_group_array(${SUMMARY}) FROM (SELECT id, at, actor, op, before, after FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}${page.before === undefined ? "" : ` AND id < ${bind(page.before)}`} ORDER BY id DESC LIMIT ${bind(page.limit)})))`;
+  `json((SELECT json_group_array(${SUMMARY}) FROM (SELECT id, at, actor, op, before, after,
+    (SELECT value FROM grids_meta WHERE key='audit_event:'||grids_audit.id) AS event_meta
+    FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}${page.before === undefined ? "" : ` AND id < ${bind(page.before)}`} ORDER BY id DESC LIMIT ${bind(page.limit)})))`;
 
 /** A page of a record's whole Verlauf as summaries, newest first; `next` is the cursor of the following page. */
 export async function readChanges(
@@ -84,6 +87,8 @@ export type V2RecordView = {
   record: Row | null;
   /** Titles of the records the record's references point to, by field. */
   titles: Record<string, string>;
+  /** The field the table's display names its records by, as stored (`V2Display.title`); null without one. */
+  titleField: string | null;
   people: Record<string, V2Person>;
   /** The latest writes of the record, newest first, and how many there are in all. */
   history: V2RecordChange[];
@@ -112,7 +117,7 @@ async function opened(
 ): Promise<Result<{ base: V2Base; engine: GridsBase; table: Table }>> {
   const base = await getBase(baseId, caller);
   if (!base.ok) return base;
-  const engine = await openEngine(baseId);
+  const engine = await openEngine(base.data.id);
   if (!engine.ok) return engine;
   const t = engine.data.schema.tables.find((x) => x.name === table);
   return t ? ok({ base: base.data, engine: engine.data, table: t }) : fail(err.notFound("Table"));
@@ -126,12 +131,12 @@ const frame = (open: { base: V2Base; engine: GridsBase; table: Table }) => ({
 });
 
 /** What a record's page shows from the base alone: everything but the names of the people. */
-export type RecordRead = Pick<V2RecordView, "titles" | "history" | "changes"> & { record: Row };
+export type RecordRead = Pick<V2RecordView, "titles" | "titleField" | "history" | "changes"> & { record: Row };
 
 /**
  * A record with what its page shows beside its values, in two reads of the base: the record, then in one statement
- * the titles its references point to, its latest writes from the audit (by its index on table and
- * record) and their count. Null when the table has no such record.
+ * the titles its references point to, the field its table's display names it by, its latest writes from the audit (by
+ * its index on table and record) and their count. Null when the table has no such record.
  */
 export async function readRecord(engine: GridsBase, t: Table, id: number): Promise<RecordRead | null> {
   const row = await engine.get(t.name, id);
@@ -156,17 +161,20 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
   const sql = `SELECT json_object(
     'history', ${changesPart(bind, table, id, { limit: HISTORY })},
     'changes', (SELECT count(*) FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}),
-    'titles', json_object(${titles().join(", ")})
+    'titles', json_object(${titles().join(", ")}),
+    'titleField', (SELECT json_extract(value, '$.title') FROM grids_meta WHERE key = ${bind(displayKey(table))})
   ) AS view`;
   const [raw] = (await engine.store.query(sql, params)).map((r) => r.view);
   const view = JSON.parse(String(raw)) as {
     history: V2RecordChange[];
     changes: number;
     titles: Record<string, string | null>;
+    titleField: unknown;
   };
   return {
     record: row,
     titles: Object.fromEntries(Object.entries(view.titles).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+    titleField: typeof view.titleField === "string" ? view.titleField : null,
     history: view.history,
     changes: Number(view.changes),
   };
@@ -255,7 +263,7 @@ export const recordView = async (
   const open = await opened(baseId, table, caller);
   if (!open.ok) return open;
   const { engine, table: t } = open.data;
-  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, people: {}, history: [], changes: 0 });
+  if (record === null) return ok({ ...frame(open.data), record: null, titles: {}, titleField: null, people: {}, history: [], changes: 0 });
   try {
     const read = await readRecord(engine, t, Number(record));
     if (!read) return fail(err.notFound("Record"));

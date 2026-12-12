@@ -1,6 +1,6 @@
 import { openCloudResourcePicker } from "@k2b/cloud/browser/resource-picker";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, Dialog, Field, Input, Menu, useToast } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Input, Menu, Notice, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemLink, SpaceItemLinkPreview, SpaceItemResourceReferenceInput } from "@/contracts";
@@ -47,7 +47,7 @@ const isHttpUrl = (value: string): boolean => {
 export default function ItemLinksSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(toast);
   const [filled, setFilled] = createSignal<SpaceItemLink[] | null>(null);
   const links = () => filled() ?? props.links;
 
@@ -88,13 +88,13 @@ export default function ItemLinksSection(props: Props) {
     },
     onSuccess: () => props.onChanged(),
     // The picker has closed, so Retry links the captured choice to the same item, and stays until closed.
-    onError: (error, context) =>
-      retryToast(error.message, t.retry, () => context && linkReference.mutate(context.intent), { untilClosed: true }),
+    onError: (error, context) => retryToast(error.message, () => context && linkReference.mutate(context.intent), { keep: true }),
   });
 
+  const [addError, setAddError] = createSignal<string>();
   type AddLinkIntent = { itemId: string; link: { url: string; label: string | null } };
-  const addLink = mutations.create<void, AddLinkIntent, { intent: AddLinkIntent }>({
-    onBefore: (intent) => ({ intent }),
+  // A failure stays in the open form, under its fields (submitLink): adding again sends what the fields say then.
+  const addLink = mutations.create<void, AddLinkIntent>({
     mutation: async ({ itemId, link }, { abortSignal }) => {
       const response = await apiClient[":id"].items[":itemId"].links.$post(
         { param: { id: props.spaceId, itemId }, json: link },
@@ -106,8 +106,7 @@ export default function ItemLinksSection(props: Props) {
       setFilled(null);
       props.onChanged();
     },
-    // The form has closed, so Retry adds the captured link to the same item, and stays until closed.
-    onError: (error, context) => retryToast(error.message, t.retry, () => context && addLink.mutate(context.intent), { untilClosed: true }),
+    onError: (error) => setAddError(error.message),
   });
 
   const removeLink = mutations.create<void, string>({
@@ -141,15 +140,19 @@ export default function ItemLinksSection(props: Props) {
   const [url, setUrl] = createSignal("");
   const [label, setLabel] = createSignal("");
   const [urlError, setUrlError] = createSignal<string>();
+  const openAdding = () => {
+    setAddError(undefined);
+    setAdding(true);
+  };
   const submitLink = async () => {
     const value = url().trim();
     if (!value || !isHttpUrl(value)) return setUrlError(t.invalidLinkUrl);
-    await addLink.mutate({ itemId: props.itemId, link: { url: value, label: label().trim() || null } });
-    if (!addLink.error()) {
-      setAdding(false);
-      setUrl("");
-      setLabel("");
-    }
+    setAddError(undefined);
+    const outcome = await addLink.mutate({ itemId: props.itemId, link: { url: value, label: label().trim() || null } });
+    if (outcome !== "success") return;
+    setAdding(false);
+    setUrl("");
+    setLabel("");
   };
   const stateLabel = (state: SpaceItemLinkPreview["state"]) =>
     state === "open" ? t.linkStateOpen : state === "merged" ? t.linkStateMerged : t.linkStateClosed;
@@ -180,7 +183,7 @@ export default function ItemLinksSection(props: Props) {
         <em>{props.references.length + links().length}</em>
         <Show when={props.canEdit}>
           <span class="it-sh-act">
-            <Button variant="text" icon="link-plus" disabled={busy()} onClick={() => setAdding(true)}>
+            <Button variant="text" icon="link-plus" disabled={busy()} onClick={openAdding}>
               {t.addLink}
             </Button>
             <Button variant="text" icon="cloud-plus" disabled={busy()} onClick={() => void linkCloudResource()}>
@@ -272,6 +275,13 @@ export default function ItemLinksSection(props: Props) {
           <Field label={t.linkLabel} name="link-label" hint={t.linkLabelDescription} optional={t.optional}>
             <Input value={label()} onInput={setLabel} />
           </Field>
+          <Show when={addError()}>
+            {(message) => (
+              <Notice tone="bad" icon="alert-circle">
+                {message()}
+              </Notice>
+            )}
+          </Show>
         </Dialog>
       </Show>
     </section>

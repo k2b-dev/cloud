@@ -1,5 +1,22 @@
 import { expect, test } from "bun:test";
-import { VersionListSchema } from "./data";
+import { ManifestSchema, VersionListSchema } from "./data";
+
+test("the page manifest retains route audience options", () => {
+  const manifest = ManifestSchema.parse({
+    entrypoints: [
+      {
+        kind: "route",
+        entrypoint: "route:GET:/report",
+        cron: null,
+        route: { method: "GET", path: "/report", public: false, audience: "owner-data" },
+      },
+      { kind: "route", entrypoint: "route:GET:/", cron: null, route: { method: "GET", path: "/", public: false } },
+    ],
+    permissions: [],
+  });
+  expect(manifest.entrypoints[0]!.route?.audience).toBe("owner-data");
+  expect(manifest.entrypoints[1]!.route?.audience).toBeUndefined();
+});
 
 // Core and the shared page evolve together: one terminal version must never invalidate the whole history.
 test("version history accepts every Code decision and lifecycle state", () => {

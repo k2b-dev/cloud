@@ -11,6 +11,7 @@ import type {
   SpaceItem,
   SpaceItemTemplate,
   SpaceTag,
+  SpaceWormhole,
 } from "@/contracts";
 import type { EventInvitationContext } from "@/integration";
 import { defaultCalendarFilter, parseCalendarRoute } from "../calendar/filter";
@@ -452,6 +453,18 @@ const fixtureTemplates: SpaceItemTemplate[] = [
     dateRule: { type: "weekdays", weekdays: ["MO"] },
   }),
 ];
+/** One wormhole to the sidebar's second Space, for an address with `wormholes`. */
+export const fixtureWormholes: SpaceWormhole[] = [
+  {
+    id: "Worm01",
+    sourceSpaceId: "Space1",
+    color: "#2563eb",
+    rank: "a0",
+    target: { spaceId: "Space2", spaceName: "Ideas", spaceColor: "#2563eb", columnId: "Col101", columnName: "Inbox", columnIsDone: false },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+];
 
 export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual"): SpaceScreenProps => {
   const url = new URL(href, "http://spaces.local");
@@ -510,7 +523,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
     calendarTray: null,
     selectedItemDetail: open ? itemDetail(open) : null,
-    wormholes: [],
+    wormholes: url.searchParams.has("wormholes") ? fixtureWormholes : [],
   };
   return {
     sidebar: {
@@ -538,7 +551,9 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
             { id: robin.id, uid: "robin", displayName: robin.displayName, kind: "user", avatarHash: "r0b1n" },
             { id: kim.id, uid: "kim", displayName: kim.displayName, kind: "user", avatarHash: null },
           ],
-    state: okState,
+    // A copy per call: a test that changes what it was given (a reaction, a moved item) must not change it for every
+    // test file that runs after it in the same process.
+    state: structuredClone(okState),
     dateConfig: SPACE_DATES,
     // The invitations section of an event shows only where Mail can take a draft; `?mail` turns it on.
     mailIntegrationAvailable: url.searchParams.has("mail"),

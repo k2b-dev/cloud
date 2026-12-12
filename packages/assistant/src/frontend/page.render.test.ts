@@ -440,7 +440,7 @@ test("?approvals=1 renders Waiting for you without selecting a chat, and the row
   // The view replaces the chat: no chat is loaded, so the first open chat is not selected behind it.
   expect(lookup).not.toHaveBeenCalled();
   expect(html).toContain("Waiting for you");
-  expect(html).toContain("None of it happens before you agree.");
+  expect(html).not.toContain('data-k2-part="Done"');
   expect(html).toContain("Send the Q4 offer");
   expect(html).toContain('href="/app/assistant?approvals=1"');
   // Waiting for you opens no chat: the phone bar has no chat's "…".
@@ -453,7 +453,7 @@ test("?approvals=1 renders Waiting for you without selecting a chat, and the row
   pending.mockResolvedValue({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
   const plain = await (await request("https://cloud.example.test/app/assistant")).text();
   expect(plain).toContain('href="/app/assistant?approvals=1"');
-  expect(plain).not.toContain("None of it happens before you agree.");
+  expect(plain).not.toContain('data-k2-part="Done"');
 });
 
 const codeItem = {
@@ -922,7 +922,7 @@ test("a place that can own Code but has none says so in the panel; other places 
   const panel = `https://cloud.example.test/app/assistant/panel?cloud_panel_context=${encodeURIComponent(JSON.stringify(context))}`;
   const html = await (await request(panel)).text();
   expect(html).toContain("info@example.test has no Code yet.");
-  expect(html).toContain("Create with Gustav");
+  expect(html).toMatch(/data-variant="ai"[^>]*>[\s\S]*?ti-sparkles[\s\S]*?>Create</);
   catalog.mockRestore();
   spies.push(mailCatalog([]));
   expect(await (await request(panel)).text()).not.toContain("has no Code yet");
@@ -942,16 +942,33 @@ test("a personal Code opens at its own address with the shared Code page; a malf
     owner: { codeId: "c_woche1" },
     href: "/app/assistant/code/c_woche1",
     canManageOwner: false,
+    ui: "v2",
   });
   const html = await response.text();
-  // v2: the server draws the Code project view itself (mockup code-projekte v21), no loading surface first.
+  // v2: the server draws the shared Code page itself (mockup code-ueberall v4, host Gustav), no loading surface first.
   expect(html).toMatch(/class="cp" data-tab="overview"/);
   expect(html).toMatch(/<h1[^>]*>Weekly sales report<\/h1>/);
+  // Gustav adds no head of its own: the page's head names the Code once, "Your Code" under it, the platform's tabs.
+  expect(html).toContain('<p class="cp-place">Your Code</p>');
+  expect(html).not.toContain("k2-pane-back-name");
+  expect(html).toMatch(/<nav class="cp-tabs" aria-label="Parts of this Code"/);
+  expect(html).toContain('href="/app/assistant/code/c_woche1?tab=routes"');
   const seed = codeSeed(html);
   expect(seed).toMatchObject({ open: true, detail: { href: "/app/assistant/code/c_woche1", owner: { title: "Weekly sales report" } } });
   // The sidebar marks Code while a Code is open.
   expect(html).toMatch(/href="\/app\/assistant\?code=1"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/app\/assistant\?code=1"/);
   expect((await request("https://cloud.example.test/app/assistant/code/not-a-code")).status).toBe(404);
+  // Without a Code to show the page draws no head: the way back names the Code instead, so the name stays on the page.
+  for (const state of ["error", "no-access"] as const) {
+    page.mockResolvedValue({
+      ...codePageFixture(state, "en"),
+      owner: { kind: "person", ref: null, title: "Weekly sales report", typeTitle: null },
+      href: "/app/assistant/code/c_woche1",
+    });
+    const failed = await (await request("https://cloud.example.test/app/assistant/code/c_woche1")).text();
+    expect(failed).not.toContain("<h1");
+    expect(failed).toMatch(/class="k2-pane-back-name" role="heading" aria-level="2">Weekly sales report</);
+  }
 });
 
 test("the Code list loads today's timeline for each card on the server, for the person's local day", async () => {
@@ -1028,7 +1045,7 @@ test("Waiting for you renders the row's own list: versions from the shared quest
     return { ok: true, data: { data: schema.parse(data) } };
   });
   const html = await (await request("https://cloud.example.test/app/assistant?approvals=1")).text();
-  expect(html).toContain("None of it happens before you agree.");
+  expect(html).not.toContain('data-k2-part="Done"');
   // The server renders every section the row counts, so nothing appears after the first paint.
   expect(html).toContain("Versions");
   expect(html).toContain("Switch on version 2");

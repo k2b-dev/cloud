@@ -978,7 +978,7 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
 
   test("ships focus, responsive, dark, and reduced-motion parity hooks", () => {
     expect(parityCss).toContain(":focus-visible");
-    expect(parityCss).toContain("@media (min-width: 48rem)");
+    expect(parityCss).toContain("@media (min-width: 64rem)");
     expect(parityCss).toContain(".dark .k2b-ui");
     expect(parityCss).toContain("@media (prefers-reduced-motion: reduce)");
   });

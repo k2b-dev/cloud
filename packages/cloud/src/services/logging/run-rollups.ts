@@ -1,4 +1,5 @@
 import { sql } from "../../runtime/clients";
+import { withoutRequestSql } from "../../runtime/request-sql";
 import { redactLinkTokens } from "./redaction";
 import type { TraceCategory } from "./trace";
 
@@ -37,7 +38,7 @@ export const createRunRollupBuffer = (write: (rows: RunMinute[]) => Promise<void
     reportedOverflow = false;
     // Diagnostics must never replay domain work. An ambiguous write is not
     // retried: that could double the counts. The next minute recovers normally.
-    writing = write(rows).finally(() => {
+    writing = withoutRequestSql(() => write(rows)).finally(() => {
       writing = undefined;
     });
     await writing;
@@ -73,7 +74,7 @@ export const createRunRollupBuffer = (write: (rows: RunMinute[]) => Promise<void
       const index = RUN_DURATION_BOUNDS.findIndex((bound) => bound >= duration);
       row.durations[index < 0 ? RUN_DURATION_BOUNDS.length - 1 : index]!++;
       if (!timer) {
-        timer = setTimeout(() => void flush().catch(reportRunRollupError), RUN_MINUTE_MS);
+        timer = withoutRequestSql(() => setTimeout(() => void flush().catch(reportRunRollupError), RUN_MINUTE_MS));
         timer.unref();
       }
     },

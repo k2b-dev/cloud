@@ -88,8 +88,8 @@ export const rule: Rule = {
           message: `${label} differs from the data palette's tones (${drift.join(", ") || "extra names"}); use dataColor(name) from @k2b/ui/v2.`,
         });
     }
-    const check = read(workspaceRoot, GRIDS_SCHEMA, /v2_bases_color_chk CHECK \(color IN \(([^)]*)\)\)/);
-    if (check) differs(check, "Grids' `v2_bases_color_chk`", quoted(check.text), want);
+    const check = read(workspaceRoot, GRIDS_SCHEMA, /bases_color_chk CHECK \(color IN \(([^)]*)\)\)/);
+    if (check) differs(check, "Grids' `bases_color_chk`", quoted(check.text), want);
     return findings;
   },
 };

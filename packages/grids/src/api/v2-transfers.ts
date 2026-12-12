@@ -4,7 +4,7 @@ import { err, fail } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { app } from "../config";
+import { baseCaller } from "../v2/access";
 import { TRANSFER_CHUNK_BYTES, TransferInputSchema, TransferSchema } from "../v2/transfer-contracts";
 import { submitTransfer } from "../v2/transfer-jobs";
 import {
@@ -34,26 +34,22 @@ const responses = {
 
 /** Transfers use small JSON intents and resumable binary chunks; files never enter a NATS payload. */
 const v2TransfersApi = new Hono<AuthContext>()
-  .use("*", async (c, next) => {
-    if (!(await app.settings.get("grids.v2_preview"))) return respond(c, fail(err.notFound("Not found")));
-    await next();
-  })
   .use(auth.requireRole("authenticated"))
   .get(
     "/",
     describeRoute({
-      tags: ["Grids v2:Transfer"],
+      tags: ["Grids:Transfer"],
       summary: "The caller's latest transfers, at most 100",
       responses: { 200: jsonResponse(z.array(TransferSchema), "Transfers"), 401: responses[401], 403: responses[403] },
     }),
-    async (c) => respond(c, await listTransfers({ actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+    async (c) => respond(c, await listTransfers(baseCaller(auth.getAuthority(c)))),
   )
   .post(
     "/",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Start an export or a resumable import upload", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Start an export or a resumable import upload", responses }),
     v("json", TransferInputSchema),
     async (c) => {
-      const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+      const caller = baseCaller(auth.getAuthority(c));
       const created = await createTransfer(c.req.valid("json"), caller);
       if (!created.ok) return respond(c, created);
       if (created.data.status === "queued") await submitTransfer(created.data.id);
@@ -62,15 +58,14 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .get(
     "/:transfer",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Read progress or resume an interrupted upload", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Read progress or resume an interrupted upload", responses }),
     v("param", Id),
-    async (c) =>
-      respond(c, await getTransfer(c.req.valid("param").transfer, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+    async (c) => respond(c, await getTransfer(c.req.valid("param").transfer, baseCaller(auth.getAuthority(c)))),
   )
   .put(
     "/:transfer/chunks/:part",
     describeRoute({
-      tags: ["Grids v2:Transfer"],
+      tags: ["Grids:Transfer"],
       summary: "Upload one sequential chunk, at most 1 MiB; repeating identical bytes is safe",
       requestBody: { required: true, content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
       responses,
@@ -96,21 +91,15 @@ const v2TransfersApi = new Hono<AuthContext>()
         reader.releaseLock();
       }
       const { transfer, part } = c.req.valid("param");
-      return respond(
-        c,
-        await uploadTransferChunk(transfer, part, body.subarray(0, bytes), {
-          actor: c.get("actor"),
-          accessSubject: c.get("accessSubject"),
-        }),
-      );
+      return respond(c, await uploadTransferChunk(transfer, part, body.subarray(0, bytes), baseCaller(auth.getAuthority(c))));
     },
   )
   .post(
     "/:transfer/finish",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Finish the upload and queue its checked import", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Finish the upload and queue its checked import", responses }),
     v("param", Id),
     async (c) => {
-      const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+      const caller = baseCaller(auth.getAuthority(c));
       const result = await finishTransferUpload(c.req.valid("param").transfer, caller);
       if (!result.ok) return respond(c, result);
       await submitTransfer(result.data.id);
@@ -119,10 +108,10 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .post(
     "/:transfer/retry",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Retry a failed or cancelled transfer from its durable checkpoint", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Retry a failed or cancelled transfer from its durable checkpoint", responses }),
     v("param", Id),
     async (c) => {
-      const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+      const caller = baseCaller(auth.getAuthority(c));
       const result = await retryTransfer(c.req.valid("param").transfer, caller);
       if (!result.ok) return respond(c, result);
       await submitTransfer(result.data.id);
@@ -131,15 +120,14 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .post(
     "/:transfer/cancel",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Cancel; a cancelled import is never published", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Cancel; a cancelled import is never published", responses }),
     v("param", Id),
-    async (c) =>
-      respond(c, await cancelTransfer(c.req.valid("param").transfer, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+    async (c) => respond(c, await cancelTransfer(c.req.valid("param").transfer, baseCaller(auth.getAuthority(c)))),
   )
   .get(
     "/:transfer/download",
     describeRoute({
-      tags: ["Grids v2:Transfer"],
+      tags: ["Grids:Transfer"],
       summary: "Stream the completed SQLite export",
       responses: {
         200: { description: "SQLite file", content: { "application/vnd.sqlite3": { schema: { type: "string", format: "binary" } } } },
@@ -149,11 +137,7 @@ const v2TransfersApi = new Hono<AuthContext>()
     }),
     v("param", Id),
     async (c) => {
-      const result = await downloadTransfer(
-        c.req.valid("param").transfer,
-        { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-        c.req.raw.signal,
-      );
+      const result = await downloadTransfer(c.req.valid("param").transfer, baseCaller(auth.getAuthority(c)), c.req.raw.signal);
       if (!result.ok) return respond(c, result);
       const fallback = result.data.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
       return new Response(result.data.body, {

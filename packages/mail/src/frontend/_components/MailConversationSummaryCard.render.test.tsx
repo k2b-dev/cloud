@@ -125,9 +125,7 @@ describe("MailConversationSummaryCard", () => {
       }),
     );
     expect(html).toContain('role="alert"');
-    expect(html).toContain(
-      "Die Zusammenfassung ist nicht entstanden: Die KI hat nicht rechtzeitig geantwortet. Die Unterhaltung ist unverändert.",
-    );
+    expect(html).toContain("Die Zusammenfassung ist nicht entstanden: Die KI hat nicht rechtzeitig geantwortet.");
     expect(html).toContain("Erneut versuchen");
     expect(html).toContain("Regel „Lange Mails zusammenfassen“ · 3 Versuche, zuletzt");
   });
@@ -142,7 +140,7 @@ describe("MailConversationSummaryCard", () => {
       }),
     );
     expect(html).toContain(
-      "Heute keine automatischen Zusammenfassungen mehr: Das Tageslimit von 200 KI-Aufrufen für „Lange Mails zusammenfassen“ ist erreicht. Ab Mitternacht geht es weiter. Die Mail ist unverändert.",
+      "Heute keine automatischen Zusammenfassungen mehr: Das Tageslimit von 200 KI-Aufrufen für „Lange Mails zusammenfassen“ ist erreicht. Ab Mitternacht geht es weiter.",
     );
     expect(html).toContain("Diese eine jetzt zusammenfassen");
     expect(html).toContain("Zählt auf dein persönliches KI-Kontingent");

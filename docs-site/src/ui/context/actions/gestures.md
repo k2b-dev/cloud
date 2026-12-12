@@ -8,8 +8,8 @@ of that menu, so the same action is always reachable without the gesture.
 | --- | --- |
 | Swipe right or left (touch, pen) | Runs the item with `gesture: "swipe-right"` or `"swipe-left"` |
 | Double tap (touch, pen), double-click (mouse) | Runs the item with `gesture: "double-tap"` |
-| Long press (touch, pen), narrower than 48rem | Opens the whole menu as a [`BottomSheet`](../layout/bottom-sheet) |
-| Long press (touch, pen), from 48rem | Opens the same menu at the finger, as [`ContextMenu`](../actions/menus) shows it |
+| Long press (touch, pen), narrower than 64rem | Opens the whole menu as a [`BottomSheet`](../layout/bottom-sheet) |
+| Long press (touch, pen), from 64rem | Opens the same menu at the finger, as [`ContextMenu`](../actions/menus) shows it |
 | Right-click, two-finger click, Context Menu key, Shift+F10 | Opens at the pointer, or beside the focused element from the keyboard |
 
 A chat uses it on each message: swipe right to reply, double-tap to react with
@@ -65,7 +65,7 @@ action instead of selecting a word; dragging still selects text.
 
 **Long press.** Hold a finger still for 500 ms. Moving more than 10 px first
 lets the page scroll and opens nothing. Lifting first cancels the hold.
-Below 48rem, the hold opens the sheet with the menu at touch size. From 48rem,
+Below 64rem, the hold opens the sheet with the menu at touch size. From 64rem,
 it opens the same menu at the point where the finger went down, clamped inside
 the viewport with an 8 px inset. The width is checked when the hold fires.
 The popover stays open after the lift. Further movement of the held finger
@@ -81,7 +81,7 @@ The touch that opened the sheet never presses anything in it either. An item
 chosen in the sheet runs once the sheet has closed and left the history, so
 it may navigate or open a dialog. The sheet closes when the element goes,
 for example when its message is deleted. If the sheet's code cannot load, the
-hold opens the menu at the finger instead, as from 48rem, and the error goes to
+hold opens the menu at the finger instead, as from 64rem, and the error goes to
 `reportError`; the next hold tries the sheet again.
 
 **Other input.** A second finger anywhere on the screen ends a swipe or a

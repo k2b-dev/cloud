@@ -54,17 +54,18 @@ afterAll(async () => {
   await browser?.close();
 });
 
-/** The tablet host of the report (1,000 px window), a desktop host, and a phone. */
-const TABLET = 1000;
+/** The narrow host of the report (1,000 px) in the narrowest desktop window, a desktop host, and a phone. */
+const COMPACT = { window: 1024, host: 1000 };
 const DESKTOP = 1440;
 const PHONE = 390;
 
-const load = async (options: HeadOverlayOptions, width: number, mount = false) => {
-  const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 768, reducedMotion: "reduce" });
+const load = async (options: HeadOverlayOptions, size: number | typeof COMPACT, mount = false) => {
+  const { window: width, host } = typeof size === "number" ? { window: size, host: size } : size;
+  const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 1024, reducedMotion: "reduce" });
   const markup = renderToString(() => headOverlayTree(components, options));
   await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head>
     <body class="k2b-ui" style="margin:0" data-options='${JSON.stringify(options)}'>
-      <div id="app" style="container:k2b-app-area / inline-size;width:${width}px;height:800px">${markup}</div></body></html>`);
+      <div id="app" style="container:k2b-app-area / inline-size;width:${host}px;height:800px">${markup}</div></body></html>`);
   await page.addScriptTag({ content: client });
   if (mount) await page.evaluate(() => window.mountWorkspace());
   await settled(page);
@@ -99,7 +100,7 @@ const frame = (page: Page) =>
 
 test("beside the overlay, the list's toolbar takes the sidebar button and the head takes no row", async () => {
   for (const marked of [true, false]) {
-    const page = await load({ marked, toolbarToggle: true }, TABLET);
+    const page = await load({ marked, toolbarToggle: true }, COMPACT);
     try {
       expect(await headHeight(page)).toBeLessThanOrEqual(1);
       expect(await shown(page, ".k2b-app-workspace__head-toggle")).toBe(false);
@@ -121,7 +122,7 @@ test("beside the overlay, the list's toolbar takes the sidebar button and the he
 });
 
 test("the toolbar's sidebar button opens the overlay and nothing moves", async () => {
-  const page = await load({ marked: true, toolbarToggle: true }, TABLET, true);
+  const page = await load({ marked: true, toolbarToggle: true }, COMPACT, true);
   try {
     const before = await frame(page);
     const toggle = page.locator(".k2b-app-workspace__sidebar-toggle");
@@ -137,7 +138,7 @@ test("the toolbar's sidebar button opens the overlay and nothing moves", async (
 });
 
 test("without a toolbar button, the head is a compact row with only the sidebar button", async () => {
-  const page = await load({ marked: true }, TABLET);
+  const page = await load({ marked: true }, COMPACT);
   try {
     expect(await shown(page, ".k2b-app-workspace__head-toggle")).toBe(true);
     expect(await shown(page, ".k2b-app-workspace__head .k2b-page-title")).toBe(false);
@@ -151,7 +152,7 @@ test("without a toolbar button, the head is a compact row with only the sidebar 
 test("a deeper page keeps its title and way up beside the closed overlay, marked or not", async () => {
   for (const marked of [true, false]) {
     for (const toolbarToggle of [true, false]) {
-      const page = await load({ up: true, marked, toolbarToggle }, TABLET);
+      const page = await load({ up: true, marked, toolbarToggle }, COMPACT);
       try {
         expect(await shown(page, ".k2b-app-workspace__head .k2b-page-title")).toBe(true);
         expect(await shown(page, ".k2b-app-workspace__head .k2b-page-title__up")).toBe(true);
@@ -167,7 +168,7 @@ test("a deeper page keeps its title and way up beside the closed overlay, marked
 });
 
 test("a head row keeps its views beside the sidebar button, without a title", async () => {
-  const page = await load({ marked: true, headRow: true }, TABLET);
+  const page = await load({ marked: true, headRow: true }, COMPACT);
   try {
     expect(await shown(page, ".k2b-app-workspace__head .k2b-page-title")).toBe(false);
     const toggle = await box(page, ".k2b-app-workspace__head-toggle");
@@ -181,7 +182,7 @@ test("a head row keeps its views beside the sidebar button, without a title", as
 });
 
 test("a page with its own h1 keeps the head's heading out of the accessibility tree", async () => {
-  const page = await load({ marked: true, toolbarToggle: true, mainHeading: true }, TABLET);
+  const page = await load({ marked: true, toolbarToggle: true, mainHeading: true }, COMPACT);
   try {
     expect(await page.getByRole("heading", { level: 1 }).count()).toBe(1);
     expect(await page.locator(".k2b-app-workspace__head-heading").evaluate((heading) => getComputedStyle(heading).display)).toBe("none");
@@ -214,7 +215,7 @@ test("on a phone the toolbar button stays hidden and a deeper page keeps its tit
 });
 
 test("a page with its own title and a toolbar button leaves no empty head row", async () => {
-  const page = await load({ up: true, marked: false, toolbarToggle: true }, TABLET);
+  const page = await load({ up: true, marked: false, toolbarToggle: true }, COMPACT);
   try {
     await page.evaluate(() => document.body.setAttribute("data-k2b-own-title", ""));
     await settled(page);
@@ -226,7 +227,7 @@ test("a page with its own title and a toolbar button leaves no empty head row", 
 });
 
 test("a nested workspace's toolbar button leaves the outer head its own", async () => {
-  const page = await load({ marked: true, nested: true }, TABLET);
+  const page = await load({ marked: true, nested: true }, COMPACT);
   try {
     const outerHead = page.locator(".k2b-app-workspace__head").first();
     expect(await outerHead.locator(".k2b-app-workspace__head-toggle").isVisible()).toBe(true);
@@ -258,14 +259,15 @@ test("from 64 rem, a sidebar without room becomes the overlay and keeps a way to
   }
 });
 
-for (const width of [PHONE, TABLET, DESKTOP]) {
-  test(`server and mounted frames agree at ${width}px`, async () => {
+for (const size of [PHONE, COMPACT, DESKTOP]) {
+  const name = typeof size === "number" ? `${size}px` : `${size.window}px with a ${size.host}px host`;
+  test(`server and mounted frames agree at ${name}`, async () => {
     for (const options of [
       { marked: true, toolbarToggle: true },
       { up: true, marked: true },
       { marked: true, headRow: true },
     ]) {
-      const page = await load(options, width);
+      const page = await load(options, size);
       try {
         const server = await frame(page);
         await page.evaluate(() => window.mountWorkspace());

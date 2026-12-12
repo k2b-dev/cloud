@@ -28,6 +28,7 @@ import { requireCodeWorkStateEligibility } from "./code-work-state";
 import { listCurrentMailboxUsers, listEligibleAssignees } from "./collaborators";
 import { deriveReopenedConversationWorkStatus, isAutomaticSubmission } from "./conversation-work-state";
 import { resolveMailExecution } from "./execution";
+import { mailLimitFailure } from "./limit-errors";
 import { type MailActivityChange, mailLive } from "./live";
 import { isTerminalHydrationFailure } from "./message-hydration";
 import { parseMessageProtocolFacts } from "./message-protocol";
@@ -275,8 +276,7 @@ export const requireConversationCollaborationPermission = async (
 };
 
 const validateAssignees = async (mailboxId: string, userIds: readonly string[], db: SqlClient): Promise<Result<void>> => {
-  if (userIds.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-    return fail(err.badInput(`A conversation can have at most ${MAIL_CONVERSATION_ASSIGNEE_LIMIT} assignees`));
+  if (userIds.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT) return fail(mailLimitFailure("assignees", MAIL_CONVERSATION_ASSIGNEE_LIMIT));
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return ok();
   const users = await listEligibleAssignees({ mailboxId, userIds: ids, db, limit: ids.length });
@@ -607,7 +607,7 @@ const applyConversationCollaborationInTransaction = async (params: {
   const nextAssigneeIds = params.input.assigneeUserIds === undefined ? currentAssigneeIds : [...new Set(params.input.assigneeUserIds)];
   if (params.input.assigneeUserIds !== undefined) {
     if (params.input.assigneeUserIds.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-      return fail(err.badInput(`A conversation can have at most ${MAIL_CONVERSATION_ASSIGNEE_LIMIT} assignees`));
+      return fail(mailLimitFailure("assignees", MAIL_CONVERSATION_ASSIGNEE_LIMIT));
     // Only people being added must be eligible; one whose access lapsed stays until someone removes them.
     const added = nextAssigneeIds.filter((id) => !currentAssigneeIds.includes(id));
     const validAssignees = await validateAssignees(params.mailboxId, params.assigneesToValidate ?? added, params.db);
@@ -874,9 +874,9 @@ export const applyConversationAssignments = async (params: {
   }>
 > => {
   if (params.conversationIds.length === 0 || params.conversationIds.length > MAIL_CONVERSATION_BATCH_LIMIT)
-    return fail(err.badInput(`Pass 1 to ${MAIL_CONVERSATION_BATCH_LIMIT} conversations`));
+    return fail(mailLimitFailure("conversations", MAIL_CONVERSATION_BATCH_LIMIT));
   if (params.assigneeUserIds.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-    return fail(err.badInput(`A conversation can have at most ${MAIL_CONVERSATION_ASSIGNEE_LIMIT} assignees`));
+    return fail(mailLimitFailure("assignees", MAIL_CONVERSATION_ASSIGNEE_LIMIT));
   if (
     params.onlyIfUnassigned &&
     (params.mode !== "add" ||
@@ -930,8 +930,7 @@ export const applyConversationAssignments = async (params: {
             : params.mode === "add"
               ? [...new Set([...current, ...userIds])]
               : current.filter((id) => !userIds.includes(id));
-        if (ids.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT)
-          return fail(err.badInput(`A conversation can have at most ${MAIL_CONVERSATION_ASSIGNEE_LIMIT} assignees`));
+        if (ids.length > MAIL_CONVERSATION_ASSIGNEE_LIMIT) return fail(mailLimitFailure("assignees", MAIL_CONVERSATION_ASSIGNEE_LIMIT));
         next.set(row.id, ids);
         for (const id of ids) if (!current.includes(id)) addedIds.add(id);
       }
@@ -1008,7 +1007,7 @@ export const applyConversationCompletions = async (params: {
   expectedRevisions?: Record<string, number>;
 }): Promise<Result<ConversationCompletionResult>> => {
   if (params.conversationIds.length === 0 || params.conversationIds.length > MAIL_CONVERSATION_BATCH_LIMIT)
-    return fail(err.badInput(`Pass 1 to ${MAIL_CONVERSATION_BATCH_LIMIT} conversations`));
+    return fail(mailLimitFailure("conversations", MAIL_CONVERSATION_BATCH_LIMIT));
   const requestedIds = [...new Set(params.conversationIds)];
   let result: Result<{ collaborations: Map<string, ConversationCollaboration>; changed: boolean }>;
   try {

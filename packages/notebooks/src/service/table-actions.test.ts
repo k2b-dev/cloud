@@ -9,6 +9,7 @@ import {
 } from "@k2b/cloud/shared-text";
 import { deleteRow, findTables, gridLine } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
+import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import type { Note } from "./notes";
 
 // Isolate module spies; no Sync connection, database, or service is started.
@@ -23,9 +24,13 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_SERVICE_TEST !== "1") {
     expect({ code, output: code === 0 ? "passed" : `${stdout}\n${stderr}` }).toEqual({ code: 0, output: "passed" });
   });
 } else {
+  useUnitClients();
+
   const { notebooksTextLog } = await import("./yjs-sync");
   const binding = spyOn(notebooksTextLog, "withStore");
   const notes = await import("./notes");
+  const { testPermissions } = await import("../permissions.test-fixture");
+  const grants = spyOn(await import("@k2b/cloud/server"), "getEffectivePermissions");
   const bound = binding.mock.results[0];
   if (!bound || bound.type !== "return") throw new Error("Missing document binding");
   const change = spyOn(bound.value, "change");
@@ -57,7 +62,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_SERVICE_TEST !== "1") {
   const input = () => ({
     notebookId,
     noteId,
-    permission: "write" as const,
+    permissions: testPermissions(actor.id),
     intent,
     restoreRevision: "0",
     actionId: "44444444-4444-4444-8444-444444444444",
@@ -65,6 +70,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_SERVICE_TEST !== "1") {
     actor,
   });
   beforeEach(() => {
+    grants.mockReset().mockResolvedValue(["write", "write"]);
     doc = new Y.Doc();
     doc.clientID = 100;
     const text = doc.getText(SHARED_TEXT_NAME);
@@ -84,7 +90,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_SERVICE_TEST !== "1") {
   });
   afterEach(() => doc.destroy());
   afterAll(() => {
-    for (const spy of [inverse, accept, change, get, stored, binding]) spy.mockRestore();
+    for (const spy of [inverse, accept, change, get, stored, binding, grants]) spy.mockRestore();
   });
 
   test("ordinary socket admission enforces the approved merged document limit", async () => {
@@ -104,9 +110,16 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_SERVICE_TEST !== "1") {
   });
 
   test("denies readers before loading or changing text", async () => {
-    expect(await notes.tableAction({ ...input(), permission: "read" })).toMatchObject({ ok: false, status: 403, accepted: false });
+    grants.mockResolvedValue(["read", "read"]);
+    expect(await notes.tableAction(input())).toMatchObject({ ok: false, status: 403, accepted: false });
     expect(get).not.toHaveBeenCalled();
     expect(change).not.toHaveBeenCalled();
+  });
+  test("replay rechecks write permission before planning", async () => {
+    grants.mockResolvedValueOnce(["write", "write"]).mockResolvedValue(["read", "read"]);
+    expect(await notes.tableAction(input())).toMatchObject({ ok: false, status: 403, accepted: false });
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(stored).not.toHaveBeenCalled();
   });
   test("rejects another notebook, locked notes, and incomplete history before planning", async () => {
     for (const [value, code] of [

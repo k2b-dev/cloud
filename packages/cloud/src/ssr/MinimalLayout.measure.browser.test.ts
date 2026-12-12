@@ -55,7 +55,7 @@ afterAll(async () => {
 });
 
 /** The card's width: the whole window on the phone, else the measure, or the window less its gutters where it is narrower. */
-const expectedWidth = (measure: Measure, width: number) => (width < 768 ? width : Math.min(measure === "page" ? 1200 : 560, width - 48));
+const expectedWidth = (measure: Measure, width: number) => (width < 1024 ? width : Math.min(measure === "page" ? 1200 : 560, width - 48));
 
 describe("MinimalLayout ui v2 measure", () => {
   test("the server writes the measure on the main area, and nothing without one", () => {
@@ -119,7 +119,7 @@ describe("MinimalLayout ui v2 measure", () => {
             // centred: the same room on both sides
             expect(Math.abs(boxes.card.left - (width - boxes.card.right))).toBeLessThanOrEqual(0.5);
             expect(boxes.footer.top).toBeGreaterThanOrEqual(boxes.card.bottom - 0.5);
-            if (width < 768) {
+            if (width < 1024) {
               // the phone: the content spans the window from its top, on the page's surface, without an edge of its own
               expect(boxes.card.top).toBe(0);
               expect(boxes.cardEdge).toBe("0px");

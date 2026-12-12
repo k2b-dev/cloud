@@ -1,5 +1,6 @@
-import type { Base } from "../model";
+import type { Base, BaseCode } from "../model";
 import { GRIDS_ACCENT } from "../paths";
+import { kindIcon } from "../views/view-kind";
 import type { BaseView } from "./api";
 import { baseColor } from "./identity";
 
@@ -25,17 +26,27 @@ export const tableGroups = (base: Pick<BaseView, "tables" | "groups">, ungrouped
 
 /**
  * A stored base as the frame shows it: its own sign (icon and colour of the card palette), its
- * tables in their groups with their counts, and no Code pages (slice 10).
+ * tables in their groups with their counts, and its Code as the server read it (`startBaseCode`), when the person sees it.
  */
-export const frameBase = (base: Pick<BaseView, "id" | "name" | "icon" | "color" | "tables" | "groups">, ungroupedLabel: string): Base => ({
+export const frameBase = (
+  base: Pick<BaseView, "id" | "name" | "icon" | "color" | "tables" | "groups">,
+  ungroupedLabel: string,
+  code?: BaseCode,
+): Base => ({
   id: base.id,
   name: base.name,
   icon: base.icon,
   color: baseColor(base.color),
   groups: tableGroups(base, ungroupedLabel).map((group) => ({
     label: group.label,
-    // a table's mark in Grids' colour, as in the list of the base's home
-    places: group.tables.map((table) => ({ id: table.name, name: table.label, icon: "table", color: GRIDS_ACCENT, count: table.records })),
+    // a table's mark in Grids' colour, by the view it opens with, as in the list of the base's home
+    places: group.tables.map((table) => ({
+      id: table.name,
+      name: table.label,
+      icon: kindIcon[table.view ?? "table"],
+      color: GRIDS_ACCENT,
+      count: table.records,
+    })),
   })),
-  pages: [],
+  ...(code ? { code } : {}),
 });

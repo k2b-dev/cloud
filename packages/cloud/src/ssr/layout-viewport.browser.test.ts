@@ -122,7 +122,7 @@ const modes = ["page", "fullWidth", "fullPage"] as const;
 const longPageScroller = (mode: (typeof modes)[number], viewport: Viewport) => {
   if (mode === "fullPage") return "none";
   // Tailwind's `md` breakpoint.
-  if (viewport.width < 768) return "document";
+  if (viewport.width < 1024) return "document";
   return mode === "page" ? "main" : "none";
 };
 

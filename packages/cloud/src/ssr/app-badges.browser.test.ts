@@ -45,7 +45,7 @@ beforeAll(async () => {
     entrypoints: [entry],
     files: {
       [entry]: `
-import { createEffect } from "solid-js";
+import { createEffect, createRoot } from "solid-js";
 import { watchAppBadges, appBadgeCount, approvalCount } from "./app-badges";
 import { refreshAppBadges } from "../browser/app-badges";
 const endpoint = "/api/chat/badge";
@@ -56,9 +56,12 @@ window.fetch = async (...args) => {
   window.badgeResponses.push(response);
   return response;
 };
-createEffect(() => {
-  document.querySelector("output").textContent = JSON.stringify([appBadgeCount({ endpoint }), approvalCount()]);
-});
+// inside an owner, as an app renders the badge
+createRoot(() =>
+  createEffect(() => {
+    document.querySelector("output").textContent = JSON.stringify([appBadgeCount({ endpoint }), approvalCount()]);
+  }),
+);
 document.querySelector("#refresh").onclick = refreshAppBadges;
 document.querySelector("#stop").onclick = watchAppBadges([endpoint, endpoint]);
 `,

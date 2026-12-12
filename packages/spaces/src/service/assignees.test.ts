@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
+import { spaceRule } from "../permissions";
+import { testRequest } from "../permissions.test-fixture";
 import { deleteExpiredCreateRequests } from "./item-create-retention";
 import { create, get, listAssignableUsers, setAssignees, setTags, update } from "./items";
-import { canAccess, getPermission, list as listSpaces } from "./spaces";
+import { list as listSpaces } from "./spaces";
 
 type Fixture = {
   spaceId: string;
@@ -153,19 +155,9 @@ suite("Spaces assignable users", () => {
       });
       expect(nestedSpaces.map((space) => space.id)).toContain(fixture.spaceId);
       expect(outsideSpaces.map((space) => space.id)).not.toContain(fixture.spaceId);
-      expect(
-        await canAccess({
-          spaceId: fixture.spaceId,
-          subject: { type: "user", userId: fixture.userIds.nested },
-          requiredLevel: "admin",
-        }),
-      ).toBe(true);
-      expect(
-        await getPermission({
-          spaceId: fixture.spaceId,
-          subject: { type: "user", userId: fixture.userIds.nested },
-        }),
-      ).toBe("admin");
+      const nested = testRequest(fixture.userIds.nested).permissions;
+      expect((await nested.require(spaceRule, fixture.spaceId, "admin")).ok).toBe(true);
+      expect((await testRequest(fixture.userIds.outside).permissions.require(spaceRule, fixture.spaceId, "read")).ok).toBe(false);
 
       const users = await listAssignableUsers({ spaceId: fixture.spaceId, limit: 20 });
       const ids = users.map((user) => user.id);
@@ -209,6 +201,31 @@ suite("Spaces assignable users", () => {
         expect(invalid.status).toBe(400);
         expect(invalid.error).toContain("access to this space");
       }
+    } finally {
+      await cleanupFixture(fixture);
+    }
+  });
+
+  test("item writes keep the admitted Space and deny before validating the request key", async () => {
+    const fixture = await createFixture();
+    try {
+      const input = {
+        spaceId: fixture.spaceId,
+        createdBy: fixture.userIds.direct,
+        access: testRequest(fixture.userIds.direct).authority,
+        data: { columnId: fixture.columnId, title: "Admitted target" },
+      };
+      const pending = create(input);
+      input.spaceId = crypto.randomUUID();
+      expect(await pending).toMatchObject({ ok: true, data: { spaceId: fixture.spaceId } });
+      expect(
+        await create({
+          ...input,
+          spaceId: fixture.spaceId,
+          access: testRequest(fixture.userIds.outside).authority,
+          data: { ...input.data, requestKey: " " },
+        }),
+      ).toMatchObject({ ok: false, status: 403, error: "Access denied" });
     } finally {
       await cleanupFixture(fixture);
     }

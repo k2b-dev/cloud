@@ -1136,6 +1136,16 @@ const applyImportedDraft = async (params: {
   connectionId: string;
   secretRevision: number;
 }): Promise<{ draftId: string; revision: number; state: "active" | "conflict" }> => {
+  // Reuse the room-admission read to choose the reply slot without locking the
+  // draft. The transaction rechecks this context after acquiring its row lock.
+  // Closed or scheduled drafts need recovery only, not the editable room fence.
+  const [observed] = params.draftId
+    ? await sql<{ editable: boolean; state: string; conversation_id: string | null }[]>`
+        SELECT edit_mode = 'shared' AND state = 'draft' AS editable, state, conversation_id
+        FROM mail.drafts
+        WHERE id = ${params.draftId}::uuid AND mailbox_id = ${params.snapshot.mailbox_id}::uuid AND origin = 'user'
+      `
+    : [];
   const apply = async (tx: typeof sql, replace?: ReplaceDraftDocument, signal?: AbortSignal) => {
     // Match the snapshot writer's coverage-before-draft lock order. The shared
     // admission outside this transaction excludes new room input until commit.
@@ -1174,6 +1184,25 @@ const applyImportedDraft = async (params: {
     // Like every draft saved in Cloud, an imported body keeps only complete signature segments.
     const body = removeOrphanComposeSegmentMarks(params.parsed.body);
     let draftId = params.draftId;
+    // A headerless copy can stop belonging to its linked draft when a send
+    // closes it. Decide which slot we need without locking that draft row:
+    // reply creation owns the slot before it locks the occupying reply.
+    const createsDraft = !observed || (!params.parsed.cloudDraftId && observed.state !== "draft");
+    const [thread] =
+      createsDraft && params.parsed.inReplyTo
+        ? await tx<{ conversation_id: string; message_id: string }[]>`
+          SELECT link.conversation_id, message.id AS message_id
+          FROM mail.message_contents message
+          JOIN mail.conversation_messages link ON link.message_id = message.id
+          JOIN mail.conversations conversation ON conversation.id = link.conversation_id
+          WHERE message.mailbox_id = ${params.snapshot.mailbox_id}::uuid
+            AND lower(message.message_id) = lower(${params.parsed.inReplyTo})
+            AND conversation.mailbox_id = ${params.snapshot.mailbox_id}::uuid
+          ORDER BY message.internal_date DESC, message.id DESC
+          LIMIT 1
+        `
+        : [];
+    const occupied = thread ? await lockConversationReplyDraft(tx, thread.conversation_id) : null;
     const [found] = draftId
       ? await tx<
           {
@@ -1202,6 +1231,13 @@ const applyImportedDraft = async (params: {
           FOR UPDATE
         `
       : [];
+    // Waiting for a row or slot can change whether this import needs a slot.
+    // Roll back and reclassify on retry; never take a new slot after a row lock.
+    if (params.parsed.inReplyTo && (observed?.state !== found?.state || observed?.conversation_id !== found?.conversation_id)) {
+      throw Object.assign(new Error("Draft import context changed before its row lock; retry reconciliation"), {
+        code: "DRAFT_IMPORT_CONTEXT_CHANGED",
+      });
+    }
     // A copy without Cloud headers that another program saves after the draft was sent or discarded starts a
     // new draft; only Cloud's own copies stay bound to a closed draft.
     const existing = found && (params.parsed.cloudDraftId || found.state === "draft") ? found : undefined;
@@ -1343,20 +1379,6 @@ const applyImportedDraft = async (params: {
       }
       draftId = existing.id;
     } else {
-      const [thread] = params.parsed.inReplyTo
-        ? await tx<{ conversation_id: string; message_id: string }[]>`
-            SELECT link.conversation_id, message.id AS message_id
-            FROM mail.message_contents message
-            JOIN mail.conversation_messages link ON link.message_id = message.id
-            JOIN mail.conversations conversation ON conversation.id = link.conversation_id
-            WHERE message.mailbox_id = ${params.snapshot.mailbox_id}::uuid
-              AND lower(message.message_id) = lower(${params.parsed.inReplyTo})
-              AND conversation.mailbox_id = ${params.snapshot.mailbox_id}::uuid
-            ORDER BY message.internal_date DESC, message.id DESC
-            LIMIT 1
-          `
-        : [];
-      const occupied = thread ? await lockConversationReplyDraft(tx, thread.conversation_id) : null;
       if (occupied) {
         await storeProviderRecovery({
           db: tx,
@@ -1516,13 +1538,7 @@ const applyImportedDraft = async (params: {
     `;
     return { draftId, revision: Number(updated.revision), state: "active" as const };
   };
-  // Closed or scheduled drafts only need a recovery copy. They must not try
-  // to acquire the editable room's replacement fence.
-  const [target] = params.draftId
-    ? await sql<{ editable: boolean }[]>`SELECT edit_mode = 'shared' AND state = 'draft' AS editable
-        FROM mail.drafts WHERE id = ${params.draftId}::uuid`
-    : [];
-  return params.draftId && target?.editable ? withDraftDocumentReplacement(params.draftId, apply) : withDraftDocumentCommit(apply);
+  return params.draftId && observed?.editable ? withDraftDocumentReplacement(params.draftId, apply) : withDraftDocumentCommit(apply);
 };
 
 export const processImportSnapshot = async (snapshotId: string, jobHeartbeat: () => Promise<void>): Promise<void> => {

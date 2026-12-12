@@ -5,7 +5,7 @@ section: Platform services
 order: 560
 description: Project focused application Queries into the shared Cloud search.
 tags: [search, capabilities, authorization]
-updated: 2026-11-10
+updated: 2026-12-08
 ---
 
 # Universal search
@@ -208,7 +208,13 @@ as the caller sees it, such as a mailbox, a base, a notebook, or a folder path
 the global search's preview head reads "Record in Invoices 2026 · 12.11.2026". A `preview` semantic link lets Cloud load a
 separate preview surface. A result row shows `context` below the title, or
 `preview` when there is no `context`; the details show every `metadata` entry
-and the `preview`.
+and the `preview` in the resource picker. The global dialog fallback shows
+facts without an additional preview paragraph.
+
+A mixed-type lookup sets each resource view's optional `tag` to that row's
+canonical search tag, such as `note`, `notebook`, `task`, or `event`. Cloud
+preserves it rather than assigning the lookup Query's first tag to every row.
+Ordinary searches without a row tag continue to use their Query's first tag.
 
 Give a date in `metadata` a `format` instead of formatting it yourself:
 `date` takes `YYYY-MM-DD` or RFC 3339, and `date-time` takes RFC 3339 with an
@@ -250,12 +256,12 @@ person through the normal Action pipeline, with the result as the Action's
 
 ```ts
 {
-  ref: { type: "grids.record", id: record.id },
-  title: record.title,
+  ref: { type: "billing.invoice", id: invoice.id },
+  title: invoice.title,
   links: [{ rel: "open", href }],
   actions: [
-    { action: "record.pay", input: { amount: record.open }, label: "Zahlung erfassen", icon: "ti ti-cash", primary: true },
-    { action: "record.remind", input: {} },
+    { action: "invoice.pay", input: { amount: invoice.open }, label: "Zahlung erfassen", icon: "ti ti-cash", primary: true },
+    { action: "invoice.remind", input: {} },
   ],
 }
 ```
@@ -437,6 +443,12 @@ each reference through its Type's `reader`: the title, icon, context, and
 the person can no longer read, a deleted one, and an application that fails or
 does not answer in time are left out. `DELETE /api/search/recent` forgets
 everything the person opened.
+
+Grids bases, Files entries, notebooks and notes, and Spaces and their tasks
+and events use lookup Queries. Notes and Space items keep their notebook or
+Space as the location; Files entries keep their storage and parent folder.
+Grids bases, top-level notebooks and Spaces name their application. Recently
+opened rows show their resource kind and location instead of a content snippet.
 
 ### Describe known resources
 
@@ -985,9 +997,12 @@ application island:
 - `attachTestCommandShortcuts()` attaches the Cloud layout's keyboard dispatcher
   in a fixture that mounts an island without the layout. A real key press then
   runs the action registered for it through `runContextAwareCommand()`, under
-  the layout's rules: an arrow key reaches the focused element first, fields
-  and open dialogs keep their keys, and a combination that two actions claim
-  runs neither. Call its returned function to detach it.
+  the layout's [shortcut rules](#context-command-shortcuts): an arrow key
+  reaches the focused element first; a field keeps its unmodified keys, while
+  registered Control/Command combinations still run there; application
+  shortcuts do not run behind an open dialog, while the search shortcut and
+  the privacy screen's `mod+.` stay available; and a combination that two
+  actions claim runs neither. Call its returned function to detach it.
 
 Dispose the island and verify its actions disappear. Use the public
 `runContextAwareCommand()` and `openCommand()` APIs to exercise execution. These

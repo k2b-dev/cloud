@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { logger, toPgTextArray } from "@k2b/cloud/services";
+import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 
 const log = logger("notebooks:links");
@@ -191,7 +191,7 @@ export const listBacklinks = async (params: {
   const boundNotebookId = params.boundNotebookId ?? null;
   const offset = params.offset ?? 0;
   const query = params.query?.trim() ?? "";
-  const titleMatch = query ? sql`AND src.title ILIKE ${`%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`}` : sql``;
+  const titleMatch = query ? sql`AND src.title ILIKE ${`%${escapeLikePattern(query)}%`}` : sql``;
   const readable = bypassAccess
     ? sql``
     : sql`

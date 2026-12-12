@@ -1,0 +1,12 @@
+### Copy admission must use durable outcomes and combined storage
+
+- **What happened:** Copy recovery and admission needed a shared completion contract. Retained copies also needed a combined byte budget, and one storage refusal appeared as a concurrent field edit.
+- **Root cause:** Placement and physical storage have separate lifecycles, and per-file limits do not define a combined budget.
+- **Error class:** A local index or limit substitutes for the authoritative state of a multi-step operation.
+- **Guard:** Use durable outcomes for admission and authoritative namespace absence for recovery. Check combined retained bytes before creating and publishing copies. Tests exercise delayed completion, placement cleanup failure, the real combined quota, and localized client refusals. A committed start claim preserves non-execution evidence through cancellation without clearing a newer attempt. Restore refusals distinguish permanent, pending and unknown destruction. Startup DDL uses catalog-aware helpers; certification covers retained-history cleanup and restore behavior.
+
+Cancellation also reads the exact child's durable state after an archive-page commit: a cancelled pending confirmation proves non-execution even before the worker saves its result. Storage placement is retained on endpoint-level 404s; removal, base purge and restore cleanup accept only namespace-specific absence. Copy completion independently checks physical absence, including after a successful removal response. Regression tests exercise both response classes through the job, cancellation, reconciliation and restore paths.
+
+Recovery uses physical namespace evidence even when placement is missing. Job-level audit-image reconciliation matches the original confirmer, generation and selection, then finishes storage before resolving uncertainty. The worker uses the same completion order under its current claim. API tests cover a different current manager, unchanged receipts, unavailable storage and a colliding confirmation; the recovery path has a SQL statement pin. A repeated worker storage failure also keeps the unknown state and its Hold barrier.
+
+Worker shutdown is lifecycle cancellation, not a terminal storage refusal. Content services preserve the worker's abort, and worker checkpoints recheck cancellation even when a lower service returns an ordinary error. Regression tests interrupt copy removal and image erasure after the external commit, then establish automatic resubmission and completion of the same attempt without clearing uncertainty early.

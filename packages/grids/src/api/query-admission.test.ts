@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import {
@@ -165,4 +165,22 @@ describe("query admission", () => {
     release.resolve();
     expect((await first).status).toBe(200);
   });
+});
+
+// A settings read that fails once, for example while the database restarts, must not refuse every later query in the
+// process: the admission keeps only one built from settings that were read.
+test("a failed settings read leaves no admission behind, and the next request reads the settings again", async () => {
+  const settings = await import("../v2/query-settings");
+  const { getQueryAdmission } = await import(`./query-admission.ts?retry-${crypto.randomUUID()}`);
+  const read = spyOn(settings, "getQuerySettings")
+    .mockRejectedValueOnce(new Error("database unavailable"))
+    .mockResolvedValue({ poolSize: 8, concurrency: 8, queueLimit: 50, queueTimeoutMs: 2_000 });
+  try {
+    await expect(getQueryAdmission()).rejects.toThrow("database unavailable");
+    const admission = await getQueryAdmission();
+    expect(await getQueryAdmission()).toBe(admission);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    read.mockRestore();
+  }
 });

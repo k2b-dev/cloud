@@ -2,6 +2,9 @@ import { Database } from "bun:sqlite";
 import { open, stat, statfs, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { AuditErasureReceiptSchema } from "./audit-erasure";
+import { AuditEventMetadataSchema } from "./audit-event";
 import {
   AUDIT_ID,
   bootstrap,
@@ -18,6 +21,7 @@ import {
   tableSupport,
   tableTriggers,
 } from "./ddl";
+import { type DestructionFence, destructionFenceGuard } from "./destruction-fence";
 import {
   auditFileRefs,
   copyFiles,
@@ -27,6 +31,7 @@ import {
   FileMaintenanceBudgetError,
   type FileMetadata,
   type FileUpload,
+  fileCollectionPlan,
   fileHashSql,
   fileIndexes,
   fileInstallGuard,
@@ -41,6 +46,15 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
+import {
+  allSql,
+  checkSchemaStatements,
+  checkSchemaTransaction,
+  SQL_TRANSACTION_STATEMENTS,
+  schemaBatches,
+  sumSql,
+  writeEnvelope,
+} from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -91,11 +105,11 @@ export class GridsBase {
   static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
     const checked = parseSchema(schema);
     checkSchemaGrowth(checked);
+    const batches = schemaBatches(bootstrap(checked));
     const store = await host.create(name);
-    // A fresh object is not published yet. rsql accepts at most 100 statements per turn;
+    // A fresh object is not published yet. Bound each turn by rsql's statement and request byte limits;
     // format/schema are the final marker, so an interrupted bootstrap never opens as a usable base.
-    const statements = bootstrap(checked);
-    for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
+    for (const batch of batches) await store.transaction(batch);
     return new GridsBase(store, checked, clock);
   }
 
@@ -115,7 +129,7 @@ export class GridsBase {
       // Older preview files get the same generated guard; the ordinary open remains one read.
       const guards = schema.tables.map((table) => ({ sql: recordIdGuard(table.name, "IF NOT EXISTS ") }));
       // rsql accepts at most 100 statements in one transaction.
-      for (let at = 0; at < guards.length; at += 100) await store.transaction(guards.slice(at, at + 100));
+      for (const batch of schemaBatches(guards)) await store.transaction(batch);
     }
     // A stale cold opener can commit its fence after another opener finishes installation.
     // Resume even with a version marker: otherwise a crash can leave writers fenced forever.
@@ -126,8 +140,11 @@ export class GridsBase {
       ]);
       const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
       schema = parseSchema(JSON.parse(String(current?.value)));
-      for (const sql of fileTables.filter((sql) => sql.startsWith("CREATE TABLE")))
-        await store.transaction([{ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") }]);
+      await store.transaction(
+        fileTables
+          .filter((sql) => sql.startsWith("CREATE TABLE"))
+          .map((sql) => ({ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") })),
+      );
       const installed = await store.query(
         "SELECT name, sql FROM sqlite_master WHERE name IN ('grids_files', 'grids_file_uploads', 'grids_file_uploads_age')",
       );
@@ -151,18 +168,27 @@ export class GridsBase {
         ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),
         ...schema.tables.flatMap((t) => fileTableTriggers(t).map((tr) => tr.sql)),
       ];
+      // Each replacement is idempotent and the install fence keeps writers out, so they share transactions: one round
+      // trip per batch instead of one per trigger, which a cold open on rsql otherwise pays some twenty times (#5583).
+      // rsql accepts at most 100 statements in one transaction; a DROP and its CREATE stay in the same one.
+      const batches: Statement[][] = [[]];
+      const add = (...group: Statement[]) => {
+        if (batches.at(-1)!.length + group.length > SQL_TRANSACTION_STATEMENTS) batches.push([]);
+        batches.at(-1)!.push(...group);
+      };
       for (const sql of definitions) {
         const name = /^CREATE TRIGGER (\S+)/.exec(sql)?.[1];
-        if (name) await store.transaction([{ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql }]);
-        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) await store.transaction([{ sql }]);
+        if (name) add({ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql });
+        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) add({ sql });
       }
       // Rebuild expression indexes from the previous preview; their filename and coverage rules changed.
       for (const t of schema.tables)
         for (const f of t.fields.filter((f) => f.type === "file"))
-          await store.transaction([
+          add(
             { sql: `DROP INDEX IF EXISTS ${q(`grids_${t.name}_${f.name}_file`)}` },
             { sql: fileIndexes(t).find((sql) => sql.includes(q(`grids_${t.name}_${f.name}_file`)))! },
-          ]);
+          );
+      for (const batch of batches) if (batch.length) await store.transaction(batch);
       let after = 0;
       for (;;) {
         const page = await store.query("SELECT id FROM grids_audit WHERE id > ? ORDER BY id LIMIT 1000", [after]);
@@ -278,20 +304,12 @@ export class GridsBase {
    */
   async write(token: typeof GRIDS, actor: Actor, statements: Statement[]) {
     if (token !== GRIDS) throw new GridsDbError("statement not allowed", "statement");
-    const results = await this.store.transaction([
-      {
-        sql: "INSERT INTO grids_meta (key, value) VALUES ('expect', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        params: [String(this.schema.version)],
-      },
-      {
-        sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1",
-        params: [actor.id, this.clock()],
-      },
-      ...statements,
-      { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
-      { sql: "DELETE FROM grids_meta WHERE key = 'expect'" },
-    ]);
+    const results = await this.store.transaction(this.writeStatements(actor, statements));
     return results.slice(2, -2);
+  }
+
+  private writeStatements(actor: Actor, statements: Statement[]): Statement[] {
+    return writeEnvelope(this.schema.version, actor.id, this.clock(), statements);
   }
 
   /** A bounded block of an unpublished file; services check Write and compute its sha256 before staging. */
@@ -422,27 +440,24 @@ export class GridsBase {
     const limit = input.limit ?? PAGE;
     const cutoff = this.fileCleanupInput(input.olderThan, input.maxBytes, limit);
     if (input.after !== undefined && !FILE_HASH.test(input.after)) throw new GridsDbError("invalid file collection cursor", "file");
-    const live = this.schema.tables.flatMap((t) =>
-      t.fields
-        .filter((f) => f.type === "file")
-        .map((f) => `NOT EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = grids_files.sha256)`),
+    const statements = this.writeStatements(
+      actor,
+      fileCollectionPlan(this.schema.tables, { after: input.after ?? "", limit, cutoff, maxBytes: input.maxBytes }),
     );
-    const plan = fileMaintenancePlan(
-      "SELECT sha256, sha256 AS sort_key, coalesce((SELECT sum(length(data)) FROM grids_file_chunks c WHERE c.sha256 = f.sha256), 0) AS bytes FROM grids_files f WHERE sha256 > ? ORDER BY sha256 LIMIT ?",
-      `SELECT p.* FROM page p JOIN grids_files ON grids_files.sha256 = p.sha256 WHERE grids_files.locked_at IS NULL AND grids_files.created_at < ? AND coalesce(grids_files.claimed_at, grids_files.created_at) < ? AND NOT EXISTS (SELECT 1 FROM grids_file_audit_refs a WHERE a.sha256 = grids_files.sha256) AND NOT EXISTS (SELECT 1 FROM grids_file_trash_refs d WHERE d.sha256 = grids_files.sha256) ${live.map((s) => `AND ${s}`).join(" ")}`,
-      [input.after ?? "", limit, cutoff, cutoff],
-      input.maxBytes,
-      limit,
-    );
-    const results = await this.write(GRIDS, actor, [
-      plan,
-      { sql: `DELETE FROM grids_files WHERE sha256 IN (${maintenanceHashes})` },
-      maintenanceResult,
-      { sql: "DELETE FROM grids_meta WHERE key = 'file_maintenance'" },
-    ]);
-    const result = results[2]?.data?.[0];
+    // Include the real context/fence envelope in both statement-count and encoded-byte reservations.
+    try {
+      checkSchemaTransaction(statements);
+    } catch (error) {
+      if (!(error instanceof GridsDbError) || error.code !== "schema") throw error;
+      throw new GridsDbError(
+        "file cleanup for this base exceeds the storage request budget; remove file fields or shorten their names",
+        "file_collection_budget",
+      );
+    }
+    const results = (await this.store.transaction(statements)).slice(2, -2);
+    const result = results.at(-2)?.data?.[0];
     this.fileCleanupBudget(result);
-    return { after: typeof result?.after === "string" ? result.after : null, removed: results[1]?.changes ?? 0 };
+    return { after: typeof result?.after === "string" ? result.after : null, removed: results.at(-3)?.changes ?? 0 };
   }
 
   private fileCleanupInput(olderThan: string, maxBytes: number, limit: number) {
@@ -572,8 +587,27 @@ export class GridsBase {
     const before = this.encode(t, this.computeRow(t, userFields));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
     const seq = t.rules.finalise?.sequenceField;
-    // Write only the patched fields and what they compute, so a concurrent writer's other fields survive.
-    const cols = Object.keys(row).filter((c) => c !== seq && (c in patch || row[c] !== before[c]));
+    // Equal values do not create a revision (or another event for an automation that writes them back).
+    const cols = Object.keys(row).filter((c) => {
+      if (c === seq || row[c] === before[c]) return false;
+      // JSON objects are unordered; list/person array order remains part of the stored value.
+      const next = row[c];
+      const prev = before[c];
+      if (jsonField(t.fields.find((f) => f.name === c)) && typeof next === "string" && typeof prev === "string")
+        return !isDeepStrictEqual(JSON.parse(next), JSON.parse(prev));
+      return true;
+    });
+    if (!opts.finalize && cols.length === 0) {
+      // Still enter the guarded turn: a stale schema, retired generation or intervening write must refuse this too.
+      const [result] = await this.write(GRIDS, actor, [
+        { sql: `SELECT revision FROM ${q(table)} WHERE id = ?`, params: [id], mode: "query" },
+      ]);
+      const now = result!.data![0];
+      if (!now) throw new GridsDbError("not found", "not_found");
+      if (now.revision !== current.revision) throw new GridsDbError("the record changed since it was read", "changed");
+      if (current.state === "final") throw new GridsDbError("the record is finalised", "locked");
+      return;
+    }
     const set = cols.map((c) => `${q(c)} = ?`);
     const params: (string | number | null)[] = cols.map((c) => row[c] as string | number | null);
     // The row must still be the one this write was computed from (values only Grids computes depend on it).
@@ -646,6 +680,17 @@ export class GridsBase {
     );
   }
 
+  /** Count headers only, bounded by the platform pagination cap plus one to detect an inexact total. */
+  async countTrashed(table: string): Promise<{ total: number; totalCapped: boolean }> {
+    this.table(table);
+    const [row] = await this.store.query("SELECT count(*) AS total FROM (SELECT 1 FROM grids_trash WHERE table_name = ? LIMIT ?)", [
+      table,
+      PAGE_MAX + 1,
+    ]);
+    const total = Number(row!.total);
+    return { total: Math.min(total, PAGE_MAX), totalCapped: total > PAGE_MAX };
+  }
+
   /** Restore a draft through today's input/formula/rule guards, preserving its original identity and creation stamps. */
   async restore(actor: Actor, table: string, id: number, opts: { expectRevision: number }): Promise<void> {
     const saved = await this.getTrashed(table, id);
@@ -681,9 +726,11 @@ export class GridsBase {
   }
 
   /** Internal engine seam; the service holds the base lock and has already checked Manage, Holds and retention. */
-  async purge(actor: Actor, table: string, id: number, opts: { expectRevision: number }): Promise<void> {
+  async purge(actor: Actor, table: string, id: number, opts: { expectRevision: number; destruction?: DestructionFence }): Promise<void> {
     this.table(table);
+    const guard = opts.destruction ? [destructionFenceGuard(opts.destruction)] : [];
     const results = await this.write(GRIDS, actor, [
+      ...guard,
       {
         sql: "INSERT INTO grids_meta (key, value) SELECT 'trash_purge', deletion_id FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ?",
         params: [table, id, opts.expectRevision],
@@ -695,7 +742,7 @@ export class GridsBase {
       },
       { sql: "DELETE FROM grids_meta WHERE key = 'trash_purge'" },
     ]);
-    if (results[1]!.data!.length) return;
+    if (results[guard.length + 1]!.data!.length) return;
     throw new GridsDbError("the trashed record changed meanwhile", (await this.getTrashed(table, id)) ? "changed" : "not_found");
   }
 
@@ -724,7 +771,11 @@ export class GridsBase {
   }
 
   /** Stored snapshots in either direction with an exclusive cursor, using grids_audit_row and the platform page cap. */
-  async audit(table: string, id: number, opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number } = {}) {
+  async audit(
+    table: string,
+    id: number,
+    opts: { after?: number; before?: number; order?: "oldest" | "newest"; limit?: number; metadata?: boolean } = {},
+  ) {
     const newest = opts.order === "newest";
     const cursor = newest ? opts.before : (opts.after ?? 0);
     const limit = opts.limit ?? PAGE;
@@ -737,8 +788,11 @@ export class GridsBase {
     )
       throw new GridsDbError("invalid history page", "range");
     const object = ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"].map((name) => `'${name}', ${q(name)}`).join(", ");
+    const metadata = opts.metadata
+      ? ", 'event_metadata', json((SELECT value FROM grids_meta WHERE key='audit_event:'||grids_audit.id))"
+      : "";
     const rows = await this.store.query(
-      `SELECT json_object(${object}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
+      `SELECT json_object(${object}${metadata}) AS entry FROM grids_audit WHERE table_name = ? AND row_id = ?${cursor === undefined ? "" : ` AND id ${newest ? "<" : ">"} ?`} ORDER BY id ${newest ? "DESC" : "ASC"} LIMIT ?`,
       [table, id, ...(cursor === undefined ? [] : [cursor]), limit],
     );
     return rows.map((row): Row => JSON.parse(String(row.entry)));
@@ -895,7 +949,7 @@ function conversion(step: ChangeType): { ok: string; value: string } {
   if (to.required) rules.push(`(${value}) IS NOT NULL`);
   if (to.min !== undefined)
     rules.push(`((${value}) IS NULL OR (${value}) >= ${to.type === "decimal" ? scaled(to.min, to.scale) : to.min})`);
-  return { ok: `(${rules.join(" AND ")})`, value };
+  return { ok: allSql(rules), value };
 }
 
 export async function dryRun(base: GridsBase, step: ChangeType): Promise<DryRun> {
@@ -1004,7 +1058,7 @@ export async function rebuildImport(
   paths: { input: string; output: string },
   /** Bounds both the input file and the rebuilt database, including derived indexes. */
   limits: { bytes: number },
-): Promise<{ file: string; schema: BaseSchema }> {
+): Promise<{ file: string; schema: BaseSchema; records: number; searchRecords: number }> {
   if (!Number.isSafeInteger(limits.bytes) || limits.bytes <= 0)
     throw new GridsDbError("the import storage budget must be a positive safe integer", "import");
   if ((await stat(paths.input)).size > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
@@ -1054,6 +1108,7 @@ export async function rebuildImport(
       if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
       schema = parseSchema(JSON.parse(meta.schema ?? "null"));
       checkSchemaGrowth(schema);
+      checkSchemaStatements(bootstrap(schema));
     } catch (e) {
       if (e instanceof GridsDbError) throw e;
       throw new GridsDbError(`invalid base metadata: ${(e as Error).message}`, "import");
@@ -1061,6 +1116,8 @@ export async function rebuildImport(
     const destination = await open(paths.output, "wx", 0o600);
     await destination.close();
     const out = new Database(paths.output);
+    let records = 0;
+    let searchRecords = 0;
     try {
       const pageSize = out.query<{ page_size: number }, []>("PRAGMA page_size").get()!.page_size;
       const pages = Math.floor(limits.bytes / pageSize);
@@ -1100,19 +1157,42 @@ export async function rebuildImport(
           checkImportCells(src, table, cols, chars);
           const sel = src.query<Row, []>(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
           const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
-          for (const r of sel.iterate()) ins.run(...cols.map((column) => plainValue(r[column])));
+          let copied = 0;
+          for (const r of sel.iterate()) {
+            ins.run(...cols.map((column) => plainValue(r[column])));
+            copied++;
+          }
+          return copied;
         };
         copy("grids_meta", ["key", "value"]);
         // A file cannot bring a transaction capability, a retired fence or a delivery acknowledgement with it.
         out.run(
-          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','retired','trashed','events_sent','snapshot_at','snapshot_of')",
+          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','audit_erasure','retired','trashed','events_sent','snapshot_at','snapshot_of')",
         );
-        out.run("DELETE FROM grids_meta WHERE key IN ('file_publish','file_maintenance','file_install')");
+        out.run("DELETE FROM grids_meta WHERE key IN ('file_publish','file_maintenance','file_collection','file_install')");
         copy("grids_context", ["id"]);
         copy("grids_sequences", ["name", "prefix", "width", "next"]);
         copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
         copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
         copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+        for (const metadata of out.query<Row, []>("SELECT key,value FROM grids_meta WHERE key GLOB 'audit_event:*'").iterate()) {
+          const key = String(metadata.key);
+          const id = Number(key.slice("audit_event:".length));
+          if (
+            !Number.isSafeInteger(id) ||
+            id < 1 ||
+            key !== `audit_event:${id}` ||
+            !AuditEventMetadataSchema.safeParse(JSON.parse(String(metadata.value))).success ||
+            !out.query("SELECT 1 FROM grids_audit WHERE id=?").get(id)
+          )
+            throw new GridsDbError("invalid imported audit event metadata", "import");
+        }
+        if (isTable("grids_audit_erasures")) {
+          copy("grids_audit_erasures", ["job_id", "audit_id", "table_id", "actor", "at", "erase_before", "erase_after"]);
+          for (const receipt of out.query<Row, []>("SELECT * FROM grids_audit_erasures").iterate())
+            if (!AuditErasureReceiptSchema.safeParse(receipt).success)
+              throw new GridsDbError("invalid imported image-erasure metadata", "import");
+        }
         if (isTable("grids_table_lifetimes")) {
           copy("grids_table_lifetimes", ["id", "name", "first_audit_id", "last_audit_id"]);
           for (const row of out.query<Row, []>("SELECT * FROM grids_table_lifetimes").iterate())
@@ -1158,6 +1238,16 @@ export async function rebuildImport(
           }
           out.run("INSERT INTO grids_meta (key, value) VALUES ('table_lifetimes', 'partial')");
         }
+        if (
+          out
+            .query(`SELECT 1 FROM grids_audit_erasures e LEFT JOIN grids_audit a ON a.id=e.audit_id
+            LEFT JOIN grids_table_lifetimes t ON t.id=e.table_id AND t.name=a.table_name
+              AND t.first_audit_id<=a.id AND (t.last_audit_id IS NULL OR t.last_audit_id>=a.id)
+            WHERE a.id IS NULL OR t.id IS NULL OR (e.erase_before AND a.before IS NOT NULL)
+              OR (e.erase_after AND a.after IS NOT NULL) LIMIT 1`)
+            .get()
+        )
+          throw new GridsDbError("inconsistent imported image-erasure evidence", "import");
         const activeNames = new Set<string>();
         for (const row of out.query<Row, []>("SELECT name FROM grids_table_lifetimes WHERE last_audit_id IS NULL").iterate()) {
           activeNames.add(String(row.name));
@@ -1225,7 +1315,11 @@ export async function rebuildImport(
         out.run(auditFileRefs("1"));
         out.run(trashFileRefs("1"));
         out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '3') ON CONFLICT (key) DO UPDATE SET value = '3'");
-        for (const t of schema.tables) copy(t.name, storedColumns(t));
+        for (const t of schema.tables) {
+          const copied = copy(t.name, storedColumns(t));
+          records += copied;
+          if (searchDdl(t)) searchRecords += copied;
+        }
         for (const t of schema.tables) {
           if (out.query(`SELECT 1 FROM grids_trash d JOIN ${q(t.name)} r ON r.id = d.row_id WHERE d.table_name = ? LIMIT 1`).get(t.name))
             throw new GridsDbError("a record cannot be active and trashed", "import");
@@ -1276,9 +1370,13 @@ export async function rebuildImport(
       if (fk) throw new GridsDbError("broken references in import", "import");
       reindexSearch(out, schema);
       await verifyRows(schema, async (sql, params = []) => out.query(sql).all(...params) as Row[]);
-      return { file: paths.output, schema };
+      return { file: paths.output, schema, records, searchRecords };
     } catch (e) {
-      if (e instanceof GridsDbError) throw e;
+      if (e instanceof GridsDbError) {
+        if (e.details?.record && e.details.list)
+          throw new GridsDbError(e.message, e.code, e.statementIndex, { ...e.details, records, tables: schema.tables.length });
+        throw e;
+      }
       // The page limit also applies to FTS rebuilding after the copy transaction.
       if (e instanceof Error && "code" in e && e.code === "SQLITE_FULL") {
         // SQLite clears LAST_ERRNO on ENOSPC and can roll back allocated pages before SQLITE_FULL.
@@ -1308,7 +1406,7 @@ function checkImportCells(src: Database, table: string, columns: string[], chars
   const sums = columns.map((col) => `coalesce(length(CAST(${q(col)} AS BLOB)), 0)`);
   const maxima = columns.map((col, i) => `max(length(${q(col)})) AS c${i}`);
   const row = src
-    .query<Record<string, bigint | null>, []>(`SELECT max(${sums.join(" + ")}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
+    .query<Record<string, bigint | null>, []>(`SELECT max(${sumSql(sums)}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
     .get()!;
   if (row.bytes !== null && row.bytes! > BigInt(GRIDS_QUERY_BYTES))
     throw new GridsDbError(`imported row in ${table} exceeds the SQL response budget`, "import");
@@ -1360,9 +1458,14 @@ async function verifyRows(schema: BaseSchema, query: BaseStore["query"]) {
         if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its rows`, "sum");
       } else if (f.type === "sum") {
         const [r] = await query(
-          `SELECT count(*) AS n FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ?)) FROM json_each(r.${q(f.list)}) j), 0)`,
+          `SELECT r.id FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ?)) FROM json_each(r.${q(f.list)}) j), 0) ORDER BY r.id LIMIT 1`,
           [`$.${f.of}`],
         );
-        if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its list`, "import");
+        if (r)
+          throw new GridsDbError(`${t.name}.${f.name} does not match its list`, "import", undefined, {
+            record: `${t.name}/${r.id}`,
+            field: f.name,
+            list: f.list,
+          });
       }
 }

@@ -117,9 +117,12 @@ test("on the phone the top scrolls away with the list, and gives way while a det
 
 test("with the sidebar as a drawer its button stands on the top's first line, and the top's words start past it", async () => {
   await withPage(
-    900,
+    1060,
     true,
     async (page) => {
+      // a desktop window whose workspace is narrower than the room the sidebar needs beside the columns
+      await page.addStyleTag({ content: "#root { right: auto; width: 900px; }" });
+      await settled(page);
       const found = await page.evaluate(() => {
         const box = (element: Element | null) => element?.getBoundingClientRect() ?? null;
         const toggle = box(document.querySelector(".k2-ws-toggle"));

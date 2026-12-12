@@ -947,8 +947,61 @@ const listGeometry = (page: Page) =>
     };
   });
 
-const expectPageHistory = async (page: Page) => {
-  await page.waitForFunction(() => history.state?.sentinel === 1 && history.state?.k2bDialog === undefined);
+/**
+ * Records the page's history calls and the popstate events that reach the page, so a wait that never ends says which
+ * step did not come. The dialog core hides its own same-URL traversals from the page: `go` followed by the page's state
+ * means that traversal arrived.
+ */
+const recordHistory = (page: Page) =>
+  page.evaluate(() => {
+    window.historyLog = [];
+    const note = (step: string) => window.historyLog!.push(`${Math.round(performance.now())}ms ${step}`);
+    const describe = (state: unknown) => JSON.stringify(state);
+    for (const name of ["pushState", "replaceState"] as const) {
+      const original = history[name].bind(history);
+      history[name] = (state: unknown, unused: string, url?: string | URL | null) => {
+        note(`${name} ${describe(state)}`);
+        original(state, unused, url);
+      };
+    }
+    const go = history.go.bind(history);
+    history.go = (delta?: number) => {
+      note(`go(${delta}) from ${describe(history.state)} length ${history.length}`);
+      go(delta);
+    };
+    window.addEventListener("popstate", (event) => note(`popstate ${describe(event.state)}`), { capture: true });
+  });
+
+/**
+ * Waits for the page's own entry, below the test timeout. On timeout it names where the sheet, the history, the focus and
+ * the element under `target` stood, so a failure in CI names its cause (#6068).
+ */
+const expectPageHistory = async (page: Page, target?: string) => {
+  try {
+    await page.waitForFunction(() => history.state?.sentinel === 1 && history.state?.k2bDialog === undefined, undefined, {
+      timeout: 10_000,
+    });
+  } catch (error) {
+    const state = await page.evaluate((selector) => {
+      const name = (element: Element | null) =>
+        element
+          ? `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.className ? `.${element.className}` : ""}`
+          : null;
+      const tapped = selector ? document.querySelector(selector) : null;
+      const box = tapped?.getBoundingClientRect();
+      return {
+        historyState: history.state,
+        historyLength: history.length,
+        href: location.href,
+        sheet: document.querySelectorAll(".k2b-chat-composer__commands").length,
+        activeElement: name(document.activeElement),
+        target: selector,
+        atTarget: box ? name(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) : null,
+        historyLog: window.historyLog ?? null,
+      };
+    }, target);
+    throw new Error(`the page's own history entry did not return: ${JSON.stringify(state, null, 2)}`, { cause: error });
+  }
   expect(await page.evaluate(() => history.state)).toEqual({ sentinel: 1 });
 };
 
@@ -957,6 +1010,8 @@ const outsideClicks = (page: Page) => page.evaluate(() => window.outsideClicks);
 declare global {
   interface Window {
     outsideClicks: { native: number; onclick: number };
+    /** History calls and popstate events since `recordHistory`. */
+    historyLog?: string[];
     /** The hash of every popstate an application listener received. */
     pops: string[];
     /** The text of every submission. */
@@ -1005,6 +1060,7 @@ describe(`slash command phone sheet in ${browserName}`, () => {
         const page = await open({ mode: "slash", viewportHeight: true }, context);
         try {
           await page.evaluate(() => history.replaceState({ sentinel: 1 }, ""));
+          await recordHistory(page);
           const field = page.locator("textarea").first();
           await field.tap();
           await page.keyboard.type("/al");
@@ -1023,7 +1079,7 @@ describe(`slash command phone sheet in ${browserName}`, () => {
           expect(await outsideClicks(page)).toEqual({ native: 0, onclick: 0 });
           expect(await field.evaluate((element) => element === document.activeElement)).toBe(true);
           expect(await field.inputValue()).toBe("/al");
-          await expectPageHistory(page);
+          await expectPageHistory(page, target);
           await button.tap();
           expect(await outsideClicks(page)).toEqual({ native: 1, onclick: 1 });
         } finally {

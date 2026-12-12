@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
+import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQL, TransactionSQL } from "bun";
 import { entryRefId, parseEntryRefId } from "../resource-ref";
 
@@ -25,4 +26,21 @@ export async function resolveEntryRefId(id: string): Promise<{ baseId: string; p
   if (!/^p:[a-f0-9]{64}$/.test(id)) return parseEntryRefId(id);
   const row = (await sql<{ base_id: string; path: string }[]>`SELECT base_id,path FROM filesv2.entry_references WHERE id=${id}`)[0];
   return row ? { baseId: row.base_id, path: row.path } : null;
+}
+
+/** Resolve the durable path refs of one bounded search lookup in one statement. Inline refs need no SQL. */
+export async function resolveEntryRefIds(ids: string[]): Promise<Map<string, { baseId: string; path: string }>> {
+  const resolved = new Map<string, { baseId: string; path: string }>();
+  const persisted = ids.filter((id) => /^p:[a-f0-9]{64}$/.test(id));
+  for (const id of ids) {
+    const ref = parseEntryRefId(id);
+    if (ref) resolved.set(id, ref);
+  }
+  if (persisted.length) {
+    const rows = await sql<{ id: string; base_id: string; path: string }[]>`
+      SELECT id, base_id, path FROM filesv2.entry_references WHERE id = ANY(${toPgTextArray(persisted)}::text[])
+    `;
+    for (const row of rows) resolved.set(row.id, { baseId: row.base_id, path: row.path });
+  }
+  return resolved;
 }

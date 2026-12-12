@@ -3,7 +3,7 @@ import { appEvents } from "@k2b/cloud/events";
 import type { SQL } from "bun";
 import type { gridsCapabilities } from "../capabilities";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { gridsLive, gridsLiveKey } from "../service/live";
+import { gridsLive, gridsLiveKey } from "./live";
 
 const publisher = appEvents<typeof gridsCapabilities>("grids");
 /** Changes read and published in one batch. */
@@ -24,6 +24,8 @@ type Change = {
 
 /** The event ID of one change: the same change always gets the same ID (a UUID with version 8, derived by SHA-256). */
 export const changeEventId = (baseId: string, change: { id: number; at: string }, object = baseId) => {
+  // `grids.v2:` stays from the preview: the ID of an event already delivered must not change, or a consumer would
+  // take it again.
   const bytes = new Bun.CryptoHasher("sha256").update(`grids.v2:${object}:${change.id}:${change.at}`).digest();
   bytes[6] = (bytes[6]! & 0x0f) | 0x80;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
@@ -42,16 +44,21 @@ export async function publishStoreChanges(
   through?: number,
 ): Promise<ChangeBatch> {
   const rows = (await store.query(
-    `SELECT id, at, table_name, row_id, op, json_extract(after, '$.revision') AS revision,
-       CASE WHEN op = 'delete' AND json_type(after, '$._trash') = 'object' THEN 'trash'
-         WHEN json_type(before, '$._trash') = 'object' THEN CASE WHEN op = 'insert' THEN 'restore' ELSE 'purge' END END AS action,
-       (json_extract(before, '$.state') IS NOT 'final' AND json_extract(after, '$.state') IS 'final') AS finalized FROM grids_audit
+    `SELECT id, at, table_name, row_id, op,
+       CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.revision') ELSE json_extract(after, '$.revision') END AS revision,
+       CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.action') ELSE
+         CASE WHEN op = 'delete' AND json_type(after, '$._trash') = 'object' THEN 'trash'
+         WHEN json_type(before, '$._trash') = 'object' THEN CASE WHEN op = 'insert' THEN 'restore' ELSE 'purge' END END END AS action,
+       CASE WHEN event_meta IS NOT NULL THEN json_extract(event_meta,'$.finalized') ELSE
+         (json_extract(before, '$.state') IS NOT 'final' AND json_extract(after, '$.state') IS 'final') END AS finalized
+     FROM (SELECT id,at,table_name,row_id,op,before,after,
+       (SELECT value FROM grids_meta WHERE key='audit_event:'||grids_audit.id) AS event_meta FROM grids_audit
      WHERE id > coalesce(?, (SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)
-       AND (? IS NULL OR id <= ?) ORDER BY id LIMIT ?`,
+       AND (? IS NULL OR id <= ?) ORDER BY id LIMIT ?) ORDER BY id`,
     [after ?? null, through ?? null, through ?? null, CHANGE_BATCH],
   )) as Change[];
   if (rows.length === 0) return { count: 0, last: null };
-  const key = gridsLiveKey.v2Base(baseId);
+  const key = gridsLiveKey.base(baseId);
   for (const row of rows) {
     const at = { subject: baseId, place: baseId };
     const id = { id: changeEventId(baseId, row, store.name) };
@@ -59,11 +66,11 @@ export async function publishStoreChanges(
     if (row.op === "delete") {
       await gridsLive.publish(tx, {
         key,
-        data: { type: "v2.record.deleted", table: row.table_name, record: row.row_id, revision: null, ...action },
+        data: { type: "record.deleted", table: row.table_name, record: row.row_id, revision: null, ...action },
       });
       await publisher.publish(
         tx,
-        "v2_record.deleted",
+        "record.deleted",
         { ...at, data: { table: row.table_name, record: row.row_id, change: row.id, ...action } },
         id,
       );
@@ -71,11 +78,11 @@ export async function publishStoreChanges(
       const revision = row.revision ?? 0;
       await gridsLive.publish(tx, {
         key,
-        data: { type: "v2.record.saved", table: row.table_name, record: row.row_id, revision, ...action },
+        data: { type: "record.saved", table: row.table_name, record: row.row_id, revision, ...action },
       });
       await publisher.publish(
         tx,
-        "v2_record.saved",
+        "record.saved",
         {
           ...at,
           data: {
@@ -92,7 +99,7 @@ export async function publishStoreChanges(
       if (row.finalized)
         await publisher.publish(
           tx,
-          "v2_record.finalized",
+          "record.finalized",
           { ...at, data: { table: row.table_name, record: row.row_id, revision, change: row.id } },
           { id: changeEventId(baseId, row, `${store.name}:finalized`) },
         );
@@ -142,10 +149,10 @@ export async function drainChanges(tx: SQL, baseId: string, store: BaseStore): P
 
 /** One restore signal commits with the directory switch, after all writes of the retired generation. */
 export async function publishRestore(tx: SQL, baseId: string, object: string, version: number): Promise<void> {
-  await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.base.restored", version } });
+  await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "base.restored", version } });
   await publisher.publish(
     tx,
-    "v2_base.restored",
+    "base.restored",
     { subject: baseId, place: baseId, data: { version } },
     {
       id: changeEventId(object, { id: 0, at: "restore" }),
@@ -159,10 +166,10 @@ export async function publishBaseTrash(
   deletionId: string,
   action: "trash" | "restore" | "purge_started" | "purge",
 ): Promise<void> {
-  await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.trash.changed", action, deletionId }, access: true });
+  await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "trash.changed", action, deletionId }, access: true });
   await publisher.publish(
     tx,
-    "v2_base.trash_changed",
+    "base.trash_changed",
     { subject: baseId, place: baseId, data: { action, deletionId } },
     { id: changeEventId(baseId, { id: 0, at: `${deletionId}:${action}` }) },
   );

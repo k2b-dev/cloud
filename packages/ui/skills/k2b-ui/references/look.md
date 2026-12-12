@@ -238,8 +238,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` stops at three lines: name that gap when a port's names need
-more.
+`Table wrap` does this: it breaks between words, never cuts, and the row
+grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -300,8 +300,8 @@ blank measured placeholders over its reserved layout.
 
 `Loading` supplies blank rows (`rows` or `groups`, `lines`) with the slots of
 the rows that will come (`lead`, `action`, `time`, `marks`, `end`);
-`Table loading` keeps its column head (`loading={{ rows, lines }}`) and its
-group heads, and `Facts loading` keeps its labels.
+`Table loading` keeps its column head (`loading={{ rows, lines }}`) and the
+place of its group heads as blank bars, and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
 wrapping; keep previous values supplied when a replacement needs placeholders.
 For a quiet refetch leave these `loading` props off.
@@ -338,10 +338,9 @@ hydration. Break between words; break a token only when it cannot fit.
 The object a person opened gets a head in the owner tint:
 
 Its complete name wraps on desktop and phone; no ellipsis or line cap.
-In a head `Bar`, `RecordHead wrap` draws that. **Record name port gap
-(#5059 item 37):** the block form (a pane's `head`) still cuts its name to
-one line and takes no `wrap`. Report the gap and keep the full name
-readable in the detail until the block supports the mockup.
+`RecordHead` as a pane's `head` always draws that; its deeds fold into
+"…" first while the name would need more than two lines. In a head
+`Bar`, `RecordHead wrap` draws it.
 
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;
@@ -370,12 +369,36 @@ The primitives draw two lines. Do not add your own.
   its detail, one section from the next, a frame.
 - The quiet line (`--k2-hairline-subtle`, n100, where your version of
   `@k2b/ui` has it) separates every pair of rows of a list or table, including
-  selected, current and tinted rows. The last list or plain table row draws
-  no bottom line; a grid table keeps its existing clear end line.
+  selected, current and tinted rows. Lists and tables, including grids, end
+  without a line. No line separates a group heading from its first row.
 - No lines between the columns of a table, and never two lines at one
-  edge. When a table follows a head block or `StatusRow` directly, its
-  column labels belong to that block: no line above them, one below.
+  edge. When a table follows a head block, `StatusRow` or `FilterBar`
+  directly, its column labels belong to that block: no line above them,
+  one below.
   A phone list without column labels keeps the toolbar's closing line.
+- A toolbar or status row in a row of its own under a head (a `Pane status`
+  that is not a `StatusRow` or `FilterBar`, or a `Bar` first in the column)
+  draws no line: the head's line parts the head, the rows and column heads
+  after it draw theirs. Only a bar of tabs keeps the line under its tabs.
+  `describeV2` reports such a line.
+- Tabs stand on their line: in every bar of tabs (a head `Bar`, `Pane head`
+  tabs, `RecordHead tabs`) a tab's words stand at the bottom, 9 px over the
+  open tab's 2 px mark, never in the middle of a tall bar. Name and count
+  share one baseline; a symbol centres on the words' line. One baseline per
+  row: everything else in a head row with tabs stands on the tabs' words
+  too, a name or symbol beside them (direct or in an `Inline`), the end's
+  deeds, the main action, a quiet `FilterBar` in the row with its count and
+  a selection that takes its place.
+- A row of filters has as much room above its first control as at its start:
+  a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
+  the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under
+  tabs in a head's block the same. Two exceptions keep their row: a
+  `FilterBar` that is its list's status row (`results`, `ListOrder` or a
+  display at its end) stays 52 px with its controls on the middle (K1, and a
+  selection takes its place without moving the list), and filters under a
+  head without tabs stay close to it, one block (rule 9).
+- A `Notice` that stands first under a pane's head meets the head: its tint is
+  the edge, and the head draws no line above it.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
@@ -388,8 +411,9 @@ The primitives draw two lines. Do not add your own.
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Table group heads keep their own measure
-  (36 px in the large table of Grids, 34 px in the app mockups). Place the text within that fixed box to meet
+  box (16 + 20 + 6 + 1 px). A small `Table` and its phone form draw their
+  group heads the same way; the large table (`select`, `sticky`) keeps its
+  tinted 36 px band and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -478,13 +502,10 @@ stacked one under the other.
   tint, its facts follow rule 5.
 - An open object is the page, with its way back.
 
-Between 768 and 1280 px, while navigation is a drawer or collapsed, creating
-stays reachable in the existing head row; draw the `Nav primary` there,
-without a second toolbar. **Drawer create port gap (#5059 item 38):**
-`Nav primary` stays inside the hidden sidebar and `Workspace primary`
-floats only below 768 px. Mirror the same create action in a head `Bar end`
-while the sidebar is unavailable, and name this temporary composition;
-never add CSS to the primitive or leave creating behind the drawer.
+Between 1024 and 1280 px, while navigation is a drawer or collapsed, creating
+stays reachable in the existing head row, without a second toolbar:
+`Workspace primary` stands as an icon button right after the drawer's
+button there, as in the sidebar's name row. Draw it so in a mockup.
 
 ### Long navigation
 
@@ -522,12 +543,16 @@ wrap on the phone; the mark keeps its size and the joining line.
 20 × 20 px, round (`--k2-r-round`), with a 1.5 px n300 edge on the surface.
 A 1 px n300 line joins it to the next circle, at 9 px from the top,
 starting 20 px from the left. Done: n500 fill and edge, a white 12 px
-tick. Now: a 2 px blue edge and an 8 px blue centre.
+tick. Now: a 2 px blue edge and an 8 px blue centre. Partial: n500 edge,
+its left half n500, its right half the surface. Ended: a 2 px n600 edge
+and an 8 px n600 square (1 px corners), its reason in words under it.
+A meta with `href` is a link with the link underline.
 
 The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
 future labels are subtle, done and now use normal ink, now in 600.
-Meta uses `--k2-t-meta`. Below 480 px of their pane (including the phone),
-steps stack with a 12 px row gap;
+Meta uses `--k2-t-meta`. Where a step's words do not stand whole on one
+line in its column (a narrow column, measured from the words, never a fixed
+width) and on the phone, steps stack with a 12 px row gap;
 each step is a row with an 8 px gap, no label margin. The line runs down
 in n400, 1 px wide, at 9 px from the left, from 20 px down through the
 12 px gap.

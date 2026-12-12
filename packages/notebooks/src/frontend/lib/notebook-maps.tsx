@@ -8,6 +8,7 @@ import {
   GeoDocumentSchema,
 } from "@k2b/cloud/geo/document";
 import { CloudMap } from "@k2b/cloud/geo/ui";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, Dropdown, LocaleProvider, MapDialog, type MapPlace, MapTile, Select, TextInput, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
@@ -412,7 +413,7 @@ export function NotebookMap(props: Props) {
                 } else if (event.key === "ArrowUp") {
                   event.preventDefault();
                   setSearchIndex((index) => Math.max(0, index - 1));
-                } else if (event.key === "Enter") {
+                } else if (event.key === "Enter" && !isComposingKey(event)) {
                   event.preventDefault();
                   const suggestion = suggestions()?.[searchIndex()];
                   if (suggestion) choose(suggestion);

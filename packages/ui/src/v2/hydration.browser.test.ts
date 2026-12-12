@@ -390,11 +390,14 @@ for (const width of [1440, 390])
       // the value under the bar is not seen
       expect(
         await page.evaluate(() =>
-          [...document.querySelectorAll(".k2-held *, .k2-held")].every((part) => getComputedStyle(part).visibility === "hidden"),
+          // a value that is there is held unseen; a value not there yet has nothing to hold
+          [...document.querySelectorAll('.k2-held[aria-hidden="true"] *, .k2-held[aria-hidden="true"]')].every(
+            (part) => getComputedStyle(part).visibility === "hidden",
+          ),
         ),
       ).toBe(true);
       // the copy buttons keep their place, not yet usable
-      const copy = page.locator(".k2-fact-pair > dd > .k2-btn");
+      const copy = page.locator(".k2-fact-pair > dd > .k2-fact-main > .k2-btn");
       expect(await copy.evaluateAll((buttons) => buttons.map((button) => button.matches(":disabled")))).toEqual([true, true]);
       await page.evaluate(() => globalThis.__k2FactsLoading?.(false));
       await settled(page);

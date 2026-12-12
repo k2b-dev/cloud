@@ -32,12 +32,25 @@ const routes = () => {
 };
 const as = { actor: expect.objectContaining({ userId: actorId }) };
 
-test("a new group takes Core's short form of its name, and only Core's source", async () => {
+test("a new group passes typed display text to the permission-aware service, and only Core's source", async () => {
   const { service, send } = routes();
   expect((await send("POST", "/", { name: "  Einkauf und Lager ", description: "Lieferanten" })).status).toBe(201);
-  expect(service.create).toHaveBeenCalledWith({ ...as, provider: "local", name: "einkauf-und-lager", description: "Lieferanten" });
-  // a name of nothing but signs it cannot keep is no name
-  expect((await send("POST", "/", { name: "äöü!" })).status).toBe(400);
+  expect(service.create).toHaveBeenCalledWith({
+    ...as,
+    provider: "local",
+    name: "Einkauf und Lager",
+    description: "Lieferanten",
+  });
+  for (const name of ["Büro Leitung", "büro IT-OPS", "Öffentliche Räume"]) {
+    expect((await send("POST", "/", { name })).status).toBe(201);
+    expect(service.create).toHaveBeenLastCalledWith({ ...as, provider: "local", name, description: undefined });
+  }
+  expect((await send("POST", "/", { name: "  " })).status).toBe(400);
+  for (const invalid of ["\0", "\t", "\u200b", "\u202e"]) {
+    expect((await send("POST", "/", { name: `Büro${invalid} Leitung` })).status).toBe(400);
+  }
+  expect((await send("POST", "/", { name: " Bu\u0308ro  Leitung " })).status).toBe(201);
+  expect(service.create).toHaveBeenLastCalledWith({ ...as, provider: "local", name: "Büro Leitung", description: undefined });
 });
 
 test("members and managers are named by their kind and id, on the group of the address", async () => {

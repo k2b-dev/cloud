@@ -74,6 +74,8 @@ export async function migrateAiQuotas() {
       { name: "inference_calls_compaction_turn", definition: "(turn_id) WHERE task='chat-compaction'" },
       { name: "inference_calls_user", definition: "(user_id,started_at)" },
       { name: "inference_calls_service", definition: "(service_account_id,started_at)" },
+      // A Code's calls of one day: its chat admission and every Code read (`code.ai`) sum them.
+      { name: "inference_calls_code", definition: "(code_id,started_at) WHERE code_id IS NOT NULL" },
     ]);
     await db`CREATE TABLE IF NOT EXISTS ai.cost_resets (
       request_id UUID PRIMARY KEY, user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,

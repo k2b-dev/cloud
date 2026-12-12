@@ -1,3 +1,4 @@
+import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
 import type { AssistantChatContextGroup, AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
 import { fileKind } from "./chat-sidebar-model";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "./view-kind-messages";
@@ -15,6 +16,7 @@ export type ContextBoxJump = { messageSeq: number; callId: string | null; presen
 /** What a click on a row does: open the thing as a tab, or jump to its place in the chat. */
 export type ContextBoxOpen =
   | { kind: "file"; path: string; title: string }
+  | { kind: "resource"; ref: CloudResourceRef; title: string }
   | { kind: "app"; id: string; title: string }
   | { kind: "jump"; target: ContextBoxJump }
   | { kind: "href"; href: string }
@@ -109,11 +111,13 @@ export const contextBoxResultRow = (
   input: { now: string; timeZone: string; locale: string; formatSize: (bytes: number) => string; copy: Pick<ContextBoxCopy, "showInChat"> },
 ): ContextBoxRow => {
   const jump = resultJump(result);
-  const open: ContextBoxOpen = result.file
-    ? { kind: "file", path: result.file.path, title: result.title }
-    : jump
-      ? { kind: "jump", target: jump }
-      : { kind: "none" };
+  const open: ContextBoxOpen = result.resource
+    ? { kind: "resource", ref: { type: result.resource.type, id: result.resource.id }, title: result.title }
+    : result.file
+      ? { kind: "file", path: result.file.path, title: result.title }
+      : jump
+        ? { kind: "jump", target: jump }
+        : { kind: "none" };
   // A view (chart, table …) says what it shows with its own sign; only other files have a size worth naming.
   const view = result.view;
   const trailing = view

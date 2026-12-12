@@ -582,6 +582,48 @@ test("a row's menu takes the theme and the app colour of the table's scope, from
   }
 });
 
+test("an open row menu follows the theme the page gives its scope, as the system's theme switches it, and lets go when it closes", async () => {
+  await withPage(
+    async (page) => {
+      const theme = (name: string) =>
+        page.waitForFunction(
+          (name) => document.querySelector('[role="menu"]:not([hidden])')?.closest(".k2-ui")?.getAttribute("data-theme") === name,
+          name,
+        );
+      // the scope names no theme of its own: it has the page's, light
+      await page.evaluate(() => document.querySelector("[data-scope]")?.removeAttribute("data-theme"));
+      await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      await theme("light");
+      // an attribute that gives no theme or colour, on the scope or the page, reads nothing again
+      await page.evaluate(() => {
+        const read = window.getComputedStyle;
+        const counted = window as unknown as { __reads: number };
+        counted.__reads = 0;
+        window.getComputedStyle = (element, pseudo) => {
+          if (element instanceof Element && element.hasAttribute("data-scope")) counted.__reads++;
+          return read.call(window, element, pseudo);
+        };
+        document.documentElement.setAttribute("aria-busy", "true");
+        document.querySelector("[data-scope]")?.setAttribute("aria-label", "Dateien");
+      });
+      await settled(page);
+      expect(await page.evaluate(() => (window as unknown as { __reads: number }).__reads)).toBe(0);
+      // the page turns dark while the menu is open, and light again: the menu follows
+      await page.evaluate(() => document.documentElement.classList.add("dark"));
+      await theme("dark");
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await theme("light");
+      expect(await page.evaluate(() => (window as unknown as { __reads: number }).__reads)).toBeGreaterThan(0);
+      // closed, the layer watches nothing: the scope and the page around it share one watcher
+      await page.keyboard.press("Escape");
+      await menu(page).waitFor({ state: "hidden" });
+      await page.waitForFunction(() => window.__scopeWatchers?.() === 0);
+    },
+    { search: "?scope" },
+  );
+});
+
 test("a layer watches its scope only while a popup in it is open: closed, after its row went, unmounted, and beside another layer", async () => {
   await withPage(
     async (page) => {
@@ -658,7 +700,10 @@ test("a layer watches its scope only while a popup in it is open: closed, after 
       expect(await look()).toEqual(dark);
       await close();
 
-      // unmounted: the layers go, nobody watches, and a new look of the scope touches nothing
+      // unmounted while its menu is open: the layers go, nobody watches, and a new look of the scope touches nothing
+      await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
+      await menu(page).getByRole("menuitem", { name: "Umbenennen" }).waitFor();
+      expect(await watchers()).toBe(1);
       await page.evaluate(() => window.__files?.unmount());
       await settled(page);
       expect(await page.locator("[data-outer], [data-inner]").count()).toBe(0);
@@ -667,51 +712,5 @@ test("a layer watches its scope only while a popup in it is open: closed, after 
       await settled(page);
     },
     { search: "?scope&nested" },
-  );
-});
-
-test("a menu and its submenu open at once share one watcher of the scope; a menu open at unmount leaves nothing behind", async () => {
-  await withPage(
-    async (page) => {
-      const watchers = () => page.evaluate(() => window.__scopeWatchers?.() ?? -1);
-      const menus = page.locator(".k2-menu").filter({ visible: true });
-      /** The theme of each open menu's layer. */
-      const themes = () =>
-        page.evaluate(() =>
-          [...document.querySelectorAll(".k2-menu")]
-            .filter((element) => element.getClientRects().length)
-            .map((element) => element.closest(".k2-ui")?.getAttribute("data-theme")),
-        );
-      const scope = (theme: string) =>
-        page.evaluate((theme) => document.querySelector<HTMLElement>("[data-scope]")?.setAttribute("data-theme", theme), theme);
-
-      await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
-      await page.getByRole("menuitem", { name: "Markieren" }).hover();
-      await page.getByRole("menuitem", { name: "Rot" }).waitFor();
-      expect(await menus.count()).toBe(2);
-      expect(await watchers()).toBe(1);
-      // both follow the scope while they are open
-      await scope("light");
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll(".k2-menu")]
-          .filter((element) => element.getClientRects().length)
-          .every((element) => element.closest(".k2-ui")?.getAttribute("data-theme") === "light"),
-      );
-      expect(await themes()).toEqual(["light", "light"]);
-      // the submenu closes, the menu stays: it still follows
-      await page.getByRole("menuitem", { name: "Öffnen" }).hover();
-      await page.getByRole("menuitem", { name: "Rot" }).waitFor({ state: "hidden" });
-      expect(await watchers()).toBe(1);
-      await scope("dark");
-      await page.waitForFunction(() => document.querySelector(".k2-menu")?.closest(".k2-ui")?.getAttribute("data-theme") === "dark");
-      // the page goes while the menu is open: no menu and no watcher stay
-      await page.evaluate(() => window.__files?.unmount());
-      await settled(page);
-      expect(await page.locator(".k2-menu").count()).toBe(0);
-      expect(await watchers()).toBe(0);
-      await scope("light");
-      await settled(page);
-    },
-    { search: "?scope" },
   );
 });

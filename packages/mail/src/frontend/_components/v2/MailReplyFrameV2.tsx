@@ -1,6 +1,6 @@
 import { Composer } from "@k2b/editor/composer";
 import { Button, Icon, Menu, type MenuEntry, phoneQuery, Text } from "@k2b/ui/v2";
-import { createEffect, createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { MailReplyFrameChoice, MailReplyFrameParts } from "../mail-reply-frame";
 import type { MailV2Text } from "./mail-v2-messages";
 
@@ -13,12 +13,7 @@ import type { MailV2Text } from "./mail-v2-messages";
  * waits under "More"), no pressed or pending state of a button (Formatting and a running Send show only through the
  * text they change and the status).
  */
-export function MailReplyFrameV2(props: {
-  parts: MailReplyFrameParts;
-  text: MailV2Text;
-  /** True once when the resting composer's "Groß schreiben" started this reply: it then goes large as soon as it can. */
-  startLarge?: () => boolean;
-}) {
+export function MailReplyFrameV2(props: { parts: MailReplyFrameParts; text: MailV2Text }) {
   const parts = () => props.parts;
   // On the phone the head has no room to spare: "Groß schreiben" gives way to "More", as the reader's head buttons do.
   const [phone, setPhone] = createSignal(false);
@@ -40,11 +35,6 @@ export function MailReplyFrameV2(props: {
           },
         ]
       : [];
-  createEffect(() => {
-    if (!props.startLarge || parts().writeLarge.disabled()) return;
-    const asked = props.startLarge;
-    untrack(() => asked() && parts().writeLarge.run());
-  });
   /** One choice under its heading: the chosen option carries the tick, a choice closes the menu. */
   const choice = (title: string, of: MailReplyFrameChoice): MenuEntry[] => [
     { title, choice: of.value(), onChoose: (value) => of.choose(value), items: of.options() },

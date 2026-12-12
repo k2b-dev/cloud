@@ -238,9 +238,7 @@ describe("app colors", () => {
     for (const theme of themes) {
       const tokens = appBarTokens[theme];
       expect(resolveColor("var(--ui-canvas)", theme)).toBe(tokens.canvas);
-      expect(resolveColor("var(--color-zinc-400)", theme)).toBe(tokens.shell);
       expect(resolveColor("var(--k2b-text)", theme)).toBe(tokens.text);
-      expect(resolveColor("var(--k2b-surface)", theme)).toBe(tokens.surface);
       // The narrow bar's hover over a ground, here the plain canvas.
       expect(resolveColor(required(themeTokens[theme], "--ui-hover"), theme)).toBe(mixHex(tokens.hover, tokens.canvas, tokens.hoverShare));
     }

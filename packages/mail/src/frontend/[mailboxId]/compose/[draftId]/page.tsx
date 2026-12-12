@@ -1,6 +1,7 @@
-import { type AuthContext, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
+import { type AuthContext, loadPendingApprovals } from "@k2b/cloud/server";
 import { ssr } from "../../../../config";
-import { drafts, type MailRequestContext, mailboxAccess } from "../../../../service";
+import { requestContext } from "../../../../request-context";
+import { drafts, mailboxAccess } from "../../../../service";
 import { draftsFolderShortId, mailDraftViewHref } from "../../../mail-draft-reader-data";
 import { pageReadStatus, projectComposeData, resolveSsrMailboxId, resolveSsrMailboxResourceId } from "../../../ssr-public-boundary";
 
@@ -11,12 +12,7 @@ export default ssr<AuthContext>(async (c) => {
   if (!mailboxId) return ssr.error(c, 404);
   const draftId = await resolveSsrMailboxResourceId("drafts", mailboxId, draftShortId);
   if (!draftId) return ssr.error(c, 404);
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-    locale: getLocale(c),
-  };
+  const context = requestContext(c);
   // The same href the draft's send review links to, so the page shows the approvals that would send this draft.
   const draftLink = `/app/mail/${encodeURIComponent(mailboxShortId)}/compose/${encodeURIComponent(draftShortId)}`;
   const mailboxHref = `/app/mail/${encodeURIComponent(mailboxShortId)}`;

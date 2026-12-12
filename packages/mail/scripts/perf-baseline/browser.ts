@@ -52,7 +52,19 @@ type Condition = {
 };
 /** pointerdown/enter: the trusted input event; mark: the page calls __mailPerfMark; external: the host supplies t0. */
 type Watch = { id: string; conditions: Condition[]; action: "pointerdown" | "enter" | "mark" | "external" };
-type WatchState = Watch & { actionAt: number | null; inputAt: number | null; hitAt: number | null; mountWindows: [number, number][] };
+/**
+ * `actionAt`, `inputAt` and `hitAt` are the page's precise clock (`performance.timeOrigin` + its time), for the
+ * latency and the trace. `actionWallAt` and `hitWallAt` are the same moments on the wall clock, taken in the document
+ * that saw them: Playwright stamps a request's start with the wall clock, so the request window uses only these.
+ */
+type WatchState = Watch & {
+  actionAt: number | null;
+  inputAt: number | null;
+  hitAt: number | null;
+  actionWallAt: number | null;
+  hitWallAt: number | null;
+  mountWindows: [number, number][];
+};
 declare global {
   interface Window {
     __mailPerfArm?: (watch: Watch) => boolean;
@@ -78,6 +90,22 @@ const traceCategories = ["devtools.timeline", "disabled-by-default-devtools.time
  * time is taken in the frame callback that paints it. Times are epoch ms, comparable with
  * the host clock because the browser container shares the host kernel clock.
  */
+/**
+ * The wall-clock window in which an interaction's requests start, from the action to the painted end state (#6200, as
+ * #6185): Playwright stamps a request's start with the wall clock, and the page's and Node's precise clocks drift from
+ * it. The page stamps both edges in the document that saw them; `Date.now()` counts whole milliseconds, so the end
+ * takes one more. An external action is the host's precise time (`monotonicMs`), moved by the host's offset to the
+ * wall clock (`Date.now() - monotonicMs()`).
+ */
+export function interactionWindow(
+  state: Pick<WatchState, "actionWallAt" | "hitWallAt">,
+  external: { at: number; wallOffset: number } | null,
+): { from: number; to: number } {
+  const from = external ? external.at + external.wallOffset : state.actionWallAt;
+  if (from === null || state.hitWallAt === null) throw new Error("The action or the end state has no wall-clock time");
+  return { from, to: state.hitWallAt + 1 };
+}
+
 export function installInteractionProbe({ key, trace = false }: { key: string; trace?: boolean }) {
   // Init scripts also run in child frames; a sandboxed message iframe has no storage access,
   // and Playwright's service worker block throws there. Only the app's own document counts.
@@ -94,6 +122,8 @@ export function installInteractionProbe({ key, trace = false }: { key: string; t
   window.addEventListener("unhandledrejection", (event) => fail(`Unhandled rejection: ${String(event.reason)}`));
   document.addEventListener("ssr:island-error", () => fail("ssr:island-error"));
   const now = () => performance.timeOrigin + performance.now();
+  // The wall clock at an event: `Date.now()` less the precise time since the event, read in this document.
+  const wallAt = (timeStamp: number) => Date.now() - (performance.now() - timeStamp);
   const read = (): WatchState | null => {
     const value = sessionStorage.getItem(key);
     return value ? (JSON.parse(value) as WatchState) : null;
@@ -160,6 +190,7 @@ export function installInteractionProbe({ key, trace = false }: { key: string; t
       }
       if (matches(state)) {
         state.hitAt = now();
+        state.hitWallAt = Date.now();
         if (trace) state.mountWindows.push(...mountWindows());
         write(state);
       } else requestAnimationFrame(tick);
@@ -171,6 +202,7 @@ export function installInteractionProbe({ key, trace = false }: { key: string; t
       const state = read();
       if (!state || state.action !== "pointerdown" || state.actionAt !== null || state.hitAt !== null) return;
       state.actionAt = performance.timeOrigin + event.timeStamp;
+      state.actionWallAt = wallAt(event.timeStamp);
       write(state);
     },
     { capture: true },
@@ -182,6 +214,7 @@ export function installInteractionProbe({ key, trace = false }: { key: string; t
       const state = read();
       if (!state || state.action !== "enter" || state.actionAt !== null || state.hitAt !== null) return;
       state.actionAt = performance.timeOrigin + event.timeStamp;
+      state.actionWallAt = wallAt(event.timeStamp);
       write(state);
     },
     { capture: true },
@@ -200,7 +233,7 @@ export function installInteractionProbe({ key, trace = false }: { key: string; t
   window.__mailPerfArm = (watch) => {
     // An end state that already holds cannot be caused by the coming action.
     if (matches(watch)) return false;
-    write({ ...watch, actionAt: null, inputAt: null, hitAt: null, mountWindows: [] });
+    write({ ...watch, actionAt: null, inputAt: null, hitAt: null, actionWallAt: null, hitWallAt: null, mountWindows: [] });
     loop();
     return true;
   };
@@ -208,6 +241,7 @@ export function installInteractionProbe({ key, trace = false }: { key: string; t
     const state = read();
     if (state && state.action === "mark" && state.actionAt === null) {
       state.actionAt = now();
+      state.actionWallAt = Date.now();
       write(state);
     }
   };
@@ -667,7 +701,7 @@ class MailBrowser {
           const settled = new Map<Request, (failure: string | null) => void>();
           const outcomes = new Map<Request, Promise<string | null>>();
           page.on("request", (request) => {
-            recorded.push({ request, at: monotonicMs() });
+            recorded.push({ request, at: Date.now() });
             outcomes.set(request, new Promise((resolve) => settled.set(request, resolve)));
           });
           page.on("requestfinished", (request) => settled.get(request)?.(null));
@@ -686,6 +720,7 @@ class MailBrowser {
             markTimeMs = await page.evaluate((name) => performance.timeOrigin + performance.mark(name).startTime, syncMark);
           }
           const external = await prepared.act(page, profile);
+          const hostWallOffset = Date.now() - monotonicMs();
           const state = await this.outcome(page);
           const actionAt = external ?? state.actionAt;
           if (actionAt === null || state.hitAt === null) throw new Error(`${id}: the action was not observed in the page`);
@@ -716,8 +751,10 @@ class MailBrowser {
           const errors = await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "[]") as string[], errorsKey);
           if (errors.length) throw new Error(`${id}: ${errors.join("; ")}`);
           // Candidates by host event time, then the browser's own start time decides: only requests
-          // started between the action and the painted end state belong to the timed window.
-          const candidates = recorded.filter((entry) => entry.at >= actionAt - clockSlackMs && entry.at <= hitAt + clockSlackMs);
+          // started between the action and the painted end state belong to the timed window. Every time
+          // here is the wall clock (`interactionWindow`).
+          const span = interactionWindow(state, external === null ? null : { at: external, wallOffset: hostWallOffset });
+          const candidates = recorded.filter((entry) => entry.at >= span.from - clockSlackMs && entry.at <= span.to + clockSlackMs);
           const settledRequests = await Promise.all(
             candidates.map(async ({ request, at }) => {
               // A request of a replaced document may never settle; it counts as unsettled without bytes.
@@ -730,7 +767,7 @@ class MailBrowser {
           );
           const requests = await Promise.all(
             settledRequests
-              .filter(({ startedAt }) => startedAt >= actionAt && startedAt <= hitAt)
+              .filter(({ startedAt }) => startedAt >= span.from && startedAt <= span.to)
               .map(async ({ request, failed }) => {
                 const target = new URL(request.url());
                 const sizes = failed === null ? await request.sizes() : null;

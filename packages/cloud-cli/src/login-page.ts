@@ -76,7 +76,7 @@ h1,p{text-wrap:balance}
 h1{margin:.75rem 0 0;font-size:1.25rem;font-weight:600;line-height:1.375;overflow-wrap:anywhere}
 p{margin:.5rem 0 0;font-size:.875rem;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 code{display:block;margin-top:1rem;font:400 .75rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}
-@media not all and (min-width:48rem){main{padding:0;border:0;border-radius:0;background:none;box-shadow:none}}
+@media not all and (min-width:64rem){main{padding:0;border:0;border-radius:0;background:none;box-shadow:none}}
 `.trim();
 
 const escapeHtml = (value: string): string =>

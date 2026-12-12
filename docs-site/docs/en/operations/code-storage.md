@@ -10,10 +10,26 @@ updated: 2026-11-11
 
 # Code storage
 
+The Code Rights tab reads per-right provenance from immutable saved manifests,
+administrator decisions and revocations. Core's normal additive migration
+creates `versions_permission_history`, a GIN index on manifest permissions for
+the first-declaration lookup. Existing version and approval evidence stays
+unchanged. No backfill, new retention setting or operator action is required.
+See [Code in words](/en/docs/platform/code-read-model) for the read contract.
+
 Core startup adds the Postgres schema `code`. Include it in the same backup
 as `auth` so owner identities, service accounts, grants, versions and run
 references remain consistent. The additive migration does not rewrite
 Assistant chats, settings or workflow records.
+
+Core also adds `codes_managed_overview`, a partial index on resource Code IDs
+excluding deleting rows, for cursor-paged overviews. Run charts and failure
+counts use `runs_code_history(code_id, created_at DESC, id DESC)`. No counter
+backfill or new configuration is needed. Overview cursors use the existing
+`APP_SECRET` encryption and are bound to their viewer; changing that secret
+invalidates outstanding cursors as well as affecting encrypted settings.
+Canonical owner checks use the existing capability execution history, including
+refused reads; filtering the overview does not remove those audit records.
 
 Startup also adds nullable `code.calls.refusal_kind` and
 `code.runs.first_refused_call_ordinal`. Existing rows remain unclassified;
@@ -28,6 +44,12 @@ lookup uses the target/time index after Code authorization and follows the
 same directory visibility as activation names. Missing or pruned audit records
 leave the name absent; policy pauses never inherit a previous person's name.
 Admission checks and live run events do not read the audit table.
+
+Code pages can read seven-day failure and route-call counts through the
+[Core Queries](/en/docs/platform/code-data-model#read-through-core-queries).
+Each count adds one aggregate statement after Code authorization, using the
+existing `runs_code_history(code_id, created_at DESC, id DESC)` index. No new
+migration, counter storage, configuration or per-run write is required.
 
 Source files and exact bundles live in Postgres with their immutable versions.
 They are not container files or runner caches. Configure their admission

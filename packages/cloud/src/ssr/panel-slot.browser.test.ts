@@ -678,8 +678,8 @@ test("10 s timeout shows failure and retry recovers with a fresh iframe", async 
   }
 });
 
-// 9: Drawer positioning never changes the host's layout width.
-test("834px drawer overlays the app without narrowing it", async () => {
+// 9: Below 1024 px the panel is a sheet over the app, also on a wide phone, and never changes the host's layout width.
+test("834px sheet overlays the app without narrowing it", async () => {
   const { context, page } = await fixture(834);
   try {
     const before = await page.evaluate(panelGeometry);
@@ -687,7 +687,8 @@ test("834px drawer overlays the app without narrowing it", async () => {
     const after = await page.evaluate(panelGeometry);
     expect(after[0]).toEqual(before[0]);
     expect(after[2]).toEqual(before[2]);
-    expect(await page.locator(slot).evaluate((el) => getComputedStyle(el).position)).toBe("absolute");
+    expect(after[1]).toMatchObject({ x: 0, width: 834 });
+    expect(await page.locator(slot).evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
     expect(await page.locator(separator).isVisible()).toBe(false);
   } finally {
     await context.close();

@@ -1,10 +1,15 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
-import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
+import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
+import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
+import "../../../../scripts/fixtures/authorization-preload";
+import mailApi from "../api";
+import { type ConnectorVerification, mailCommandSchema, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { rediscoverProviderBinding } from "./bindings";
 import { sha256Json } from "./canonical";
@@ -18,7 +23,7 @@ import { getMessage } from "./messages";
 import { createProviderConnection } from "./provider-connections";
 import { MAIL_PROVIDER_OPERATION_LEASE_MS, mailProviderOperationMutex, recordProviderReachable } from "./provider-operation-lock";
 
-const suite = suiteFor("database", "nats");
+const suite = suiteFor("database", "nats", "valkey");
 
 const contextFor = (user: { id: string; uid: string }): MailRequestContext => ({
   actor: {
@@ -821,50 +826,98 @@ suite("mail command runtime provider safety", () => {
     }
   }, 15_000);
 
-  test("a move queued with a personal API key runs as its user", async () => {
-    const message = await inboxMessage("personal-key-move", 424264);
-    const provider = await movingProvider(message.rfcMessageId);
-    try {
-      if (adminContext.actor.kind !== "user") throw new Error("The test context must be a user");
-      // A personal API key is minted without scopes and acts with its user's mailbox access.
-      const created = await serviceAccountCredentials.createUserApiToken({
-        user: adminContext.actor.user,
-        browserSignIn: await createTestBrowserSignIn(adminContext.actor.user.id),
-        name: `Mail CLI ${suffix}`,
-      });
-      if (!created.ok) throw new Error(created.error.message);
-      const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
-      if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
-      const command = await createActorCommand({
-        context: {
-          actor: {
-            kind: "service_account",
-            serviceAccount: authenticated.serviceAccount,
-            delegatedUser: authenticated.delegatedUser,
-            scopes: authenticated.credential.scopes,
-            credentialId: authenticated.credential.id,
-            credentialExpiresAt: authenticated.credential.expiresAt,
-          },
-          accessSubject: { type: "user", userId: authenticated.delegatedUser.id },
-          requestId: `mail-command-runtime-personal-key-${suffix}`,
+  test(
+    "issued personal credentials retain their raw facts from HTTP move admission through the worker",
+    () =>
+      withAdminOAuth(
+        async ({ userId, sessionHeaders, writeHeaders }) => {
+          const sessionToken = sessionHeaders.cookie?.replace("session_token=", "");
+          if (!sessionToken) throw new Error("Missing fixture sign-in");
+          const keys = await personalApiKeys(userId, sessionToken);
+          const readCredential = await serviceAccountCredentials.authenticateApiToken(keys.read.authorization.replace("Bearer ", ""));
+          if (!readCredential) throw new Error("Missing issued Read credential");
+          const grant = await grantMailboxAccess({
+            context: adminContext,
+            mailboxId,
+            principal: { type: "user", userId },
+            permission: "write",
+          });
+          if (!grant.ok) throw new Error(grant.error.message);
+          const [publicIds] = await sql<{ mailbox: string; inbox: string; archive: string }[]>`SELECT
+        (SELECT short_id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid) AS mailbox,
+        (SELECT short_id FROM mail.folders WHERE id = ${inboxFolderId}::uuid) AS inbox,
+        (SELECT short_id FROM mail.folders WHERE id = ${archiveFolderId}::uuid) AS archive`;
+          if (!publicIds) throw new Error("Missing public fixture identifiers");
+          try {
+            for (const [index, [tier, headers, rawScopes]] of (
+              [
+                ["full", keys.full, []],
+                ["read", keys.read, ["read"]],
+                ["write", keys.write, ["write"]],
+                ["session", sessionHeaders, []],
+                ["oauth", writeHeaders, []],
+                ["queued-read", keys.write, ["write"]],
+              ] as const
+            ).entries()) {
+              const message = await inboxMessage(`credential-move-${tier}`, 424270 + index);
+              const [publicMessage] = await sql<
+                { short_id: string }[]
+              >`SELECT short_id FROM mail.message_contents WHERE id = ${message.id}::uuid`;
+              if (!publicMessage) throw new Error("Missing public message");
+              const provider = await movingProvider(message.rfcMessageId);
+              try {
+                const state = () => sql`SELECT
+              (SELECT count(*)::int FROM mail.commands WHERE mailbox_id = ${mailboxId}::uuid) AS commands,
+              (SELECT jsonb_agg(p) FROM mail.message_placements p WHERE message_id = ${message.id}::uuid) AS placements,
+              (SELECT count(*)::int FROM events.outbox WHERE app_id = 'mail') AS outbox,
+              (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'mail.%') AS audits`;
+                const before = await state();
+                const response = await mailApi.request(`/mailboxes/${publicIds.mailbox}/commands`, {
+                  method: "POST",
+                  headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+                  body: JSON.stringify({
+                    kind: "move",
+                    messageId: publicMessage.short_id,
+                    sourceFolderId: publicIds.inbox,
+                    destinationFolderId: publicIds.archive,
+                    idempotencyKey: `credential-move-${tier}-${suffix}`,
+                  }),
+                });
+                if (tier === "read") {
+                  expect(response.status).toBe(403);
+                  expect(await state()).toEqual(before);
+                  expect(provider.move).not.toHaveBeenCalled();
+                  continue;
+                }
+                expect({ status: response.status, error: response.ok ? null : await response.json() }).toMatchObject({ status: 200 });
+                const command = mailCommandSchema.parse(await response.json());
+                const [stored] = await sql<
+                  { credential_scopes: string[] }[]
+                >`SELECT credential_scopes FROM mail.commands WHERE id = ${command.id}::uuid`;
+                expect(stored?.credential_scopes).toEqual([...rawScopes]);
+                if (tier === "queued-read") {
+                  await sql`UPDATE mail.commands SET credential_id = ${readCredential.credential.id}::uuid, credential_scopes = ARRAY['read']::text[] WHERE id = ${command.id}::uuid`;
+                }
+                expect(await executeMutationCommand(command.id)).toBe(tier === "queued-read" ? "failed" : "confirmed");
+                expect(provider.move).toHaveBeenCalledTimes(tier === "queued-read" ? 0 : 1);
+                if (tier === "queued-read") {
+                  const [failure] = await sql<
+                    { last_error_code: string }[]
+                  >`SELECT last_error_code FROM mail.commands WHERE id = ${command.id}::uuid`;
+                  expect(failure).toEqual({ last_error_code: "ACCESS_REVOKED" });
+                }
+              } finally {
+                await provider.restore();
+              }
+            }
+          } finally {
+            await sql`DELETE FROM auth.service_accounts WHERE id = ${keys.accountId}::uuid`;
+          }
         },
-        mailboxId,
-        enqueue: false,
-        input: {
-          kind: "move",
-          messageId: message.id,
-          sourceFolderId: inboxFolderId,
-          destinationFolderId: archiveFolderId,
-          idempotencyKey: `personal-key-move-${suffix}`,
-        },
-      });
-      if (!command.ok) throw new Error(JSON.stringify(command.error));
-      expect(await executeMutationCommand(command.data.id)).toBe("confirmed");
-      expect(provider.move).toHaveBeenCalledTimes(1);
-    } finally {
-      await provider.restore();
-    }
-  }, 15_000);
+        { admin: false },
+      ),
+    60_000,
+  );
 
   test("a move whose access is revoked between the steps of its session stops before the provider changes anything", async () => {
     const message = await inboxMessage("revoked-mid-session-move", 424261);

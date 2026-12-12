@@ -16,6 +16,22 @@ their ID and groups. Deploy Core and the Code runner from the same Cloud
 version so request validation and generated SDKs agree. Public routes keep
 receiving `null`; see [Serve routes](/en/docs/platform/code-sdk#serve-routes).
 
+Hosted Code paths use exact static route spellings and normalized parameter
+spellings before dispatch, including for existing versions. Newly checked
+versions expose a segment-decoded `c.req.path`; earlier SDKs see parameter
+segments in the canonical spelling produced by `encodeURIComponent` after one
+decode. Characters such as `@`, `:`, `+` and `&` become percent-encoded; escaped
+apostrophes and parentheses become literal, and percent-encoding hex digits
+become uppercase. Route parameter values and query strings are unchanged.
+Deploy Core and the runner together; existing versions need no resubmission
+for the hosting normalization.
+
+Before checking a new version, remove manual `decodeURIComponent` calls on
+`c.req.path` segments: the SDK already decodes them once. Decoding them again
+changes literal percent-encoded data, and a literal `%` can throw and fail the
+request. `c.req.param(name)` remains decoded once; `c.req.raw` retains a
+URL-encoded pathname.
+
 Core adds the policy tables to the existing `code` schema at startup. Include
 them in the same backup as Code versions and identity data. An existing policy
 is preserved on restart; an empty installation starts with the Admin preset.
@@ -197,6 +213,13 @@ application; another author or a recreated Code does not reset that owner's
 budget. Deleting run history does not release daily spend. Daily counters are
 kept for the same 30-day history window as finished Code runs and belong in the
 Core database backup.
+
+A Code read (`core.code.read`) reports the Code's day as `code.ai`:
+`spentUsd` is the settled and reserved reference cost of the installation
+calendar day, by the same arithmetic as admission, and `limitUsd` is
+`core.code.ai_daily_budget_usd`. `spentUsd` is null while a priced call has no
+known cost, because admission then refuses the Code's chat runs. The Code page
+shows it under **Quota** as “AI today”, to readers as well as editors.
 
 `code_ai_daily_budget_limit` means the Code's daily allowance is spent or
 reserved; `code_ai_owner_daily_budget_limit` means the same for its owner.

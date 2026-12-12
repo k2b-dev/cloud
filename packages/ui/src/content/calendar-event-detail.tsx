@@ -14,7 +14,7 @@ import { type CalendarOwner, eventHref, followCalendarHref, isOverdue, ownerDate
 export type CalendarDetailState = { event: CalendarEvent & { sourceStartDate?: Date; sourceEndDate?: Date }; anchor: HTMLElement };
 
 const DAY_MS = 86_400_000;
-const PHONE = "(max-width: 47.999rem)";
+const PHONE = "(max-width: 63.999rem)";
 
 /**
  * The calendar's own detail of an entry, for hosts without `onEventActivate`: its time, place, people, and links, and

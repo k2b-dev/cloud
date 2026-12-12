@@ -37,7 +37,7 @@ export const PeopleEntrySchema = z.object({
   /** The last sign-in, or the last use of an agent's API key. */
   lastSeen: z.string().nullable(),
   /** The first direct group by name, personal Linux groups left out, and how many there are. */
-  group: z.object({ id: z.string(), name: z.string() }).nullable(),
+  group: z.object({ id: z.string(), name: z.string(), label: z.string().nullish() }).nullable(),
   groupCount: z.number().int().nonnegative(),
   need: PeopleNeedSchema.nullable(),
 });

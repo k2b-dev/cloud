@@ -554,6 +554,7 @@ export const list = async (
       OR (
         kind = 'group' AND (
           LOWER(name) LIKE ${pattern} ESCAPE '\\'
+          OR LOWER(COALESCE(label, name)) LIKE ${pattern} ESCAPE '\\'
           OR LOWER(COALESCE(description, '')) LIKE ${pattern} ESCAPE '\\'
         )
       )
@@ -586,6 +587,7 @@ export const list = async (
           u.mail,
           u.avatar_hash,
           NULL::text AS name,
+          NULL::text AS label,
           NULL::text AS description,
           NULL::int AS gid_number,
           ${adminSql("u")} AS effective_admin,
@@ -620,6 +622,7 @@ export const list = async (
           NULL::text AS mail,
           NULL::text AS avatar_hash,
           g.name,
+          g.label,
           g.description,
           g.gid_number,
           NULL::boolean AS effective_admin,
@@ -636,7 +639,7 @@ export const list = async (
           personal_owner.personal_owner_id,
           personal_owner.personal_owner_uid,
           personal_owner.personal_owner_display_name,
-          LOWER(g.name) AS sort_label
+          LOWER(COALESCE(g.label, g.name)) AS sort_label
         ${spec.groupFrom}
         ${personalOwnerJoin()}
         WHERE ${spec.groupWhere}
@@ -655,6 +658,7 @@ export const list = async (
           NULL::text AS mail,
           NULL::text AS avatar_hash,
           sa.name,
+          NULL::text AS label,
           CASE
             WHEN sa.kind = 'user_delegated' THEN 'Personal automation keys'
             WHEN sa.kind = 'agent' THEN 'Agent'

@@ -6,9 +6,11 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
 import { DiscussionMessageDataSchema } from "../capability-contracts";
+import { resolveConversation } from "../conversation-entry";
 import { changeDiscussionMessage, listDiscussion, postDiscussion, readDiscussionMessage } from "../service/discussions";
 import { mockDiscussionCatalog, providerApp } from "../service/discussions.test-fixture";
 import { messages } from "../service/messages";
+import { value } from "../service/transaction-failure";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
 const originalOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
@@ -43,6 +45,7 @@ suiteFor(
       via: "assistant" | "mcp" | null = "assistant",
       currentItem = item,
     ): CapabilityExecutionContext => ({
+      authority: person.context.authority,
       actor: person.context.actor,
       accessSubject: person.context.accessSubject,
       user: person.context.actor.kind === "user" ? person.context.actor.user : null,
@@ -224,6 +227,7 @@ suiteFor(
     const item = { type: "inventory.item" as const, id: crypto.randomUUID() };
     const owner = { type: "inventory.collection" as const, id: crypto.randomUUID() };
     const context = (person: Person, key: string, currentItem = item): CapabilityExecutionContext => ({
+      authority: person.context.authority,
       actor: person.context.actor,
       accessSubject: person.context.accessSubject,
       user: person.context.actor.kind === "user" ? person.context.actor.user : null,
@@ -346,10 +350,9 @@ suiteFor(
     });
     const holderPid = await locked.promise;
     const sends = Promise.all(
-      ["First", "Changed"].map((body) =>
+      ["First", "Changed"].map(async (body) =>
         messages.send({
-          ...author.context,
-          conversationId: chat.shortId,
+          ...value(await resolveConversation({ ...author.context, conversationId: chat.shortId })),
           replayHash: new Bun.CryptoHasher("sha256").update(body).digest("hex"),
           input: { clientId: "locked-replay", body },
         }),
@@ -389,6 +392,7 @@ suiteFor(
     const result = await readDiscussionMessage(
       { id: message.id },
       {
+        authority: person.context.authority,
         actor: person.context.actor,
         accessSubject: person.context.accessSubject,
         user: null,

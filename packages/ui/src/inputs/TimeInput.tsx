@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createSignal, type JSX, mergeProps, on, splitProps } from "solid-js";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import type { ValueFieldProps } from "./field-contract";
@@ -106,7 +107,7 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
     if (typeof handler === "function") handler(event);
     else if (Array.isArray(handler)) handler[0](handler[1], event);
     if (event.defaultPrevented) return;
-    if (event.key === "Enter" && (dirty() || failure())) {
+    if (event.key === "Enter" && !isComposingKey(event) && (dirty() || failure())) {
       commit();
       // A committed time lets Enter submit the form with it; a refused text keeps Enter.
       if (failure()) event.preventDefault();

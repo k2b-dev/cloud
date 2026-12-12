@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 const withPage = async (width: number, flags: string, run: (page: Page) => Promise<void>) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);

@@ -1,4 +1,4 @@
-import { For, type JSX } from "solid-js";
+import { createMemo, For, type JSX } from "solid-js";
 import { createFieldMeta, Field, fieldDescribedBy } from "../internal/field";
 import { radioKeyTarget } from "../internal/radio-keys";
 import type { ValueFieldProps } from "./field-contract";
@@ -30,12 +30,14 @@ export type ChoiceTilesProps<T extends string = string> = Omit<ValueFieldProps<T
  */
 export function ChoiceTiles<T extends string = string>(props: ChoiceTilesProps<T>): JSX.Element {
   const meta = createFieldMeta(props.id);
+  // Options can construct previews; clicks and arrow keys read the owned result.
+  const options = createMemo(() => props.options);
   let group: HTMLDivElement | undefined;
   const value = () => resolveMaybeAccessor(props.value) ?? null;
   const tabStop = (option: ChoiceTileOption<T>, index: number) =>
-    value() === option.value || (index === 0 && !props.options.some((candidate) => candidate.value === value()));
+    value() === option.value || (index === 0 && !options().some((candidate) => candidate.value === value()));
   const choose = (index: number, focus = false) => {
-    const option = props.options[index];
+    const option = options()[index];
     if (!option || props.disabled) return;
     props.onValueChange?.(option.value);
     props.onValueCommit?.(option.value);
@@ -64,7 +66,7 @@ export function ChoiceTiles<T extends string = string>(props: ChoiceTilesProps<T
         aria-describedby={fieldDescribedBy(meta, props)}
         aria-disabled={props.disabled ? "true" : undefined}
       >
-        <For each={props.options}>
+        <For each={options()}>
           {(option, index) => (
             <button
               type="button"
@@ -75,7 +77,7 @@ export function ChoiceTiles<T extends string = string>(props: ChoiceTilesProps<T
               tabIndex={tabStop(option, index()) ? 0 : -1}
               onClick={() => choose(index())}
               onKeyDown={(event) => {
-                const target = radioKeyTarget(event.key, index(), props.options.length);
+                const target = radioKeyTarget(event.key, index(), options().length);
                 if (target === undefined) return;
                 event.preventDefault();
                 choose(target, true);

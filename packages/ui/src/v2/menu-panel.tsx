@@ -48,12 +48,17 @@ const MenuPanelEntry = (props: MenuPanelEntryProps) => {
     if (!next && open()) {
       const menu = entry()?.closest(".k2-menu");
       menu?.removeAttribute("data-covered");
-      requestAnimationFrame(() => {
+      // The focus on the page or on the menu container is fallback focus, not a move to another entry or control, and
+      // goes back to the entry; each frame while the panel slides out, and once after. WebKit can restore the menu
+      // container that held the focus as the panel opened, and the leaving sheet's viewport still covers the screen:
+      // a mouse that leaves the menu for it makes core focus the menu container (#5664).
+      const leaving = panel;
+      const back = () => {
         const at = document.activeElement;
-        // WebKit can restore the menu container that held focus when the panel opened.
-        // That is fallback focus, not a move to another entry or control.
         if (!at || at === document.body || at === menu) entry()?.focus();
-      });
+        if (leaving?.isConnected && !open() && entry()?.isConnected) requestAnimationFrame(back);
+      };
+      requestAnimationFrame(back);
     }
     setOpenState(next);
   };

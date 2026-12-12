@@ -25,7 +25,6 @@ export function SignOutOthersRecovery(props: { redirectTo?: string }) {
     <VisitGap>
       <Notice
         tone="bad"
-        inset
         title={t().passwordChangedSignOutFailed}
         actions={[
           { label: retrying() ? t().signingOutOthers : t().tryAgain, icon: "refresh", disabled: retrying(), onClick: () => void retry() },

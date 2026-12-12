@@ -5,7 +5,7 @@ section: Build an app
 order: 120
 description: Declare application identity, routes, navigation, and platform integrations with defineApp().
 tags: [applications, define-app, configuration]
-updated: 2026-11-07
+updated: 2026-12-06
 ---
 
 # Define an application
@@ -45,7 +45,7 @@ export const app = defineApp({
 App IDs and package names contain 1–80 lowercase letters, digits, or hyphens,
 beginning with a letter. `defineApp()` rejects invalid IDs for every app,
 including apps that do not use S3. Related apps can declare the same
-`package: "warenfluss"` to share storage and
+`package: "shop"` to share storage and
 [one-time links](/en/docs/identity/one-time-links#share-links-within-a-package). `storage` is reserved as an app ID and package name. A package name cannot be another
 app's ID or a built-in app's ID; `app.start()` rejects conflicting durable
 reservations. Choose the package before first startup. See
@@ -337,9 +337,9 @@ icon in the accent or palette tone until they are updated.
 strength so application identity remains visible without overpowering the
 shared dark surface hierarchy.
 
-Signed-in people see the background behind the app bar from 768 px and, from
-1024 px, also around the app area. Anonymous pages show it around the header
-and content from 768 px. Narrower screens use the flat work surface in both
+Signed-in people see the background behind the app bar and around the app
+area from 1024 px. Anonymous pages show it around the header
+and content from 1024 px. Narrower screens use the flat work surface in both
 light and dark mode.
 
 ### Use the AI primary colour
@@ -368,7 +368,7 @@ The remaining options declare application-owned contributions:
 | Option | Contribution | Reference |
 | --- | --- | --- |
 | `settings` | Typed runtime configuration | [Settings](/en/docs/platform/settings) |
-| `platformPermissions` | Requested platform permissions: `"mail:send"` to send outgoing mail, `"mail:read"` to read other apps' mail an operator grants, `"resources:readers"` for app-authority reader checks, `"geo:query"` for app-paid geo calls | [Outgoing mail](/en/docs/platform/outgoing-mail), [App reader checks](/en/docs/platform/app-to-app-queries), [App-paid calls](/en/docs/platform/capabilities#call-as-the-application) |
+| `platformPermissions` | Requested platform permissions: `"mail:send"` to send outgoing mail, `"mail:read"` to read other apps' mail an operator grants, `"resources:readers"` for app-authority reader checks, `"geo:query"` for app-paid geo calls, `"accounts:source"` to write accounts and groups as an account source, `"accounts:sign-in"` for Core's sign-in checks at an account source | [Outgoing mail](/en/docs/platform/outgoing-mail), [App reader checks](/en/docs/platform/app-to-app-queries), [App-paid calls](/en/docs/platform/capabilities#call-as-the-application), [Account sources](/en/docs/platform/account-sources) |
 | `notifications` | Notification definitions the application may send | [Notifications](/en/docs/platform/notifications) |
 | `skills` | Assistant Skills the application ships, from `src/skills.ts` | [Ship Assistant Skills](/en/docs/platform/assistant-skills) |
 | `widgets` | Dashboard widget endpoints | [Dashboard widgets](/en/docs/platform/dashboard-widgets) |

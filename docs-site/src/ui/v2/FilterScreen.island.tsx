@@ -214,7 +214,7 @@ const Articles = (props: { search: string }) => {
   const groupKey = (row: Article) => (state().group === "status" ? row.status : row.location);
   return (
     <Frame
-      app="Warenfluss"
+      app="Lager"
       icon="building-warehouse"
       nav={[
         { label: "Artikel", icon: "armchair" },
@@ -484,7 +484,7 @@ type Person = { name: string; email: string; role: string; groups: string[]; sta
 const people: Person[] = [
   {
     name: "Mira Solberg",
-    email: "mira@warenfluss.example",
+    email: "mira@lager.example",
     role: "admin",
     groups: ["g-buero"],
     state: "active",
@@ -493,7 +493,7 @@ const people: Person[] = [
   },
   {
     name: "Jule Amsel",
-    email: "jule@warenfluss.example",
+    email: "jule@lager.example",
     role: "member",
     groups: ["g-lager", "g-foto"],
     state: "active",
@@ -502,7 +502,7 @@ const people: Person[] = [
   },
   {
     name: "Henrik Brandt",
-    email: "henrik@warenfluss.example",
+    email: "henrik@lager.example",
     role: "member",
     groups: ["g-lager"],
     state: "active",
@@ -511,7 +511,7 @@ const people: Person[] = [
   },
   {
     name: "Ada Renz",
-    email: "ada@warenfluss.example",
+    email: "ada@lager.example",
     role: "member",
     groups: ["g-laden"],
     state: "invited",
@@ -520,7 +520,7 @@ const people: Person[] = [
   },
   {
     name: "Tomas Wiegand",
-    email: "tomas@warenfluss.example",
+    email: "tomas@lager.example",
     role: "guest",
     groups: ["g-laden", "g-lager"],
     state: "active",
@@ -529,7 +529,7 @@ const people: Person[] = [
   },
   {
     name: "Lea Fürst",
-    email: "lea@warenfluss.example",
+    email: "lea@lager.example",
     role: "member",
     groups: ["g-foto"],
     state: "locked",

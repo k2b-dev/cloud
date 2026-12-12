@@ -5,7 +5,7 @@ section: Operations
 order: 951
 description: Preserve all Mail rule versions and personal routines before an upgrade removes their authoring paths.
 tags: [mail, assistant, automation, migrations]
-updated: 2026-11-08
+updated: 2026-12-08
 ---
 
 # Export automation definitions before an upgrade
@@ -100,8 +100,6 @@ visibly cancel their open runs. Record the last old delivery, the first new
 delivery and how any gap will be replayed. Never leave both paths processing
 the same arrivals. Exporting alone does not perform this transition. Preserve old run
 and log evidence separately; these commands export definitions only.
-
-Grids definitions are outside these exports.
 
 ## Read pages through the API
 

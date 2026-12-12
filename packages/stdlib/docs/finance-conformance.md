@@ -168,35 +168,13 @@ rules, not every rule of later ZUGFeRD releases or national CIUS profiles.
 [FeRD's current release](https://www.ferd-net.de/en/downloads/publications/details/zugferd-252-english)
 is 2.5.2; this work does not silently change the existing format identifier.
 
-## Cloud replacement contract
+## Address line coverage
 
 The conformance matrix also covers absent/empty seller and buyer address line 1
 (BT-35/BT-50), separately and together, with swapped parties across all four
 document kinds. Each case passes the pinned XSD and EN16931 validation 1.3.16
 Schematron and a strict XML round trip. Unit tests additionally cover PDF
 attachments and compare existing XML bytes against a 0.31.1 fixture.
-
-1. After an approved stdlib release, upgrade Cloud's dependency. Until then,
-   do not call the new header APIs from an installed 0.24.0 consumer.
-2. Project workflow configuration onto `DatevHeader` / `SepaHeader` and call
-   `validateHeader`. Remove dummy rows/IDs and duplicate format refinements.
-   Retain application transport schemas and translate issue paths for the UI.
-3. Assemble real rows, timestamps, and IDs at execution; call full validation or
-   serialization again. Early header success does not authorize execution.
-4. Replace invoice arithmetic, XML generation and supported XML/PDF reading with
-   stdlib. Use `einvoice.validate` to compare supplied amounts. Preserve existing
-   snapshot mappings and historical artifacts. The local migration patch remains
-   under ignored `migration/`; refresh it against the current Cloud checkout.
-5. Keep numbering, permissions, agreement/original-invoice identity checks,
-   correction budgets, duplicate claims, finalization, audit, storage, and payment
-   state in Grids. Keep HTML/PDF rendering and verification of the actual XML
-   embedded by Gotenberg there as well.
-
-During migration, preserve Cloud's existing runtime XSD checks. Independent CI
-makes duplicate checking of pristine serializer bytes a possible later
-optimization, but that needs an explicit caller decision and evidence for its
-actual pipeline. External or transformed XML still needs its own checks. None of
-these changes certify PDF/A or the agreement between visible PDF and XML.
 
 ## Format priorities
 

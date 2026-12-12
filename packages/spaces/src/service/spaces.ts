@@ -1,17 +1,19 @@
 import { sql } from "@k2b/cloud";
-import { type AccessSubject, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { audit, decryptSecret, encryptSecret, logger, serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
+import type { AccessSubject, PermissionLevel } from "@k2b/cloud/server";
+import {
+  audit,
+  decryptSecret,
+  encryptSecret,
+  escapeLikePattern,
+  logger,
+  serviceAccounts,
+  toPgTextArray,
+  toPgUuidArray,
+} from "@k2b/cloud/services";
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
-import {
-  buildSpacePrincipalCondition,
-  getSpacePermission,
-  grantSpaceAccess,
-  mayReadAcrossSpaces,
-  SPACE_RESOURCE_TYPE,
-  SPACES_APP_ID,
-} from "./access";
+import { buildSpacePrincipalCondition, grantSpaceAccess, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { listVirtual as listVirtualColumns } from "./columns";
@@ -116,43 +118,16 @@ const starterColumns = (starter: NonNullable<CreateSpace["starter"]>, locale?: s
 };
 
 /**
- * Check if an actor has access to a space.
- */
-export const canAccess = async (params: { spaceId: string; subject: AccessSubject; requiredLevel?: PermissionLevel }): Promise<boolean> => {
-  const { spaceId, requiredLevel = "read" } = params;
-
-  const permission = await getSpacePermission({
-    spaceId,
-    subject: params.subject,
-  });
-
-  if (permission !== "none") {
-    return hasPermission(permission, requiredLevel);
-  }
-
-  return false;
-};
-
-/**
- * Get the effective permission level for an actor on a space.
- */
-export const getPermission = async (params: { spaceId: string; subject: AccessSubject }): Promise<PermissionLevel> => {
-  const permission = await getSpacePermission(params);
-
-  if (permission !== "none") {
-    return permission;
-  }
-
-  return "none";
-};
-
-/**
- * List all spaces accessible to an actor via the permission system.
+ * List the spaces accessible to an actor via the permission system, in one statement: all of them, or the first `limit`
+ * by name that match `query` (name or description) or are named by `shortIds`.
  */
 export const list = async (params: {
   subject: AccessSubject;
   boundSpaceId?: string | null;
   requiredLevel?: PermissionLevel;
+  query?: string;
+  shortIds?: string[];
+  limit?: number;
 }): Promise<Space[]> => {
   if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
   const principalMatch = buildSpacePrincipalCondition(params.subject);
@@ -164,6 +139,9 @@ export const list = async (params: {
       : params.requiredLevel === "write"
         ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
+  const query = params.query?.trim();
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
+  const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const rows = await sql<DbSpace[]>`
     SELECT DISTINCT s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
@@ -173,7 +151,10 @@ export const list = async (params: {
     WHERE ${permissionMatch}
       AND ${principalMatch}
       AND ${bindingMatch}
+      AND ${requested}
+      AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
     ORDER BY s.name
+    LIMIT ${params.limit ?? null}
   `;
   return rows.map(mapToSpace);
 };
@@ -184,6 +165,7 @@ export const listPage = async (params: {
   boundSpaceId?: string | null;
   requiredLevel?: PermissionLevel;
   query?: string;
+  shortIds?: string[];
   pagination?: PageParams & { offset?: number };
 }): Promise<Paginated<SpaceWithPermission>> => {
   const { page, perPage, offset: pageOffset } = paginate(params.pagination);
@@ -200,7 +182,8 @@ export const listPage = async (params: {
         ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
   const query = params.query?.trim();
-  const pattern = query ? `%${query}%` : null;
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
+  const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const [countRow] = await sql<{ count: number }[]>`
     SELECT COUNT(DISTINCT s.id)::int AS count
@@ -210,6 +193,7 @@ export const listPage = async (params: {
     WHERE ${permissionMatch}
       AND ${principalMatch}
       AND ${bindingMatch}
+      AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
   `;
   const rows = await sql<DbSpaceWithPermission[]>`
@@ -232,6 +216,7 @@ export const listPage = async (params: {
     WHERE ${permissionMatch}
       AND ${principalMatch}
       AND ${bindingMatch}
+      AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
     GROUP BY s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
     ORDER BY lower(s.name), s.id
@@ -272,7 +257,7 @@ export const listAdmin = async (params: {
   pagination: { limit: number; offset: number };
 }): Promise<{ items: SpaceAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const view = params.view ?? null;
   const since = windowStart(params.now ?? new Date());
   const inView = sql`(
@@ -338,7 +323,7 @@ export const adminSummary = async (params: {
   active: number;
 }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const since = windowStart(params.now ?? new Date());
 
   const [row] = await sql<{ total: number; orphaned: number; total_permissions: number; active: number }[]>`

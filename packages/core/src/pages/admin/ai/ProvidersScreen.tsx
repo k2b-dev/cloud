@@ -108,17 +108,6 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
     Object.fromEntries(Object.entries(data().overview.assignments).map(([slot, entry]) => [slot, entry.variantId])) as Partial<
       Record<AiModelSlot, string | null>
     >;
-  const connected = () => providers().filter((entry) => aiProviderState(entry) === "ok").length;
-  /** The exceptions by state, each with who: "1 Schlüssel fehlt · OpenAI" (identity B, rule 1). */
-  const problems = () =>
-    (["unreachable", "badkey", "nokey"] as const)
-      .map((state) => ({
-        state,
-        names: providers()
-          .filter((entry) => aiProviderState(entry) === state)
-          .map((entry) => entry.label),
-      }))
-      .filter((problem) => problem.names.length > 0);
   const price = (model: AiModel) =>
     model.pricing
       ? `${aiMoney(locale(), model.pricing.inputPerMillion, "EUR", 2)} / ${aiMoney(locale(), model.pricing.outputPerMillion, "EUR", 2)}`
@@ -307,7 +296,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
                 <Button icon="pencil" href={aiAreaHref({ sec: "providers", p: detail.entry.id, pane: "conn" })}>
                   {t().editConn}
                 </Button>
-                <Button variant="ghost" icon="x" label={t().close} href={providersHref} />
+                <Button variant="ghost" icon="x" closes label={t().close} href={providersHref} />
               </>
             }
           />
@@ -448,20 +437,8 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
               width={data().open.p ? { min: 420, default: 560 } : undefined}
               scrollKey="admin-ai-providers"
               status={
-                providers().length ? (
-                  // k2b-ui gap: Hero figure (#4360); the statement stands in the status row until the hero band exists
-                  <StatusRow
-                    lead={t().providersLead({ ok: connected(), total: providers().length })}
-                    // the exceptions name who: "1 gestört · Cortecs" (identity B, rule 1)
-                    facts={[
-                      { value: data().catalog.total, after: t().modelsWord },
-                      ...problems().map((problem) => ({
-                        value: problem.names.length,
-                        after: `${aiProviderStateLabel(t(), problem.state)} · ${problem.names.join(", ")}`,
-                      })),
-                    ]}
-                  />
-                ) : undefined
+                // the list's title row: how many; each provider's state and models stand at its row, so no summary repeats them
+                providers().length ? <StatusRow lead={t().providerCount({ count: providers().length })} /> : undefined
               }
             >
               {providerTable()}

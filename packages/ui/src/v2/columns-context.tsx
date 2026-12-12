@@ -13,16 +13,21 @@ export type Column = { readonly need: number; readonly detail: boolean; readonly
  * at the top also learns what stands in the place of a declared detail while none is open.
  */
 /** What stands in a declared detail's place while none is open. */
-export type DetailEmpty = { icon: string; text: string; hero?: JSX.Element };
+export type DetailEmpty = { icon: string; text: string; hero?: JSX.Element; widen?: boolean };
 export type Columns = { register: (column: Column) => void; empty: () => DetailEmpty | undefined };
 export const ColumnsContext = createContext<Columns | undefined>();
 
 /**
  * A split inside a column tells that column what its panes need beside each other (a list beside a main column), so
  * the column asks the workspace for that much, not for 400 px. A detail in it counts nothing: its room is the
- * workspace's declared `detail`, open or closed.
+ * workspace's declared `detail`, open or closed. The column answers with where the split tells it what it renders (its
+ * box, and its rule's `<style>` before it while there is one): the column then knows, on the server and in the browser
+ * alike, whether the split is all it holds (`data-split-only`). A structural selector cannot ask it: the island build
+ * turns `:first-child`, `:last-child` and `+` into `:has()` and `:nth-child(… of …)`, which restyle the whole page on
+ * every change (shell-restyle.browser.test).
  */
-export const InnerContext = createContext<(need: Accessor<number>) => void>();
+export type HostedSplit = { box: unknown; styled: Accessor<unknown> };
+export const InnerContext = createContext<(need: Accessor<number>) => (split: HostedSplit) => unknown>();
 
 /**
  * What stands over the page (a dialog, a popover's panel) is no column of the workspace behind it: a pane or a split in

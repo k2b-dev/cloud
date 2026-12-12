@@ -1,0 +1,6 @@
+### A short form directly in a pane's column put each hint on the next label
+
+- **What happened:** The Announcements and Navigation forms in Administration stood as fields directly in the open entry's column. Each field's hint touched the next field's label, and the first label touched the head's line. Only a `Field.Row` that stacked on the phone had room between its fields.
+- **Root cause:** `v2.css` gave 12 px between fields only inside a `Section`, a `Band` (8 px) or a dialog. The `Pane` docs allow a short form directly in a pane, but its column had no rule for the room between fields. The browser tests measured lines and cut words, not the room between a hint and the next label.
+- **Error class:** A layout rule that a container owns (room between the parts of a form) is missing in one of the containers the docs allow, so every screen that uses that container looks cramped.
+- **Guard:** `lines.browser.test.ts` ("a short form directly in a pane's column keeps 12 px before each field") measures the room above the first field, between two fields and before a `Field.Row` at 1440 and 390 px, and that a `Setting` keeps its own height. The Forms topic says where a short form may stand and the room it keeps.

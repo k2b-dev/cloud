@@ -5,7 +5,7 @@ section: Identity and access
 order: 325
 description: Create single-use credentials shared by apps in one package and derive app-specific cookie signing keys.
 tags: [identity, links, tokens, cookies]
-updated: 2026-10-31
+updated: 2026-12-12
 ---
 
 # One-time links
@@ -115,7 +115,7 @@ app ID. Apps declaring the same package share links in the reserved
 same Postgres database as the application’s `sql`; Cloud does not infer a
 domain schema or use the caller’s `search_path`.
 For example, an invoices app and a website app can both declare
-`package: "warenfluss"`: invoices creates a link and the website redeems it.
+`package: "shop"`: invoices creates a link and the website redeems it.
 An app in a different package cannot redeem that link through `links`.
 Package partitioning separates ordinary app use; it does not isolate apps
 that can access the installation database directly.
@@ -166,7 +166,7 @@ that rolls its transaction back has not consumed the link.
 ```ts
 import { appKey } from "@k2b/cloud/server";
 
-appKey(name: string): string;
+const signingKey = appKey("session-cookie");
 ```
 
 After `app.start()`, it derives 32 bytes with HKDF-SHA-256 from the startup

@@ -80,7 +80,9 @@ export const openSkillAccess = async (skill: { shortId: string; name: string }, 
     allowPublic: false,
     target: { type: "core.ai.skill", id: skill.shortId },
     signal,
-    extraSections: <SkillProjects context={projects} retry={loadProjects} t={t} />,
+    get extraSections() {
+      return <SkillProjects context={projects} retry={loadProjects} t={t} />;
+    },
     grantAccess: async (principal, permission) => {
       const answer = await api.access.$post({
         param: { skillId: skill.shortId },

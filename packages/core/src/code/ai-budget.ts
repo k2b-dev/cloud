@@ -186,7 +186,11 @@ export async function codeChatDailyUsage(
   key: string,
   ownerUserId: string | null,
 ) {
-  const [usage] = await db<{ cost: string; unknown: number }[]>`
+  // One statement text per scope: a prepared statement may run on a generic plan, and only a plain
+  // `code_id=$n` or `user_id=$n` lets that plan read `inference_calls_code` or `inference_calls_user`.
+  const [usage] =
+    kind === "code"
+      ? await db<{ cost: string; unknown: number }[]>`
     SELECT (COALESCE(sum(cost),0)+COALESCE(sum(reserved) FILTER(WHERE finished_at IS NULL AND lease_expires_at>now()),0))::text AS cost,
       count(*) FILTER(WHERE (COALESCE((pricing->>'inputPerMillion')::numeric,0)>0 OR COALESCE((pricing->>'outputPerMillion')::numeric,0)>0)
         AND cost IS NULL AND (finished_at IS NOT NULL OR lease_expires_at<=now()))::int AS unknown
@@ -194,9 +198,32 @@ export async function codeChatDailyUsage(
       AND NOT EXISTS(SELECT 1 FROM code.chat_turn_budgets budget WHERE budget.turn_id=calls.turn_id)
       AND started_at>=(${day}::date::timestamp AT TIME ZONE ${timeZone})
       AND started_at<(((${day}::date+1)::timestamp) AT TIME ZONE ${timeZone})
-      AND CASE WHEN ${kind}='code' THEN code_id=${key}
-        ELSE user_id=${ownerUserId}::uuid END`;
+      AND code_id=${key}`
+      : await db<{ cost: string; unknown: number }[]>`
+    SELECT (COALESCE(sum(cost),0)+COALESCE(sum(reserved) FILTER(WHERE finished_at IS NULL AND lease_expires_at>now()),0))::text AS cost,
+      count(*) FILTER(WHERE (COALESCE((pricing->>'inputPerMillion')::numeric,0)>0 OR COALESCE((pricing->>'outputPerMillion')::numeric,0)>0)
+        AND cost IS NULL AND (finished_at IS NOT NULL OR lease_expires_at<=now()))::int AS unknown
+    FROM ai.inference_calls calls WHERE (kind='chat' OR (kind='background' AND task='chat-compaction')) AND code_id IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM code.chat_turn_budgets budget WHERE budget.turn_id=calls.turn_id)
+      AND started_at>=(${day}::date::timestamp AT TIME ZONE ${timeZone})
+      AND started_at<(((${day}::date+1)::timestamp) AT TIME ZONE ${timeZone})
+      AND user_id=${ownerUserId}::uuid`;
   return usage!;
+}
+
+/**
+ * What this Code spent of its daily AI allowance on the installation's calendar day, by the same arithmetic as
+ * admission: the Code's counter (settled and reserved calls) plus its chat calls. Null when a priced call has no
+ * known cost, because admission then refuses the Code's chat runs. Two statements.
+ */
+export async function readCodeAiDay(codeId: string, limits: { code: number; timeZone: string }, db: SQL) {
+  const [period] = await db<{ day: string; cost: string }[]>`
+    SELECT period.day::text AS day,COALESCE(counter.reference_cost,0)::text AS cost
+    FROM (SELECT (clock_timestamp() AT TIME ZONE ${limits.timeZone})::date AS day) period
+    LEFT JOIN code.ai_daily_budget counter ON counter.day=period.day AND counter.scope_kind='code' AND counter.scope_key=${codeId}`;
+  const turns = await codeChatDailyUsage(db, period!.day, limits.timeZone, "code", codeId, null);
+  const spent = aiDecimalUnits(period!.cost) + aiDecimalUnits(turns.cost);
+  return { spentUsd: turns.unknown ? null : Number(aiCostDecimal(spent)), limitUsd: limits.code };
 }
 
 /** Queue acceptance checks existing Code daily USD limits. Execution reserves the

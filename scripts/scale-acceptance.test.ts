@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { createSharedTextRoomSchemas } from "../packages/cloud/src/shared-text/room-protocol";
 import { cloudHostSet, type DomainSnapshot, decideHost } from "../packages/gateway/src/app-domains";
+import { notebooksYjs } from "../packages/notebooks/src/lib/yjs";
 import {
   assertBothReplicasServed,
   composeEnvironment,
@@ -12,6 +15,9 @@ import {
   mailAttachmentBytes,
   mailErrorCode,
   mailLeaseBusy,
+  notebookPublish,
+  notebookReplay,
+  openMailComposer,
   parseOptions,
   type Replica,
   registryGapAnswer,
@@ -20,7 +26,108 @@ import {
 } from "./scale-acceptance";
 import { appIds } from "./workspace";
 
+test("the scale Notebooks client speaks the current generation-fenced room protocol", () => {
+  const { ClientMessageSchema } = createSharedTextRoomSchemas({ ...notebooksYjs, documentId: z.string() });
+  // Apply the application's noteId -> docId wire mapping before the shared room schema.
+  const decode = (frame: ReturnType<typeof notebookReplay> | ReturnType<typeof notebookPublish>) => ({
+    ...frame,
+    payload: { ...frame.payload, docId: frame.payload.noteId },
+  });
+  const replay = ClientMessageSchema.parse(decode(notebookReplay("abcdef")));
+  expect(replay.payload).toMatchObject({ docId: "abcdef", restoreRevision: null, fromCursor: null });
+  for (const cursor of [null, "s6t.fixture.12"]) {
+    // Use a nonzero, server-confirmed generation; the client must not guess the initial generation.
+    const publish = ClientMessageSchema.parse(decode(notebookPublish("abcdef", "AAA=", { restoreRevision: "7", cursor })));
+    expect(publish.payload).toMatchObject({ docId: "abcdef", restoreRevision: "7", baseCursor: cursor });
+  }
+  for (const type of [notebooksYjs.wsType.replayRequest, notebooksYjs.wsType.syncPublish]) {
+    expect(ClientMessageSchema.safeParse({ type, payload: { docId: "abcdef", payload: "AAA=", fromCursor: null } }).success).toBe(false);
+  }
+});
+
 describe("Mail compose acceptance helpers", () => {
+  const draft = {
+    id: "Drf001",
+    editMode: "lock" as const,
+    conversationId: null,
+    revision: 1,
+    body: "Compose opened",
+    state: "draft",
+    recoveryCopyCount: 0,
+    attachments: [],
+  };
+  const base = "http://127.0.0.1:40001";
+  const page = "/app/mail/Mbx001?draft=Drf001";
+  const paths = [
+    page,
+    "/api/mail/mailboxes/Mbx001/drafts/Drf001",
+    "/api/mail/mailboxes/Mbx001/drafts/Drf001/attachment-uploads",
+    "/api/mail/mailboxes/Mbx001/compose-templates",
+    "/api/mail/mailboxes/Mbx001/compose-signature-defaults",
+  ];
+  test("opens the current mailbox window and all four MailInlineDraft resources with the same session", async () => {
+    const calls: string[] = [];
+    const opened = await openMailComposer(base, "Mbx001", draft.id, "test-session", GATEWAY_HOST_HEADER, async (url, init) => {
+      calls.push(url);
+      expect(init.redirect).toBe("manual");
+      expect(new Headers(init.headers).get("cookie")).toBe("session_token=test-session");
+      expect(new Headers(init.headers).get("host")).toBe(GATEWAY_HOST_HEADER.host);
+      expect(new Headers(init.headers).get("origin")).toBe("https://cloud.scale-acceptance.test");
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      return url === base + page ? new Response(`<main data-path="${page}"></main>`) : Response.json(url.endsWith(draft.id) ? draft : []);
+    });
+    expect(calls).toEqual(paths.map((path) => base + path));
+    expect(opened.draft).toEqual(draft);
+    expect(opened.pagePath).toBe(page);
+    expect(opened.paths).toEqual(paths.slice(1));
+  });
+  test("rejects the old composer redirect without following it", async () => {
+    let calls = 0;
+    await expect(
+      openMailComposer(base, "Mbx001", draft.id, "test-session", {}, async () => {
+        calls++;
+        return new Response(null, { status: 302, headers: { location: page } });
+      }),
+    ).rejects.toThrow("expected 200, got 302");
+    expect(calls).toBe(1);
+  });
+  test("requires the exclusive mode that its lease scenarios exercise", async () => {
+    await expect(
+      openMailComposer(base, "Mbx001", draft.id, "test-session", {}, async (url) =>
+        url === base + page ? new Response(page) : Response.json(url.endsWith(draft.id) ? { ...draft, editMode: "shared" } : []),
+      ),
+    ).rejects.toThrow("Invalid Mail draft");
+  });
+  test("a mailbox shell cannot hide a missing draft, failed hydration read, or malformed resource", async () => {
+    for (const failedPath of paths) {
+      await expect(
+        openMailComposer(base, "Mbx001", draft.id, "test-session", {}, async (url) => {
+          if (url === base + failedPath) return new Response("Unavailable", { status: 503 });
+          return url === base + page ? new Response(page) : Response.json(url.endsWith(draft.id) ? draft : []);
+        }),
+      ).rejects.toThrow("expected 200, got 503");
+    }
+    for (const invalid of [
+      { ...draft, id: "Other1" },
+      { ...draft, state: "scheduled" },
+    ]) {
+      await expect(
+        openMailComposer(base, "Mbx001", draft.id, "test-session", {}, async (url) =>
+          url === base + page ? new Response(page) : Response.json(url.endsWith(draft.id) ? invalid : []),
+        ),
+      ).rejects.toThrow("different or closed draft");
+    }
+    await expect(
+      openMailComposer(base, "Mbx001", draft.id, "test-session", {}, async (url) =>
+        url === base + page ? new Response("Mailbox") : Response.json(draft),
+      ),
+    ).rejects.toThrow("lost selected draft");
+    await expect(
+      openMailComposer(base, "Mbx001", draft.id, "test-session", {}, async (url) =>
+        url === base + page ? new Response(page) : Response.json(draft),
+      ),
+    ).rejects.toThrow("must be arrays");
+  });
   test("reads flattened respond errors and nested envelopes without trusting JSON", () => {
     expect(mailErrorCode({ code: "DRAFT_LEASE_HELD", message: "Held" })).toBe("DRAFT_LEASE_HELD");
     expect(mailErrorCode({ error: { code: "DRAFT_LEASE_NOT_OWNED", message: "Lost" } })).toBe("DRAFT_LEASE_NOT_OWNED");

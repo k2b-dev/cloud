@@ -1,5 +1,5 @@
 import { v } from "@k2b/cloud/server";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { z } from "zod";
 import {
   automationLogDetailSchema,
@@ -8,11 +8,11 @@ import {
   automationLogQuerySchema,
   ResourceShortIdSchema,
 } from "../contracts";
-import type { MailRequestContext } from "../service/auth";
 import { getAutomationLogItem, getConversationAutomationTrace, listAutomationLog } from "../service/automation-log";
 import { readRetiredRuleRuns, retiredRunQuerySchema } from "../service/retired-rule-runs";
 import { historyOperation } from "./history-openapi";
 import {
+  requestContext as context,
   internalMailboxId,
   internalParams,
   type MailApiContext,
@@ -24,11 +24,7 @@ import {
 
 const itemParams = mailboxParamSchema.extend({ itemId: z.string().uuid() });
 const conversationParams = mailboxParamSchema.extend({ conversationId: ResourceShortIdSchema });
-const context = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-});
+
 const automationLogRoutes = new Hono<MailApiContext>()
   .use("/mailboxes/:mailboxId/*", resolveMailboxParam)
   .get(

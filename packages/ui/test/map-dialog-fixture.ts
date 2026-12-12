@@ -43,7 +43,7 @@ const styles = { light: style(false), dark: style(true) };
 
 const stops = [
   { id: "a", mark: "A", name: "Lager Antik Lindner", point: { lat: 49.0, lon: 10.952 }, subtitle: "Gewerbering 4, 91781 Lindach", trailing: "Start",
-    address: "Gewerbering 4, 91781 Lindach", note: "Laden: Biedermeier-Vitrine, 2 Stühle, Sekretär.", source: { icon: "ti ti-box", label: "Warenfluss · Lager" } },
+    address: "Gewerbering 4, 91781 Lindach", note: "Laden: Biedermeier-Vitrine, 2 Stühle, Sekretär.", source: { icon: "ti ti-box", label: "Shop · Lager" } },
   { id: "b", mark: "B", name: "Familie Brandl", point: { lat: 49.03, lon: 11.02 }, subtitle: "Am Mühlbach 12, 91795 Oberried", trailing: "24 min", trailingDetail: "21,3 km",
     address: "Am Mühlbach 12, 91795 Oberried", note: "Biedermeier-Vitrine, zweiteilig. Hintereingang nutzen, 30 Minuten vorher anrufen.",
     source: { icon: "ti ti-user", label: "Kontakt · Kunden" }, links: [{ label: "Kontakt öffnen", href: "/app/contacts/brandl", icon: "ti ti-user" }, { label: "Bad", href: "javascript:alert(1)" }] },

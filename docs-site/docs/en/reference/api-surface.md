@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-11-30
+updated: 2026-12-12
 ---
 
 # API surface
@@ -26,7 +26,7 @@ and such changes are not treated as breaking until then.
 | --- | --- | --- |
 | `@k2b/cloud` | Supported, server-only | Application declarations, notifications, native `sql` and `redis`, `createSql`, `createRedis`, `connections`, `lazySync`, and `storage` with `parseStorageBucketId`, `DEFAULT_STORAGE_BUCKET_ID` and the `StorageBucketId`, `StorageBucketSummary` and `ObjectStoreErrorCode` types |
 | `@k2b/cloud/start` | Supported, server-only | `startPlatform`, `initializePlatform`, and `PlatformStartOptions`; [startup contract](/en/docs/build/platform-start) |
-| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, results, and access |
+| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, results, and access, including `createPermissionContext`, `defineFactLoader`, `defineRule`, `grantRule`, `defineFamily`, `authorizedId`, `Authorized`, `PermissionContext`, `PermissionRule`, and `FactLoader`; see [Permission contexts](/en/docs/identity/permission-context) |
 | `@k2b/cloud/services` | Supported, server-only | Feature services named by a capability guide |
 | `@k2b/cloud/services/rsql` | Supported, server-only | App-scoped SQLite databases over the installation's shared connection; see [Application databases](/en/docs/platform/application-databases) |
 | `@k2b/cloud/shared` | Supported, portable | Shared helpers, including `previewSourceKind` and `PreviewVariant` for [file previews](/en/docs/platform/previews), and `adminAuthorityErrorMessage` for [localized administrator safeguard messages](/en/docs/server/locale-and-time#opt-into-message-catalogs) |
@@ -56,7 +56,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/stdlib` | Supported, portable | Headless utilities, including [exact quantities and money](/en/docs/data/exact-numbers) with `decimal` and `money` |
 | `@k2b/stdlib/solid` | Supported, SolidJS | Owner-local queries, mutations, and browser interaction primitives |
 | `@k2b/stdlib/finance` | Supported, portable; optional peers | DATEV booking batches, master data and account labels, DATEV XML, SEPA, CAMT and E-Invoices; [standalone finance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data) |
-| `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths) |
+| `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths); `loadCodeOwnerPages` for [a resource's Code pages](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `@k2b/cloud/workflows` | Supported | Workflow definitions and authoring contracts |
 | `@k2b/cloud/ai` | Supported, server-only | AI APIs named by the AI guides |
 | `@k2b/cloud/code/events` | Preview, browser-safe | Catch-up and fake-only preview schemas for [Mail Code controls](/en/docs/platform/mail-code-automations#integrate-these-controls) |
@@ -121,6 +121,13 @@ import {
 } from "@k2b/cloud/server";
 ```
 
+`PermissionSet<Key>`, `resolvePermissionSet({ accessSubject, ceiling? }, grants)`
+and `requirePermission(set, key, minimum, denied?)` provide request/run/batch-local
+resource authorization. The resolver returns the opaque set directly; the helper returns
+`Result<PermissionLevel>`. Fixed keys are inferred from the grant record. Each value is
+an array of `auth.access` UUIDs or a SQL subquery selecting those UUIDs.
+See [Resolve one resource](/en/docs/identity/authorization#resolve-one-resource).
+
 This entry point contains Hono context types, middleware, actor helpers,
 validation, resource access, and response helpers. `buildMetadata` holds the
 Cloud `version` and `release` label of the running application's build, for
@@ -165,6 +172,19 @@ duty. See [Server country lookups](/en/docs/platform#look-up-a-country-on-the-se
 
 See [Server APIs](/en/docs/server) for the request path.
 
+`codeOverview` from `@k2b/cloud/server` reads managed resource Code, seven-day
+failure summaries and thirty-day run charts for an SSR overview. Its methods
+send root viewer credentials only to Core; owner checks remain in canonical
+resource readers. `CodeOverviewError` exposes status, code and retry delay so
+hosts can restart invalid cursors or retry unavailable reads. Inputs and results use `codeOverviewContracts` from
+`@k2b/cloud/contracts`. See [Code overview reads](/en/docs/platform/code-data-model#load-a-code-overview-during-ssr).
+The same entry point exports `codeOwnerRead`, the bounded input/data schemas for
+the optional `code.ownerRead` management Query binding. See
+[managed-owner batches](/en/docs/platform/code-lifecycle#implement-a-managed-owner-batch).
+`codeOwnerLookup` from `@k2b/cloud/contracts` supplies the exact schemas for
+the optional `code.ownerLookup` Query that resolves short CLI owner references.
+See [short owner lookup](/en/docs/platform/code-lifecycle#resolve-a-short-owner-reference).
+
 The widget setting types `WidgetSettingField`, `WidgetSettingsDeclaration`,
 `WidgetSettingValue`, and `WidgetSettings`, and the limits
 `WIDGET_SETTINGS_MAX_FIELDS`, `WIDGET_SETTING_MAX_OPTIONS`,
@@ -199,6 +219,8 @@ log.info("Import completed", { itemCount: 42 });
 
 Use the capability guide to choose the narrow API:
 
+- [Background work](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request): `withoutRequestSql(run)` from `@k2b/cloud/services` detaches the inherited HTTP SQL acquisition scope for shared promises or owned timers; owners still supply the work's limits and lifecycle.
+- [Lease renewal](/en/docs/automation/lifecycle-background-work#renew-a-lease-while-work-finishes): `startRuntimeHeartbeat()` from `@k2b/cloud/services` renews the lease of work in flight through request disconnect and maintenance draining; the owner stops it when the work finishes.
 - [Retained service-account authority](/en/docs/identity/authentication#retain-service-account-authority): `isServiceAccountOAuthAuthorityCurrent` from `@k2b/cloud/services` revalidates protected OAuth references before domain authorization.
 - [Schedulers](/en/docs/automation/schedulers): `SyncScheduleView` from `@k2b/cloud/services` describes valid fleet schedule rows with a string `nextRunAt`; `SyncScheduleProblemView` describes invalid stored definitions returned separately in `invalidSchedules`.
 - [Settings](/en/docs/platform/settings): `SettingUnreadableError`, `SettingRead`, and `StoredSettingState` from `@k2b/cloud/services`; `app.settings.read()` reports stored state before a partial update.
@@ -297,6 +319,8 @@ The contracts barrel exports `CodeCheckedVersionManifestSchema`,
 `CodeCheckedVersionManifest`, `CodeAutomationTitleSchema`, `CodeVersionPermissionSchema`, `CODE_POLICY_ROWS`,
 `CodePolicyRowSchema` and `CodePolicyManifestSchema` for the checker and Core's
 version lifecycle. See [Code versions and approval](/en/docs/platform/code-versions).
+`codeOwnerPages`, `CodeOwnerPages` and `CODE_LIST_MAX_ITEMS` describe the bounded
+[owner-page navigation read](/en/docs/platform/code-page#list-a-resources-code-pages).
 The contracts barrel also exports `CodeVersionReadModelSchema`,
 `CodeRunReadModelSchema`, `CodeActivityReadModelSchema`, their inferred types and
 `codeReadModelContracts`. Core provides `loadCodeSourceTab`, `codeSourceTabContract`, `CodeSourceTab`, `loadCodeVersionReadModel`,
@@ -334,6 +358,12 @@ come from `@k2b/cloud/contracts`.
 `@k2b/cloud/capabilities/server`; `assertResourceView` and
 `assertDiscussionContainersPage` come from `@k2b/cloud/capabilities/testing`. The generated Query's context is
 `CapabilityAppExecutionContext`.
+
+For [message drafts](/en/docs/platform/message-drafts), `@k2b/cloud/contracts`
+exports `messageDrafts`, `MESSAGE_DRAFT_FUNCTIONS`, `messageDraftsIssues`, the
+`MessageDraft*Schema` values and matching types, and the `MESSAGE_DRAFT_*` limits.
+`messageDraftProviders` and `MessageDraftProvider` come from
+`@k2b/cloud/capabilities/server`.
 
 For [calendar sources](/en/docs/platform/calendar-sources), `calendarSource`,
 `calendarSourceIssues`, the `Calendar*Schema` values and matching types describe
@@ -532,7 +562,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/shared-text` | Supported, browser | Shared provider, `openSharedTextDocument`, lazy rebase helpers, offline storage, action history and anchored table transport | [Shared text documents](/en/docs/data/shared-text-documents) |
 | `@k2b/cloud/browser/session` | Supported, browser | Sign out with cross-tab offline-document cleanup | [Offline documents](/en/docs/data/shared-text-documents#keep-unconfirmed-input-on-the-device) |
 | `@k2b/cloud/browser/user-storage` | Supported, browser | `signOutGeneration`: the browser's sign-out generation, for data of no account that must not outlive a sign-out; the account namespace and epoch keys | [Offline documents](/en/docs/data/shared-text-documents#keep-unconfirmed-input-on-the-device) |
-| `@k2b/cloud/ai/browser` | Supported, client | Use `createLiveDictationSource` and its `DictationSource` / `DictationSession` / `DictationEvent` / `DictationDevice` / `DictationErrorCode` types for [live dictation](/en/docs/ai/live-dictation); launch Assistant drafts; use `AiQueuedMessage`, `AiMessageOrigin`, their schemas, `AiSendQueuedMessageResult`, and `AiQueueLiveEvent` for queued messages; use SSE parsing, attachment helpers, and client-tool input and output schemas in browser or CLI clients | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming) |
+| `@k2b/cloud/ai/browser` | Supported, client | Use `CloudAiPresentedResourceSchema` / `CloudAiPresentedResource` for authorized resource cards; use `createLiveDictationSource` and its `DictationSource` / `DictationSession` / `DictationEvent` / `DictationDevice` / `DictationErrorCode` types for [live dictation](/en/docs/ai/live-dictation); launch Assistant drafts; use `AiQueuedMessage`, `AiMessageOrigin`, their schemas, `AiSendQueuedMessageResult`, and `AiQueueLiveEvent` for queued messages; use SSE parsing, attachment helpers, and client-tool input and output schemas in browser or CLI clients | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming) |
 | `@k2b/cloud/ai/solid` | Supported, browser | AI chat controller over the conversation SSE stream | [Chat interface](/en/docs/ai/chat-interface) |
 | `@k2b/cloud/ai/tools` | Advanced, server-only | Mount Cloud's standard agent-tool factories, including document-aware `read_file` and conversation-file `markdown_to_pdf` and `html_to_pdf` | [Files and Projects](/en/docs/ai/files-projects-and-personalization) |
 | `@k2b/cloud/ai/ui` | Supported, SolidJS | Shared AI chat components, including completion activities on the first frame | [Chat interface](/en/docs/ai/chat-interface) |
@@ -544,7 +574,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/maintenance-game` | Platform-owned, browser source | The waiting game the gateway maintenance page inlines and the generic 404 and 5xx pages load, with its message catalog and the rule which error pages may offer it | [Maintenance mode](/en/docs/operations/maintenance-mode) |
 | `@k2b/cloud/ai/app-frame` | Platform-owned, browser/runner | Lightweight chart, native-view and text-AI contracts for the chat SDK, without the full `ai/browser` entrypoint | [Studio retirement](/en/docs/operations/studio-retirement) |
 | `@k2b/cloud/ai/runtime` | Platform-owned, server-only | Core-owned conversation runtime, turn submission and transactional background message delivery | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming) |
-| `@k2b/cloud/ai/server` | Supported, server-only | Load the consent-filtered place state and the person's chat with `loadPlaceAssistant(c, scope)`; share `PlaceAssistantState` with the panel | [Assistant at a place](/en/docs/ai/assistant-places) |
+| `@k2b/cloud/ai/server` | Supported, server-only | Load place state with `loadPlaceAssistant(c, scope)` and `PlaceAssistantState`; read current resource summaries/routes with `readAiResourcePresentations`, `AI_RESOURCE_PRESENTATION_LIMIT`, `AI_RESOURCE_PRESENTATION_TIMEOUT_MS` and `CloudAiPresentedResource` | [Assistant at a place](/en/docs/ai/assistant-places) |
 | `@k2b/cloud/ai/admin` | Platform-owned, server-only | AI usage accounting, model access, and masked request-header names for administration | [Models and providers](/en/docs/ai/models-and-providers), [Observability](/en/docs/operations/observability) |
 | `@k2b/cloud/account/ui` | Supported, SolidJS | Cloud account selectors and avatars | [Building blocks](/en/docs/building-blocks) |
 | `@k2b/cloud/services/approvals` | Platform-owned, server-only | `ApprovalKind`, `CodeVersionApprovalRequestInput`, `request`, `decide`, `registerApprovalDecisionHandler`, `ApprovalDecisionConflictError`, and recipient-aware lists for independent Code reviews | [Code-version approvals](/en/docs/identity/approvals#code-version-approvals) |
@@ -558,8 +588,8 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/code/feat-code.svg` | Supported, asset | The feat/code sign as a favicon or app icon that follows the light or dark color scheme | [Code page](/en/docs/platform/code-page#show-the-featcode-brand) |
 | `@k2b/cloud/access/members` | Supported | `accessMemberEntries` turns a resource's `AccessMember` list into `DetailAccess` rows in the words of the access dialog, without loading the access dialog's controls | [Detail panels](/en/docs/frontend/detail-panels) |
 | `@k2b/cloud/access/ui` | Supported, SolidJS | Cloud permission and resource-key controls; `principalLabel` for localized principal names (also in `@k2b/cloud/shared`); `isManagerEntry` and `ManagerCandidate` for paged grant lists; `codeSharing` for a Code's editors and readers; `ServiceAccountSection` with `AccessRowFrame`, `AccessRowControls`, `AccessLevelMenu`, `serviceAccountLine` and `serviceAccountLevels` for the access dialog's Service accounts section beside additional grant fields; `ServiceAccountLookup` for the add button and handle field alone | [Resource API keys](/en/docs/identity/resource-api-keys), [Last manager](/en/docs/identity/authorization#show-the-last-manager), [Code with access](/en/docs/identity/authorization#code-with-access) |
-| `@k2b/cloud/access/v2` | Provisional, SolidJS | `openAccessDialog` with `AccessDialogProps`, `ResourceApiKeys` with `ResourceApiKeysProps`, `AccessSummary` with `AccessSummaryProps`, `PermissionEditor` with `PermissionEditorProps` and `PrincipalPicker` with `PrincipalPickerProps` and `PickedPrincipal` for pages built with `@k2b/ui/v2` | [Edit access in a dialog](/en/docs/identity/authorization#edit-access-in-a-dialog) |
-| `@k2b/cloud/browser/live` | Supported, browser | `liveConnection` for an application's live channels; `createLiveWebSocket` transport for other sockets | [Realtime UI](/en/docs/frontend/realtime-ui) |
+| `@k2b/cloud/access/v2` | Provisional, SolidJS | `openAccessDialog` with `AccessDialogProps`, `ResourceApiKeys` with `ResourceApiKeysProps`, `AccessSummary` with `AccessSummaryProps`, `AccessList` (the same props and `label`), `PermissionEditor` with `PermissionEditorProps` and `PrincipalPicker` with `PrincipalPickerProps` and `PickedPrincipal` for pages built with `@k2b/ui/v2` | [Edit access in a dialog](/en/docs/identity/authorization#edit-access-in-a-dialog) |
+| `@k2b/cloud/browser/live` | Supported, browser | `live.create` to follow a channel from a Solid island; `liveConnection` for an application's live channels; `createLiveWebSocket` transport for other sockets | [Realtime UI](/en/docs/frontend/realtime-ui) |
 | `@k2b/cloud/browser/code-secrets` | Supported, browser | `writeSecret`, `secretCheck`, `valueAllowed`, `SecretListSchema`, `SecretSetSchema`: private editor writes and metadata, shared with the Code page | [Code secrets](/en/docs/platform/code-secrets#ask-for-private-entry-in-gustav) |
 | `@k2b/cloud/browser/code-runs` | Supported, browser | `readCodeRunEntries`, `followCodeRun`: authorized entries and live updates for one Code run, separate from its display | [Run entries](/en/docs/platform/code-runs#read-one-run-and-its-entries) |
 | `@k2b/cloud/events` | Supported, server-only | `appEvents`: publish declared app events in a transaction; `defineLive`: transactional live updates; `routes(channels)` serves them over one socket per application with access checked at delivery | [App events](/en/docs/platform/app-events), [Live updates](/en/docs/automation/live-updates) |
@@ -575,6 +605,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/resource-clipboard` | Supported, browser | Copy and recognize stable Cloud resource references | [Resource copy and paste](/en/docs/platform/resource-references) |
 | `@k2b/cloud/browser/cloud-id` | Supported, browser | "Copy Cloud ID" entry for a resource's "…" menu | [Resource copy and paste](/en/docs/platform/resource-references#copy-a-cloud-id) |
 | `@k2b/cloud/browser/panel` | Supported, browser | `openPanel`, `closePanel`, `askPanelConsent`, and `onPanelBeforeLeave`: open or close the panel, ask the slot's consent question again, and protect unfinished provider work | [Panels](/en/docs/platform/panels) |
+| `@k2b/cloud/browser/panel-frame` | Supported, browser | `createPanelFrameHost` and `PANEL_READY_TIMEOUT_MS` for an owner-bound provider frame, its protocol and leave guards; separate so provider pages that only use `@k2b/cloud/browser/panel` stay small | [Provider resource pages](/en/docs/platform/panels#host-a-provider-owned-resource-page) |
 | `@k2b/cloud/browser/search` | Supported, browser | Open global search with an optional context and register app navigation | [Universal search](/en/docs/platform/search) |
 | `@k2b/cloud/browser/widgets` | Supported, browser | `streamWidgets`: read dashboard widgets from Core as each one answers | [Dashboard widgets](/en/docs/platform/dashboard-widgets#read-widgets-from-a-browser) |
 | `@k2b/cloud/server/widgets-within` | Supported, server | `loadWidgetsWithin`: read dashboard widgets during a server render within a budget | [Dashboard widgets](/en/docs/platform/dashboard-widgets#read-widgets-during-a-server-render) |
@@ -602,7 +633,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/ssr/code-schedule` | Supported, browser | `describeCodeSchedule`: a five-field schedule as a short localized sentence | [Code page](/en/docs/platform/code-page) |
 | `@k2b/cloud/ssr/code-live` | Supported, browser | `followCodeRuns`: follow payload-free Core run hints, with resync and disposal | [Code run updates](/en/docs/platform/code-page#follow-run-updates) |
 | `@k2b/cloud/ssr/code-page` | Supported, browser | `CodePage`: the shared Code page of a resource, rendered in an island; `CodeDatabaseStatus`: authorized database usage, deadline and export controls; `CodeDatabaseDelete`: confirmed unused-database removal | [Code page](/en/docs/platform/code-page) |
-| `@k2b/cloud/ssr/code-project` | Supported, browser | `CodeProject`: the same `CodePageData` as a UI v2 project view with a tinted head, the tabs Overview, Runs and Files, read-only files and the `cld code pull` command; place it in a `Canvas` that fills its pane | [Code page](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2) |
+| `@k2b/cloud/ssr/code-project` | Supported, browser | `CodeProject`: the same `CodePageData` as a UI v2 project view with a tinted head, the tabs Overview, Runs, Routes, Files and Rights plus app tabs (`tabs`), app entries in its menu (`menu`), "Give access" for the app's own resources on Rights (`access`), read-only files and the `cld code pull` command; place it in a `Canvas` that fills its pane. `CodeProjectEmptyText` (`empty`): the application's words before the resource has Code | [Code page](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2) |
 | `@k2b/cloud/ssr/islands` | Supported, server-only | Shared SSR island helpers | [Layouts](/en/docs/frontend/layout-and-navigation) |
 | `@k2b/cloud/ssr/testing` | Supported, tests | `withCoreStylesheet(render)`: render a v2 public page as a current Core serves it, with `v2.css` linked; restores the previous state afterwards | [Frontend testing](/en/docs/frontend/testing#test-ssr-pages) |
 | `@k2b/cloud/ssr/WorkspaceNavigation.island` | Supported | SSR-first workspace links for the Cloud mobile menu | [Application shells](/en/docs/frontend/application-shells) |
@@ -733,96 +764,35 @@ loading validators.
 
 ## Panel page context
 
-Use `readPanelContext(c)` from `@k2b/cloud/ssr` for a provider's first server
-render. Browser code uses `getContext()` and `onContextChange()` from
-`@k2b/cloud/browser/panel`; host pages with in-document place changes use
-`publishPageContext()`. `PanelPageContext` and its strict schema are exported
-from `@k2b/cloud/contracts`. See [Panels](/en/docs/platform/panels#page-context)
-for consent, ordering, and the rule that refs never grant access.
-
-`clientIp` and `clientIpBucket` from `@k2b/cloud/server` resolve forwarded
-addresses and normalize shared network budgets. See
-[Limit requests](/en/docs/server/middleware#limit-requests).
-
-Application entry declarations use `appAccess` from `@k2b/cloud`, including
-`appAccess.resources()` and `ResourceAppAccessAdapter` for deriving entry from
-existing resource rights; see
-[App access](/en/docs/identity/app-access). The batch resolver and registry
-filtering helpers are platform-owned.
+See [Panel page context](/en/docs/reference/api-surface-examples#panel-page-context).
 
 ### Map snapshot uploads
 
-`@k2b/cloud/geo/ui` exports `CloudMap`, `CloudMapAttribution` and
-`CloudMapProps`. `CloudMap` forwards the browser `MapViewHandle` ref for capture.
-
-`@k2b/cloud/contracts/geo-snapshot` exports `GeoMapSnapshotManifestSchema`,
-`GeoMapSnapshotImageSchema`, `GeoMapSnapshotIdSchema`, `GeoMapSnapshotManifest`,
-`geoMapSnapshotPart`, `geoMapSnapshotFingerprint` and the `GEO_SNAPSHOT_MAX_*`
-bounds. `@k2b/cloud/services/pdf` exports `prepareGeoMapSnapshotAssets`,
-`GeoMapSnapshotAssetError`, `GeoMapSnapshotAsset` and
-`GeoMapSnapshotAssetErrorCode`. See
-[Map images](/en/docs/platform/places-and-maps#export-a-map-image-for-print-or-pdf)
-and [Upload preflight](/en/docs/platform/pdf-and-templates#upload-browser-map-snapshots).
+See [Map snapshot uploads](/en/docs/reference/api-surface-examples#map-snapshot-uploads).
 
 ### Model-class requests
 
-`@k2b/cloud/ai` exports `AI_MODEL_CLASSES`, `AiModelClass`, `AiModelRequest`,
-`AiResolvedModelRef`, `AiModelRequestSchema`, `aiModelClassFallbackChain`,
-`parseAiModelChoice` and `AiPeopleModels`. Use them to request a deployment's
-model class and interpret the resolved variant. See
-[Structured and background AI](/en/docs/ai/structured-and-background-ai#request-a-class).
-
-
-`readWebPageForPerson`, `WebReaderResult`, and `WebReaderResultSchema` from
-`@k2b/cloud/ai` support a person's [web reading view](/en/docs/ai/tools-and-approvals#offer-a-reading-view-to-the-person)
-after the application checks chat ownership.
+See [Model-class requests](/en/docs/reference/api-surface-examples#model-class-requests).
 
 ## Workspace speedtest consumers
 
-The private `@k2b/speedtest` workspace shares one measurement contract between
-Tools, Cloud CLI and the standalone server's script. It has no Cloud dependency.
-Use its supported entries rather than importing source files:
-
-| Entry | Runtime and purpose |
-| --- | --- |
-| `@k2b/speedtest` | Browser/server: plans, engine, progress and result types |
-| `@k2b/speedtest/browser` | Browser: anonymous fetch and XHR upload progress |
-| `@k2b/speedtest/node` | Node/Bun: anonymous HTTP transport with socket backpressure |
-| `@k2b/speedtest/http` | Browser/server: shared HTTP response checks |
-| `@k2b/speedtest/udp-client` | Node/Bun: explicit UDP jitter/loss diagnostic |
-
-See [Run a speedtest server](/en/docs/operations/speedtest-server) for duration,
-statistics, anonymous budgets and migration from Cloud's legacy script URLs.
-
-Core's routine definition export uses the framework-owned `exportChatTasks`,
-`ChatTaskExportPageSchema`, `ChatTaskExportEntrySchema`, `ChatTaskExportQuerySchema`
-and `ChatTaskExportForbiddenError` exports from `@k2b/cloud/ai`. See
-[Export automation definitions](/en/docs/operations/automation-definition-export).
+See [Workspace speedtest consumers](/en/docs/reference/api-surface-examples#workspace-speedtest-consumers).
 
 ### Code owners and normal shares
 
-`CapabilityCodeDefinition` from `@k2b/cloud` declares optional `owners` and
-`pages`; `CapabilityCodeManifestSchema` and `CapabilityCodeManifest` are
-available from `@k2b/cloud/contracts`. Resource `access.readable` stays
-independent of Code ownership. Targets use normal share services without Code
-adapters. See [Code access at the target](/en/docs/platform/capabilities#code-access-at-the-target).
-
-Core's title-only owner projection uses `signCodeOwnerRead` and
-`verifyCodeOwnerRead` from `@k2b/cloud/capabilities/server`. This is a
-platform-owned lifecycle transport, not an application grant API.
-
-Core activation services and status schemas are documented in
-[Code activation](/en/docs/platform/code-activation). These Core-owned services
-are consumed by the Code CLI, lifecycle, runner and resource UI slices; they are
-not application imports from the public platform package.
-
-`lockAccessMutationAuthority` from `@k2b/cloud/server` retains live identity and
-directory authority for normal share mutations. `AccessMutationBusyError`
-reports retryable lock contention. Use the helper before the target lock and
-recheck target management on the same transaction, as described in
-[Resource authorization](/en/docs/identity/authorization#retain-manager-authority-while-changing-a-grant).
+See [Code owners and normal shares](/en/docs/reference/api-surface-examples#code-owners-and-normal-shares).
 
 ## Code account handles
+
+`readCodeOwnerAccount(owner, context)`, `CodeOwnerAccountContext` and `CodeOwnerAccount` from
+`@k2b/cloud/server` resolve one resource's Code identity with live owner Manage
+from root person requests (SSR, API and CLI), never nested capability calls.
+`codeOwnerAccount`, `CodeOwnerAccountSchema` and the result type are also in
+`@k2b/cloud/contracts`. The target app resolves its own grants separately;
+see [resource Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account).
+`PendingAccessEntry` and `AccessDialogProps.pendingEntries` from both access
+dialog entries stage [proposed grants](/en/docs/identity/authorization#start-with-proposed-grants)
+until Save.
 
 `codeOwnerTitleChanged` from `@k2b/cloud` updates a declared owner's title in its
 rename transaction. `resolveDisplayNames` and `CodeAccountDisplayContext` from

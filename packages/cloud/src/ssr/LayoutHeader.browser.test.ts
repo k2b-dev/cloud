@@ -207,7 +207,7 @@ test("the signed-out header is the same card with the same controls at every wid
     [1280, "English", false, true],
   ] as const) {
     // Phones draw their scrollbar over the page, as in the Layout, so the stable gutter takes no width there.
-    const phone = width < 768;
+    const phone = width < 1024;
     const page = await browser.newPage({ viewport: { width, height: 700 }, isMobile: phone, hasTouch: phone });
     try {
       // A public page with an app workspace below the header: the two cards share their radius.

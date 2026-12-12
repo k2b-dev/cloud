@@ -25,6 +25,7 @@ import {
   Table,
   Text,
   useToast,
+  VirtualList,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type {
@@ -330,8 +331,11 @@ function Orphans(props: { t: PulseAdminMessages; signal: AbortSignal }) {
   type View = { kind: "loading" } | { kind: "error" } | { kind: "ready"; items: OrphanDatabase[]; nextCursor: string | null };
   const [view, setView] = createSignal<View>({ kind: "loading" });
   const [busy, setBusy] = createSignal<string | null>(null);
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  const [moreFailed, setMoreFailed] = createSignal<Error | null>(null);
   const load = async () => {
     setView({ kind: "loading" });
+    setMoreFailed(null);
     try {
       const page = await adminClient.orphans({ limit: PAGE_SIZE }, props.signal);
       setView({ kind: "ready", items: page.items, nextCursor: page.nextCursor });
@@ -341,12 +345,17 @@ function Orphans(props: { t: PulseAdminMessages; signal: AbortSignal }) {
   };
   const more = async () => {
     const current = view();
-    if (current.kind !== "ready" || current.nextCursor === null) return;
+    if (current.kind !== "ready" || current.nextCursor === null || loadingMore()) return;
+    setLoadingMore(true);
+    setMoreFailed(null);
     try {
       const page = await adminClient.orphans({ limit: PAGE_SIZE, after: current.nextCursor }, props.signal);
       setView({ kind: "ready", items: [...current.items, ...page.items], nextCursor: page.nextCursor });
     } catch (cause) {
-      if (!props.signal.aborted) toast(adminErrorText(props.t, codeOf(cause)), { status: "bad" });
+      // the list's end offers Try again in place of the next page
+      if (!props.signal.aborted) setMoreFailed(new Error(adminErrorText(props.t, codeOf(cause))));
+    } finally {
+      setLoadingMore(false);
     }
   };
   const remove = async (database: string) => {
@@ -373,38 +382,38 @@ function Orphans(props: { t: PulseAdminMessages; signal: AbortSignal }) {
     const current = view();
     return current.kind === "ready" ? current : null;
   };
+  // the next part of the scan loads as the list's end comes near (#5064)
+  const pages = { hasMore: () => ready()?.nextCursor != null, loadingMore, error: moreFailed, loadMore: more };
   return (
-    <Section
-      icon="unlink"
-      title={props.t.orphansTitle}
-      summary={props.t.orphansDescription}
-      count={ready()?.items.length || undefined}
-      more={ready()?.nextCursor !== null && ready() ? { label: props.t.loadMore, onClick: () => void more() } : undefined}
-    >
+    <Section icon="unlink" title={props.t.orphansTitle} summary={props.t.orphansDescription} count={ready()?.items.length || undefined}>
       <Show when={view().kind !== "loading"} fallback={<Loading rows={2} />}>
         <Show when={ready()} fallback={<Failed text={props.t.orphansFailed} onRetry={() => void load()} />}>
           {(current) => (
-            // A bounded scan may end before it found an orphan; "Show more" continues it.
+            // A bounded scan may end before it found an orphan; the list's end continues it.
             <Show
               when={current().items.length > 0 || current().nextCursor !== null}
               fallback={<Empty icon="circle-check" text={props.t.orphansNone} />}
             >
-              <List label={props.t.orphansTitle}>
-                <For each={current().items}>
-                  {(item) => (
-                    <Row
-                      icon="database-off"
-                      lines={[item.database]}
-                      action={{
-                        label: props.t.delete,
-                        icon: "trash",
-                        disabled: busy() !== null,
-                        onClick: () => void remove(item.database),
-                      }}
-                    />
-                  )}
-                </For>
-              </List>
+              <VirtualList
+                label={props.t.orphansTitle}
+                items={current().items}
+                rowKey={(item) => item.database}
+                lines={1}
+                marked
+                paging={pages}
+                row={(item) => (
+                  <Row
+                    icon="database-off"
+                    lines={[item().database]}
+                    action={{
+                      label: props.t.delete,
+                      icon: "trash",
+                      disabled: busy() !== null,
+                      onClick: () => void remove(item().database),
+                    }}
+                  />
+                )}
+              />
             </Show>
           )}
         </Show>
@@ -429,6 +438,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
   const [loadFailed, setLoadFailed] = createSignal(!props.initialPage || !props.initialPolicy);
   const [_loading, setLoading] = createSignal(false);
   const [loadingMore, setLoadingMore] = createSignal(false);
+  const [moreFailed, setMoreFailed] = createSignal<Error | null>(null);
   const [policyBusy, setPolicyBusy] = createSignal(false);
   const [rowBusy, setRowBusy] = createSignal<string | null>(null);
   const [editingDefaults, setEditingDefaults] = createSignal(false);
@@ -451,6 +461,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
       ]);
       setPolicy(nextPolicy);
       apply(page, false);
+      setMoreFailed(null);
       setLoadFailed(false);
     } catch {
       if (!controller.signal.aborted) setLoadFailed(true);
@@ -462,14 +473,18 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
     const offset = nextOffset();
     if (offset === null || loadingMore()) return;
     setLoadingMore(true);
+    setMoreFailed(null);
     try {
       apply(await adminClient.bases({ limit: PAGE_SIZE, offset }, controller.signal), true);
     } catch (cause) {
-      if (!controller.signal.aborted) toast(adminErrorText(t(), codeOf(cause)), { status: "bad" });
+      // the table's end offers Try again in place of the next page
+      if (!controller.signal.aborted) setMoreFailed(new Error(adminErrorText(t(), codeOf(cause))));
     } finally {
       setLoadingMore(false);
     }
   };
+  // the next page loads as the table's end comes near (#5064)
+  const pages = { hasMore: () => nextOffset() !== null, loadingMore, error: moreFailed, loadMore: more };
   const replace = (next: AdminBaseRow) => setRows(rows().map((row) => (row.id === next.id ? next : row)));
   // A queued operation finishes or fails in the background: follow every running row to its end. A deleted base
   // keeps its row, marked deleted, until the next reload.
@@ -662,80 +677,78 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
             </List>
           </Section>
         </Show>
-        {/* k2b-ui gap: v2 Table does not virtualize yet (lane MW); the list loads 50 bases a page. */}
-        <Table
-          label={t().basesTitle}
-          rows={rows()}
-          rowKey={(row) => row.id}
-          open={(row) => ({ onOpen: () => row.store.state !== "deleting" && !deletedIds().has(row.id) && setEditing(row) })}
-          empty={{ icon: "database", text: t().basesEmpty }}
-          phone={(row) => ({
-            mark: { icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") },
-            lines: [
-              row.name,
-              `${profileLabel(t(), row.store.profile)} · ${row.store.usage ? bytes(row.store.usage.bytes, locale()) : t().notMeasured}`,
-            ],
-            marks: stateCell(row),
-          })}
-          columns={[
-            {
-              title: t().colBase,
-              width: { min: 180, default: 240 },
-              mark: (row) => ({ icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") }),
-              cell: (row) => row.name,
-            },
-            { title: t().colState, width: { min: 150, default: 170 }, cell: stateCell },
-            // the amount as a whole figure, never cut; at this width a bar would squeeze it (columns drop, they do not shrink)
-            {
-              title: t().colStorage,
-              align: "end",
-              width: { min: 160, default: 180 },
-              cell: (row) =>
-                row.store.usage
-                  ? t().storageOf({
-                      used: bytes(row.store.usage.bytes, locale()),
-                      limit: bytes(row.store.limits.storageBytes, locale()),
-                    })
-                  : t().notMeasured,
-            },
-            {
-              title: t().colAdmins,
-              width: { min: 130, default: 160 },
-              drop: true,
-              // the admins as faces; the stack counts the ones it does not show
-              cell: (row) => <Avatar.Stack people={row.admins.map((name) => ({ name }))} max={3} label={admins(row)} />,
-            },
-            {
-              title: t().colValues,
-              align: "end",
-              width: { min: 100, default: 120 },
-              drop: true,
-              cell: (row) => number(row.store.limits.valuesPerMinute, locale()),
-            },
-            {
-              title: t().colRetention,
-              align: "end",
-              drop: true,
-              cell: (row) => t().retentionOf({ days: row.rawRetentionDays, max: policy()?.maxRawRetentionDays ?? row.rawRetentionDays }),
-            },
-            { title: t().colProfile, width: { min: 90, default: 100 }, drop: true, cell: (row) => profileLabel(t(), row.store.profile) },
-          ]}
-        />
-        {/* the note under the table stands in a bar of its own, beside the way to the next page */}
-        <Bar
-          start={
-            <Text type="meta" muted>
-              {t().amountsOnly}
-            </Text>
-          }
-          end={
-            nextOffset() !== null ? (
-              <Button icon="chevrons-down" busy={loadingMore()} onClick={() => void more()}>
-                {t().loadMore}
-              </Button>
-            ) : undefined
-          }
-        />
+        {/* the bases are one section of the page: the pane scrolls them with the sections around them, and the table draws
+            only the rows in view (a windowed table directly in the pane would fill it and scroll on its own) */}
+        <Section icon="database" title={t().basesTitle}>
+          <Table
+            label={t().basesTitle}
+            rows={rows()}
+            rowKey={(row) => row.id}
+            virtual={{ restoreKey: "pulse-admin-bases" }}
+            paging={pages}
+            open={(row) => ({ onOpen: () => row.store.state !== "deleting" && !deletedIds().has(row.id) && setEditing(row) })}
+            empty={{ icon: "database", text: t().basesEmpty }}
+            phone={(row) => ({
+              mark: { icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") },
+              lines: [
+                row.name,
+                `${profileLabel(t(), row.store.profile)} · ${row.store.usage ? bytes(row.store.usage.bytes, locale()) : t().notMeasured}`,
+              ],
+              marks: stateCell(row),
+            })}
+            columns={[
+              {
+                title: t().colBase,
+                width: { min: 180, default: 240 },
+                mark: (row) => ({ icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") }),
+                cell: (row) => row.name,
+              },
+              { title: t().colState, width: { min: 150, default: 170 }, cell: stateCell },
+              // the amount as a whole figure, never cut; at this width a bar would squeeze it (columns drop, they do not shrink)
+              {
+                title: t().colStorage,
+                align: "end",
+                width: { min: 160, default: 180 },
+                cell: (row) =>
+                  row.store.usage
+                    ? t().storageOf({
+                        used: bytes(row.store.usage.bytes, locale()),
+                        limit: bytes(row.store.limits.storageBytes, locale()),
+                      })
+                    : t().notMeasured,
+              },
+              {
+                title: t().colAdmins,
+                width: { min: 130, default: 160 },
+                drop: true,
+                // the admins as faces; the stack counts the ones it does not show
+                cell: (row) => <Avatar.Stack people={row.admins.map((name) => ({ name }))} max={3} label={admins(row)} />,
+              },
+              {
+                title: t().colValues,
+                align: "end",
+                width: { min: 100, default: 120 },
+                drop: true,
+                cell: (row) => number(row.store.limits.valuesPerMinute, locale()),
+              },
+              {
+                title: t().colRetention,
+                align: "end",
+                drop: true,
+                cell: (row) => t().retentionOf({ days: row.rawRetentionDays, max: policy()?.maxRawRetentionDays ?? row.rawRetentionDays }),
+              },
+              { title: t().colProfile, width: { min: 90, default: 100 }, drop: true, cell: (row) => profileLabel(t(), row.store.profile) },
+            ]}
+          />
+          {/* the note under the table stands in a bar of its own */}
+          <Bar
+            start={
+              <Text type="meta" muted>
+                {t().amountsOnly}
+              </Text>
+            }
+          />
+        </Section>
       </Show>
       <Orphans t={t()} signal={controller.signal} />
       <Show when={editingDefaults()}>

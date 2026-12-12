@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { Reader } from "mmdb-lib";
 import { DBIP_ATTRIBUTION, type GeoIpKind, type IpCountryResult } from "../../contracts/geoip";
+import { withoutRequestSql } from "../../runtime/request-sql";
 import { isDbIp } from "../../services/geoip/attribution";
 import { geoIpUploads } from "../../services/geoip/store";
 import { logger } from "../../services/logging";
@@ -324,40 +325,42 @@ export const createGeoIp = (
     if (!uploads) return Promise.resolve();
     if (pending) return pending;
     const started = { ...generations };
-    pending = Promise.resolve().then(async () => {
-      try {
-        const versions = await uploads.versions();
-        const replacements: Partial<Record<GeoIpKind, GeoIpDatabase | null>> = {};
-        for (const kind of ["city", "asn"] as const) {
-          if (started[kind] !== generations[kind]) continue;
-          const sha256 = versions[kind];
-          if (sha256 === databases[kind]?.info.sha256 || (sha256 && sha256 === unreadable[kind])) continue;
-          if (!sha256) replacements[kind] = null;
-          else {
-            const bytes = await uploads.read(kind, sha256);
-            if (!bytes) continue; // Replaced or reset during the sliced read; retry next interval.
-            const database = openGeoIpDatabase(kind, bytes, "uploaded");
-            if (!database) {
-              // Keep the current reader and do not read the same blob again every interval.
-              unreadable[kind] = sha256;
-              logOnce(`${kind}-stored`, `Stored GeoIP ${kind} upload could not be opened; keeping the current database`);
-              continue;
+    pending = withoutRequestSql(() =>
+      Promise.resolve().then(async () => {
+        try {
+          const versions = await uploads.versions();
+          const replacements: Partial<Record<GeoIpKind, GeoIpDatabase | null>> = {};
+          for (const kind of ["city", "asn"] as const) {
+            if (started[kind] !== generations[kind]) continue;
+            const sha256 = versions[kind];
+            if (sha256 === databases[kind]?.info.sha256 || (sha256 && sha256 === unreadable[kind])) continue;
+            if (!sha256) replacements[kind] = null;
+            else {
+              const bytes = await uploads.read(kind, sha256);
+              if (!bytes) continue; // Replaced or reset during the sliced read; retry next interval.
+              const database = openGeoIpDatabase(kind, bytes, "uploaded");
+              if (!database) {
+                // Keep the current reader and do not read the same blob again every interval.
+                unreadable[kind] = sha256;
+                logOnce(`${kind}-stored`, `Stored GeoIP ${kind} upload could not be opened; keeping the current database`);
+                continue;
+              }
+              database.info.sha256 = sha256;
+              replacements[kind] = database;
             }
-            database.info.sha256 = sha256;
-            replacements[kind] = database;
           }
+          for (const kind of ["city", "asn"] as const) {
+            if (started[kind] !== generations[kind] || !(kind in replacements)) continue;
+            install(kind, replacements[kind] ?? null);
+          }
+        } catch {
+          logOnce("uploads", "GeoIP uploads could not be refreshed; keeping current sign-in databases");
+        } finally {
+          lastCheck = now();
+          pending = undefined;
         }
-        for (const kind of ["city", "asn"] as const) {
-          if (started[kind] !== generations[kind] || !(kind in replacements)) continue;
-          install(kind, replacements[kind] ?? null);
-        }
-      } catch {
-        logOnce("uploads", "GeoIP uploads could not be refreshed; keeping current sign-in databases");
-      } finally {
-        lastCheck = now();
-        pending = undefined;
-      }
-    });
+      }),
+    );
     return pending;
   };
   const read = (kind: "city" | "asn", database: GeoIpDatabase | null, address: string) => {

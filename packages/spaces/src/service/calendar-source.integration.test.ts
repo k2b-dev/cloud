@@ -4,6 +4,7 @@ import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { CalendarEventsDataSchema, CalendarListDataSchema, type CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
+import { withAuthority } from "@/permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import spacesApi from "../api";
@@ -232,7 +233,7 @@ suite("Spaces Cloud calendar source", () => {
         const response = await spacesApi.request(path, { headers: { authorization: `Bearer ${boundToken.data.token}` } });
         expect(response.status).toBe(403);
       }
-      const bound: CapabilityExecutionContext = {
+      const bound: CapabilityExecutionContext = withAuthority({
         actor: { kind: "service_account", serviceAccount: account.data, delegatedUser: null, scopes: ["read"] },
         accessSubject: { type: "service_account", serviceAccountId: accountId },
         user: null,
@@ -240,7 +241,7 @@ suite("Spaces Cloud calendar source", () => {
         requestId: "calendar-source-test",
         origin: "app",
         signal: new AbortController().signal,
-      };
+      });
       const listedBound = await spacesCapabilities.queries["calendar.list"].run({}, bound);
       expect(listedBound.ok && listedBound.data.data.items.map((entry) => entry.id)).toEqual([own.short_id]);
       const boundEvents = await spacesCapabilities.queries["calendar.events"].run(input, bound);
@@ -260,7 +261,7 @@ suite("Spaces Cloud calendar source", () => {
       expect(refused.ok).toBe(false);
       const loadedUser = await accounts.users.get({ id: reader!.id });
       if (!loadedUser) throw new Error("Missing reader");
-      const userContext: CapabilityExecutionContext = {
+      const userContext: CapabilityExecutionContext = withAuthority({
         actor: { kind: "user", user: loadedUser },
         accessSubject: context.subject,
         user: loadedUser,
@@ -268,7 +269,7 @@ suite("Spaces Cloud calendar source", () => {
         requestId: "calendar-source-test",
         origin: "app",
         signal: new AbortController().signal,
-      };
+      });
       const token = await serviceAccountCredentials.createUserApiToken({
         user: loadedUser,
         browserSignIn: await createTestBrowserSignIn(loadedUser.id),

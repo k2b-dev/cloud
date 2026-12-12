@@ -133,6 +133,7 @@ export const scanPersonalGroupHistory = async (db: typeof sql = sql, signal?: Ab
           }
           for (const [schema, table, column] of [
             ["filesv2", "bases", "CASE WHEN t.kind = 'groups' THEN t.identity_id END"],
+            // The old Grids' table; since the Grids rename it lives in grids_legacy and is no longer found here.
             ["grids", "table_finalization_activations", "t.approver_group_id"],
           ] as const) {
             await budget();
@@ -143,6 +144,7 @@ export const scanPersonalGroupHistory = async (db: typeof sql = sql, signal?: Ab
           const jsonColumns = await scan<{ schema_name: string; table_name: string; column_name: string }[]>`
             SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name
             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+            -- grids_legacy, where the old Grids' tables went with the Grids rename, is not scanned
             WHERE n.nspname IN ('grids', 'workflows', 'notifications') AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
               AND a.atttypid IN ('json'::regtype, 'jsonb'::regtype)
           `;

@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { grantMailboxAccess, revokeMailboxAccess } from "./access";
+import { grantMailboxAccess, revokeMailboxAccess, withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
 import { createMailbox } from "./mailboxes";
 import {
+  __test,
   createRemoteContentRule,
   deleteRemoteContentRule,
   listRemoteContentRules,
@@ -93,6 +94,28 @@ suite("mail remote content rules", () => {
     }
   });
 
+  test("rule writes use the original mailbox and recheck a warmed grant on the transaction", async () => {
+    const context = withOneAccessRead(readerContext);
+    const params = { context, mailboxId, input: { scope: "domain" as const, value: "example.org" } };
+    const pending = createRemoteContentRule(params);
+    params.mailboxId = crypto.randomUUID();
+    const result = await pending;
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.data.mailboxId).toBe(mailboxId);
+    const ruleId = result.data.id;
+    try {
+      await sql`UPDATE auth.access SET permission='none' WHERE id=${accessIds[0]}::uuid`;
+      expect(await createRemoteContentRule({ ...params, mailboxId })).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await deleteRemoteContentRule({ context, mailboxId, ruleId })).toMatchObject({ ok: false, error: { status: 403 } });
+    } finally {
+      await sql`UPDATE auth.access SET permission='read' WHERE id=${accessIds[0]}::uuid`;
+    }
+    const removal = { context, mailboxId, ruleId };
+    const deleting = deleteRemoteContentRule(removal);
+    removal.mailboxId = crypto.randomUUID();
+    expect(await deleting).toMatchObject({ ok: true, data: { id: ruleId } });
+  });
+
   test("scopes rules to the current principal while allowing read collaborators", async () => {
     const created = await createRemoteContentRule({
       context: readerContext,
@@ -136,6 +159,36 @@ suite("mail remote content rules", () => {
     if (!readerAccessId) throw new Error("Reader access id is missing");
     expect((await revokeMailboxAccess({ context: ownerContext, mailboxId, accessId: readerAccessId })).ok).toBeTrue();
     expect((await listRemoteContentRules(readerContext, mailboxId)).ok).toBeFalse();
+  });
+
+  test("an image fetched while the grant is revoked never reaches the reader", async () => {
+    const messageId = crypto.randomUUID();
+    const imageId = crypto.randomUUID();
+    await sql`INSERT INTO mail.message_contents(short_id,id,mailbox_id,subject,normalized_subject,internal_date,size_bytes,content_hash,hydration_status)
+      VALUES (${newShortId()},${messageId}::uuid,${mailboxId}::uuid,'Image','image','2026-09-10T00:00:00Z',1,${"a".repeat(64)},'complete')`;
+    await sql`INSERT INTO mail.message_remote_images(id,message_id,position,source_url,source_host)
+      VALUES(${imageId}::uuid,${messageId}::uuid,0,'https://images.example/image.gif','images.example')`;
+    const grant = await grantMailboxAccess({
+      context: ownerContext,
+      mailboxId,
+      principal: outsiderContext.accessSubject,
+      permission: "read",
+    });
+    if (!grant.ok) throw new Error(grant.error.message);
+    accessIds.push(grant.data.id);
+    const fetchImage = spyOn(__test, "requestRemoteImage").mockImplementationOnce(async () => {
+      await sql`DELETE FROM mail.mailbox_access WHERE access_id=${grant.data.id}::uuid`;
+      return { bytes: new TextEncoder().encode("GIF89a"), contentType: "image/gif" };
+    });
+    try {
+      expect(await loadRemoteImage({ context: withOneAccessRead(outsiderContext), mailboxId, messageId, imageId })).toMatchObject({
+        ok: false,
+        error: { status: 403 },
+      });
+      expect(fetchImage).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchImage.mockRestore();
+    }
   });
 
   test("checks mailbox access before resolving a remote image and blocks private targets", async () => {

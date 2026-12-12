@@ -129,7 +129,7 @@ Two deliberate mutations mirror the admin UI. Both require `--yes`: `workflows c
 
 Mind the vocabulary in these outputs. A **run** is `queued`, `running`, `waiting`, `succeeded`, `failed`, `canceled`, or `needs_attention`, and `--state` accepts exactly those. A **step** in `workflows show` has its own set — `running`, `completed`, `waiting`, `failed`, `needs_attention`, `terminal`, `planned`, `unsupported`, `indeterminate`, `canceled` — so a finished step reads `completed`, never `succeeded`. The `Effect` column beside it is the effect journal's state, not the step's.
 
-The same runs are visible in the browser at `/admin/observability/workflows`. Apps do not keep their own run tables, so there is no per-app equivalent of these commands; an app CLI only reads its own scope, as `cld grids workflow-runs` does for one base.
+The same runs are visible in the browser at `/admin/observability/workflows`. Apps do not keep their own run tables, so there is no per-app equivalent of these commands.
 
 ## Notifications and announcements
 

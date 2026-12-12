@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, settled } from "../../test/browser";
 
-// On a phone a prompt rises from the bottom edge as a sheet with the sheet's own motion; from 48rem it stays the
+// On a phone a prompt rises from the bottom edge as a sheet with the sheet's own motion; from 64rem it stays the
 // dialog in the middle. Where the frame sits and how it moves need a real engine.
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
@@ -169,7 +169,7 @@ test("a form on a phone focuses its first field, and a typed confirmation its ph
   }
 });
 
-test("from 48rem, and for a full-screen or bare prompt, the prompt keeps its dialog frame", async () => {
+test("from 64rem, and for a full-screen or bare prompt, the prompt keeps its dialog frame", async () => {
   const tab = await open(desktop);
   try {
     await ask(tab, "confirm");

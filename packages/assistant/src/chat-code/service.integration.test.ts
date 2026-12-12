@@ -13,6 +13,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { createAssistantPlaceFixture, PLACE_FIXTURE_APP_ID, PLACE_FIXTURE_TYPE } from "../../../../scripts/fixtures/assistant-place";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { createAgentHost } from "./agent-host";
 import { createChatCodeServiceRoutes } from "./api";
 import { runtimeCapabilities } from "./capability-runtime";
@@ -77,6 +78,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE audit.events(id bigserial PRIMARY KEY,created_at timestamptz DEFAULT now(),action text,outcome text,
         actor_user_id uuid,actor_uid text,actor_provider text,actor_roles text[],target_type text,target_id text,target_label text,
         target_provider text,reason text,error_code text,error_message text,request_id text,metadata jsonb)`.simple();
+    await migrateGroupLabels();
     await sql`INSERT INTO auth.users(id) VALUES(${owner.user.id}::uuid),(${stranger.user.id}::uuid)`;
     await migrateApprovals();
     await migrateChatCode();

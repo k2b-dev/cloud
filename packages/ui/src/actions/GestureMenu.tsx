@@ -69,7 +69,7 @@ export type GestureMenuItem = GestureMenuAction | DropdownAction | DropdownChoic
 
 export type GestureMenuProps = {
   /**
-   * The menu. A long press opens a BottomSheet below 48rem and the same menu at the finger from 48rem.
+   * The menu. A long press opens a BottomSheet below 64rem and the same menu at the finger from 64rem.
    * Right-click opens it at the pointer; the Context Menu key and Shift+F10 open it beside the focused element.
    * An item with `gesture` is also run by that gesture, so every gesture has its entry here.
    */
@@ -126,7 +126,7 @@ const swipeKind = (direction: SwipeDirection): GestureKind => (direction === "ri
 
 /**
  * Touch gestures for an element, each the shortcut of an entry in its menu: a horizontal swipe, a double tap, and a
- * long press that opens a `BottomSheet` below 48rem and the same menu at the finger from 48rem. A mouse double-click
+ * long press that opens a `BottomSheet` below 64rem and the same menu at the finger from 64rem. A mouse double-click
  * runs the double-tap action; right-click opens the menu at the pointer, the keyboard beside the focused element.
  * Vertical scrolling never turns into a swipe.
  */
@@ -152,7 +152,7 @@ export function GestureMenu(props: GestureMenuProps): JSX.Element {
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
   const active = () => props.items.length > 0;
-  const wide = () => window.matchMedia?.("(min-width: 48rem)").matches ?? false;
+  const wide = () => window.matchMedia?.("(min-width: 64rem)").matches ?? false;
   /**
    * Inside a modal dialog the hold keeps the sheet: it opens as a level of the same dialog stack, so Escape and Back
    * close it before the dialog. An engine without `:modal` gets the sheet too.

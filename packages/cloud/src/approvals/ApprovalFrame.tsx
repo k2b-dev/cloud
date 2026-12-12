@@ -117,7 +117,17 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
         : undefined
       : (props.quietTitle ?? (typeof text === "string" ? text : undefined));
   };
-  const disabled = () => Boolean(props.waiting || props.unavailable || props.confirm?.disabled || props.confirm?.busy || pending());
+  // read by the answer handlers too: as an owner's memos, since a condition the card is given (`confirm`, `waiting`)
+  // makes a memo on every read outside an owner
+  const waiting = createMemo(() => Boolean(props.waiting));
+  const disabled = createMemo(() => Boolean(waiting() || props.unavailable || props.confirm?.disabled || props.confirm?.busy || pending()));
+  // `details` and `remember` are read when a press answers or opens the full proposal, outside any owner: once here too
+  const details = createMemo(() => props.details);
+  const remember = createMemo(() => props.remember);
+  // the full proposal reads the card's props after an await: these two through the memos, even when they are undefined
+  const detailsProps = new Proxy(props, {
+    get: (target, key, receiver) => (key === "details" ? details() : key === "remember" ? remember() : Reflect.get(target, key, receiver)),
+  });
   const hasDetails = () =>
     Boolean(
       props.details || props.decline || props.back || props.more?.length || props.remember || props.notes?.length || props.meta?.length,
@@ -145,12 +155,13 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
     ),
   );
   const invoke = async (answer: ChatDecisionAnswer, confirming = false) => {
-    if (pending() || props.waiting || (confirming && disabled())) return;
+    if (pending() || waiting() || (confirming && disabled())) return;
     focusOwned = Boolean(root?.contains(root.ownerDocument.activeElement)) || Boolean(detailsAbort);
     setPending(confirming ? "confirm" : "secondary");
     setAnswerFailure(false);
     try {
-      const choice = confirming && remembered() && props.remember && props.mode !== "edit" ? props.remember : answer;
+      const remembering = remember();
+      const choice = confirming && remembered() && remembering && props.mode !== "edit" ? remembering : answer;
       await choice.onSelect();
     } catch (error) {
       setAnswerFailure(true);
@@ -166,9 +177,17 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
     const controller = new AbortController();
     detailsAbort = controller;
     try {
-      const [{ openApprovalDetails }] = await Promise.all([import("./approval-details"), props.details?.load?.()]);
+      const [{ openApprovalDetails }] = await Promise.all([import("./approval-details"), details()?.load?.()]);
       if (!controller.signal.aborted)
-        await openApprovalDetails({ props, invoke, remembered, setRemembered, pending, failed: answerFailure, signal: controller.signal });
+        await openApprovalDetails({
+          props: detailsProps,
+          invoke,
+          remembered,
+          setRemembered,
+          pending,
+          failed: answerFailure,
+          signal: controller.signal,
+        });
     } catch (error) {
       setDetailFailure(true);
       props.onAnswerError?.(error);

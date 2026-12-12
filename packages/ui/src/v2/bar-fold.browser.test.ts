@@ -133,7 +133,7 @@ for (const width of [240, 320, 390, 1024])
     });
     await withPage(width, true, async (page) => {
       for (const which of ["long", "closes"]) {
-        expect([which, width, await page.locator(`${head(which)} .k2-bar-fold`).count()]).toEqual([which, width, 0]);
+        expect([which, width, await page.locator(`${head(which)} .k2-bar-fold:not([hidden])`).count()]).toEqual([which, width, 0]);
         const live = await rects(page, head(which));
         const apart = live
           .flatMap((box, at) => box.map((value, side) => Math.abs(value - sent[which]![at]![side]!)))
@@ -249,7 +249,7 @@ test("Mail's reader: its own '…' takes the folded actions; a menu with a symbo
   await withPage(390, true, async (page) => {
     const names = (await seen(page, head("reader"))).map((control) => control.name);
     expect(names.filter((name) => name === more)).toEqual([more]);
-    expect(await page.locator(`${head("reader")} .k2-bar-fold`).count()).toBe(0);
+    expect(await page.locator(`${head("reader")} .k2-bar-fold:not([hidden])`).count()).toBe(0);
     expect(names).toContain("Erledigt");
     await page.locator(head("reader")).getByRole("button", { name: "Später" }).click();
     expect((await page.locator(".k2-menu").last().locator("[role^='menuitem']").allTextContents()).map((entry) => entry.trim())).toEqual([
@@ -285,7 +285,7 @@ test("a plain '…' before the primary takes the folded actions: no second '…'
     const names = (await seen(page, head("before"))).map((control) => control.name);
     expect(names.slice(-2)).toEqual([more, "Senden"]);
     expect(names.filter((name) => name === more)).toEqual([more]);
-    expect(await page.locator(`${head("before")} .k2-bar-fold`).count()).toBe(0);
+    expect(await page.locator(`${head("before")} .k2-bar-fold:not([hidden])`).count()).toBe(0);
     await page.locator(head("before")).getByRole("button", { name: more }).click();
     const entries = (await page.locator(".k2-menu").last().locator("[role^='menuitem']").allTextContents()).map((entry) => entry.trim());
     // the folded actions first, in their order, then the menu's own
@@ -320,13 +320,14 @@ test("tabs that gave way to a button come back whole when it gives the room back
       (button as HTMLElement).style.minWidth = "160px";
     });
     await page.waitForFunction(() =>
-      [...document.querySelectorAll('[data-case="record"] .k2-tab')].some((tab) => tab.textContent?.startsWith("Mehr")),
+      [...document.querySelectorAll('[data-case="record"] .k2-tab:not([hidden])')].some((tab) => tab.textContent?.startsWith("Mehr")),
     );
     await primary.evaluate((button) => {
       (button as HTMLElement).style.minWidth = "";
     });
     await page.waitForFunction(
-      () => ![...document.querySelectorAll('[data-case="record"] .k2-tab')].some((tab) => tab.textContent?.startsWith("Mehr")),
+      () =>
+        ![...document.querySelectorAll('[data-case="record"] .k2-tab:not([hidden])')].some((tab) => tab.textContent?.startsWith("Mehr")),
     );
     const after = await names();
     expect([after.slice(0, 3), after.some((name) => name.startsWith("Mehr"))]).toEqual([tabs, false]);
@@ -340,7 +341,7 @@ test("a menu with a symbol and a name of its own at the end ('Filter') takes no 
       "Nur ungelesene",
     ]);
     // what folds goes into the bar's own "…"
-    expect(await page.locator(`${head("tabs")} .k2-bar-fold`).count()).toBe(1);
+    expect(await page.locator(`${head("tabs")} .k2-bar-fold:not([hidden])`).count()).toBe(1);
   });
 });
 
@@ -376,7 +377,7 @@ test("an end that ends with its own '…' takes the folded actions as its first 
   await withPage(390, true, async (page) => {
     const names = (await seen(page, head("menu"))).map((control) => control.name);
     expect(names.filter((name) => name === more)).toEqual([more]);
-    expect(await page.locator(`${head("menu")} .k2-bar-fold`).count()).toBe(0);
+    expect(await page.locator(`${head("menu")} .k2-bar-fold:not([hidden])`).count()).toBe(0);
     const kept = names.filter((name) => actions.includes(name));
     await page.locator(head("menu")).getByRole("button", { name: more }).click();
     const entries = await page.locator(".k2-menu").last().locator("[role^='menuitem']").allTextContents();
@@ -403,11 +404,13 @@ test("390 px: people give way without a '…' of their own; a '…' beside them 
       );
     // the people gave way, and nothing stands for them: no "…" of the bar, and the primary stays
     expect(await people("people")).toBeLessThan(5);
-    expect([await dots(page, head("people")), await page.locator(`${head("people")} .k2-bar-fold`).count()]).toEqual([0, 0]);
+    expect([await dots(page, head("people")), await page.locator(`${head("people")} .k2-bar-fold:not([hidden])`).count()]).toEqual([0, 0]);
     expect(await page.locator(head("people")).getByRole("button", { name: "Neu" }).isVisible()).toBe(true);
     // beside the head's own "…": exactly that one, and it opens with its own entries only
     expect(await people("peopleDots")).toBeLessThan(5);
-    expect([await dots(page, head("peopleDots")), await page.locator(`${head("peopleDots")} .k2-bar-fold`).count()]).toEqual([1, 0]);
+    expect([await dots(page, head("peopleDots")), await page.locator(`${head("peopleDots")} .k2-bar-fold:not([hidden])`).count()]).toEqual([
+      1, 0,
+    ]);
     await page.locator(head("peopleDots")).getByRole("button", { name: more }).click();
     const menu = page.locator(".k2-menu").last();
     expect((await menu.locator("[role^='menuitem']").allTextContents()).map((entry) => entry.trim())).toEqual(["Umbenennen"]);
@@ -417,7 +420,7 @@ test("390 px: people give way without a '…' of their own; a '…' beside them 
 
 test("390 px: an app's '…' with a name of its own ('Mehr zum Angebot') takes the folded actions; exactly one '…'", async () => {
   await withPage(390, true, async (page) => {
-    expect([await dots(page, head("named")), await page.locator(`${head("named")} .k2-bar-fold`).count()]).toEqual([1, 0]);
+    expect([await dots(page, head("named")), await page.locator(`${head("named")} .k2-bar-fold:not([hidden])`).count()]).toEqual([1, 0]);
     const kept = (await seen(page, head("named"))).map((control) => control.name).filter((name) => actions.includes(name));
     expect(kept.length).toBeLessThan(actions.length);
     await page.locator(head("named")).getByRole("button", { name: "Mehr zum Angebot" }).click();
@@ -429,7 +432,7 @@ test("390 px: an app's '…' with a name of its own ('Mehr zum Angebot') takes t
 
 test("390 px: a menu with a symbol of its own after the '…' ('Ansicht') never folds; the '…' takes the actions, exactly one '…'", async () => {
   await withPage(390, true, async (page) => {
-    expect([await dots(page, head("view")), await page.locator(`${head("view")} .k2-bar-fold`).count()]).toEqual([1, 0]);
+    expect([await dots(page, head("view")), await page.locator(`${head("view")} .k2-bar-fold:not([hidden])`).count()]).toEqual([1, 0]);
     const names = (await seen(page, head("view"))).map((control) => control.name);
     expect(names.at(-1)).toBe("Ansicht");
     const kept = names.filter((name) => actions.includes(name));

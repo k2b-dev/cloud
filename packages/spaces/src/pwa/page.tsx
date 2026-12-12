@@ -3,6 +3,7 @@ import { PwaLayout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import { accepts } from "hono/accepts";
 import { type OverviewView, OverviewViewSchema } from "@/overview-contracts";
+import { spaceRequest } from "@/permissions";
 import { loadOverviewWork } from "@/service/overview";
 import { listReachableSpaceIds } from "@/service/reach";
 import { ssr } from "../config";
@@ -29,8 +30,7 @@ const wantsJson = <E extends AuthContext>(c: Context<E>) =>
   accepts(c, { header: "Accept", supports: ["text/html", "application/json"], default: "text/html" }) === "application/json";
 
 const readerOf = <E extends AuthContext>(c: Context<E>) => ({
-  actor: c.get("actor"),
-  subject: c.get("accessSubject"),
+  permissions: spaceRequest(c).permissions,
   userId: expectUserBackedActor(c).id,
   dateConfig: getDateConfig(c),
 });
@@ -49,7 +49,13 @@ const render = async <E extends AuthContext>(c: Context<E>, options: { task?: Pw
   const spaceIds = await listReachableSpaceIds({ type: "user", userId: user.id });
   const work = await loadOverviewWork({ userId: user.id, view: list.kind === "mine" ? list.view : "mine", dateConfig, spaceIds });
   const [entries, space] = await Promise.all([
-    loadPwaSpaceEntries({ userId: user.id, cookieHeader: c.req.header("Cookie"), myWorkCount: work.counts.mine, spaceIds }),
+    loadPwaSpaceEntries({
+      userId: user.id,
+      cookieHeader: c.req.header("Cookie"),
+      myWorkCount: work.counts.mine,
+      openSpaceId: list.kind === "space" ? list.spaceShortId : undefined,
+      spaceIds,
+    }),
     options.space ?? Promise.resolve(undefined),
   ]);
   const title = options.task?.title ?? (list.kind === "space" ? (space?.name ?? "Spaces") : "Spaces");
@@ -126,8 +132,7 @@ export const taskPage = ssr<AuthContext>(async (c) => {
   const task = await loadPwaTask({
     spaceShortId: c.req.param("space") ?? "",
     taskShortId: c.req.param("task") ?? "",
-    actor: c.get("actor"),
-    subject: c.get("accessSubject"),
+    permissions: spaceRequest(c).permissions,
   });
   const json = wantsJson(c);
   if (!task) return json ? c.json({ message: "Not found" }, 404) : ssr.error(c, 404, { layout: "pwa" });

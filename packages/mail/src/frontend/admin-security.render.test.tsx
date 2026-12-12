@@ -60,6 +60,8 @@ const server = (policiesOk = true) => {
   const hono = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   hono.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: admin });
+    c.set("accessSubject", { type: "user", userId: admin.id });
+    c.set("credentialKind", "session");
     c.set("user", admin);
     // Mail is installed with its admin page (shown as to a person without app access rules)
     c.set("runtime", { apps: [{ ...mailApp.meta, access: undefined, adminHref: "/admin/mail" }] });

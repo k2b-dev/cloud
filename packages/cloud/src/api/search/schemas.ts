@@ -1,12 +1,11 @@
 import { z } from "zod";
-import { CloudResourceRefSchema } from "../../contracts";
 import {
   CAPABILITY_ASK_REASONS,
   CapabilitySearchTagManifestSchema,
   CLOUD_RESOURCE_ACTIONS_MAX,
   CloudResourceActionSchema,
-  CloudResourceReferenceSchema,
-} from "../../contracts/capabilities";
+} from "../../contracts/capability-calls";
+import { CloudResourceReferenceSchema, CloudResourceRefSchema } from "../../contracts/resource-reference";
 
 const TAG_PATTERN = /^[^\s#]+$/;
 const SEARCH_BASE_URL = "https://cloud.invalid";
@@ -86,7 +85,7 @@ export const SearchItemSchema = z.object({
   appIcon: z.string(),
   /** The app's colour (`#rrggbb`), for the row's mark. */
   appAccent: z.string().optional(),
-  /** The first tag of the Query that found the row, such as `note`: the type filter it belongs to. */
+  /** The row's canonical tag, or its Query's first tag: the type filter it belongs to. */
   tag: z.string().optional(),
   /** The name of the row's type in the reader's language, such as "Note". */
   typeName: z.string().optional(),

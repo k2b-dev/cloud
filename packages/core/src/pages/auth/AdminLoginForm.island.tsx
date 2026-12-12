@@ -64,7 +64,7 @@ export default function AdminLoginForm(props: { frame: SignInFrame; redirectTo?:
       </VisitGap>
       <Show when={requiresRecovery()}>
         <VisitGap>
-          <Notice tone="warn" title={t().restoreLoginTitle} inset>
+          <Notice tone="warn" title={t().restoreLoginTitle}>
             <Check label={t().restoreLoginConfirmation} checked={restoreLocalLogin()} onChange={setRestoreLocalLogin} />
           </Notice>
         </VisitGap>

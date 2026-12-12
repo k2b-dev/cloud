@@ -39,6 +39,7 @@
 @import "./blocks-panels.port.css";
 @import "./code-page.css";
 @import "./code-project.port.css";
+@import "./code-project-runs.port.css";
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
@@ -119,41 +120,6 @@ html:has(> body > .cloud-app-canvas[data-layout-full-page="true"]) {
   );
 }
 
-/* The shell's own colored surface, the tablet rail's container, carries the
-   app color alone in a narrow shape. A white middle, the canvas's default
-   `via`, would make its edge vanish halfway, so it mixes the middle from the
-   app's two colors and takes a stronger tint: 34 % light and 22 % dark, with
-   a 16 % and 12 % middle. A page without an app color gets a neutral tint.
-   The app declaration stays the same. */
-.cloud-app-canvas {
-  --cloud-shell-strength: 34%;
-  --cloud-shell-via-strength: 16%;
-  --cloud-shell-gradient: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--app-canvas-from, var(--color-zinc-400)) var(--cloud-shell-strength), var(--ui-canvas)),
-    color-mix(
-        in srgb,
-        color-mix(in srgb, var(--app-canvas-from, var(--color-zinc-400)) 45%, var(--app-canvas-to, var(--color-zinc-400)))
-          var(--cloud-shell-via-strength),
-        var(--ui-canvas)
-      )
-      55%,
-    color-mix(in srgb, var(--app-canvas-to, var(--color-zinc-400)) var(--cloud-shell-strength), var(--ui-canvas))
-  );
-  /* On color the open item is the surface in light and tinted in dark. Its
-     label is the app ink, which app-color.ts keeps at AA on both fills. */
-  --cloud-shell-selected: var(--k2b-surface);
-  --cloud-shell-selected-text: var(--ui-app-accent-text);
-}
-
-.dark .cloud-app-canvas {
-  --cloud-shell-strength: 22%;
-  --cloud-shell-via-strength: 12%;
-  /* The navigation share over the muted surface, which stays apart from the
-     dark bar; app-color.ts derives the same fill as shellSelected. */
-  --cloud-shell-selected: color-mix(in srgb, var(--app-accent, var(--color-blue-500)) 17%, var(--ui-surface-muted));
-}
-
 :root {
   color-scheme: light;
 }
@@ -171,6 +137,11 @@ kbd:not(.font-sans),
 samp:not(.font-sans),
 pre:not(.font-sans) {
   font-family: var(--font-mono);
+}
+/* Their parts keep it: the `*` rule above names every element, so a highlighted line or token inside them would take
+   the sans face again. Without weight (`:where`), so any class that names its own face, such as an icon, still wins. */
+:where(code, kbd, samp, pre):where(:not(.font-sans)) :where(:not(.font-sans)) {
+  font-family: inherit;
 }
 
 /* @k2b/ui charts: make the SVG fill its wrapping element.
@@ -357,7 +328,7 @@ solid-island {
    keep the header and the card from md. Each query is the exact opposite of
    the next one, so every width, also a fractional one under browser zoom,
    falls into exactly one mode. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .cloud-app-canvas {
     padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   }
@@ -457,7 +428,7 @@ solid-island {
     top: env(safe-area-inset-top, 0px);
     right: env(safe-area-inset-right, 0px);
     z-index: 1;
-    & :is(.layout-header-title, .layout-header-title-menu) {
+    & :is(.layout-header-title, .layout-header-title-menu, .layout-header-up) {
       display: none;
     }
   }
@@ -494,9 +465,9 @@ solid-island {
    host's paint to its head/content tracks. The pseudo-element is the first
    grid item, behind the existing regions, without a new stacking context. */
 /* Negated min-width queries keep the exact boundary after CSS compilation;
-   fractional max-width approximations can round back up to 768 px. */
-@media not all and (min-width: 768px) {
-  @media not all and (min-width: 48rem) {
+   fractional max-width approximations can round back up to 1024 px. */
+@media not all and (min-width: 1024px) {
+  @media not all and (min-width: 64rem) {
     .cloud-app-canvas[data-layout-authenticated] .layout-content-main:has(
       .k2b-app-workspace[data-mobile-surface="flush"]:not(.k2b-app-workspace *, [hidden], [hidden] *)
         > .k2b-app-workspace__sidebar[data-mobile="stacked"]:not([hidden]),
@@ -580,6 +551,30 @@ solid-island {
   font-size: 1rem;
   opacity: 0.7;
 }
+/* The way up in the phone bar: the page above it, after a chevron, as a detail's way back (`Back`) stands there. */
+.layout-header-up {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: -0.5rem;
+  padding: 0 0.5rem;
+  border-radius: var(--k2b-radius-control);
+  color: inherit;
+  text-decoration: none;
+}
+.layout-header-up:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.layout-header-up:focus-visible {
+  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
+  outline-offset: 1px;
+}
+.layout-header-up > i {
+  flex: none;
+  font-size: 1.125rem;
+}
 
 /* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). As strong
    as the dropdown's own display (`.k2b-ui .k2b-dropdown`), and after it. */
@@ -587,7 +582,7 @@ solid-island {
   display: none;
 }
 
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu {
     display: flex;
   }
@@ -597,6 +592,11 @@ solid-island {
   }
   .layout-shell-content[data-workspace-navigation] .layout-header-title-menu {
     display: inline-flex;
+  }
+  /* A v2 page with a page above it names that page as its way up in the title's place ("‹ Rechnungen"); the title
+     and its menu step back, after the rules above. */
+  .layout-header [data-header-up] :is(.layout-header-title, .layout-header-title-menu) {
+    display: none;
   }
   /* The card reaches the screen's bottom edge; only its content keeps clear
      of the home indicator. The app's one primary action stays the round
@@ -614,7 +614,7 @@ solid-island {
    clips: it keeps no scrollbar gutter beside the card, the card keeps the
    shell spacing on every side, and its frame shadow shows in that spacing. A
    workspace nested in other page content leaves `main` the page scroller. */
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .cloud-app-canvas .layout-content-main:has(> .k2b-app-workspace, > :is(solid-island, solid-client) > .k2b-app-workspace) {
     overflow: visible;
     scrollbar-gutter: auto;
@@ -626,7 +626,7 @@ solid-island {
      or workspace keeps no second track. */
   @media (pointer: fine) and (forced-colors: none) {
     @supports selector(::-webkit-scrollbar) {
-      .cloud-app-canvas .layout-content-main.md\:overflow-auto:not(:has(> .k2b-scroll-area, > .k2b-app-workspace, > :is(solid-island, solid-client) > .k2b-app-workspace)) {
+      .cloud-app-canvas .layout-content-main.lg\:overflow-auto:not(:has(> .k2b-scroll-area, > .k2b-app-workspace, > :is(solid-island, solid-client) > .k2b-app-workspace)) {
         overflow-y: scroll;
       }
     }
@@ -637,61 +637,6 @@ solid-island {
   }
   .dark .cloud-app-canvas .layout-content-main .k2b-app-workspace[data-flat="true"]:not(.k2b-app-workspace *) {
     border-color: var(--k2b-border);
-  }
-}
-
-/* Tablet (I5): the rail sits in a rounded container filled with the app
-   color, and the app is a rounded card beside it, both 20 px round with 8 px
-   of neutral canvas on every side. The installed app's safe areas, such as
-   the status bar and the home indicator, add to that spacing, so nothing sits
-   under them. The outermost workspace is the card, as from 1024 px; a page
-   without a workspace shows its content on the canvas. On color the open app
-   is the surface color, and no separator divides the rail. */
-@media (min-width: 768px) {
-  @media not all and (min-width: 1024px) {
-    .cloud-app-canvas[data-layout-authenticated] {
-      padding: calc(env(safe-area-inset-top, 0px) + 0.5rem) calc(env(safe-area-inset-right, 0px) + 0.5rem)
-        calc(env(safe-area-inset-bottom, 0px) + 0.5rem) calc(env(safe-area-inset-left, 0px) + 0.5rem);
-      background: var(--ui-canvas);
-    }
-    .cloud-app-canvas[data-layout-authenticated] > .layout-rail {
-      width: 3.75rem;
-      margin-inline-end: 0.5rem;
-      padding: 0 0 0.5rem;
-      border-radius: 1.25rem;
-      background-image: var(--cloud-shell-gradient) !important;
-    }
-    .dark .cloud-app-canvas[data-layout-authenticated] > .layout-rail {
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent, var(--k2b-border)) 22%, var(--k2b-border));
-    }
-    .cloud-app-canvas[data-layout-authenticated] > .layout-rail .rail-item {
-      color: var(--k2b-text-secondary);
-    }
-    .cloud-app-canvas[data-layout-authenticated] > .layout-rail .rail-item:hover {
-      background: color-mix(in srgb, var(--k2b-surface) 45%, transparent);
-    }
-    .cloud-app-canvas[data-layout-authenticated] > .layout-rail .rail-item-active,
-    .cloud-app-canvas[data-layout-authenticated] > .layout-rail .rail-item-active:hover {
-      border-color: transparent;
-      background: var(--cloud-shell-selected);
-      color: var(--cloud-shell-selected-text);
-    }
-    .cloud-app-canvas[data-layout-authenticated] > .layout-rail [role="separator"] {
-      display: none;
-    }
-    /* The apps scroll in their own area; room above and below the first and
-       last app keeps a focus ring whole, also WebKit's wider one, without
-       moving an app. */
-    .cloud-app-canvas[data-layout-authenticated] > .layout-rail [data-cloud-rail-apps] {
-      margin-block: -0.375rem;
-      padding-block: 0.375rem;
-    }
-    .cloud-app-canvas[data-layout-authenticated] > .layout-shell-content {
-      gap: 0.5rem;
-    }
-    .cloud-app-canvas[data-layout-authenticated] .layout-content-main .k2b-app-workspace:not(.k2b-app-workspace *) {
-      --k2b-workspace-radius: 1.25rem;
-    }
   }
 }
 
@@ -815,11 +760,37 @@ solid-island {
       font-size: 0.6875rem;
       line-height: 1rem;
     }
+    /* Search's shortcut: the quiet hint of @k2b/ui v2 `Kbd`, one thin chip around the whole shortcut (a hairline, no
+       ground, no raised edge) in the 12 px subtle ink, one 16 px meta line high. It is centred in the row like the
+       name, so the shortcut's words share the name's baseline (13 px beside 12 px: under half a pixel apart). */
     & .rail-item-keys {
       display: inline-flex;
       flex: none;
+      align-items: baseline;
+      gap: 0.1875rem;
+      height: 1rem;
+      padding: 0 0.25rem;
+      border-radius: 0.25rem;
+      box-shadow: inset 0 0 0 1px var(--k2b-border);
+      color: var(--k2b-text-subtle);
+      font: 400 0.75rem/1rem var(--k2b-font-sans);
+      font-family: inherit;
     }
-    /* the search's caps are drawn from `data-key`, so they are no words on its button (GlobalSearchTrigger.tsx) */
+    & .rail-item-keys .k2b-kbd__keys {
+      display: contents;
+    }
+    & .rail-item-keys .k2b-kbd__key {
+      display: inline;
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+      color: inherit;
+      font: inherit;
+    }
+    /* the search's keys are drawn from `data-key`, so they are no words on its button (GlobalSearchTrigger.tsx) */
     & .rail-item-keys .k2b-kbd__key::before {
       content: attr(data-key);
     }
@@ -869,7 +840,7 @@ solid-island {
   display: flex;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .cloud-app-canvas[data-layout-authenticated][data-shell-focus] > .layout-rail {
     width: 0;
     margin: 0;
@@ -900,7 +871,7 @@ solid-island {
   }
 }
 
-@media (min-width: 768px) and (pointer: coarse) {
+@media (min-width: 1024px) and (pointer: coarse) {
   .cloud-app-canvas[data-layout-authenticated][data-shell-focus] > .cloud-shell-reveal {
     position: fixed;
     top: 0;
@@ -910,20 +881,6 @@ solid-island {
     display: block;
     width: calc(1.125rem + env(safe-area-inset-left, 0px));
     touch-action: pan-y;
-  }
-}
-
-@media (min-width: 768px) {
-  @media not all and (min-width: 1024px) {
-    .cloud-app-canvas[data-layout-authenticated][data-shell-focus] > .layout-rail .layout-profile-preferences {
-      left: calc(env(safe-area-inset-left, 0px) + 1.25rem);
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem);
-    }
-    /* The privacy screen's countdown (privacy-screen.css) floats 0.5rem above the avatar. */
-    .cloud-app-canvas[data-layout-authenticated][data-shell-focus] > .layout-rail .layout-rail-actions > .cloud-privacy-countdown[aria-hidden] {
-      left: calc(env(safe-area-inset-left, 0px) + 1.25rem);
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
-    }
   }
 }
 

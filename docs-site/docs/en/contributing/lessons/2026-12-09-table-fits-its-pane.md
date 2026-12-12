@@ -1,0 +1,6 @@
+### A table between 480 px and its own width scrolled sideways and cut its last columns
+
+- **What happened:** A `Table` with a `phone` form and six columns (text, text, date, state, amount, row menu) scrolled sideways in a 768 px pane: its declared widths needed 84 to 174 px more than the pane had, so the last columns were cut off. The page itself was not too wide, so page-width checks did not see it (#6117).
+- **Root cause:** The row form applied only through `@container k2-pane (width < 480px)`, a fixed threshold. The table already knew the width of its columns (`leastOf` in `content.tsx`), but used it only as its `min-width`, which makes it scroll.
+- **Error class:** A responsive form chosen by one fixed breakpoint while the component's real need depends on its own content, so it overflows its container without overflowing the page.
+- **Guard:** The table writes one container rule per table from its declared widths, on the server too (`fitRule` in `content.tsx`). `table-fit.browser.test.ts` checks in Chromium and WebKit that six columns take the rows in a 768 px pane with nothing scrolling sideways, that 1440 px keeps the table, and that hydration moves nothing; `table-fit.render.test.tsx` pins the rule and when no rule is written.

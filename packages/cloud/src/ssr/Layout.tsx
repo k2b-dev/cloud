@@ -290,7 +290,7 @@ export default function Layout(props: LayoutProps) {
       : undefined;
   // From md, `main` is the page scroller of regular pages. Its stable gutter
   // keeps short and long pages at the same width where scrollbars take space.
-  const mainLayoutClass = fullPage || fullWidth ? "flex flex-col" : "md:overflow-auto md:[scrollbar-gutter:stable]";
+  const mainLayoutClass = fullPage || fullWidth ? "flex flex-col" : "lg:overflow-auto lg:[scrollbar-gutter:stable]";
   const canvasStyle =
     [
       appAppearanceStyle(currentApp?.appearance),
@@ -409,7 +409,7 @@ export default function Layout(props: LayoutProps) {
               );
               return (
                 <main
-                  class="min-h-0 min-w-0 flex-1"
+                  class={`min-h-0 min-w-0 flex-1${props.ui === "v2" ? " k2-ui" : ""}`}
                   data-cloud-app-area=""
                   data-k2b-title-host=""
                   data-k2b-own-title={focusContent.ownTitle ? "" : undefined}
@@ -448,7 +448,7 @@ export default function Layout(props: LayoutProps) {
   return (
     <LocaleProvider locale={lang}>
       <div
-        class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh md:h-dvh md:overflow-hidden"}`}
+        class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh lg:h-dvh lg:overflow-hidden"}`}
         style={canvasStyle}
         data-nav-shell={signature}
         data-nav-scope={swap ? swapScope : undefined}
@@ -502,6 +502,8 @@ export default function Layout(props: LayoutProps) {
                 authenticated={showRail}
                 pageSearch={props.ui === "v2"}
                 title={props.headTitle === "page" ? breadcrumbs.at(-1)?.title : (appLabel ?? breadcrumbs.at(-1)?.title)}
+                // a signed-in v2 page with a page above it: the phone bar names that page as its way up ("‹ Rechnungen")
+                up={props.ui === "v2" && showRail ? (pageTrail.ancestors.at(-1) ?? null) : undefined}
                 launchpad={!!(user || appLabel)}
                 breadcrumbs={user ? undefined : breadcrumbs}
                 loginHref={user ? undefined : createLoginRedirectUrl(c.req.raw.url)}

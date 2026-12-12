@@ -3,7 +3,10 @@ import { type RunnerConfig, type RunnerJobLease, type RunnerJobResult, RunnerJob
 import { readBytes } from "./bridge";
 import { reserveJobIdentities } from "./identities";
 
-const launchJob = (command: string[]) => Bun.spawn(command, { env: {}, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+// At most 11 fixed phases, each <128 bytes even with safe-integer times/PIDs, plus a <256-byte envelope:
+// 1,664 bytes fit in 2 KiB with reserve. This bounds the entire log message, including any truncation marker.
+const CHECKER_STDERR_BYTES = 2 * 1024;
+const launchJob = (command: string[], stderr: "pipe" | "ignore") => Bun.spawn(command, { env: {}, stdin: "pipe", stdout: "pipe", stderr });
 
 /** Launcher owns process-tree teardown. No key, Core URL, run token, or inherited descriptors reach either role. */
 export async function executeRunnerJob(
@@ -29,14 +32,18 @@ export async function executeRunnerJob(
   const identities = reserveJobIdentities();
   const child = (() => {
     try {
-      return launch([
-        "/app/job-isolate",
-        String(identities.first),
-        String(2 * CODE_CHECK_LIMITS.requestBytes),
-        process.execPath,
-        "--no-env-file",
-        lease.kind === "check" ? "/app/checker.js" : "/app/code-test.js",
-      ]);
+      return launch(
+        [
+          "/app/job-isolate",
+          String(identities.first),
+          String(2 * CODE_CHECK_LIMITS.requestBytes),
+          process.execPath,
+          "--no-env-file",
+          lease.kind === "check" ? "/app/checker.js" : "/app/code-test.js",
+        ],
+        // The supervisor reads checker diagnostics through a bounded pipe and writes the log itself.
+        lease.kind === "check" ? "pipe" : "ignore",
+      );
     } catch (error) {
       identities.release();
       throw error;
@@ -53,11 +60,22 @@ export async function executeRunnerJob(
   try {
     // Drain stdout concurrently: a child may reject before consuming its entire stdin.
     const output = readBytes(new Response(child.stdout), lease.outputBytes, signal);
+    const diagnostics = child.stderr
+      ? readBytes(new Response(child.stderr), CHECKER_STDERR_BYTES + 1, signal, "truncate").then((bytes) => {
+          if (!bytes.length) return;
+          // One sentinel byte detects overflow. Decoding malformed UTF-8 can expand it, so bound the encoded log too.
+          const encoded = new TextEncoder().encode(new TextDecoder().decode(bytes));
+          const truncated = bytes.length > CHECKER_STDERR_BYTES || encoded.length > CHECKER_STDERR_BYTES;
+          const marker = truncated ? "\n[checker stderr truncated]" : "";
+          const prefix = encoded.subarray(0, CHECKER_STDERR_BYTES - marker.length);
+          console.error(new TextDecoder().decode(prefix, { stream: true }) + marker);
+        })
+      : undefined;
     const write = (async () => {
       await child.stdin.write(JSON.stringify(request));
       await child.stdin.end();
     })();
-    const [bytes, exit] = await Promise.all([output, child.exited, write]);
+    const [bytes, exit] = await Promise.all([output, child.exited, write, diagnostics]);
     signal.throwIfAborted();
     if (exit !== 0) throw new Error("code_job_role_failed");
     const result = RunnerJobResultSchema.parse({ kind: lease.kind, result: JSON.parse(new TextDecoder().decode(bytes)) });

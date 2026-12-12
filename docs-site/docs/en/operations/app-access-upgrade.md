@@ -5,7 +5,7 @@ section: Operations
 order: 1190
 description: Roll out application access rules and check affected callers before upgrading.
 tags: [operations, upgrades, identity]
-updated: 2026-11-03
+updated: 2026-12-08
 ---
 
 # Upgrade application access declarations
@@ -108,9 +108,10 @@ capabilities, widgets, search providers, and CLI plugins.
 Before deploying this change, run this read-only query against the installation's
 Postgres database. It lists guest accounts with direct or group-inherited
 `read`, `write`, or `admin` grants, including nested groups, with an object count
-per app. Counts deduplicate multiple grants to the same object. Grids counts
-bases and custom apps separately; Mail includes both mailbox-wide and
-assigned-conversation grants, counting each mailbox once.
+per app. Counts deduplicate multiple grants to the same object. Mail includes
+both mailbox-wide and assigned-conversation grants, counting each mailbox once.
+Grids is not listed: bases of the old Grids are not carried over to the new
+Grids, see [Grids cutover](/en/docs/operations/grids-cutover).
 
 ```sql
 WITH RECURSIVE guest_groups(user_id, group_id) AS (
@@ -124,10 +125,6 @@ WITH RECURSIVE guest_groups(user_id, group_id) AS (
   JOIN auth.group_groups_v2 nested ON nested.child_group_id = gg.group_id
 ), object_grants(app, object_type, object_id, access_id) AS (
   SELECT 'spaces', 'space', space_id, access_id FROM spaces.space_access
-  UNION ALL
-  SELECT 'grids', 'base', base_id, access_id FROM grids.base_access
-  UNION ALL
-  SELECT 'grids', 'custom_app', custom_app_id, access_id FROM grids.custom_app_access
   UNION ALL
   SELECT 'contacts', 'book', book_id, access_id FROM contacts.book_access
   UNION ALL
@@ -152,7 +149,7 @@ GROUP BY u.id, u.uid, u.mail, o.app
 ORDER BY u.uid, o.app;
 ```
 
-Run it where all six apps' schemas are installed. This is an inventory of
+Run it where all five apps' schemas are installed. This is an inventory of
 stored direct and group grants, including expired accounts and grants on
 archived objects; it does not prove that every listed object is currently usable.
 Public and signed-in audience grants are outside this report. An empty result
@@ -163,8 +160,7 @@ For each affected person, give them a full account before upgrading if they
 should retain access, or accept that their guest account will lose it. Existing
 object grants stay stored; no data migration or grant copying is needed.
 
-Declared public routes retain their own authentication: Grids forms, document
-shares and published apps; Mail attachment links; Pulse ingest keys and
+Declared public routes retain their own authentication: Mail attachment links; Pulse ingest keys and
 published dashboards; and Venue public status, feedback, and calendar links.
 OpenAPI routes remain public. Resource-bound object keys, standalone service
 accounts, and agent accounts remain eligible, with the same scopes, bindings,
@@ -398,9 +394,9 @@ refresh. Existing channels keep those defaults until they opt in. There is
 no operator setting or database migration for the option.
 
 AI's user channel, Chat's personal channel, Mail's mailbox channel, Spaces'
-space channel, and Grids' record, metadata and run channels opt in. Mail maps
-assigned-reader delivery keys to their mailbox access key. Grids publishes
-access hints when a table or workflow is soft-deleted. Chat conversation and
+space channel, and Grids' base channel opt in. Mail maps
+assigned-reader delivery keys to their mailbox access key. Grids publishes an
+access hint when a base's grants change or the base is deleted. Chat conversation and
 list channels and Contacts channels retain periodic checks. Domain bursts defer
 unfinished collection discovery to the next ten-second refresh attempt;
 unrelated domain keys do not restart subscription admission.

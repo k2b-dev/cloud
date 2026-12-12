@@ -16,6 +16,7 @@ import { type CodeDatabaseUsage, readCodeDatabaseUsage } from "./database";
 import { listCodeCleanupJobs } from "./lifecycle";
 import type { CodeCleanupJob } from "./lifecycle-contracts";
 import { codeAdminPermissionChanges } from "./permission-changes";
+import { type CodeResourceContext, requireCodeView } from "./permissions";
 import { readCodePolicyGroups, readCodePolicyGroupsOf, readCodePolicySnapshot, requireCodePolicyAdmin } from "./policy";
 import {
   CODE_POLICY_ROWS,
@@ -776,8 +777,9 @@ export const decodeCodeAdminCursor = (value: string): { title: string; id: strin
 };
 
 /** One Code for the detail column: versions with decisions, recent runs and pending cleanup. */
-export async function readCodeAdminCode(codeId: string, context: CodeContext): Promise<CodeAdminCodeDetail> {
+export async function readCodeAdminCode(codeId: string, context: CodeResourceContext): Promise<CodeAdminCodeDetail> {
   requireCodePolicyAdmin(context);
+  await requireCodeView(codeId, context);
   const [row] = await sql<(CodeListRow & { service_account_handle: string | null })[]>`
     SELECT x.*,a.handle AS service_account_handle FROM (${codeListSelect()}) x
     LEFT JOIN auth.service_accounts a ON a.id=x.service_account_id WHERE x.id=${codeId}`;
@@ -839,7 +841,7 @@ async function withRunAutomations(
 }
 
 /** Reads the refused call once; Core returns it only to editors of the Code, and nobody here asks the target's app. */
-async function appCodeRefusal(run: CodeRun, context: CodeContext): Promise<NonNullable<CodeAdminCodeDetail["refusal"]>> {
+async function appCodeRefusal(run: CodeRun, context: CodeResourceContext): Promise<NonNullable<CodeAdminCodeDetail["refusal"]>> {
   const read = await readCodeRun({ codeId: run.codeId, runId: run.id }, context).catch(() => null);
   const call = read?.contents?.firstRefusedCall ?? null;
   return {

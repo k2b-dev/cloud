@@ -1,4 +1,5 @@
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import {
   Button,
@@ -184,7 +185,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
               setNameError(undefined);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void create();
+              if (event.key === "Enter" && !isComposingKey(event)) void create();
             }}
           />
         </Field>

@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-11-17
+updated: 2026-12-08
 ---
 
 # Files, Projects, Skills, and personalization
@@ -404,9 +404,6 @@ Apps ship their own Skills, and third-party apps can do the same; see
 with `read` access for signed-in people who may open the app, and offers it only
 while the app runs. The built-in apps ship these Skills:
 
-- Grids ships `cloud-grids`, which includes a compact GQL syntax guide with
-  lookup, join, and aggregation examples. It guides queries and daily work and
-  routes product and administration questions to the Grids application Skill.
 - Assistant ships `cloud-assistant` for conversation history and resources,
   and messages to other chats with `core.ai.chat.send`;
   `assistant-code-mode` and `assistant-data-analysis`; and `skill-creator`,
@@ -422,7 +419,7 @@ Skill reference files are mounted for one turn: load the Skill again before
 reading its files in a later turn. A missing-file error explains this recovery;
 reloading still checks access. Like every readable Skill, an app Skill starts
 enabled and can be disabled personally. Each Skill shows its source, such as
-**From app Grids**, in **Assistant settings > Skills**.
+**From app Mail**, in **Assistant settings > Skills**.
 
 ### Turn recurring work into a Skill
 

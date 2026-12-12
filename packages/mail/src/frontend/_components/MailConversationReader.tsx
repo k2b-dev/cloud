@@ -964,6 +964,7 @@ export default function MailConversationReader(props: {
           currentUserEmail={props.currentUserEmail ?? null}
           dateConfig={props.dateConfig}
           canAdmin={props.canAdmin}
+          canCreateMessage={props.mailboxWide}
           mailboxRecipientSuggestions={props.mailboxWide}
           calendarIntegrationAvailable={props.calendarIntegrationAvailable}
           liveDictation={props.liveDictation ?? false}

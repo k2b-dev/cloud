@@ -94,8 +94,10 @@ newer untouched draft even without a recoverable edit timestamp. Between two
 untouched drafts in the same priority, the newer one survives.
 Revision is a historical proxy: content writes and send cancellation can
 advance it, while idle checkpoints and adoption alone do not. `updated_at`
-is excluded because adoption, document checkpoints and idle maintenance also
-update it.
+is excluded because adoption and document checkpoints also update it.
+Retention pruning only advances the idle coverage proof (`doc_idle_through`);
+that bookkeeping leaves `updated_at` and the draft list order unchanged. A
+content or state change in the same update still advances the timestamp.
 
 Removed drafts have no active submissions. F6 leaves their terminal
 `failed`, `reconciled_unsent` and `cancelled` submissions and command history

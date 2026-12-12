@@ -1,17 +1,20 @@
 import { backgroundWork, logger, stopRuntimeJobs } from "@k2b/cloud/services";
-import { sweepOrphanObjects } from "./bases";
+import { PURGE_SWEEP_MS, sweepOrphanObjects, sweepPendingBasePurges } from "./bases";
 
 const log = logger("grids:v2-orphans");
 /** One page of objects a minute: a full pass over every base takes 16 pages or more, nothing grows per tick. */
-const TICK_MS = 60_000;
+const TICK_MS = PURGE_SWEEP_MS;
 let timer: ReturnType<typeof setInterval> | null = null;
 let active: Promise<unknown> | null = null;
 
 const tick = () => {
   if (backgroundWork.paused() || active) return;
-  active = sweepOrphanObjects()
+  active = sweepPendingBasePurges()
+    .then(() => {
+      if (!backgroundWork.paused()) return sweepOrphanObjects();
+    })
     .catch((error) => {
-      log.warn("Grids v2 orphan sweep failed; the next tick reads the page again", {
+      log.warn("Grids v2 maintenance failed; the next tick retries", {
         error: error instanceof Error ? error.message : String(error),
       });
     })
@@ -20,7 +23,7 @@ const tick = () => {
     });
 };
 
-/** Removes the rsql objects of Grids v2 bases that no longer exist, a page at a time. */
+/** Recover committed base purges and remove orphaned rsql objects, in bounded pages. */
 export const startV2OrphanSweep = async (): Promise<void> => {
   if (timer) return;
   // runtime-timer: tick() starts nothing while backgroundWork.paused().

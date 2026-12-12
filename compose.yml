@@ -34,9 +34,12 @@ services:
       retries: 10
 
   rsql:
-    image: ghcr.io/k2b-dev/rsql:1.3.0
+    image: ghcr.io/k2b-dev/rsql:1.4.0
     restart: unless-stopped
     env_file: ./.local/rsql/credentials.env
+    environment:
+      # Match Grids' RSQL_STATEMENT_MS so successful operations can return their response.
+      RSQL_WRITE_TIMEOUT_MS: 30000
     volumes:
       # Retain the existing volume name: Assistant databases also live here.
       - kit_rsql_data:/data

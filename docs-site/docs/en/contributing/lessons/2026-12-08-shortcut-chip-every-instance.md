@@ -1,0 +1,6 @@
+### One shortcut look changed, three other shortcut renderers kept the old one
+
+- **What happened:** After the v2 `Kbd` became one quiet chip, shortcuts elsewhere still looked heavy. The profile menu, the global search, menus and Help in v1 kept boxed caps with a raised bottom edge. The keys on the floating bars and in the error screen's invitation were mono at weight 500, a third type style in their row.
+- **Root cause:** Five places drew a shortcut, each with its own CSS: the v1 `Kbd` (`content-parity.css`), the v2 `Kbd`, the action bar's and the selection bar's key, and the error screen's key. The change reached only the one that was reported.
+- **Error class:** A shared visual pattern that is drawn by several renderers changes in one place, and the others keep the old look.
+- **Guard:** Each renderer has a browser test for the same contract in Chromium and WebKit. The chip is flat, with one edge drawn inside and no ground; its type is the row's font at weight 400; it sits on the words' baseline (at most 1 px apart); and the line keeps its height. The tests are `help-blocks.browser.test.ts` (v1, 10 to 16 px text at line heights 1.2 to 1.6, and menu entries with and without a description), `kbd.browser.test.ts` (v2 and the error screen's key) and `floating-bars.browser.test.ts` (both bars).

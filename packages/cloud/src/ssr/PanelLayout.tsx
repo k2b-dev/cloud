@@ -13,7 +13,7 @@ export type PanelLayoutProps = {
   title: string;
   /**
    * The page is built with `@k2b/ui/v2` (provisional), as `Layout ui="v2"`: the panel page is the v2 scope, its app
-   * colour and inks sit on the body, and its text edge is the panel's 16 px at every panel width.
+   * inks join the app accent on the body, and its text edge is the panel's 16 px at every panel width.
    */
   ui?: "v2";
   children: JSX.Element;
@@ -29,9 +29,9 @@ export default function PanelLayout(props: PanelLayoutProps) {
   const app = resolveRuntimeRoute(apps, new URL(props.c.req.raw.url).pathname)?.app;
   props.c.get("page").title = props.title;
   props.c.get("page").appPrimary = app?.appearance?.primary;
+  props.c.get("page").appAccent = app?.appearance?.accent;
   if (props.ui === "v2") {
-    // As in Layout: the document puts the app's v2 colour and inks on the body, so v2 overlays on the body read them too.
-    props.c.get("page").appAccent = app?.appearance?.accent;
+    // The document adds v2 inks beside the app accent, so body-mounted overlays inherit both.
     props.c.get("page").appUi = "v2";
   }
   return (

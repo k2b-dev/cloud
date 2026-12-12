@@ -19,6 +19,8 @@ type BarProps = {
   target?: QuickAddTarget;
   /** Why adding is off, such as being offline; the bar then says so and stays in place. */
   blocked?: string;
+  /** The Space is still being read: the bar keeps its place, off, without a sentence. */
+  loading?: boolean;
   onOpen: (template?: SpaceItemTemplate) => void;
 };
 
@@ -60,7 +62,12 @@ export function AddBar(props: BarProps) {
       <Show
         when={props.target}
         fallback={
-          <button type="button" class="spaces-pwa-add__trigger" disabled={Boolean(props.blocked)} onClick={() => props.onOpen()}>
+          <button
+            type="button"
+            class="spaces-pwa-add__trigger"
+            disabled={Boolean(props.blocked) || props.loading}
+            onClick={() => props.onOpen()}
+          >
             {label()}
           </button>
         }

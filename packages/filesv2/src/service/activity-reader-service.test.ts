@@ -44,7 +44,7 @@ const share: ShareRow = {
 afterEach(() => mock.restore());
 function fixture() {
   // Human callers own no machine storage here; the lookup would otherwise reach the database.
-  spyOn(machineAccessModule, "storageCandidates").mockResolvedValue([]);
+  spyOn(machineAccessModule, "storageCandidates").mockResolvedValue({ rows: [], s3: new Set() });
   let profile: "user" | "guest" = "user";
   let admin = false;
   let creator = actorId;

@@ -170,7 +170,7 @@ const render = async (visit: Visit, locale: Locale) => {
  * Playwright still measures it. With `CLOUD_VISITOR_SHOTS` set, a full-page image lands in that folder.
  */
 const measure = async (name: Name, width: number, locale: Locale, theme: "light" | "dark" = "light", shot?: string, accent?: string) => {
-  const view = width < 768 ? { width, height: 844, touch: true } : { width, height: 900, touch: false };
+  const view = width < 1024 ? { width, height: 844, touch: true } : { width, height: 900, touch: false };
   const tab = await browser.newPage({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 2,

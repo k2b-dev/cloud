@@ -10,15 +10,15 @@ const groups = (current: string) => [
   {
     label: "Annahme",
     items: [
-      { label: "Aufträge", icon: "table", count: 128, href: "/app/grids/v2/werkstatt/auftraege", current: current === "auftraege" },
-      { label: "Kunden", icon: "table", count: 342, href: "/app/grids/v2/werkstatt/kunden", current: current === "kunden" },
+      { label: "Aufträge", icon: "table", count: 128, href: "/app/grids/werkstatt/auftraege", current: current === "auftraege" },
+      { label: "Kunden", icon: "table", count: 342, href: "/app/grids/werkstatt/kunden", current: current === "kunden" },
     ],
   },
   {
     label: "Abrechnung",
     items: [
-      { label: "Rechnungen", icon: "table", count: 214, href: "/app/grids/v2/werkstatt/rechnungen", current: current === "rechnungen" },
-      { label: "Zahlungen", icon: "table", count: 198, href: "/app/grids/v2/werkstatt/zahlungen", current: current === "zahlungen" },
+      { label: "Rechnungen", icon: "table", count: 214, href: "/app/grids/werkstatt/rechnungen", current: current === "rechnungen" },
+      { label: "Zahlungen", icon: "table", count: 198, href: "/app/grids/werkstatt/zahlungen", current: current === "zahlungen" },
     ],
   },
   {
@@ -28,17 +28,17 @@ const groups = (current: string) => [
         label: "Ersatzteile",
         icon: "layout-grid",
         count: 642,
-        href: "/app/grids/v2/werkstatt/ersatzteile",
+        href: "/app/grids/werkstatt/ersatzteile",
         current: current === "ersatzteile",
       },
-      { label: "Termine", icon: "calendar", count: 56, href: "/app/grids/v2/werkstatt/termine", current: current === "termine" },
+      { label: "Termine", icon: "calendar", count: 56, href: "/app/grids/werkstatt/termine", current: current === "termine" },
     ],
   },
   {
     label: "Seiten",
     items: [
-      { label: "Rechnung ausstellen", icon: "code", color: "#7c3aed", href: "/app/grids/v2/werkstatt/seiten/rechnung" },
-      { label: "Mahnliste", icon: "code", color: "#7c3aed", href: "/app/grids/v2/werkstatt/seiten/mahnliste" },
+      { label: "Rechnung ausstellen", icon: "code", color: "#7c3aed", href: "/app/grids/werkstatt/seiten/rechnung" },
+      { label: "Mahnliste", icon: "code", color: "#7c3aed", href: "/app/grids/werkstatt/seiten/mahnliste" },
     ],
   },
 ];

@@ -1,4 +1,5 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 
 import { isUniqueViolation } from "./postgres";
@@ -228,6 +229,7 @@ export const setStatus = async (params: { id: string; status: ServiceAccountStat
     WHERE id = ${params.id}::uuid
   `;
   if (result.count === 0) return fail(err.notFound("Service account"));
+  wakeIdentityAccessChanged();
   return ok();
 };
 
@@ -237,6 +239,7 @@ export const delete_ = async (params: { id: string }): Promise<Result<void>> => 
     WHERE id = ${params.id}::uuid
   `;
   if (result.count === 0) return fail(err.notFound("Service account"));
+  wakeIdentityAccessChanged();
   return ok();
 };
 
@@ -248,6 +251,7 @@ export const deleteForResource = async (params: { appId: string; resourceType: s
       AND resource_type = ${params.resourceType}
       AND resource_id = ${params.resourceId}
   `;
+  if (result.count > 0) wakeIdentityAccessChanged();
   return result.count;
 };
 

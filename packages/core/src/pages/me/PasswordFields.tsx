@@ -1,4 +1,5 @@
 import { i18n, password } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, Dialog, Facts, Field, Input, Progress, Text, useLocale } from "@k2b/ui/v2";
 import { type Accessor, createMemo, createSignal, type JSX } from "solid-js";
 
@@ -89,7 +90,7 @@ export function PasswordInput(props: {
       placeholder={props.placeholder}
       autocomplete={props.autocomplete}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.isComposing) props.onEnter?.();
+        if (event.key === "Enter" && !isComposingKey(event)) props.onEnter?.();
       }}
       end={
         <>

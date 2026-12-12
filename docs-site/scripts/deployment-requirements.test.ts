@@ -1,7 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
 const root = new URL("../../", import.meta.url);
-const requirements = await Bun.file(new URL("docs-site/docs/en/operations/deployment-requirements.md", root)).text();
+const requirementPages = [
+  "deployment-requirements",
+  "deployment-infrastructure",
+  "deployment-services",
+  "deployment-readiness",
+  "deployment-upgrades",
+];
+const requirementSources = await Promise.all(
+  requirementPages.map((page) => Bun.file(new URL(`docs-site/docs/en/operations/${page}.md`, root)).text()),
+);
+const requirements = requirementSources.join("\n");
 const appIds = [...requirements.matchAll(/^\|[^\n]*?\(`([a-z0-9-]+)`\) \|/gm)].map((match) => match[1]!);
 
 /** Services start only with `--profile unreleased` until their release; they get no public row or catalog page before it. */
@@ -27,6 +37,9 @@ describe("deployment requirements coverage", () => {
   });
 
   test("every application catalog page can reach the canonical requirements", async () => {
+    for (const page of requirementPages.slice(1)) {
+      expect(requirementSources[0]).toContain(`](/en/docs/operations/${page}#`);
+    }
     const catalog = new URL("docs-site/apps-content/en/", root);
     const pages: string[] = [];
     for await (const filename of new Bun.Glob("*.md").scan(catalog.pathname)) {

@@ -392,6 +392,52 @@ test("table tree: with 10 000 loaded rows a key moves the focus without a notice
   }, 1440);
 }, 60_000);
 
+test("table tree: the treegrid itself takes the focus and hands it to its stop row; a press on a column head scrolls nothing", async () => {
+  await withPage(async (page) => {
+    // a press on the treegrid, which Playwright focuses first, reaches the rows' keys
+    await grid(page).press("ArrowDown");
+    await settled(page);
+    expect(await focusedText(page)).toBe("Archiv");
+    const away = page.getByRole("link", { name: "Zuletzt" });
+    const where = () =>
+      grid(page).evaluate((table) => ({ top: table.parentElement!.scrollTop, row: document.activeElement?.matches("tr") ?? false }));
+    // a press on a column head hands the focus to the stop, and the keys go on from there
+    await away.focus();
+    await grid(page).locator("thead th").first().click();
+    await settled(page);
+    expect(await focusedText(page)).toBe("Archiv");
+    await page.keyboard.press("ArrowUp");
+    await settled(page);
+    expect(await focusedText(page)).toBe("Projekte");
+    // the stop far down in the window, the focus elsewhere, the table scrolled back to its top
+    await page.evaluate(() => window.__loadAll?.());
+    await row(page, "Fotos").focus();
+    await page.keyboard.press("ArrowRight");
+    await grid(page).evaluate((table) => {
+      table.parentElement!.scrollTop = 5000 * 40;
+    });
+    await row(page, "IMG_05000.jpg").waitFor();
+    await row(page, "IMG_05000.jpg").focus();
+    await away.focus();
+    await grid(page).evaluate((table) => {
+      table.parentElement!.scrollTop = 0;
+    });
+    await settled(page);
+    // a press on a column head scrolls nothing: the stop out of the window keeps out of it
+    await grid(page).locator("thead th").first().click();
+    await settled(page);
+    expect(await where()).toEqual({ top: 0, row: false });
+    // a script's focus on the table reaches the stop, mounted again where it stands
+    await away.focus();
+    await grid(page).evaluate((table) => (table as HTMLElement).focus());
+    await settled(page);
+    expect(await focusedText(page)).toBe("IMG_05000.jpg");
+    // the table itself is no stop of the Tab key: Shift+Tab from its row leaves it
+    await page.keyboard.press("Shift+Tab");
+    expect(await grid(page).evaluate((table) => document.activeElement === table)).toBe(false);
+  }, 1440);
+}, 60_000);
+
 test("a paged level says its whole size; an unknown size says -1", async () => {
   await withPage(async (page) => {
     await place(page, "Fotos").focus();

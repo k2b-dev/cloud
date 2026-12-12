@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, timed } from "@k2b/stdlib/solid";
 import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
 import { createStore } from "solid-js/store";
@@ -317,6 +318,7 @@ const openSearchPrompt = <T extends unknown = unknown>(resolver: CloudSearchReso
                 value={query()}
                 onInput={(event) => setQuery(event.currentTarget.value)}
                 onKeyDown={(event) => {
+                  if (isComposingKey(event)) return;
                   if (event.key === "ArrowDown") {
                     event.preventDefault();
                     moveSelection(1);

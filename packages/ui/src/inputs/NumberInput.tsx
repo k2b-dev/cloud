@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, type JSX, mergeProps, on, Show, splitProps } from "solid-js";
 import { createFieldMeta, Field, fieldControlAria, fieldDescribedBy } from "../internal/field";
 import { decimalSeparator, useLocale } from "../intl/locale";
@@ -267,7 +268,7 @@ export function NumberInput(props: NumberInputProps): JSX.Element {
     const handler = local.onKeyDown;
     if (typeof handler === "function") handler(event);
     else if (Array.isArray(handler)) handler[0](handler[1], event);
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || isComposingKey(event)) return;
     // Enter commits before a form submits, so the form sends the normalized number, or nothing for refused text.
     // Both keys keep focus in the field, so keyboard and screen reader users stay in place.
     if (event.key === "Enter") {

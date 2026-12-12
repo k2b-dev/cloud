@@ -1,32 +1,32 @@
+import { authorizedId } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { User } from "@/contracts";
+import { openSpace, type SpaceRequest, spaceRule } from "@/permissions";
 import { spacesService } from "@/service";
+import { authorizedSpace } from "@/service/authorized-space";
 import { spacesPublicResources } from "@/service/public-resources";
 import type { SpaceSettingsContext, SpaceUserSettings } from "@/settings-context";
 
 export const loadSpaceSettingsContext = async (params: {
+  request: SpaceRequest;
   user: Pick<User, "id"> & Partial<Pick<User, "roles">>;
   spaceId: string;
   settings: SpaceUserSettings;
   locale?: string;
   includeWormholeDestinations?: boolean;
 }): Promise<Result<SpaceSettingsContext>> => {
-  const [existingSpace, permission] = await Promise.all([
-    spacesService.space.get({ id: params.spaceId }),
-    spacesService.space.permission.get({
-      spaceId: params.spaceId,
-      subject: { type: "user", userId: params.user.id },
-    }),
-  ]);
-
+  const existingSpace = await spacesService.space.get({ id: params.spaceId });
   if (!existingSpace) return fail(err.notFound("Space"));
-  if (permission === "none") return fail(err.forbidden("Access denied"));
+  const access = await openSpace(params.request.permissions, existingSpace.id, "read");
+  if (!access) return fail(err.forbidden("Access denied"));
 
-  const detail = await spacesService.space.getDetail({ id: params.spaceId });
+  const { permission } = access;
+  const detail = await authorizedSpace.detail(access.proof);
   if (!detail) return fail(err.notFound("Space"));
   const publicDetail = await spacesPublicResources.projectSpaceDetail(detail);
 
-  if (permission !== "admin") {
+  const admin = await params.request.permissions.require(spaceRule, access.spaceId, "admin");
+  if (!admin.ok) {
     return ok({
       space: publicDetail,
       settings: params.settings,
@@ -40,21 +40,21 @@ export const loadSpaceSettingsContext = async (params: {
     });
   }
 
-  const actor = spacesService.wormhole.actorForUser(params.user);
-  const [access, apiKeys, wormholes, githubTokenConfigured, deletion, destinations] = await Promise.all([
-    spacesService.access.list({
-      spaceId: params.spaceId,
+  const actor = params.request;
+  const spaceId = authorizedId(admin.data, spaceRule, "admin");
+  const [entries, apiKeys, wormholes, githubTokenConfigured, deletion, destinations] = await Promise.all([
+    authorizedSpace.grants(admin.data, {
       canManageTarget: true,
       cloudAdmin: params.user.roles?.includes("admin"),
       locale: params.locale,
     }),
-    spacesService.access.apiKeys.list({ spaceId: params.spaceId }),
-    spacesService.wormhole.listConfigured({ sourceSpaceId: params.spaceId, actor }),
-    spacesService.space.githubToken.has({ id: params.spaceId }),
-    spacesService.space.deletionScope({ id: params.spaceId }),
+    authorizedSpace.keys(admin.data),
+    spacesService.wormhole.listConfigured({ sourceSpaceId: spaceId, actor }),
+    spacesService.space.githubToken.has({ id: spaceId }),
+    spacesService.space.deletionScope({ id: spaceId }),
     params.includeWormholeDestinations
       ? spacesService.wormhole
-          .listDestinations({ sourceSpaceId: params.spaceId, actor })
+          .listDestinations({ sourceSpaceId: spaceId, actor })
           .then(async (result) => (result.ok ? spacesPublicResources.projectWormholeDestinations(result.data) : null))
           .catch(() => null)
       : Promise.resolve(undefined),
@@ -67,7 +67,7 @@ export const loadSpaceSettingsContext = async (params: {
     space: publicDetail,
     settings: params.settings,
     permission,
-    accessEntries: access.items,
+    accessEntries: entries.items,
     apiKeys,
     wormholes: await spacesPublicResources.projectWormholes(wormholes.data),
     ...(destinations === undefined ? {} : { wormholeDestinations: destinations }),

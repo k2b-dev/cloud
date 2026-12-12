@@ -1,4 +1,5 @@
 export type { ChartDateFormat, ChartDatum, ChartDatumRole, ChartFormat, ChartNumberFormat } from "../charts/core";
+export { type CollectionSelection, createCollectionSelection, type SelectionModifiers } from "../v2/behavior/collection-selection";
 export {
   type ActivityAction,
   type ActivityAvatar,
@@ -73,7 +74,6 @@ export type {
 } from "./chart-state-timeline";
 export type { ChartTimeAxis } from "./chart-time-axis";
 export { highlightSql } from "./code-highlight";
-export { type CollectionSelection, createCollectionSelection, type SelectionModifiers } from "./collection-selection";
 export type {
   DataTableColumn,
   DataTableControlsProps,
@@ -129,6 +129,7 @@ export type { LoadMoreProps } from "./LoadMore";
 export { LoadMore } from "./LoadMore";
 export type { LogTableEntry } from "./LogEntriesTable";
 export { default as LogEntriesTable } from "./LogEntriesTable";
+export { type LightboxRenderers, lightboxRenderers } from "./lightbox-renderer-loader";
 export { MapAttribution } from "./MapAttribution";
 export {
   MapDialog,

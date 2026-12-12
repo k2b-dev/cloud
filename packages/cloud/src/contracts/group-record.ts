@@ -7,15 +7,24 @@ const listOf = <T extends z.ZodType>(item: T) => z.object({ count: z.number().in
 export const GroupRecordSchema = z.object({
   id: z.string(),
   name: z.string(),
+  label: z.string().optional(),
   description: z.string().nullable(),
   source: z.enum(["core", "freeipa"]),
   /** Core's own groups only: what stands directly inside it, who manages it, and what contains it. */
-  inside: listOf(z.object({ id: z.string(), name: z.string(), members: z.number().int().nonnegative() })),
+  inside: listOf(z.object({ id: z.string(), name: z.string(), label: z.string().optional(), members: z.number().int().nonnegative() })),
   managers: listOf(
-    z.object({ id: z.string(), kind: z.enum(["person", "guest", "agent", "group"]), name: z.string(), avatarHash: z.string().nullable() }),
+    z.object({
+      id: z.string(),
+      kind: z.enum(["person", "guest", "agent", "group"]),
+      name: z.string(),
+      label: z.string().optional(),
+      avatarHash: z.string().nullable(),
+    }),
   ),
   /** `grants`: what its members inherit from it; null for anyone but an administrator. */
-  parents: listOf(z.object({ id: z.string(), name: z.string(), grants: z.number().int().nonnegative().nullable() })),
+  parents: listOf(
+    z.object({ id: z.string(), name: z.string(), label: z.string().optional(), grants: z.number().int().nonnegative().nullable() }),
+  ),
   /** What it opens; null for anyone but an administrator. */
   opens: z
     .object({

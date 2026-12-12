@@ -143,6 +143,52 @@ test("signed-in pages receive only the visitor projection; unsigned requests nev
   expect(JSON.stringify(signed.calls)).not.toContain("fixture-session");
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
+test("Core carries resolved visitor locale and zone into the SDK without forwarding cookies", async () => {
+  for (const isPublic of [false, true]) {
+    const sdk = await import(
+      `data:text/javascript;base64,${Buffer.from(generateCodeSdk([], { mode: "personal" }).runtime + `\n// locale ${isPublic}`).toString("base64")}`
+    );
+    sdk.app.all(
+      "/",
+      (c: CodeContext) =>
+        c.json({
+          locale: c.locale,
+          timeZone: c.timeZone,
+          visitor: c.user?.id ?? null,
+          cookie: c.req.raw.headers.get("cookie"),
+          authorization: c.req.raw.headers.get("authorization"),
+        }),
+      { public: isPublic },
+    );
+    const page = hosting(isPublic, true, async (input) =>
+      CodeRouteResponseSchema.parse(await sdk.__codeSdk.run(input.entrypoint, input.request)),
+    );
+    const router = new Hono<AuthContext & { Variables: { settings: { app: { locale: string; timezone: string } } } }>();
+    router.use("*", async (c, next) => {
+      c.set("settings", { app: { locale: "en-GB", timezone: "Pacific/Auckland" } });
+      return next();
+    });
+    router.route("/", page.router);
+    for (const [headers, expected] of [
+      [
+        { Cookie: "cloud.locale=de-CH; cloud.timezone=Europe/Berlin; session_token=private" },
+        { locale: "de-CH", timeZone: "Europe/Berlin" },
+      ],
+      [
+        { "X-Cloud-Locale": "en-US", Cookie: "cloud.locale=de; cloud.timezone=Invalid/Zone" },
+        { locale: "en-US", timeZone: "Pacific/Auckland" },
+      ],
+      [{}, { locale: "en-GB", timeZone: "Pacific/Auckland" }],
+    ] as const) {
+      const response = await router.request(`/code/${codeId}/`, { headers, method: isPublic ? "POST" : "GET" });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ...expected, visitor: isPublic ? null : id, cookie: null, authorization: null });
+      expect(page.calls.at(-1)?.request).toMatchObject(expected);
+      expect(JSON.stringify(page.calls.at(-1))).not.toContain("session_token");
+    }
+  }
+});
+
 test("a Code's root without its slash moves to the slash, so the page's relative addresses stay below the Code", async () => {
   const signed = hosting(false, true);
   for (const method of ["GET", "HEAD"]) {
@@ -309,6 +355,53 @@ const frameAnswer = (body: string, csrf: string | null, frame: "workspace" | "re
   csrf,
   frame,
 });
+test.each(["json", "text"] as const)("%s frame answers preserve status and escape their body", async (kind) => {
+  for (const status of [200, 404, 500, 204, 205, 304]) {
+    const body = '<script>alert("example")</script>';
+    const page = hosting(false, true, { kind, status, body });
+    const response = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
+    expect(response.status).toBe(status);
+    expect(response.headers.get("X-Code-Page")).toBe("frame");
+    if ([204, 205, 304].includes(status)) expect(await response.text()).toBe("");
+    else {
+      const answer = await response.json();
+      expect(answer.document).not.toContain(body);
+      expect(answer).toMatchObject(frameAnswer("&lt;script&gt;", expect.any(String), "workspace"));
+    }
+    const head = await page.router.request(`/code/${codeId}/`, { method: "HEAD", headers: { "X-Code-Page": "frame" } });
+    expect(head.status).toBe(status);
+    expect(await head.text()).toBe("");
+  }
+});
+
+test("HTML error statuses reach frame, raw and HEAD responses with the recovery body", async () => {
+  const body = '<title>Try again</title><p role="alert">Please try again.</p>';
+  for (const status of [404, 500]) {
+    for (const marker of ["frame", "raw"]) {
+      const page = hosting(false, true, { kind: "html", status, body });
+      const response = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": marker } });
+      expect(response.status).toBe(status);
+      if (marker === "frame") expect(await response.json()).toMatchObject(frameAnswer(body, expect.any(String), "workspace"));
+      else expect(await response.text()).toBe(body);
+      const head = await page.router.request(`/code/${codeId}/`, { method: "HEAD", headers: { "X-Code-Page": marker } });
+      expect(head.status).toBe(status);
+      expect(await head.text()).toBe("");
+    }
+  }
+  const denied = hosting(
+    false,
+    true,
+    { kind: "html", status: 500, body },
+    null,
+    person,
+    undefined,
+    [{ kind: "target", ref: { type: "example.record", id: "private" } }],
+    async () => "forbidden",
+  );
+  const response = await denied.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
+  expect(response.status).toBe(403);
+  expect(await response.text()).not.toContain(body);
+});
 test("public forms need no CSRF token or binding cookie, even with a browser session", async () => {
   const body = "<title>Saved</title><p>Saved</p>";
   for (const signed of [false, true]) {
@@ -329,6 +422,92 @@ test("public forms need no CSRF token or binding cookie, even with a browser ses
     expect(page.groups).not.toHaveBeenCalled();
     expect(JSON.stringify(page.calls)).not.toContain("fixture-session");
     expect(JSON.stringify(page.calls)).not.toContain("stale");
+  }
+});
+
+test("hosting keeps route paths consistent for current and earlier SDK request helpers", async () => {
+  for (const earlier of [false, true]) {
+    const runtimePath = join(root, `path-sdk-${earlier}.mjs`);
+    const runtime = generateCodeSdk([], { mode: "personal" }).runtime;
+    // Earlier immutable bundles read the URL pathname instead of the decoded middleware path.
+    const earlierRuntime = runtime.replace("req: { raw, path,", "req: { raw, path: new URL(raw.url).pathname,");
+    expect(earlierRuntime).not.toBe(runtime);
+    writeFileSync(runtimePath, earlier ? earlierRuntime : runtime);
+    const sdk = await import(runtimePath);
+    sdk.app.use(async (c: CodeContext, next: () => Promise<Response>) => {
+      if (c.req.path.startsWith("/returns")) return c.json({ path: c.req.path, error: "forbidden" }, 403);
+      return next();
+    });
+    sdk.app.get("/returns", (c: CodeContext) => c.json({ path: c.req.path }), { public: true });
+    sdk.app.get(
+      "/items/:id",
+      (c: CodeContext) =>
+        c.json({
+          path: c.req.path,
+          id: c.req.param("id"),
+          query: new URL(c.req.raw.url).search,
+          pathname: new URL(c.req.raw.url).pathname,
+          fragment: new URL(c.req.raw.url).hash,
+        }),
+      { public: true },
+    );
+    sdk.app.get("/:page", (c: CodeContext) => c.json({ path: c.req.path }), { public: true });
+    sdk.app.get("/", (c: CodeContext) => c.json({ path: c.req.path }), { public: true });
+    sdk.app.use("/x", (c: CodeContext) => c.json({ path: c.req.path, error: "forbidden" }, 403));
+    sdk.app.get("/x/:page", (c: CodeContext) => c.json({ path: c.req.path }), { public: true });
+    const page = hosting(true, false, async (input) =>
+      CodeRouteResponseSchema.parse(await sdk.__codeSdk.run(input.entrypoint, input.request)),
+    );
+    page.manifest.entrypoints = sdk.__codeSdk.entries().map((entry: CodeCheckedVersionManifest["entrypoints"][number]) => ({
+      ...entry,
+      file: "code.ts",
+      line: 1,
+    }));
+    // The dynamic route still matches; hosting canonicalizes its parameter before even an earlier SDK sees it.
+    const guarded = await page.router.request(`/code/${codeId}/%72eturns?keep=%2f+%25`);
+    expect(guarded.status).toBe(403);
+    expect(await guarded.json()).toEqual({ path: "/returns", error: "forbidden" });
+    expect(page.calls[0]?.request).toMatchObject({ path: "/returns", params: { page: "returns" }, query: "?keep=%2f+%25" });
+    for (const id of [codeId, codeId.replace("_", "%5f")]) {
+      for (const path of ["/returns", "/%72eturns", "/%72eturns/", "/x/returns"]) {
+        const response = await page.router.request(`/code/${id}${path}`);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({
+          path: path === "/x/returns" ? path : path.endsWith("/") ? "/returns/" : "/returns",
+          error: "forbidden",
+        });
+        expect(page.calls.at(-1)?.codeId).toBe(codeId);
+      }
+      const literal = await page.router.request(`/code/${id}/%2572eturns?keep=%2f+%25`);
+      expect(literal.status).toBe(200);
+      expect(await literal.json()).toEqual({ path: earlier ? "/%2572eturns" : "/%72eturns" });
+      expect(page.calls.at(-1)?.request).toMatchObject({ params: { page: "%72eturns" }, query: "?keep=%2f+%25" });
+      const home = await page.router.request(`/code/${id}/`);
+      expect(home.status).toBe(200);
+      expect(await home.json()).toEqual({ path: "/" });
+    }
+    // With no dynamic fallback, the encoded static segment is refused before dispatch to either SDK.
+    page.manifest.entrypoints = page.manifest.entrypoints.filter((entry) => entry.route?.path !== "/:page" && entry.route?.path !== "/");
+    const calls = page.calls.length;
+    expect((await page.router.request(`/code/${codeId}/%72eturns`)).status).toBe(404);
+    expect(page.calls).toHaveLength(calls);
+    for (const value of ["a b€", "%2F", "%3F", "%23", "%25", "?", "#", "%"]) {
+      const encoded = encodeURIComponent(value);
+      const response = await page.router.request(`/code/${codeId}/items/${encoded}?keep=%2f+%25`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        path: earlier ? `/items/${encoded}` : `/items/${value}`,
+        id: value,
+        query: "?keep=%2f+%25",
+        pathname: `/items/${encoded}`,
+        fragment: "",
+      });
+    }
+    const accepted = page.calls.length;
+    for (const path of ["/items/a%2Fb", "/items/a%5Cb", "/items/%ZZ", "/items/%2e", "/items/%2e%2e"]) {
+      expect((await page.router.request(`/code/${codeId}${path}`)).status).toBe(404);
+    }
+    expect(page.calls).toHaveLength(accepted);
   }
 });
 

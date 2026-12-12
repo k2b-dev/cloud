@@ -6,7 +6,7 @@ import type { CalendarItem, SpaceColumn } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { useSpaceMessages } from "../../messages";
 import type { CalendarOverdue } from "../workspace/workspace-types";
-import { calendarItemColors, isCalendarTask } from "./colors";
+import { calendarItemColors, calendarMarkColor, isCalendarTask } from "./colors";
 import type { CalendarColorBy } from "./filter";
 
 /** Dots a day of the compact month shows; more get a "+". */
@@ -208,7 +208,9 @@ export default function PhoneAgenda(props: {
                   </Show>
                   <b>{fmt({ day: "numeric" }, day)}</b>
                   <span class="sp-cal-dts" aria-hidden="true">
-                    <For each={list().slice(0, DAY_DOTS)}>{(entry) => <i style={{ "--sp-c": color(entry.item) }} />}</For>
+                    <For each={list().slice(0, DAY_DOTS)}>
+                      {(entry) => <i style={{ "--sp-c": calendarMarkColor(color(entry.item)) }} />}
+                    </For>
                     <Show when={list().length > DAY_DOTS}>
                       <i class="sp-cal-more">+</i>
                     </Show>

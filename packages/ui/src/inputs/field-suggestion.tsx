@@ -79,7 +79,7 @@ function createFieldSuggestion<T>(options: FieldSuggestionOptions<T>, group: Gro
       owner.onValueChange?.(value);
       owner.onValueCommit?.(value);
     });
-  const suggestion = () => resolveMaybeAccessor(owner.suggestion);
+  const suggestion = createMemo(() => resolveMaybeAccessor(owner.suggestion));
   const ready = () => {
     const current = suggestion();
     return current?.state === "ready" ? current : undefined;

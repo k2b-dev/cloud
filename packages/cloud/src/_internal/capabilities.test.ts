@@ -252,6 +252,29 @@ describe("capability v1 compilation", () => {
     expect(capabilityManifestEvolutionIssues(inline, narrowed)).toContain("Query get input.limit.value changed");
   });
 
+  test("publishes an operation revision, rejects an invalid one and never lets it go down", () => {
+    const base = example();
+    const revised = (query?: number, action?: number) =>
+      compileCapabilities(
+        "example",
+        defineCapabilities({
+          ...base,
+          queries: { get: { ...base.queries.get, ...(query === undefined ? {} : { revision: query }) } },
+          actions: { rename: { ...base.actions.rename, ...(action === undefined ? {} : { revision: action }) } },
+        }),
+      ).manifest;
+    const first = revised();
+    const second = revised(2, 3);
+    expect(first.queries[0]).not.toHaveProperty("revision");
+    expect(second.queries[0]!.revision).toBe(2);
+    expect(second.actions[0]!.revision).toBe(3);
+    // A revision is a meaning, not a schema: the schema hash stays.
+    expect(second.queries[0]!.schemaHash).toBe(first.queries[0]!.schemaHash);
+    expect(capabilityManifestEvolutionIssues(first, second)).toEqual([]);
+    expect(capabilityManifestEvolutionIssues(second, first)).toEqual(["Query get revision went down", "Action rename revision went down"]);
+    for (const invalid of [1, 2.5, 1001]) expect(() => revised(invalid)).toThrow("revision must be an integer from 2 to 1000");
+  });
+
   test("rejects presentation keys that do not exist in the stable manifest", () => {
     expect(() =>
       compileCapabilities(
@@ -935,8 +958,9 @@ describe("capability v1 compilation", () => {
       run: async () => ok({ data: [] }),
     };
     const manifest = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search } })).manifest;
+    const beforeTags = CloudResourceViewSchema.omit({ tag: true });
     // the shapes of earlier releases, all before result Actions
-    const beforeActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+    const beforeActions = beforeTags.omit({ actions: true, location: true });
     const untypedView = beforeActions.omit({ group: true }).extend({
       metadata: z
         .array(z.object({ label: z.string().min(1).max(120), value: z.string().max(1000) }).strict())
@@ -945,6 +969,7 @@ describe("capability v1 compilation", () => {
         .describe("Small structured metadata shown with the result."),
     });
     for (const view of [
+      beforeTags,
       beforeActions,
       beforeActions.omit({ group: true }),
       untypedView,
@@ -953,6 +978,7 @@ describe("capability v1 compilation", () => {
       const copy = structuredClone(manifest);
       const query = copy.queries[0]!;
       query.dataSchema = projectSchema(z.array(view).max(100), "Universal Search data", "output");
+      expect(query.dataSchema).not.toHaveProperty("items.properties.tag");
       query.schemaHash = capabilityHash({ inputSchema: query.inputSchema, dataSchema: query.dataSchema });
       const { manifestHash: _previous, ...base } = copy;
       const sent = { ...base, manifestHash: capabilityHash(base) };
@@ -1693,6 +1719,42 @@ describe("capability v1 compilation", () => {
     });
   });
 
+  test.each(["CODE_FILE_MEDIA_TYPE", "code_file_media_type"])(
+    "normalizes a thrown text file media-type refusal %s to HTTP 415",
+    async (code) => {
+      const failure = {
+        code,
+        message: "Use text/plain, text/csv, text/markdown, application/xml or application/json, optionally with charset=utf-8.",
+        status: 415,
+      } satisfies ServiceError;
+      const base = example();
+      const compiled = compileCapabilities("example", {
+        ...base,
+        queries: {
+          ...base.queries,
+          get: {
+            ...base.queries!.get!,
+            run: async () => {
+              throw failure;
+            },
+          },
+        },
+      });
+      const result = await invokeCompiledCapability({
+        compiled,
+        kind: "query",
+        localId: "get",
+        input: { id: "one" },
+        expectedSchemaHash: compiled.queries.get("get")!.manifest.schemaHash,
+        context,
+      });
+      expect(result).toEqual({ ok: false, error: failure });
+      const serialized = serializeCapabilityProviderResult(result);
+      expect(serialized.status).toBe(415);
+      expect(JSON.parse(serialized.body)).toEqual({ code, message: failure.message });
+    },
+  );
+
   // Independent of Cloud's allowlist: a dependency upgrade must also update this fixture and Cloud's public type.
   const stdlibErrorStatuses = [
     400, 401, 403, 404, 405, 406, 408, 409, 410, 412, 413, 415, 416, 421, 422, 429, 500, 501, 502, 503, 504,
@@ -1968,7 +2030,7 @@ for (const kind of ["query", "action", "review"] as const) {
   });
 }
 
-test("capability execution caps OAuth actions even for direct and delegated callers", async () => {
+test("capability execution caps credential actions even for direct and delegated callers", async () => {
   const compiled = compileCapabilities("example", example());
   for (const credentialKind of ["oauth", "invocation", "session", "api_key"] as const) {
     for (const scopes of [[], ["read"], ["write"], ["admin"]]) {
@@ -1989,9 +2051,10 @@ test("capability execution caps OAuth actions even for direct and delegated call
           authority: { actor, accessSubject: context.accessSubject, credentialKind, scopes },
         },
       });
-      const allowed = credentialKind === "session" || credentialKind === "api_key" || scopes.includes("write") || scopes.includes("admin");
+      const allowed = credentialKind === "session" || scopes.includes("write") || scopes.includes("admin");
       expect(result.ok).toBe(allowed);
-      if (!allowed) expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN", status: 403 } });
+      if (!allowed)
+        expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN", message: "Insufficient credential scope", status: 403 } });
     }
   }
 });

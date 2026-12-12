@@ -140,8 +140,8 @@ const pageHtml = (body: string, view: HarnessView, snapshot: AssistantChatContex
   `<body class="k2b-ui" style="margin:0"><div id="root">${body}</div>` +
   `<script>window.harness = ${JSON.stringify({ ...view, snapshot })};</script></body></html>`;
 
-const newPage = (width: number, touch = width < 768) =>
-  browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 768, hasTouch: touch });
+const newPage = (width: number, touch = width < 1024) =>
+  browser.newPage({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: touch });
 
 /** Serves the page from an origin, so it has cookies and history like the real one. */
 const load = async (page: Page, html: string) => {
@@ -158,7 +158,7 @@ const serverPage = async (width: number, view: HarnessView = { view: "box" }, sn
 };
 
 /** The same component rendered in the browser, with live controls on `window.sidebar`. */
-const clientPage = async (width: number, view: HarnessView, snapshot = sidebarSnapshot(), touch = width < 768) => {
+const clientPage = async (width: number, view: HarnessView, snapshot = sidebarSnapshot(), touch = width < 1024) => {
   const page = await newPage(width, touch);
   await load(page, pageHtml("", view, snapshot));
   page.setDefaultTimeout(4000);
@@ -167,7 +167,7 @@ const clientPage = async (width: number, view: HarnessView, snapshot = sidebarSn
   return page;
 };
 /** The tab "In this chat" with the chat's whole list. */
-const tabPage = (width: number, snapshot = sidebarSnapshot(), touch = width < 768) => clientPage(width, { view: "tab" }, snapshot, touch);
+const tabPage = (width: number, snapshot = sidebarSnapshot(), touch = width < 1024) => clientPage(width, { view: "tab" }, snapshot, touch);
 /** The chat with its box "In this chat". */
 const boxPage = (width: number, snapshot = sidebarSnapshot(), view: Omit<HarnessView, "view"> = {}) =>
   clientPage(width, { view: "box", ...view }, snapshot);
@@ -723,7 +723,7 @@ describe(`Box "In this chat" in ${browserName}`, () => {
         expect(box.buttonHeight).toBeGreaterThan(0);
         expect(box.top).toBeGreaterThanOrEqual(box.buttonBottom);
         // On a phone the head names the chat; wider, the chat's place names it.
-        expect(await page.locator(".assistant-context-head__title").isVisible()).toBe(width < 768);
+        expect(await page.locator(".assistant-context-head__title").isVisible()).toBe(width < 1024);
       } finally {
         await page.close();
       }
@@ -866,7 +866,7 @@ test.skipIf(!shots)(
         await page.addStyleTag({ url: "http://assistant.test/public/fonts.css" });
         await page.addStyleTag({ url: "http://assistant.test/public/tabler-icons.css" });
         await page.evaluate(() => document.fonts.ready);
-        await page.setViewportSize({ width, height: width < 768 ? 780 : 900 });
+        await page.setViewportSize({ width, height: width < 1024 ? 780 : 900 });
         await page.emulateMedia({ reducedMotion: "reduce" });
         await act?.(page);
         await frames(page);

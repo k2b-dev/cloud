@@ -466,7 +466,13 @@ suite("mail conversation action undo", () => {
       name: `Missing undo credential ${suffix}`,
     });
     if (!created.ok) throw new Error(created.error.message);
-    const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
+    const writable = await serviceAccountCredentials.createApiToken({
+      serviceAccountId: created.data.credential.serviceAccountId,
+      name: "Write-only Undo control",
+      scopes: ["write"],
+    });
+    if (!writable.ok) throw new Error(writable.error.message);
+    const authenticated = await serviceAccountCredentials.authenticateApiToken(writable.data.token);
     if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
     const requester: MailRequestContext = {
       actor: {

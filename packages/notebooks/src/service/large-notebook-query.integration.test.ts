@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { parseNotebookQueryBlocks } from "../lib/query-blocks";
 import { migrate } from "../migrate";
+import { testPermissions } from "../permissions.test-fixture";
 import { loadBookNote } from "./book";
 import { type InsertedFixtureNotebook, insertFixtureNotebook, removeFixtureNotebooks } from "./large-notebook.test-fixture";
 import { resolveNoteQuery } from "./note-query";
@@ -50,12 +51,14 @@ describe("query blocks in a 20,000-page notebook", () => {
     const time = async (notebook: InsertedFixtureNotebook) => {
       // The folder lists its pages, as a table of contents for a chapter does.
       await sql`UPDATE notebooks.notes SET content_md = ${`# Folder\n\n${CHILDREN_QUERY}`} WHERE id = ${notebook.folder.id}::uuid`;
+      const userId = crypto.randomUUID();
       const open = () =>
         loadBookNote({
           notebookId: notebook.id,
           notebookShortId: notebook.shortId,
           noteShortId: notebook.folder.shortId,
-          userId: crypto.randomUUID(),
+          userId,
+          permissions: testPermissions(userId, true),
           locale: "en",
           bypassAccess: true,
           pages: new Map(),

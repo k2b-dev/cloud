@@ -81,7 +81,7 @@ const expectBeside = (where: string, mainBox: Box, sideBox: Box, sideWidth: numb
 
 /** Given way: the context column under the main column, as wide as it, and the main column as wide as the split. */
 const expectBelow = async (where: string, page: Page, mainBox: Box, sideBox: Box) => {
-  const split = await boxOf(page, ".k2-split[data-context]");
+  const split = await boxOf(page, ".k2-split[data-flows]");
   if (!split) throw new Error(`${where}: the split is missing`);
   expect([where, sideBox.x, sideBox.width]).toEqual([where, mainBox.x, mainBox.width]);
   expect([where, mainBox.width]).toEqual([where, split.width]);
@@ -92,7 +92,7 @@ const expectBelow = async (where: string, page: Page, mainBox: Box, sideBox: Box
   const after = await boxOf(page, side);
   expect([where, after !== null && after.y < 800 && after.y + Math.min(after.height, 100) <= 800]).toEqual([where, true]);
   // no grip on a line that moves nothing
-  expect([where, await page.locator(".k2-split[data-context] > .k2-seam .k2-grip").locator("visible=true").count()]).toEqual([where, 0]);
+  expect([where, await page.locator(".k2-split[data-flows] > .k2-seam .k2-grip").locator("visible=true").count()]).toEqual([where, 0]);
 };
 
 /** The split that holds the context column: how far it scrolls and how far its content reaches. */
@@ -147,7 +147,7 @@ describe("a context column stands beside its main column only where there is roo
 
   test("side by side, a wheel over the line scrolls nothing: the split is no scroller there", async () => {
     await withPage(1440, "form", true, async (page) => {
-      const seam = await boxOf(page, ".k2-split[data-context] > .k2-seam");
+      const seam = await boxOf(page, ".k2-split[data-flows] > .k2-seam");
       if (!seam) throw new Error("no line");
       await page.mouse.move(seam.x, seam.y + 200);
       await page.mouse.wheel(0, 2000);
@@ -196,7 +196,7 @@ describe("a context column stands beside its main column only where there is roo
 
   test("a column a grip made wider never makes the context wrap above its room; columns shrink as in every split", async () => {
     await withPage(1400, "form", true, async (page) => {
-      await page.locator(".k2-split[data-context] > .k2-seam .k2-grip").focus();
+      await page.locator(".k2-split[data-flows] > .k2-seam .k2-grip").focus();
       await page.keyboard.press("End");
       await settled(page);
       await page.setViewportSize({ width: 1320, height: 800 });
@@ -236,7 +236,7 @@ describe("a context column stands beside its main column only where there is roo
     for (const width of [1024, 1440])
       await withPage(width, "three", true, async (page) => {
         const where = `three ${width} px`;
-        expect([where, await page.locator(".k2-split[data-context]").count(), await page.locator("style[data-k2-rule]").count()]).toEqual([
+        expect([where, await page.locator(".k2-split[data-flows]").count(), await page.locator("style[data-k2-rule]").count()]).toEqual([
           where,
           0,
           0,

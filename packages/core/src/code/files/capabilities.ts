@@ -7,7 +7,7 @@ import { datev, sepa } from "@k2b/stdlib/finance";
 import { writeOds } from "hucre/ods";
 import { z } from "zod";
 import { cacheGeneratedFile, readGeneratedFile, reserveGeneratedFile } from "./cache";
-import { chartInput, csvInput, datevInput, odsInput, pdfInput, sepaInput } from "./contracts";
+import { chartInput, csvInput, datevInput, odsInput, pdfInput, sepaInput, textInput } from "./contracts";
 
 const encode = (value: string) => new TextEncoder().encode(value);
 export const renderCsv = (input: z.infer<typeof csvInput>, locale: string) => {
@@ -29,7 +29,7 @@ export function createGeneratedFileQueries(store = generatedFileStore) {
     title: string,
     description: string,
     input: S,
-    mediaType: string,
+    mediaType: string | ((input: z.output<S>) => string),
     render: (input: z.output<S>, context: CapabilityExecutionContext) => Promise<Uint8Array> | Uint8Array,
   ): CapabilityQueryDefinition<S, z.ZodObject<{ generated: z.ZodBoolean }>> {
     return {
@@ -48,16 +48,36 @@ export function createGeneratedFileQueries(store = generatedFileStore) {
           };
         const parsed = input.safeParse(raw);
         if (!parsed.success) return { ok: false, error: { code: "BAD_INPUT", message: "Invalid file generation input.", status: 400 } };
+        const outputType = typeof mediaType === "string" ? mediaType : mediaType(parsed.data);
         const reservation = await store.reserve(context);
         const bytes = await render(parsed.data, context);
         return {
           ok: true,
-          data: { data: { generated: true }, stream: await store.put(bytes, parsed.data.name, mediaType, context, reservation) },
+          data: { data: { generated: true }, stream: await store.put(bytes, parsed.data.name, outputType, context, reservation) },
         };
       },
     };
   }
   return {
+    "file.text.from-text.v1": generatedFileQuery(
+      "Create text file",
+      "Encode valid Unicode text as a temporary UTF-8 file. Returns a read stream; saving or sending is a separate Action.",
+      textInput,
+      (input) => {
+        const match = input.mediaType
+          .trim()
+          .match(/^(text\/(?:plain|csv|markdown)|application\/(?:xml|json))(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(utf-8|"utf-8"))?$/i);
+        if (!match?.[1])
+          throw {
+            code: "CODE_FILE_MEDIA_TYPE",
+            message:
+              "Use text/plain, text/csv, text/markdown, application/xml or application/json, optionally with charset=utf-8. The file is encoded as UTF-8.",
+            status: 415,
+          };
+        return `${match[1].toLowerCase()}${match[2] ? "; charset=utf-8" : ""}`;
+      },
+      (input) => encode(input.text),
+    ),
     "file.pdf.render.v1": generatedFileQuery(
       "Create PDF",
       "Render offline HTML as a temporary PDF file. Returns a read stream; saving or sending is a separate Action.",

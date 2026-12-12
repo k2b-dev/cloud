@@ -37,7 +37,7 @@ const withPage = async (
   run: (page: Page) => Promise<void>,
   search = "",
   before?: (page: Page) => Promise<void>,
-  height = width < 768 ? 844 : 900,
+  height = width < 1024 ? 844 : 900,
 ) => {
   const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(3000);
@@ -89,7 +89,7 @@ for (const width of [1440, 390])
       // inside its pane, at the bottom right on a wide screen, across the pane on the phone
       expect(tray.right).toBeLessThanOrEqual(pane.right);
       expect(tray.bottom).toBeLessThanOrEqual(pane.bottom);
-      if (width < 768) {
+      if (width < 1024) {
         expect(Math.round(tray.left - pane.left)).toBe(12);
         expect(Math.round(pane.right - tray.right)).toBe(12);
         // above the floating main action, never on it

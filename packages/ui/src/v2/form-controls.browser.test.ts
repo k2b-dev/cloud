@@ -30,7 +30,7 @@ const withPage = async (
   width = 1440,
   options: { touch?: boolean; beforeMount?: (page: Page) => Promise<void> } = {},
 ) => {
-  const touch = options.touch ?? width < 768;
+  const touch = options.touch ?? width < 1024;
   const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: touch, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -58,8 +58,8 @@ for (const { width, touch } of [
   { width: 1440, touch: true },
 ])
   test(`fields at ${width} px (${touch ? "touch" : "pointer"}): server, mount, focus and typing keep their size`, async () => {
-    const height = width < 768 ? 44 : 36;
-    const font = width < 768 ? "16px" : "13px";
+    const height = width < 1024 ? 44 : 36;
+    const font = width < 1024 ? "16px" : "13px";
     const snapshot = (page: Page) =>
       page.locator(".k2-input, .k2-code-box").evaluateAll((controls) =>
         controls.map((control) => ({
@@ -122,7 +122,7 @@ for (const { width, touch } of [
               height: element.parentElement!.getBoundingClientRect().height,
               font: getComputedStyle(element).fontSize,
             }));
-          const expected = { height: width < 768 ? 44 : desktopHeight, font };
+          const expected = { height: width < 1024 ? 44 : desktopHeight, font };
           expect(await measure()).toEqual(expected);
           await input.focus();
           await settled(page);
@@ -134,7 +134,7 @@ for (const { width, touch } of [
         const searchBar = page.getByRole("button", { name: "Suchen", exact: true });
         expect(await searchBar.evaluate((element) => element.getBoundingClientRect().height)).toBe(28);
         expect(await searchBar.evaluate((element) => element.closest(".k2-bar")!.getBoundingClientRect().height)).toBe(
-          width < 768 ? 52 : 40,
+          width < 1024 ? 52 : 40,
         );
         const code = field(page, "Code vom anderen Gerät");
         expect(
@@ -143,7 +143,7 @@ for (const { width, touch } of [
             .first()
             .evaluate((element) => element.getBoundingClientRect().height),
         ).toBe(height);
-        if (width < 768) {
+        if (width < 1024) {
           expect(await code.locator("input").evaluate((element) => getComputedStyle(element).fontSize)).toBe("16px");
           expect(
             await code
@@ -362,7 +362,7 @@ for (const width of [1440, 390])
         domainSafe: true,
       });
       // At 16 px the domain may need ellipsis, depending on the engine's font metrics; never require clipping.
-      if (width >= 768) expect(value.domainWhole).toBe(true);
+      if (width >= 1024) expect(value.domainWhole).toBe(true);
       expect(await trigger.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
       await trigger.click();
       await page.locator('[role="option"]').first().waitFor();
@@ -425,7 +425,7 @@ for (const width of [1440, 390])
       expect(await thumb.getAttribute("aria-valuetext")).toBe("13 px");
       // the press area is the control (a press anywhere on it sets the thumb there): 36 px high, 44 px on the phone,
       // where a finger takes it; points around the thumb reach the control
-      const out = width < 768 ? 21 : 17;
+      const out = width < 1024 ? 21 : 17;
       const area = await corners.locator(".k2-slider-control").evaluate((control, reach) => {
         const thumb = control.querySelector(".k2-slider-thumb")!.getBoundingClientRect();
         const x = thumb.left + thumb.width / 2;
@@ -438,7 +438,7 @@ for (const width of [1440, 390])
           ].every(([px, py]) => control.contains(document.elementFromPoint(px!, py!))),
         };
       }, out);
-      expect(area).toEqual({ height: width < 768 ? 44 : 36, reached: true });
+      expect(area).toEqual({ height: width < 1024 ? 44 : 36, reached: true });
       // a press near the start of the control, away from the thumb, sets the thumb there
       const control = await corners.locator(".k2-slider-control").boundingBox();
       await page.mouse.click((control?.x ?? 0) + 2, (control?.y ?? 0) + (control?.height ?? 0) / 2);
@@ -561,7 +561,7 @@ for (const width of [390, 1440])
         removeContained: true,
         removeWidth: 20,
         wraps: true,
-        font: width < 768 ? "16px" : "13px",
+        font: width < 1024 ? "16px" : "13px",
       });
       expect(await chip.textContent()).toBe(value);
       await chip.getByRole("button").click();

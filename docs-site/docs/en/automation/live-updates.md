@@ -5,7 +5,7 @@ section: Automation
 order: 645
 description: Write an application's live updates in the transaction that makes the change and serve them to its open tabs over one socket.
 tags: [live, realtime, outbox, transactions, websocket]
-updated: 2026-11-17
+updated: 2026-12-08
 ---
 
 # Live updates
@@ -56,11 +56,16 @@ updates for its server-rendered page.
 Core keeps its existing socket at `/api/ai/live`. Its `user` channel follows
 the viewer's AI data; its `code` channel takes the strict scope `{ codeId }`
 and follows that Code ID as its key. Both use the topic `cloud:live:core`.
-The `code` channel sends `{ type: "code.run", runId, state, at }`, where
-`runId` is a UUID, `state` is `queued`, `running`, `succeeded`, `failed`,
-`cancelled`, or `skipped`, and `at` is a UTC ISO timestamp. Run creation and
-state changes produce hints; cancellation matches the server snapshot. Hints contain no
-names, call arguments, or results. Read the
+The `code` channel sends `{ type: "code.run", runId, state, at, entrypoint,
+createdAt }`, where `runId` is a UUID, `state` is `queued`, `running`,
+`succeeded`, `failed`, `cancelled`, or `skipped`, `at` is a UTC ISO timestamp
+of the change, `entrypoint` names the run's automation as the automation list
+shows it to readers, and `createdAt` is when the run was created. A page can
+therefore place a run it did not load, such as a scheduled run that starts
+while the page is open. `entrypoint` and `createdAt` are optional for hints
+written before they existed. Run creation and state changes produce hints;
+cancellation matches the server snapshot. Hints contain no titles, call
+arguments, or results. Read the
 authorized snapshot for details. Effects are counted at run completion:
 the transition to `succeeded` or `failed` tells the page to refresh them.
 Individual calls do not write live outbox rows (DATA-13). Editor-only call
@@ -193,8 +198,8 @@ own transaction. These updates reach both mailbox-wide and assigned-only
 readers. The AI tables write Core's AI live updates this way, one for each user
 who reads the changed data, without
 a coalesce key, because each update names its own changed views. Grids writes the updates of
-record changes from the function that also records its own record events,
-with one update per record and table in a transaction.
+a base's record changes when it delivers them from the base's change log,
+one update per change, in the same transaction as their app events.
 
 ## Serve the channels
 
@@ -342,7 +347,18 @@ app entry guard separately performs its periodic check:
 - Identity-Access events recheck credentials, viewer roles, and subscriptions
   of affected connections on every replica. Events without a subject recheck
   every connection. Group changes, ended sessions, and account changes use
-  Core's existing outbox and NATS follower.
+  Core's existing outbox and NATS follower. Core also writes a heartbeat to
+  that topic when it starts and every 20 seconds. When a process hears nothing
+  on it for 45 to 50 seconds (a random limit in that range, within the app
+  entry guard's 50-second recheck interval), its follower starts again from
+  the topic's current position, and every listener checks its connections
+  once: the live engine checks the credential, roles and subscriptions, and
+  the app entry guard checks the credential and app access. Sockets whose
+  session ended close with `1008` (`session_expired` from the live engine,
+  `SESSION_EXPIRED` from the guard); the others stay open. While the topic
+  stays silent, this repeats once per limit: per connection one live engine
+  check and one guard check every 45 to 50 seconds, beside the guard's own
+  check every 50 seconds.
 - Known account and credential expiry times close sockets with local timers.
   Unless `reauthorize: true` retains the credential and access sweep, channel
   polling is disabled only for explicitly opted-in channels. Every protected

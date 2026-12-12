@@ -1,9 +1,12 @@
 import type { BlockView } from "@k2b/cloud/blocks";
 import {
   CAPABILITY_MAX_RESULT_BYTES,
+  type CapabilityExecutionContext,
   CloudResourceReaderViewSchema,
+  type CloudResourceView,
   defineCapabilities,
   UniversalSearchDataSchema,
+  type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
@@ -16,7 +19,7 @@ import { errorMessage } from "./api/messages";
 import { filesEvents } from "./app-events";
 import { filesCapabilityMessages } from "./capability-messages";
 import { filesCapabilityPresentation } from "./capability-presentation";
-import { type DirectoryResult, SEARCH_WORD_LIMIT, type SearchResult } from "./contracts";
+import { type BaseSummary, type DirectoryResult, type FileEntry, SEARCH_WORD_LIMIT, type SearchResult } from "./contracts";
 import { entryRef } from "./data/references";
 import { discussionQueries } from "./discussion-capabilities";
 import { markdownRevision } from "./document-assets";
@@ -51,6 +54,27 @@ const SEARCH_CONCURRENCY = 2;
 const parent = (path: string) => path.split("/").slice(0, -1).join("/");
 const entryHref = (baseId: string, path: string, directory: boolean) =>
   directory ? filesUrl(baseId, path) : filesUrl(baseId, parent(path), null, path);
+
+const entrySearchView = (base: BaseSummary, entry: FileEntry, id: string, context: CapabilityExecutionContext): CloudResourceView => {
+  const folder = parent(entry.path);
+  const location = `${base.name}${folder ? ` / ${folder}` : ""}`;
+  const href = entryHref(base.id, entry.path, entry.directory);
+  return {
+    ref: { type: ENTRY_TYPE, id },
+    tag: "file",
+    title: entry.name,
+    preview: location.slice(0, 2000),
+    location:
+      location
+        .replace(/[\r\n]+/g, " ")
+        .trim()
+        .slice(0, 200) || undefined,
+    icon: `ti ${fileIcons.getFileIcon({ name: entry.name, type: entry.directory ? "directory" : "file" })}`,
+    priority: entry.directory ? 5 : 6,
+    metadata: [{ label: filesCapabilityMessages(context.locale).storage, value: base.name }],
+    links: [{ rel: "open", href: href.length <= 2048 ? href : `/app/filesv2/ref/${encodeURIComponent(id)}` }],
+  };
+};
 
 export const filesCapabilities = defineCapabilities({
   sdkExportName: "files",
@@ -264,8 +288,17 @@ export const filesCapabilities = defineCapabilities({
       openWorld: false,
       universalSearch: {
         tags: [{ tag: "file", title: "Files", description: "Search file and folder names.", aliases: ["files", "folder", "folders"] }],
+        lookup: true,
       },
-      run: async ({ query, limit }, context) => {
+      run: async ({ query, limit, refs }: UniversalSearchInput, context) => {
+        if (refs) {
+          const entries = await filesService.lookupEntries(
+            capabilityCall(context),
+            refs.filter((ref) => ref.type === ENTRY_TYPE).map((ref) => ref.id),
+            context.signal,
+          );
+          return ok({ data: entries.map(({ base, entry, id }) => entrySearchView(base, entry, id, context)), summary: undefined });
+        }
         // Filegate takes at most eight words; the first eight still find what the rest would narrow.
         const q = query.trim().split(/\s+/).filter(Boolean).slice(0, SEARCH_WORD_LIMIT).join(" ");
         const available = (await filesService.bases(capabilityCall(context))).items;
@@ -294,24 +327,7 @@ export const filesCapabilities = defineCapabilities({
         const data = await Promise.all(
           entries.slice(0, limit).map(async ({ page, entry }) => {
             const id = await entryRef(page.base.id, entry);
-            const folder = parent(entry.path);
-            return {
-              ref: { type: ENTRY_TYPE, id },
-              title: entry.name,
-              preview: `${page.base.name}${folder ? ` / ${folder}` : ""}`.slice(0, 2000),
-              icon: `ti ${fileIcons.getFileIcon({ name: entry.name, type: entry.directory ? "directory" : "file" })}`,
-              priority: entry.directory ? 5 : 6,
-              metadata: [{ label: filesCapabilityMessages(context.locale).storage, value: page.base.name }],
-              links: [
-                {
-                  rel: "open" as const,
-                  href:
-                    entryHref(page.base.id, entry.path, entry.directory).length <= 2048
-                      ? entryHref(page.base.id, entry.path, entry.directory)
-                      : `/app/filesv2/ref/${encodeURIComponent(id)}`,
-                },
-              ],
-            };
+            return entrySearchView(page.base, entry, id, context);
           }),
         );
         // Leave room for the result envelope and its explanatory summary. Count UTF-8 and JSON escaping.

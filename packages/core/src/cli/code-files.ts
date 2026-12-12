@@ -1,6 +1,7 @@
 import { lstat, mkdir, open, readdir, readFile, rename } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { CODE_CHECK_LIMITS } from "@k2b/cloud/code";
+import { codeFolder } from "@k2b/cloud/contracts/code-folder";
 import { type CodeProject, CodeProjectSchema } from "../code/authoring-contracts";
 import { type CodeOwner, CodeSourceFilesSchema } from "../code/contracts";
 
@@ -10,12 +11,8 @@ const segment = (value: string) => {
 };
 /** Never derive filenames from a title, email address or display name. */
 export function codeProjectFolder(config: CodeProject): string {
-  const owner = config.owner;
-  return owner.kind === "person"
-    ? join("me", config.codeId)
-    : owner.kind === "app"
-      ? join(segment(owner.appId), config.codeId)
-      : join(segment(owner.ref.type.split(".")[0]!), /^[a-zA-Z0-9_-]+$/.test(owner.ref.id) ? owner.ref.id : `@${config.codeId}`);
+  // The Code page names the same folder above a file (codeFolder).
+  return codeFolder(config.owner, config.codeId);
 }
 /** Refuse links in every managed path, including an existing ancestor outside the project. */
 export async function assertCodePath(path: string) {
@@ -81,7 +78,11 @@ export async function readCodeFiles(directory: string, tests = false) {
         await visit(path);
         continue;
       }
-      if (!item.isFile() || !(tests ? item.name.endsWith(".json") : /\.tsx?$/.test(item.name))) continue;
+      if (
+        !item.isFile() ||
+        !(tests ? item.name.endsWith(".json") : /\.tsx?$/.test(item.name) || (folder === directory && item.name === "README.md"))
+      )
+        continue;
       const stat = await lstat(path);
       if ((!tests && Object.keys(files).length >= CODE_CHECK_LIMITS.files) || bytes + stat.size > CODE_CHECK_LIMITS.requestBytes)
         throw new Error("Local Code files exceed the checker request budget.");
@@ -116,8 +117,8 @@ export async function writeCodeProject(root: string, config: CodeProject, files:
     await assertCodePath(existingPath);
     const existing = CodeProjectSchema.parse(JSON.parse(await readFile(existingPath, "utf8")));
     if (existing.codeId === config.codeId) throw error;
-    // @ cannot occur in a short resource ID, so this namespace cannot collide with a normal resource folder.
-    directory = resolve(root, segment(config.owner.ref.type.split(".")[0]!), `@${config.codeId}`);
+    // Another Code holds the resource's folder (two resource types share the ID): the shared rule's `@` folder.
+    directory = resolve(root, codeFolder(config.owner, config.codeId, true));
     await assertCodePath(directory);
     await mkdir(directory); // Refuse existing fallback checkouts too.
   }

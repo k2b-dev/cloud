@@ -54,6 +54,11 @@
   padding: 0 24px;
   overflow: auto;
 }
+/* nothing to do (`Done`) stands in the middle of the whole list pane: the pane lays it out as a column it fills */
+.xp-lpane.xp-nothing {
+  display: flex;
+  flex-direction: column;
+}
 /* the rows reach the pane's edges, so what stands in their place brings the text edge of a row */
 .xp-state {
   padding-inline: var(--k2-edge);
@@ -283,6 +288,13 @@
   background: color-mix(in srgb, var(--xp-c, var(--k2-app, var(--k2-blue))) 14%, var(--k2-surface));
   color: color-mix(in srgb, var(--xp-c, var(--k2-app, var(--k2-blue))) 85%, var(--k2-ink-mix));
 }
+/* a loading row's lead: the box of the tick and the event's sign, held by its `Loading.Lead` */
+.xp-lead {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  flex: none;
+}
 /* marks: every Space carries its sign */
 .xp-mark {
   width: 20px;
@@ -447,6 +459,14 @@
     flex: none;
     overflow: visible;
   }
+  /* nothing to do takes the free height above the activity (or the whole page without it); no last row needs the
+     reserve under the phone's floating New task */
+  .xp-lpane.xp-nothing {
+    flex: 1 0 auto;
+  }
+  .xp-lpane.xp-nothing > .xp-reserve {
+    display: none;
+  }
   .xp-aside {
     width: auto;
     border-left: 0;
@@ -472,7 +492,7 @@
     row-gap: 1px;
     grid-template-columns: 20px minmax(0, 1fr) auto;
   }
-  .xp-it > :is(.xp-tick, .xp-evm) {
+  .xp-it > :is(.xp-tick, .xp-evm, .xp-lead) {
     margin-top: 1px;
   }
   .xp-tm {
@@ -490,6 +510,10 @@
   .xp-meta {
     max-width: 100%;
     flex: none;
+  }
+  /* a loading row's second line has no words to size it: its bar takes its share of the whole line */
+  .xp-load .xp-meta {
+    align-self: stretch;
   }
   .xp-it > :is(.xp-when, .xp-sp, .xp-people, .xp-acts) {
     display: none;

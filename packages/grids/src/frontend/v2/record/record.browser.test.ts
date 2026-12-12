@@ -5,6 +5,7 @@ import type { GridsBase } from "../../../engine/base";
 import { applySchema } from "../../../engine/schema-change";
 import { fileOfRecord } from "../../../v2/files";
 import { memoryClaims, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { belowTable } from "../titles";
 import {
   axeViolations,
   buildV2Browser,
@@ -33,7 +34,7 @@ beforeAll(async () => {
   werkstatt = await werkstattEngine();
 });
 
-const TABLE = "/app/grids/v2/werkstatt/rechnungen";
+const TABLE = "/app/grids/werkstatt/rechnungen";
 const mia = (ids = werkstatt.ids) => `${TABLE}/${ids.get("re-mia")}`;
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
@@ -43,6 +44,32 @@ const open = (address: string, view = wide, engine = werkstatt.engine, calls?: C
   openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
 
 describe("Datensatz", () => {
+  test("on the phone the bar names the table as the record's way up; on a wide screen nothing of it shows", async () => {
+    // the record page's own title array (record/page.tsx), from the helper it uses
+    const shell = { title: belowTable("werkstatt", { id: "rechnungen", name: "Rechnungen" }, "Mia Lindqvist · Rechnungen") };
+    for (const view of [phone, wide]) {
+      const { context, tab, errors } = await openV2(view, mia(), (tab) => serveWerkstatt(tab, werkstatt.engine), shell);
+      try {
+        const up = tab.locator(".layout-header").getByRole("link", { name: "Zurück zu Rechnungen" });
+        if (view === phone) {
+          await up.waitFor({ state: "visible" });
+          expect(await up.innerText()).toBe("Rechnungen");
+          expect(await up.getAttribute("href")).toBe(TABLE);
+          await tab.locator(".layout-header-title-menu").waitFor({ state: "hidden" });
+          await shoot(tab, "record-up-light-390");
+        } else {
+          await up.waitFor({ state: "hidden" });
+          // the shell's own row of the way up gives way to the workspace, as before
+          await tab.locator(".layout-page-head").waitFor({ state: "hidden" });
+          await shoot(tab, "record-up-light-1440");
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a record finalised meanwhile refuses deletion with the reversal message", async () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
@@ -66,6 +93,29 @@ describe("Datensatz", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("Finalisieren is the record's main action: in the head on a wide screen, in the fixed foot beside Speichern on the phone", async () => {
+    const own = await werkstattEngine();
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        const finalise = tab.getByRole("button", { name: "Finalisieren" });
+        expect(await finalise.count()).toBe(1);
+        expect(await finalise.getAttribute("data-variant")).toBe("primary");
+        const foot = tab.locator('[data-slot="foot"]');
+        if (view === phone) {
+          // the foot stands at the window's bottom with the save, dimmed while nothing changed
+          expect(await foot.evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+          expect(await foot.getByRole("button", { name: "Finalisieren" }).count()).toBe(1);
+          expect(await foot.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+        } else await foot.waitFor({ state: "hidden" });
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 
@@ -93,6 +143,43 @@ describe("Datensatz", () => {
       }
     }
   }, 120_000);
+
+  test("a person field reads as people with faces and its pencil, inside its column; the pencil opens the platform's picker", async () => {
+    for (const view of [wide, phone, { ...phone, width: 320, name: "320" }]) {
+      const { context, tab, errors } = await open(mia(), view);
+      try {
+        const value = tab.locator("dd[data-gv-field=zustaendig]");
+        const pencil = value.getByRole("button", { name: "Zuständig ändern" });
+        await pencil.waitFor();
+        // the mockup's read look: no chips, no field around them
+        expect(await value.locator("[data-k2-part=Chip]").count()).toBe(0);
+        expect(await value.locator(".gv-pp").count()).toBeGreaterThan(0);
+        await shoot(tab, `record-person-light-${view.name}`);
+        const parts = await value.evaluate((dd) => {
+          const rect = (element: Element | null) => element?.getBoundingClientRect();
+          const column = rect(dd);
+          const pencil = rect(dd.querySelector("button"));
+          return column && pencil
+            ? { column: { left: column.left, right: column.right }, pencil: { left: pencil.left, right: pencil.right } }
+            : undefined;
+        });
+        expect(parts).toBeTruthy();
+        if (!parts) continue;
+        expect(parts.pencil.left).toBeGreaterThanOrEqual(parts.column.left - 0.5);
+        expect(parts.pencil.right).toBeLessThanOrEqual(parts.column.right + 0.5);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        // the pencil opens the platform's picker, where people are added and taken away
+        await pencil.click();
+        const popover = tab.getByRole("dialog", { name: "Zuständig" });
+        await popover.getByRole("button", { name: "Hinzufügen" }).waitFor();
+        await tab.keyboard.press("Escape");
+        await popover.waitFor({ state: "hidden" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
 
   test("a reference with a long name keeps its face and its pencil on the name's first line; the name wraps between them", async () => {
     const own = await werkstattEngine();
@@ -376,6 +463,41 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("on the phone the foot and the bar save one new record: a second press while the first write runs makes no second", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const { context, tab, errors } = await openV2(phone, `${TABLE}/neu`, (tab) =>
+      serveWerkstatt(tab, own.engine, calls, async () => {
+        if (holding) await held;
+      }),
+    );
+    try {
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await tab.locator("#gv-f-datum").press("Tab");
+      await tab.locator('[data-gv-field="kunde"] button').first().click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      holding = true;
+      await tab.locator('[data-slot="foot"]').getByRole("button", { name: "Speichern" }).click();
+      await tab.waitForFunction(() => document.querySelector('[data-slot="foot"] [aria-busy="true"]') !== null);
+      // the write is held at the server; the bar's own Speichern is pressed meanwhile
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      holding = false;
+      release();
+      await tab.waitForURL(/\/rechnungen\/\d+$/);
+      await tab.getByRole("heading", { level: 1, name: "Haus Bergmann" }).waitFor();
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a new record follows the base once it is stored: a change of someone else reads the record again", async () => {
     const own = await werkstattEngine();
     const calls: Calls = [];
@@ -431,7 +553,7 @@ describe("Datensatz", () => {
       expect((await subscribed.promise).scope).toEqual({ base: "werkstatt" });
       viewed = Promise.withResolvers<string>();
       socket!.send(
-        JSON.stringify({ t: "event", id, cursor: "2", data: { type: "v2.record.saved", table: "rechnungen", record: 1, revision: 1 } }),
+        JSON.stringify({ t: "event", id, cursor: "2", data: { type: "record.saved", table: "rechnungen", record: 1, revision: 1 } }),
       );
       expect(await viewed.promise).toMatch(/\/rechnungen\/\d+$/);
       expect(subscriptions).toHaveLength(1);
@@ -557,7 +679,7 @@ describe("Datensatz", () => {
       expect(ref).toMatch(/^file:[0-9a-f]{64}:rechnung-mia\.pdf$/);
       // the stored file downloads from its record; the base holds exactly its bytes
       const link = field.getByRole("link", { name: "rechnung-mia.pdf" });
-      expect(await link.getAttribute("href")).toBe(`/api/grids/v2/bases/werkstatt/tables/rechnungen/files/${own.ids.get("re-mia")}/pdf`);
+      expect(await link.getAttribute("href")).toBe(`/api/grids/bases/werkstatt/tables/rechnungen/files/${own.ids.get("re-mia")}/pdf`);
       const stored = await fileOfRecord(own.engine, { table: "rechnungen", record: String(own.ids.get("re-mia")), field: "pdf" });
       expect(stored.ok).toBe(true);
       // Playwright's WebKit hands an intercepted multipart body to the test without the file's bytes
@@ -702,7 +824,8 @@ describe("Datensatz", () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
     try {
-      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist");
+      // a record without a number: its title and its first date (mockup cloud/grids-v2-gesamt v3)
+      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist · 30.11.2026");
       await tab.getByRole("button", { name: "Kunde ändern" }).click();
       await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
       await tab.getByRole("option", { name: "Haus Bergmann" }).click();

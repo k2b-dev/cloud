@@ -34,12 +34,15 @@ test("the decision class renders on the server in both admin locales", () => {
               slot: parseAiAreaQuery({ sec: "classes" }).slot ?? null,
               assignment: null,
               detailFailed: false,
+              classUsage: [{ class: "fast", calls: 2, cost: 9.75, unknownCosts: 1 }],
+              unit: "EUR",
             },
             appNames: {},
           });
         },
       }),
     );
+    expect(html).toContain(locale === "de" ? "mindestens 9,75" : "at least €9.75");
     expect(html).toContain("slot=decision");
     expect(html).toContain(locale === "de" ? "Entscheidung" : "Decision");
     expect(t.slotd_decision).toContain(locale === "de" ? "Wahrscheinlichkeiten" : "probabilities");

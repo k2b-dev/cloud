@@ -5,6 +5,14 @@ import { join, resolve } from "node:path";
 
 let launcher: Promise<string> | undefined;
 
+/**
+ * The default timeout of a test file that runs the real Code checker, set with `setDefaultTimeout` (rule
+ * `checker-test-timeout`). One check takes 1 to 3 s; a test that checks twice and imports the bundle took up to 4.6 s
+ * with three copies of the checker suites on four CPUs, and 5.0 s in a CI unit shard (#6147). Four times the measured
+ * time, inside the 2.4 to 8.4 times that the explicit timeouts of the slowest checker tests give.
+ */
+export const CHECKER_TEST_TIMEOUT = 20_000;
+
 /** Called at module load by checker suites, never from a timed test or hook. */
 export function getCheckerIsolate(): Promise<string> {
   launcher ??= compileLauncher();

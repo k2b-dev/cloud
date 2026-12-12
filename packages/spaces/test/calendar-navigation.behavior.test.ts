@@ -60,12 +60,14 @@ describe("Spaces enhanced calendar navigation", () => {
     }));
     const { useSpacesCalendarQuery } = await import("../src/frontend/[id]/_components/workspace/calendar-query");
 
+    const toasts: string[] = [];
     let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
     const dispose = render(() => {
       navigation = useSpacesCalendarQuery({
         spaceId: SPACE_ID,
         initialSource: BASE,
         initialSnapshot: snapshot("2026-08-01"),
+        retryToast: (message) => toasts.push(message),
       });
       return dom.document.createTextNode("");
     }, dom.root);
@@ -133,6 +135,7 @@ describe("Spaces enhanced calendar navigation", () => {
     requests.at(-1)!.result.reject(new Error("December unavailable"));
     await flush();
     expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(november);
+    expect(toasts).toEqual(["December unavailable"]);
 
     const january = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2027-01-01`;
     const rollbackDetailEvents: string[] = [];
@@ -144,6 +147,7 @@ describe("Spaces enhanced calendar navigation", () => {
     requests.at(-1)!.result.reject(new Error("January unavailable"));
     await flush();
     expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(november);
+    expect(toasts).toEqual(["December unavailable", "January unavailable"]);
     expect(rollbackDetailEvents.at(-1)).toBe(november);
     window.removeEventListener("spaces-detail-navigation", onRollbackDetail);
 
@@ -234,7 +238,7 @@ describe("Spaces enhanced calendar navigation", () => {
 
     let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
     const dispose = render(() => {
-      navigation = useSpacesCalendarQuery({ spaceId: SPACE_ID, initialSource: BASE, initialSnapshot: loaded });
+      navigation = useSpacesCalendarQuery({ spaceId: SPACE_ID, initialSource: BASE, initialSnapshot: loaded, retryToast: () => {} });
       return dom.document.createTextNode("");
     }, dom.root);
 
@@ -268,6 +272,80 @@ describe("Spaces enhanced calendar navigation", () => {
     dom.cleanup();
   });
 
+  test("a failed navigation keeps the calendar, says so in a toast, and its Retry opens the requested days", async () => {
+    const dom = createDomTestHarness();
+    dom.window.history.replaceState(null, "", BASE);
+    const requests: Array<{ href: string; result: ReturnType<typeof deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>> }> = [];
+    mock.module("../src/frontend/[id]/_components/workspace/view-query", () => ({
+      SpacesViewUnavailableError: class extends Error {},
+      loadSpacesViewSnapshot: (href: string) => {
+        const result = deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>();
+        requests.push({ href, result });
+        return result.promise;
+      },
+    }));
+    const { useSpacesCalendarQuery } = await import("../src/frontend/[id]/_components/workspace/calendar-query");
+
+    const toasts: Array<{ message: string; retry: () => unknown }> = [];
+    let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
+    const dispose = render(() => {
+      navigation = useSpacesCalendarQuery({
+        spaceId: SPACE_ID,
+        initialSource: BASE,
+        initialSnapshot: snapshot("2026-08-01"),
+        retryToast: (message, retry) => toasts.push({ message, retry }),
+      });
+      return dom.document.createTextNode("");
+    }, dom.root);
+    const location = () => `${dom.window.location.pathname}${dom.window.location.search}`;
+    /** Answers the newest read with the month it asked for. */
+    const answer = async (date: string) => {
+      expect(requests.at(-1)?.href).toBe(monthRequest(date));
+      requests.at(-1)!.result.resolve(snapshot(date));
+      await flush();
+    };
+
+    // Next month fails: the calendar stays on August, reads it again, and the toast offers Retry.
+    const entries = dom.window.history.length;
+    const september = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-09-01`;
+    navigation.navigateHref(september);
+    await flush();
+    requests.at(-1)!.result.reject(new Error("September unavailable"));
+    await flush();
+    expect(location()).toBe(BASE);
+    expect(toasts.map((toast) => toast.message)).toEqual(["September unavailable"]);
+    await answer("2026-08-01");
+    expect(navigation.current().date).toBe("2026-08-01T00:00:00.000Z");
+
+    // Retry is the same step forward: it opens September as a new history entry.
+    toasts[0]!.retry();
+    await flush();
+    await answer("2026-09-01");
+    expect(location()).toBe(september);
+    expect(dom.window.history.length).toBe(entries + 1);
+
+    // Forward to October fails: the entry shows September again, and Retry puts October back into that entry.
+    const october = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-10-01`;
+    dom.window.history.pushState(null, "", october);
+    dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
+    await flush();
+    requests.at(-1)!.result.reject(new Error("October unavailable"));
+    await flush();
+    expect(location()).toBe(september);
+    expect(toasts.map((toast) => toast.message)).toEqual(["September unavailable", "October unavailable"]);
+    await answer("2026-09-01");
+    const afterPop = dom.window.history.length;
+    toasts[1]!.retry();
+    await flush();
+    await answer("2026-10-01");
+    expect(location()).toBe(october);
+    expect(navigation.current().date).toBe("2026-10-01T00:00:00.000Z");
+    expect(dom.window.history.length).toBe(afterPop);
+
+    dispose();
+    dom.cleanup();
+  });
+
   test("a replacing change during a pending range navigation still adds the range to history", async () => {
     const dom = createDomTestHarness();
     dom.window.history.replaceState(null, "", BASE);
@@ -284,7 +362,12 @@ describe("Spaces enhanced calendar navigation", () => {
 
     let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
     const dispose = render(() => {
-      navigation = useSpacesCalendarQuery({ spaceId: SPACE_ID, initialSource: BASE, initialSnapshot: snapshot("2026-08-01") });
+      navigation = useSpacesCalendarQuery({
+        spaceId: SPACE_ID,
+        initialSource: BASE,
+        initialSnapshot: snapshot("2026-08-01"),
+        retryToast: () => {},
+      });
       return dom.document.createTextNode("");
     }, dom.root);
 
@@ -304,6 +387,109 @@ describe("Spaces enhanced calendar navigation", () => {
     dispose();
     dom.cleanup();
   });
+
+  test("a day scrolled to while a filter loads becomes the URL's day once its days arrive", async () => {
+    const dom = createDomTestHarness();
+    dom.window.history.replaceState(null, "", BASE);
+    const requests: Array<{ href: string; result: ReturnType<typeof deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>> }> = [];
+    mock.module("../src/frontend/[id]/_components/workspace/view-query", () => ({
+      SpacesViewUnavailableError: class extends Error {},
+      loadSpacesViewSnapshot: (href: string) => {
+        const result = deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>();
+        requests.push({ href, result });
+        return result.promise;
+      },
+    }));
+    const { useSpacesCalendarQuery } = await import("../src/frontend/[id]/_components/workspace/calendar-query");
+
+    let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
+    const dispose = render(() => {
+      navigation = useSpacesCalendarQuery({
+        spaceId: SPACE_ID,
+        initialSource: BASE,
+        initialSnapshot: snapshot("2026-08-01"),
+        retryToast: () => {},
+      });
+      return dom.document.createTextNode("");
+    }, dom.root);
+
+    // A filter change loads August's tasks; meanwhile the reader scrolls to the 20th, then the 24th.
+    navigation.open(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-01&ctype=task`, { replace: true });
+    await flush();
+    expect(requests).toHaveLength(1);
+    navigation.follow(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-20&ctype=task`);
+    navigation.follow(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-24&ctype=task`);
+    requests[0]!.result.resolve(snapshot("2026-08-01"));
+    await flush();
+    const shown = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-24&ctype=task`;
+    expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(shown);
+    // The URL's day is one the loaded days hold, so opening it again loads nothing.
+    navigation.open(shown, { replace: true });
+    await flush();
+    expect(requests).toHaveLength(1);
+
+    // A day outside the days the next filter loads leaves that navigation its own day.
+    const byPriority = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-24&ctype=task&cpriority=high`;
+    navigation.open(byPriority, { replace: true });
+    await flush();
+    navigation.follow(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-11-02&ctype=task&cpriority=high`);
+    requests.at(-1)!.result.resolve(snapshot("2026-08-01"));
+    await flush();
+    expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(byPriority);
+
+    dispose();
+    dom.cleanup();
+  });
+
+  for (const during of ["its own load", "a filter load it replaces"] as const) {
+    test(`a navigation to another day names its own day although the reader scrolled during ${during}`, async () => {
+      const dom = createDomTestHarness();
+      dom.window.history.replaceState(null, "", BASE);
+      const requests: Array<{ result: ReturnType<typeof deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>> }> = [];
+      mock.module("../src/frontend/[id]/_components/workspace/view-query", () => ({
+        SpacesViewUnavailableError: class extends Error {},
+        loadSpacesViewSnapshot: () => {
+          const result = deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>();
+          requests.push({ result });
+          return result.promise;
+        },
+      }));
+      const { useSpacesCalendarQuery } = await import("../src/frontend/[id]/_components/workspace/calendar-query");
+
+      let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
+      const dispose = render(() => {
+        navigation = useSpacesCalendarQuery({
+          spaceId: SPACE_ID,
+          initialSource: BASE,
+          initialSnapshot: snapshot("2026-08-01"),
+          retryToast: () => {},
+        });
+        return dom.document.createTextNode("");
+      }, dom.root);
+
+      // The scrolled day, the 3rd of September, lies in the days of August's grid and of September's.
+      // Today, as the toolbar names it: with the filter the reader chose last.
+      const today = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-09-08${during === "its own load" ? "" : "&ctype=task"}`;
+      const scrolled = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-09-03`;
+      if (during === "its own load") {
+        navigation.navigateHref(today);
+        await flush();
+        navigation.follow(scrolled);
+      } else {
+        navigation.open(`${BASE}&ctype=task`, { replace: true });
+        await flush();
+        navigation.follow(`${scrolled}&ctype=task`);
+        navigation.navigateHref(today);
+        await flush();
+      }
+      requests.at(-1)!.result.resolve(snapshot("2026-09-01"));
+      await flush();
+      expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(today);
+
+      dispose();
+      dom.cleanup();
+    });
+  }
 
   test("treats equivalent calendar hrefs as one source, so the first color change after a page load loads nothing", async () => {
     const dom = createDomTestHarness();
@@ -349,7 +535,7 @@ describe("Spaces enhanced calendar navigation", () => {
       dom.window.history.replaceState(null, "", base);
       let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
       const dispose = render(() => {
-        navigation = useSpacesCalendarQuery({ spaceId: SPACE_ID, initialSource: base, initialSnapshot: loaded });
+        navigation = useSpacesCalendarQuery({ spaceId: SPACE_ID, initialSource: base, initialSnapshot: loaded, retryToast: () => {} });
         return dom.document.createTextNode("");
       }, dom.root);
       navigation.open(next, { replace: true });

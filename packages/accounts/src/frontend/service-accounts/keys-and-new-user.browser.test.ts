@@ -111,7 +111,7 @@ const frame = `html,body{margin:0;height:100%}
 .cloud-app-canvas{position:fixed;inset:0}
 .v2-shell{position:fixed;inset:8px 8px 8px 56px;display:flex}
 .v2-shell>main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
-@media (max-width:767px){.v2-shell{inset:52px 0 0 0}}`;
+@media (max-width:1023px){.v2-shell{inset:52px 0 0 0}}`;
 
 const html = (state: State) =>
   `<!doctype html><html lang="de" class="light" data-state='${JSON.stringify(state)}'><head><meta charset="utf-8">` +

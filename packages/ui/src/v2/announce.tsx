@@ -38,7 +38,7 @@ type Kind = "polite" | "assertive";
  * `@k2b/ui`, and a module here would not see a Workspace another island renders. With several Workspaces the first
  * one shown takes the news (a hidden one is never heard); without one the news brings a region of its own, once.
  */
-const region = (kind: Kind): Element => {
+const region = (document: Document, kind: Kind): Element => {
   for (const found of document.querySelectorAll(`[data-k2-part="Announcer"] [data-k2-news="${kind}"]`)) {
     const wrap = found.parentElement;
     if (wrap && !wrap.closest("[hidden]") && wrap.getClientRects().length > 0) return found;
@@ -64,19 +64,20 @@ const region = (kind: Kind): Element => {
   return kind === "assertive" ? urgent : polite;
 };
 
-/** The news that waits to be said, by kind: its words, when its burst began, and the timer that says it. */
-const waiting = new Map<Kind, { text: string; since: number; timer: ReturnType<typeof setTimeout> }>();
+/** News belongs to its document, including its burst and the window timers that end when that window closes. */
+const queues = new WeakMap<Document, Map<Kind, { text: string; since: number; timer: number }>>();
 
-const speak = (kind: Kind) => {
-  const news = waiting.get(kind);
+const speak = (document: Document, kind: Kind) => {
+  const waiting = queues.get(document);
+  const news = waiting?.get(kind);
   if (!news) return;
-  waiting.delete(kind);
-  const target = region(kind);
+  waiting?.delete(kind);
+  const target = region(document, kind);
   const node = document.createElement("div");
   node.textContent = news.text;
   // the news before leaves: a removal is not said, the new node is
   target.replaceChildren(node);
-  setTimeout(() => node.remove(), SPOKEN_MS);
+  document.defaultView?.setTimeout(() => node.remove(), SPOKEN_MS);
 };
 
 /**
@@ -85,11 +86,19 @@ const speak = (kind: Kind) => {
  */
 export const announce = (text: string, options: { assertive?: boolean } = {}): void => {
   if (typeof document === "undefined" || !text.trim()) return;
+  const page = document;
+  const view = page.defaultView;
+  if (!view) return;
+  let waiting = queues.get(page);
+  if (!waiting) {
+    waiting = new Map();
+    queues.set(page, waiting);
+  }
   const kind: Kind = options.assertive ? "assertive" : "polite";
   const now = Date.now();
   const before = waiting.get(kind);
-  if (before) clearTimeout(before.timer);
+  if (before) view.clearTimeout(before.timer);
   const since = before?.since ?? now;
-  const timer = setTimeout(() => speak(kind), Math.max(0, Math.min(BURST_MS, since + MAX_WAIT_MS - now)));
+  const timer = view.setTimeout(() => speak(page, kind), Math.max(0, Math.min(BURST_MS, since + MAX_WAIT_MS - now)));
   waiting.set(kind, { text, since, timer });
 };

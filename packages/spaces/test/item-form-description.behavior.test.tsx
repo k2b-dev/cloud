@@ -3,10 +3,11 @@ import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceColumn } from "@/contracts";
 import { createDomTestHarness } from "../../ui/test/dom";
-import { installV2Globals } from "./v2-dom";
+import { buttonNamed, installV2Globals, writeMarkdownField } from "./v2-dom";
 
-// The description of a task or event is written in main's Markdown editor (v1's `TextInput markdown`): the full form
-// shows its formatting toolbar, Enter in a list starts the next entry, and the formatting keys format.
+// The description of a task or event is written in the Markdown field of @k2b/editor: it reads as the item will show
+// it, and its editor (with the formatting bar, lists and formatting keys, which packages/editor tests) comes with the
+// first edit. What is written there is the description the form sends.
 
 const SPACE_ID = "11111111-1111-4111-8111-111111111111";
 const columns: SpaceColumn[] = [
@@ -19,51 +20,34 @@ describe("Spaces item description", () => {
     return;
   }
 
-  test("the full form writes the description in the Markdown editor with its toolbar, lists and formatting keys", async () => {
+  test("the full form writes the description in the Markdown field and sends it with the item", async () => {
     const dom = createDomTestHarness();
     installV2Globals(dom);
     const { default: ItemForm } = await import("../src/frontend/[id]/_components/shared/ItemForm");
+    const sent: { title: string; description?: string }[] = [];
     const dispose = render(
       () =>
         createComponent(ItemForm, {
           spaceId: SPACE_ID,
           columns,
           tags: [],
-          defaults: { type: "task", columnId: columns[0]!.id },
-          onSubmit: () => undefined,
+          defaults: { type: "task", columnId: columns[0]!.id, title: "Inventur" },
+          onSubmit: (data) => void sent.push(data),
           onCancel: () => undefined,
         }),
       dom.root,
     );
     try {
-      const field = dom.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Description"]');
-      expect(field).not.toBeNull();
-      const editor = field!.closest(".k2b-markdown-editor");
-      expect(editor?.querySelector('button[aria-label^="Bold"]')).not.toBeNull();
-
-      const press = (key: string, modifiers: KeyboardEventInit = {}) => {
-        const event = new KeyboardEvent("keydown", {
-          key,
-          code: key === "Enter" ? "Enter" : `Key${key.toUpperCase()}`,
-          bubbles: true,
-          cancelable: true,
-          ...modifiers,
-        });
-        field!.dispatchEvent(event);
-        return event.defaultPrevented;
-      };
-      const write = (text: string, selection: [number, number] = [text.length, text.length]) => {
-        field!.focus();
-        field!.value = text;
-        field!.setSelectionRange(...selection);
-        field!.dispatchEvent(new Event("input", { bubbles: true }));
-      };
-      write("- pallets");
-      expect(press("Enter")).toBe(true);
-      expect(field!.value).toBe("- pallets\n- ");
-      write("count shelf B", [0, 5]);
-      expect(press("b", { ctrlKey: true, metaKey: navigator.platform.startsWith("Mac") })).toBe(true);
-      expect(field!.value).toBe("**count** shelf B");
+      // before the first edit the field reads as text, with no editor on the page
+      expect(dom.document.querySelector(".k2-mdfield")?.getAttribute("data-state")).toBe("read");
+      expect(dom.document.querySelector(".cm-editor")).toBeNull();
+      await writeMarkdownField(dom, "Description", "- count shelf **B**");
+      buttonNamed(dom, "Create Task")?.click();
+      // the form sends after its own checks; the test's timeout bounds the wait
+      while (sent.length === 0) await Bun.sleep(10);
+      expect(sent.map(({ title, description }) => ({ title, description }))).toEqual([
+        { title: "Inventur", description: "- count shelf **B**" },
+      ]);
     } finally {
       dispose();
       // A closing v2 dialog finishes its focus work a moment later, while the window still exists.

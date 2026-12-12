@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from "bun:test
 import { getOwner } from "solid-js";
 import { testRoot } from "../_test-helpers";
 import { type MutationOutcome, type MutationRun, mutation } from "./mutation";
+import { onPageRestore } from "./page-restore";
 
 describe("mutation after a back/forward cache restore", () => {
   // Bun's browser conditions select Solid's browser build but provide no DOM.
@@ -83,6 +84,19 @@ describe("mutation after a back/forward cache restore", () => {
     expect(onAbort).not.toHaveBeenCalled();
     expect(onFinally).toHaveBeenCalledTimes(1);
     // One listener for every controller, including controllers without an owner.
+    expect(listen.mock.calls.filter(([type]) => type === "pageshow")).toHaveLength(1);
+  });
+
+  it("shares the page-restore listener with queries: one pageshow listener restores both", async () => {
+    const m = mutation.create({ mutation: () => new Promise<void>(() => {}) });
+    // What a mounted query registers.
+    const restored = mock(() => {});
+    const release = onPageRestore(() => restored);
+    const call = m.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    release();
+    expect(await call).toBe("aborted");
+    expect(restored).toHaveBeenCalledTimes(1);
     expect(listen.mock.calls.filter(([type]) => type === "pageshow")).toHaveLength(1);
   });
 

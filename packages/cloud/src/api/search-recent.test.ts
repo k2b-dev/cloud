@@ -42,7 +42,13 @@ const demoApp = (lookup: boolean): CapabilityRegistryEntry => ({
           input: UniversalSearchInputSchema,
           data: UniversalSearchDataSchema,
           openWorld: false,
-          universalSearch: { tags: [{ tag: "item", title: "Items", description: "Test items." }], ...(lookup ? { lookup: true } : {}) },
+          universalSearch: {
+            tags: [
+              ...(lookup ? [{ tag: "lookup", title: "Lookups", description: "Mixed lookups." }] : []),
+              { tag: "item", title: "Items", description: "Test items." },
+            ],
+            ...(lookup ? { lookup: true } : {}),
+          },
           run: async () => ok({ data: [] }),
         },
       },
@@ -177,6 +183,7 @@ test("an app with search lookups describes all of its references in one call, as
   const calls: { appId: string; capabilityId: string; input: unknown; userId?: string }[] = [];
   const view = (id: string): CloudResourceView => ({
     ref: { type: "demo.item", id },
+    tag: "item",
     title: `Item ${id}`,
     context: "Alice",
     location: "Inbox",
@@ -199,7 +206,15 @@ test("an app with search lookups describes all of its references in one call, as
           userId: authority.accessSubject?.userId,
         });
         // "gone" is deleted or no longer readable; a row nobody asked for cannot enter the person's list
-        return Response.json({ data: [view("a"), view("b"), view("stranger")] });
+        return Response.json({
+          data: [
+            view("a"),
+            view("b"),
+            view("stranger"),
+            { ...view("a"), ref: { type: "other.item", id: "a" } },
+            { ...view("b"), ref: { type: "demo.foreign", id: "b" } },
+          ],
+        });
       },
       read: async () => {
         throw new Error("an app with lookups is not read through its reader");
@@ -238,6 +253,28 @@ test("an app with search lookups describes all of its references in one call, as
     preview: "About b",
     metadata: [{ label: "Date", value: "2026-11-12", format: "date" }],
     actions: [{ action: "item.close", label: "Close", primary: true, ask: "cannot_undo" }],
+  });
+});
+
+test("lookup apps without per-row tags keep their Query's first tag on recent rows", async () => {
+  const { store } = fixture();
+  const view: CloudResourceView = {
+    ref: { type: "demo.item", id: "legacy" },
+    title: "Legacy lookup item",
+    links: [{ rel: "open", href: "/app/demo/legacy" }],
+  };
+  await store.remember(person.id, view.ref);
+  const api = createSearchRecentRoutes(
+    {
+      authenticate: signedIn,
+      store,
+      getCapability: async () => demoApp(true),
+      dispatch: async () => Response.json({ data: [view] }),
+    },
+    1_000,
+  );
+  expect(await (await api.request("/search/recent")).json()).toMatchObject({
+    items: [{ ref: view.ref, title: view.title, tag: "lookup" }],
   });
 });
 

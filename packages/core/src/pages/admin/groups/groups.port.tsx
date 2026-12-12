@@ -78,15 +78,17 @@ export const GroupRow = (props: {
 }) => {
   const t = () => props.ctx.t;
   const core = () => props.entry.source === "core";
-  const name = () => groupDisplayName(props.entry.name, props.ctx.locale);
+  const name = () => groupDisplayName(props.entry, props.ctx.locale);
   const inside = () =>
     props.entry.inside.count > 1
       ? t().groupCount({ count: props.entry.inside.count, text: props.ctx.number(props.entry.inside.count) })
       : props.entry.inside.first === null
         ? null
-        : groupDisplayName(props.entry.inside.first, props.ctx.locale);
+        : groupDisplayName({ name: props.entry.inside.first, label: props.entry.inside.label }, props.ctx.locale);
   const managers = () =>
-    props.entry.managers.count > 1 ? t().peopleCount({ text: props.ctx.number(props.entry.managers.count) }) : props.entry.managers.first;
+    props.entry.managers.count > 1
+      ? t().peopleCount({ text: props.ctx.number(props.entry.managers.count) })
+      : (props.entry.managers.label ?? props.entry.managers.first);
   const apps = () => {
     const [only] = props.entry.apps;
     return props.entry.apps.length > 1

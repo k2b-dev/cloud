@@ -336,7 +336,16 @@ export async function outgoingMailBrowserFixture() {
   api.put("/apps/:appId/log-access", (c) =>
     c.req.param("appId") === "backoffice" ? c.json({ code: "invalid_profile", message: "Synthetic rejection" }, 400) : c.json({ ok: true }),
   );
-  api.get("/messages", (c) => c.json({ items: data.messages.filter((item) => !c.req.query("app") || item.appId === c.req.query("app")) }));
+  // The page after the address's "more=1" first page: older mail, and the end of the log.
+  api.get("/messages", (c) =>
+    c.req.query("cursor") === "next-page"
+      ? c.json({
+          items: Array.from({ length: 30 }, (_, index) =>
+            record(`dddddddd-0000-4000-8000-${String(index + 1).padStart(12, "0")}`, `Ältere Rechnung ${index + 1}`),
+          ),
+        })
+      : c.json({ items: data.messages.filter((item) => !c.req.query("app") || item.appId === c.req.query("app")) }),
+  );
   api.get("/messages/:id/content", (c) => c.json({ purged: false, text: "Guten Tag, anbei Ihre Rechnung.", html: null }));
   api.post("/messages/:id/cancel", (c) => {
     const id = c.req.param("id");

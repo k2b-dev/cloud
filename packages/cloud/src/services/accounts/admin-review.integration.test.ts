@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { type ProcessSync, startProcessSync } from "../../_internal/process-sync";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { accountLifecycle } from "../account-lifecycle";
@@ -16,8 +17,15 @@ import { setAccountAdmin } from "./admins";
 import { accountsAppService } from "./app";
 import * as users from "./users";
 
-suiteFor("database", "valkey")("administrator review regressions", () => {
+// Account changes wake Core's live delivery over NATS, as in every installation. Without Sync the wake logs a
+// failure and the statement counts below measure that log write instead of the change.
+suiteFor(
+  "database",
+  "nats",
+  "valkey",
+)("administrator review regressions", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  let sync: ProcessSync | undefined;
   const person = async (uid: string, source = "core", expires: string | null = null) => {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,mail,account_expires)
       VALUES (${uid},${source},'user',true,${`${uid}@example.test`},${expires}::timestamptz) RETURNING id`;
@@ -25,6 +33,7 @@ suiteFor("database", "valkey")("administrator review regressions", () => {
   };
   beforeAll(async () => {
     database = await useMigratedDatabase("admin_review");
+    sync = await startProcessSync({ application: "core" });
   });
   beforeEach(async () => {
     setSystemTime(new Date("2030-01-02T03:04:05Z"));
@@ -45,6 +54,7 @@ suiteFor("database", "valkey")("administrator review regressions", () => {
   });
   afterAll(async () => {
     setSystemTime();
+    await sync?.stop();
     await database?.drop();
   });
 

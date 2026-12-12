@@ -372,7 +372,7 @@ describe("Venue guest page on v2", () => {
           rect(plate),
         ]);
         // the one primary at the end of the plate's row; on the phone it takes the plate's width under the name
-        if (view.width >= 768) expect(rate.left).toBeGreaterThan(name.right);
+        if (view.width >= 1024) expect(rate.left).toBeGreaterThan(name.right);
         else {
           expect(rate.top).toBeGreaterThanOrEqual(name.bottom);
           expect(Math.round(rate.width)).toBe(Math.round(whole.width));

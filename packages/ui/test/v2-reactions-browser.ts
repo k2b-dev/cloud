@@ -93,8 +93,8 @@ export const reactionsBrowser = async () => {
       const page = await browser.newPage({
         viewport: { width, height: 900 },
         deviceScaleFactor: 2,
-        isMobile: width < 768,
-        hasTouch: width < 768 || options.touch === true,
+        isMobile: width < 1024,
+        hasTouch: width < 1024 || options.touch === true,
       });
       page.setDefaultTimeout(5000);
       const errors = pageErrors(page);

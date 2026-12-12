@@ -1,0 +1,6 @@
+### A hidden workspace kept the fold's font listener after it left the page
+
+- **What happened:** The page's script that folds every head before the first paint (`foldScript`) lets go of the window's `loading` listener and its `ResizeObserver` once the workspace has left the page. It learned of that from the size observer or from a font signal. A workspace that was hidden first had already told its size of zero, so its removal told nothing more. Without a later font load the listener stayed on the detached workspace.
+- **Root cause:** The script took "the size changes" as the sign that the workspace left the page. A hidden element has no size to lose.
+- **Error class:** A cleanup that waits for a signal the removed element can no longer send.
+- **Guard:** While the workspace has no size, a `MutationObserver` on the document checks whether it is still in the page and lets go when it is not; it ends when the workspace shows again or the script stops. `fold-prepaint.browser.test.ts`, in Chromium and WebKit: a workspace hidden and then removed releases its font listener and its observer as it leaves the page, with a font on its way and with none to come. On the previous script both fail.

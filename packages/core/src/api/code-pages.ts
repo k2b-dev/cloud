@@ -1,4 +1,4 @@
-import { CODE_REQUEST_LIMITS, codeOwnPath, matchCodeRoute } from "@k2b/cloud/code";
+import { CODE_REQUEST_LIMITS, codeRouteHref, matchCodeRoute } from "@k2b/cloud/code";
 import { type CodeCheckedVersionManifest, isSafeNotificationTargetHref } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, clientIp, clientIpBucket, getLocale, middleware, ratelimit, v } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
@@ -23,14 +23,13 @@ const selectLabelRoute = (manifest: CodeCheckedVersionManifest, path: string) =>
   );
 };
 
-/** A page path inside one Code as hosting serves it: canonical, without query or fragment. */
+/**
+ * A page path inside one Code as hosting matched it, relative to `/code/<id>` (`/code/import` is a page of this Code):
+ * canonical, without query or fragment.
+ */
 const isPagePath = (codeId: string, path: string) => {
-  try {
-    const own = codeOwnPath(codeId, path);
-    return !/[?#]/.test(path) && isSafeNotificationTargetHref(own) && new URL(own, "https://cloud.invalid").pathname === own;
-  } catch {
-    return false;
-  }
+  const own = codeRouteHref(codeId, path);
+  return !!own && isSafeNotificationTargetHref(own) && new URL(own, "https://cloud.invalid").pathname === own;
 };
 
 const badInput = () => ({ code: "BAD_INPUT", message: "Invalid page request." });

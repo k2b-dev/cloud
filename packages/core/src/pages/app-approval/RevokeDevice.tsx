@@ -255,6 +255,7 @@ export default function RevokeDevice(props: {
     }
   };
   const connection = () => setOnline(navigator.onLine);
+  // client-only: follows a revocation this tab started
   onMount(() => {
     window.addEventListener("online", connection);
     window.addEventListener("offline", connection);

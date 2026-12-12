@@ -207,7 +207,7 @@ export default function AppAccessEditor(props: AppAccessEditorProps) {
           ...bottomSheetAdaptiveOptions,
           role: "alertdialog",
           ariaDescribedBy: descriptionId,
-          panelClassName: `${bottomSheetAdaptiveOptions.panelClassName} md:!w-[440px] !border-0`,
+          panelClassName: `${bottomSheetAdaptiveOptions.panelClassName} lg:!w-[440px] !border-0`,
           // Without ariaLabel, the dialog is labelled by its heading.
           signal: controller.signal,
           history: true,

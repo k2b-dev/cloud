@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, buildAccessPrincipalCondition, type PermissionLevel } from "@k2b/cloud/server";
-import { serviceAccounts } from "@k2b/cloud/services";
+import { escapeLikePattern, serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
 import { withShortId } from "../lib/short-id";
 import {
@@ -60,7 +60,7 @@ const mapAdminBook = (row: DbAdminBook): ContactBookAdminListItem => ({
  * Lists manual books readable by one authoritative access subject.
  * The facade supplies the credential binding; permissions stay in this query.
  */
-export const list = async (config: { subject: AccessSubject; boundBookId: string | null }): Promise<ContactBook[]> => {
+export const list = async (config: { subject: AccessSubject; boundBookId: string | null }) => {
   const principalMatch = buildAccessPrincipalCondition({
     subject: config.subject,
     columns: {
@@ -72,8 +72,10 @@ export const list = async (config: { subject: AccessSubject; boundBookId: string
   });
   const bindingMatch = config.boundBookId ? sql`b.id = ${config.boundBookId}::uuid` : sql`true`;
 
-  const rows = await sql<DbBook[]>`
-    SELECT DISTINCT b.id, b.name, b.description, b.created_at, b.updated_at
+  const rows = await sql<(DbBook & { permission_rank: number; member: boolean })[]>`
+    SELECT b.id, b.name, b.description, b.created_at, b.updated_at,
+      MAX(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END)::int AS permission_rank,
+      BOOL_OR(a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL OR a.authenticated_only) AS member
     FROM contacts.books b
     JOIN contacts.book_access ba ON ba.book_id = b.id
     JOIN auth.access a ON a.id = ba.access_id
@@ -81,10 +83,15 @@ export const list = async (config: { subject: AccessSubject; boundBookId: string
       a.permission IN ('read'::auth.permission_level, 'write'::auth.permission_level, 'admin'::auth.permission_level)
       AND ${principalMatch}
       AND ${bindingMatch}
+    GROUP BY b.id
     ORDER BY b.name ASC, b.id ASC
   `;
 
-  return rows.map(mapBook);
+  return rows.map((row) => ({
+    ...mapBook(row),
+    permission: row.permission_rank >= 3 ? ("admin" as const) : row.permission_rank >= 2 ? ("write" as const) : ("read" as const),
+    member: row.member,
+  }));
 };
 
 /**
@@ -224,7 +231,7 @@ export const listAdmin = async (params: {
   pagination: { limit: number; offset: number };
 }): Promise<{ items: ContactBookAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
 
   const rows = await sql<DbAdminBook[]>`
     SELECT
@@ -277,7 +284,7 @@ export const adminSummary = async (params: {
   totalContacts: number;
 }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
 
   const [row] = await sql<{ total: number; orphaned: number; total_permissions: number; total_contacts: number }[]>`
     WITH filtered AS (

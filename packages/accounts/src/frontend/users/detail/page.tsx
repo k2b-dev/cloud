@@ -92,6 +92,7 @@ export default ssr<AuthContext>(async (c) => {
     (group: BaseGroup): UserGroupView => ({
       id: group.id,
       name: group.name,
+      label: group.label,
       description: group.description,
       provider: group.provider,
       direct: directIds.has(group.id),

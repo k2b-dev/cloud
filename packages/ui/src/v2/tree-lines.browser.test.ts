@@ -91,7 +91,7 @@ for (const width of [1440, 390])
       await withPage(width, dark, async (page) => {
         const rows = await lines(page);
         const by = (title: string) => rows.find((row) => row.title === title)!;
-        const edge = width < 768 ? 16 : 20;
+        const edge = width < 1024 ? 16 : 20;
         const column = (p: number) => edge + (p - 1) * 20 + 6;
         const mid = (row: { height: number }) => Math.round(row.height / 2);
         // a heading at the top level has no line; its levels keep aria-level for assistive technology

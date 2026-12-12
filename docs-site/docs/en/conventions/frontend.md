@@ -15,7 +15,7 @@ and [audit procedure](/en/docs/conventions/audit). Follow each canonical link
 for the complete contract.
 
 Run the click paths in the running application at desktop width and at phone
-width below 768 px, in light mode. Use WebKit for the phone width. Run the search
+width below 1024 px, in light mode. Use WebKit for the phone width. Run the search
 patterns with `rg -n` in the application's `src` directory.
 
 ## Visual UI (UI)

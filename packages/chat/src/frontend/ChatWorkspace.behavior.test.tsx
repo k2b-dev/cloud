@@ -334,7 +334,7 @@ describe("ChatWorkspace interactions", () => {
     };
     Object.defineProperty(dom.window, "matchMedia", {
       value: (query: string) =>
-        query === "(max-width: 47.999rem)" ? phone : { matches: false, addEventListener() {}, removeEventListener() {} },
+        query === "(max-width: 63.999rem)" ? phone : { matches: false, addEventListener() {}, removeEventListener() {} },
     });
     Object.defineProperty(dom.document, "visibilityState", { configurable: true, value: "visible" });
     Object.defineProperty(dom.document, "hasFocus", { configurable: true, value: () => true });
@@ -532,7 +532,7 @@ describe("ChatWorkspace interactions", () => {
         test(`the ${app ? "app" : "web"} traverses list and chat with header Back and Forward (${phone ? "phone" : "wide"}, ${info ? "info open" : "chat"})`, async () => {
           Object.defineProperty(dom.window, "matchMedia", {
             value: (query: string) => ({
-              matches: phone && query === "(max-width: 47.999rem)",
+              matches: phone && query === "(max-width: 63.999rem)",
               addEventListener() {},
               removeEventListener() {},
             }),
@@ -602,7 +602,7 @@ describe("ChatWorkspace interactions", () => {
       test(`the app replaces a directly opened threaded chat with its directory (${phone ? "phone" : "wide"}, ${info ? "info open" : "chat"})`, async () => {
         Object.defineProperty(dom.window, "matchMedia", {
           value: (query: string) => ({
-            matches: phone && query === "(max-width: 47.999rem)",
+            matches: phone && query === "(max-width: 63.999rem)",
             addEventListener() {},
             removeEventListener() {},
           }),

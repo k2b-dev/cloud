@@ -187,7 +187,6 @@ const hideSidebar = async (page: Page, touch: boolean) => {
 };
 for (const [width, height, touch, inset] of [
   [1194, 834, true, 6],
-  [834, 1194, true, 8],
   [1440, 900, false, 8],
   [1920, 1080, false, 8],
 ] as const) {
@@ -208,7 +207,7 @@ for (const [width, height, touch, inset] of [
       await settled(page);
       const original = await boxes(page);
       // From 1680 px the app bar shows names by default; hiding and restoring it keeps either width.
-      expect(original.rail.width).toBe(width >= 1680 ? 208 : width < 1024 ? 60 : 56);
+      expect(original.rail.width).toBe(width >= 1680 ? 208 : 56);
       // No sidebar button above the apps: the first app follows Home at the rail's gap.
       const gap = await page.locator(".layout-rail").evaluate((rail) => parseFloat(getComputedStyle(rail).rowGap));
       expect(original.apps.top).toBe(original.logo.bottom + gap);
@@ -218,26 +217,19 @@ for (const [width, height, touch, inset] of [
       expect(hidden.rail.width).toBe(0);
       // The avatar floats where the show button was, at the bottom start corner.
       expect([hidden.avatar.width, hidden.avatar.height]).toEqual([44, 44]);
-      expect(hidden.avatar.left).toBe(width >= 1024 ? inset + 12 : 20);
+      expect(hidden.avatar.left).toBe(inset + 12);
       expect(hidden.avatar.bottom).toBeLessThanOrEqual(hidden.workspace.bottom);
       expect(await page.locator(".layout-rail .layout-profile-preferences").isVisible()).toBe(true);
       expect(await page.locator(".layout-rail .rail-item").first().isVisible()).toBe(false);
       expect(hidden.workspace.left).toBe(inset);
-      if (width >= 1024) {
-        expect(hidden.sidebar.width).toBe(0);
-        // The work area starts right inside the card's frame.
-        const frame = await page.locator(".k2b-app-workspace").evaluate((element) => element.clientLeft);
-        expect(hidden.main.left).toBe(hidden.workspace.left + frame);
-        // Resolve round()/clamp() to pixels, as getComputedStyle on the custom
-        // property itself returns the unevaluated expression in some engines.
-        expect(await page.locator(".cloud-app-canvas").evaluate((element) => parseFloat(getComputedStyle(element).paddingLeft))).toBe(
-          inset,
-        );
-        await expectClearCorners(page);
-      } else {
-        expect(hidden.area.left).toBe(8);
-        expect(await page.locator(".k2b-app-workspace__head-toggle").isVisible()).toBe(true);
-      }
+      expect(hidden.sidebar.width).toBe(0);
+      // The work area starts right inside the card's frame.
+      const frame = await page.locator(".k2b-app-workspace").evaluate((element) => element.clientLeft);
+      expect(hidden.main.left).toBe(hidden.workspace.left + frame);
+      // Resolve round()/clamp() to pixels, as getComputedStyle on the custom
+      // property itself returns the unevaluated expression in some engines.
+      expect(await page.locator(".cloud-app-canvas").evaluate((element) => parseFloat(getComputedStyle(element).paddingLeft))).toBe(inset);
+      await expectClearCorners(page);
       for (const name of ["workspace", "main"] as const) {
         expect(hidden[name].top).toBe(original[name].top);
         expect(hidden[name].bottom).toBe(original[name].bottom);
@@ -253,7 +245,7 @@ for (const [width, height, touch, inset] of [
       await settle(page);
       expect(await initialBoxes(page)).toEqual(hidden);
       expect(await boxes(page)).toEqual(hidden);
-      if (width >= 1024) await expectClearCorners(page);
+      await expectClearCorners(page);
       if (!touch) {
         // The floating avatar's menu offers the way back.
         await hoverInPlace(page.locator(".layout-rail .layout-profile-preferences__link"));
@@ -337,6 +329,7 @@ test("1194x834: an island-wrapped Main hides its navigation pane with the sideba
   }
 });
 for (const [width, height] of [
+  [834, 1194],
   [694, 834],
   [390, 844],
 ] as const) {

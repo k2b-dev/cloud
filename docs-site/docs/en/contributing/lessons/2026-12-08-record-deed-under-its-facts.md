@@ -1,0 +1,6 @@
+### A share's one deed hung on the edge under its head
+
+- **What happened:** In Files, an open share showed "Widerrufen" directly on the bottom edge of its tinted head, with no space above it, at every width (#6056). The approved mockup draws the deed inside the head, under the facts, red and with its words. The head's "…" held the same deed a second time and nothing else.
+- **Root cause:** `RecordHead` had no place for a deed under its facts. Its `actions` fold into "…" beside a longer name and keep only their symbol on the phone, so the port put the deed in the pane's body instead, as a loose line before the first section. A pane gives such a line no inset of its own, so it stood on the head's edge.
+- **Error class:** A shared primitive without the slot an approved mockup needs, so the app placed the part as loose content beside it.
+- **Guard:** `RecordHead deeds` is that slot: a row of labelled deeds under the facts, at the name's edge, which never folds; a condensed head keeps them in its "…". `record-head-deeds.browser.test.ts` checks the row at 1440 and 390 px, beside a long name, and in a condensed head. `FilesStart.browser.test.ts`, state `freigabe-offen`: the open share has exactly one visible "Widerrufen" with its words, in its head under the facts, and no "…" of the detail repeats it.

@@ -309,11 +309,12 @@ const app = new Hono<AuthContext>()
       tags: ["Groups"],
       summary: "Create group",
       description:
-        "Create a local or FreeIPA group. Local POSIX creation requires enabled Linux identities and assigns its GID atomically.",
+        "Create a local or FreeIPA group. Local groups preserve the normalized display text and derive a separate identifier. Local POSIX creation requires enabled Linux identities and assigns its GID atomically.",
       ...requiresAdmin,
       responses: {
         201: jsonResponse(BaseGroupSchema, "Group created successfully"),
-        400: jsonResponse(ErrorResponseSchema, "Invalid input or group already exists"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid group name or configuration"),
+        409: jsonResponse(ErrorResponseSchema, "Normalized group identifier already exists"),
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(ErrorResponseSchema, "Admin access required"),
       },

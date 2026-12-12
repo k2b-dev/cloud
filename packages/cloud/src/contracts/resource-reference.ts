@@ -21,6 +21,7 @@ export const CloudResourceRefSchema = z
 export type CloudResourceRef = z.infer<typeof CloudResourceRefSchema>;
 
 export const CloudResourceReferenceSchema = CloudResourceRefSchema.extend({
+  revision: z.string().min(1).max(512).optional().describe("Opaque provider revision of this snapshot; never grants access."),
   title: z.string().min(1).max(500).optional().describe("Optional current user-facing resource label."),
   preview: z.string().max(2000).optional().describe("Optional short plain-text context for the resource."),
   icon: z.string().min(1).max(120).optional().describe("Optional presentation icon for the resource."),

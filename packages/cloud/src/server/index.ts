@@ -2,6 +2,7 @@ export { buildMetadata } from "../_internal/build-metadata";
 export { loadPendingApprovals } from "../api/approvals-loader";
 export { geoClient } from "../capabilities/geo-client";
 export { appCaller } from "../capabilities/server-invoke";
+export type { CodeOwnerAccount } from "../contracts/code-owner-account";
 export { actorWorkload, expectUserBackedActor, getUserBackedActor, isAppSessionActor, userFromActor } from "./actor";
 export type { ApiErrorBody, ApiErrorResponse, ApiErrorStatus } from "./api";
 export { api, respond, respondMessage } from "./api";
@@ -11,6 +12,9 @@ export { appAssetPath } from "./app-assets";
 export type { AppContext } from "./app-context";
 export { appKey } from "./app-key";
 export { clientIp, clientIpBucket } from "./client-ip";
+export { CodeOverviewError, codeOverview } from "./code-overview";
+export { type CodeOwnerAccountContext, readCodeOwnerAccount } from "./code-owner-account";
+export { actorCredentialScopeCeiling, credentialScopeCeiling, hasCredentialScope } from "./credential-scope";
 export { DBIP_ATTRIBUTION, type IpCountryResult, ipCountry } from "./ip-country";
 export { DEFAULT_LOCALE, getLocale, LOCALE_COOKIE, LOCALE_HEADER, locale, preferredLocale, resolveLocale } from "./locale";
 export type {
@@ -58,6 +62,7 @@ export type {
   PageParams,
   Paginated,
   PermissionLevel,
+  PermissionSet,
   Principal,
   PrincipalType,
   ResourceAccessAdapter,
@@ -96,6 +101,8 @@ export {
   paginateItems,
   password,
   recursiveServiceAccountGroupIdsSubquery,
+  requirePermission,
+  resolvePermissionSet,
   services,
   tryCatch,
   unwrap,
@@ -109,5 +116,14 @@ export {
   codeMessages,
   codeOwnerKindTitle,
 } from "./services/code-account-display";
+export type { Authorized, FactLoader, PermissionContext, PermissionRule } from "./services/permission-context";
+export {
+  authorizedId,
+  createPermissionContext,
+  defineFactLoader,
+  defineFamily,
+  defineRule,
+  grantRule,
+} from "./services/permission-context";
 export { getDateConfig, getTimeZone, TIMEZONE_COOKIE, time } from "./time";
 export { getWidgetRequest } from "./widget-request";

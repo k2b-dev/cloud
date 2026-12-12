@@ -1,4 +1,5 @@
 import { listenPopState } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -21,9 +22,10 @@ import {
   Tabs,
   Text,
   useToast,
+  VirtualTableBody,
 } from "@k2b/ui/v2";
 import type { ListQueryStateOf } from "@k2b/ui/v2/list-query";
-import { createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createComputed, createEffect, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { WEBHOOK_LOG_LIMIT } from "@/api/webhook-limit";
 import ToolsScreen from "../ToolsScreen";
@@ -33,12 +35,36 @@ import type { WebhookTesterData } from "./webhook-page-data";
 import { assertOk, createWebhookQueries, type Endpoint, type WebhookLog, type WebhookQuerySource } from "./webhook-queries";
 import { endpointChoices, METHODS, type Method, receivedQuery, sentQuery } from "./webhook-query";
 import { hostOf, summaryOf, type WebhookTimes, webhookTimes } from "./webhook-request";
-import { FilterTrigger, WebhookDetail, type WebhookEndpointCell, WebhookList, type WebhookStatement } from "./webhook-tester.port";
+import {
+  FilterTrigger,
+  WEBHOOK_COLUMNS,
+  WEBHOOK_ROW_HEIGHT,
+  WebhookDetail,
+  type WebhookEndpointCell,
+  WebhookList,
+  type WebhookStatement,
+} from "./webhook-tester.port";
 
 const BASE = "/tools/webhooks";
 /** The open request: 440 px beside the list, as wide as its page on the phone; beside a list it keeps 400 px. */
 const DETAIL_WIDTH = { min: 320, default: 440 };
 const DETAIL_ROOM = 400;
+
+/**
+ * The requests' body: only the rows in and near the view are in the page; a WebKit page spent about 5 ms of script,
+ * style and layout on each of 100 rows (#4942). `restoreKey` names the view and its filters, so reload and Back come
+ * back to the place in that list.
+ */
+const RequestBody = (props: { rows: readonly WebhookLog[]; row: (log: Accessor<WebhookLog>) => JSX.Element; restoreKey: string }) => (
+  <VirtualTableBody
+    items={props.rows}
+    rowKey={(log) => log.id}
+    row={(log) => props.row(log)}
+    columns={WEBHOOK_COLUMNS}
+    estimate={() => WEBHOOK_ROW_HEIGHT}
+    restoreKey={props.restoreKey}
+  />
+);
 
 const isEndpoint = (value: unknown): value is Endpoint =>
   Boolean(value && typeof value === "object" && "id" in value && "urlPath" in value && typeof value.id === "string");
@@ -111,7 +137,7 @@ const SearchInput = (props: { t: WebhookMessages; value: string; onSearch: (text
     placeholder={props.t.searchPlaceholder}
     value={props.value}
     onKeyDown={(event) => {
-      if (event.isComposing) return;
+      if (isComposingKey(event)) return;
       const input = event.currentTarget as HTMLInputElement;
       if (event.key === "Enter") props.onSearch(input.value);
       if (event.key === "Escape" && input.value) {
@@ -502,6 +528,7 @@ function Received(props: { data: WebhookTesterData }) {
                 )
               }
               scrollKey="tools-webhooks"
+              body={(row) => <RequestBody rows={logs()} row={row} restoreKey={`tools-webhooks?${listAddress()}`} />}
               locale={locale()}
               t={t()}
               href={href}
@@ -556,7 +583,7 @@ function Received(props: { data: WebhookTesterData }) {
               setNameError(undefined);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void submitCreate();
+              if (event.key === "Enter" && !isComposingKey(event)) void submitCreate();
             }}
           />
         </Field>
@@ -882,6 +909,7 @@ function Sent(props: { data: WebhookTesterData }) {
                 )
               }
               scrollKey="tools-webhooks-sent"
+              body={(row) => <RequestBody rows={logs()} row={row} restoreKey={`tools-webhooks-sent?${query().serialize(state())}`} />}
               locale={locale()}
               t={t()}
               href={href}

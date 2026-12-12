@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, Check, Dialog, Field, Input, Notice, Select, Text } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { type CreateGroupResult, normalizeName, useCreateGroupForm } from "./new-group";
@@ -77,7 +78,7 @@ export default function NewGroupDialog(props: {
             form.setDirty(true);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) create();
+            if (event.key === "Enter" && !isComposingKey(event)) create();
           }}
         />
       </Field>

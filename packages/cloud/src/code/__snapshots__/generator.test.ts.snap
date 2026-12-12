@@ -402,6 +402,7 @@ export type CodeUser = {
 /** Request helpers for hosted routes. */
 export type CodeRequest = {
   raw: Request;
+  /** Code-relative path decoded once per segment, as used to select middleware. */
   readonly path: string;
   readonly method: string;
   param(name: string): string;
@@ -417,8 +418,13 @@ export type CodeContext<Variables extends object = {}> = {
   get<Key extends keyof Variables & string>(key: Key): Variables[Key];
   req: CodeRequest;
   user: CodeUser | null;
+  /** Resolved visitor preferences; presentation metadata, never authority. */
+  readonly locale: string;
+  readonly timeZone: string;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
+  /** A page with an HTTP status; 5xx counts as a failed run, 4xx as an expected refusal. */
+  html(page: CodeHtml, status?: number): CodeHtml;
   redirect(location: string, status?: number): Response;
   /** A file to save, such as a CSV export: Cloud answers it as a download with this name and media type. */
   file(
@@ -627,6 +633,7 @@ export type KnownCodeErrorCode =
   | "code_sdk_invalid_input"
   | "code_sdk_invalid_middleware"
   | "code_sdk_invalid_route"
+  | "code_sdk_invalid_route_title"
   | "code_sdk_invalid_schedule"
   | "code_sdk_invalid_schedule_name"
   | "code_sdk_invalid_schedule_title"
@@ -818,12 +825,12 @@ type S9d29f223489b = { [key: string]: unknown };
 type S4fca7c800c8b = { /** An own Action whose target is the… */ action: string; icon?: string; /** Its input; the result is the target. */ input: S9d29f223489b; /** Short words in the caller's locale;… */ label?: string; /** The main Action, which Mod+Enter… */ primary?: boolean };
 type S8c86af00378f = { /** Root-relative Cloud URL. */ href: string; /** Semantic relationship; clients… */ rel: (("open" | "edit" | "status" | "preview" | "download")) & (string); /** Optional human-readable link label. */ title?: string };
 type S381d7c9ff31c = { /** date: YYYY-MM-DD or RFC 3339;… */ format?: (("date" | "date-time")) & (string); label: string; value: string };
-type S17133268d8ab = { /** Up to three of the app's own Actions… */ actions?: Array<S4fca7c800c8b>; /** One line in the caller's locale that… */ context?: string; /** Localized result group within this… */ group?: string; /** Optional presentation icon. */ icon?: string; /** Semantic links for the resource. */ links: Array<S8c86af00378f>; /** Where the resource lives, as the… */ location?: string; /** Small structured metadata shown with… */ metadata?: Array<S381d7c9ff31c>; /** Short plain-text result preview. */ preview?: string; /** App-local relevance hint from zero… */ priority?: number; /** Stable identity of the result. */ ref: Sf404a16e7971; /** The resource's current state as a… */ status?: string; /** Primary result label. */ title: string };
+type Sff5558722c57 = { /** Up to three of the app's own Actions… */ actions?: Array<S4fca7c800c8b>; /** One line in the caller's locale that… */ context?: string; /** Localized result group within this… */ group?: string; /** Optional presentation icon. */ icon?: string; /** Semantic links for the resource. */ links: Array<S8c86af00378f>; /** Where the resource lives, as the… */ location?: string; /** Small structured metadata shown with… */ metadata?: Array<S381d7c9ff31c>; /** Short plain-text result preview. */ preview?: string; /** App-local relevance hint from zero… */ priority?: number; /** Stable identity of the result. */ ref: Sf404a16e7971; /** The resource's current state as a… */ status?: string; /** This row's canonical search tag,… */ tag?: string; /** Primary result label. */ title: string };
 /** Input of a search Query that answers lookups: refs names up to 20 of its app's resources to describe instead of searching. */
 export type CodeSearchLookupInput = { /** Maximum number of results to return. */ limit: number; /** User-entered search text. */ query: string; /** Only for a Query that declares… */ refs?: Array<Sf404a16e7971>; /** Optional resource containing the… */ scope?: Sf404a16e7971; /** Canonical search facets supported by… */ tags: Array<string> };
 /** Input of a search Query without lookups. */
 export type CodeSearchInput = Omit<CodeSearchLookupInput, "refs">;
-export type CodeSearchResults = Array<S17133268d8ab>;
+export type CodeSearchResults = Array<Sff5558722c57>;
 /** Catalog input. */
 export type Work$hshop_Catalog_ListInput = Record<string, never>;
 export type Work$hshop_Catalog_ListData = Array<string>;
@@ -862,7 +869,7 @@ export type CodeEvent<Type extends string, Data> = {
 };
 export type CodeEvents = { "work-shop.changed": CodeEvent<"work-shop.changed", { title: string }> };
 /** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check; \`scripts: true\` lets its pages run their own scripts, which needs approval like any other policy row. */
-export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true };
+export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true; title?: string };
 export type CodeApp<Variables extends object = {}> = {
   /** Applies to later HTTP routes, optionally within a literal path prefix. Capture the return to type variables. */
   use<Added extends object = {}>(middleware: CodeMiddleware<Variables & Added>): CodeApp<Variables & Added>;
@@ -870,7 +877,9 @@ export type CodeApp<Variables extends object = {}> = {
   schedule(when: ({ cron: string; at?: never } | { at: string; cron?: never }) & { timeZone?: string; name: string; title?: string }, handler: CodeScheduleHandler): CodeApp<Variables>;
   /** Without a handle, the checked event is scoped to this resource Code owner. An explicit handle binds a readable place. */
   on<Event extends keyof CodeEvents>(event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   get(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
   get(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
   post(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
@@ -1155,6 +1164,11 @@ app.use = (...args) => {
   middleware.push({ path: path === "/" ? "/" : path.replace(/\\/$/, ""), handler });
   return app;
 };
+function displayTitle(value, error) {
+  if (value === undefined) return;
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 200 || /[<>\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(value.trim())) throw new CodeError(error);
+  return value.trim();
+}
 app.schedule = (...args) => {
   const [when, fn] = args;
   const object = when && typeof when === "object" && !Array.isArray(when);
@@ -1165,52 +1179,53 @@ app.schedule = (...args) => {
     if (Object.keys(when).some(key => !["at", "timeZone", "name", "title"].includes(key)) || typeof when.at !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(when.at) || !Number.isFinite(Date.parse(when.at))) throw new CodeError("code_sdk_invalid_schedule");
     const date = when.at.slice(0, 10);
     if (new Date(date + "T00:00:00Z").toISOString().slice(0, 10) !== date || Number(when.at.slice(11, 13)) > 23) throw new CodeError("code_sdk_invalid_schedule");
-    if (when.timeZone !== undefined) {
-      if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
-      try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
-    }
   }
   if (recurring) {
     if (Object.keys(when).some(key => !["cron", "timeZone", "name", "title"].includes(key)) || typeof when.cron !== "string" || !when.cron.trim()) throw new CodeError("code_sdk_invalid_schedule");
-    if (when.timeZone !== undefined) {
-      if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
-      try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
-    }
+  }
+  if (when.timeZone !== undefined) {
+    if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
+    try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
   }
   const timing = { ...(once ? { cron: null, at: when.at } : { cron: when.cron }), ...(when.timeZone === undefined ? {} : { timeZone: when.timeZone }) };
   const name = when.name;
   if (typeof name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) throw new CodeError("code_sdk_invalid_schedule_name");
   const entrypoint = name;
   if (schedules.some(value => value.entrypoint === entrypoint)) throw new CodeError("code_sdk_duplicate_schedule_name");
-  const title = typeof when.title === "string" ? when.title.trim() : when.title;
-  if (when.title !== undefined && (typeof title !== "string" || !title || title.length > 200 || /[<>\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(title))) throw new CodeError("code_sdk_invalid_schedule_title");
+  const title = displayTitle(when.title, "code_sdk_invalid_schedule_title");
   schedules.push({ kind: "schedule", entrypoint, ...timing, ...(title === undefined ? {} : { title }), handler: fn });
   return app;
 };
 app.on = (...args) => {
-  const explicit = args.length === 3;
+  const explicit = typeof args[0] !== "string";
   const eventType = args[explicit ? 1 : 0];
-  const fn = args[explicit ? 2 : 1];
+  const fn = args.at(-1);
+  const options = args.length === (explicit ? 4 : 3) ? args[explicit ? 2 : 1] : undefined;
+  const title = options?.title;
+  if (options !== undefined && (!options || typeof options !== "object" || Object.keys(options).some(key => key !== "title") ||
+      typeof title !== "string" || !title.trim() || title.trim().length > 200 || /[<>\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(title)))
+    throw new CodeError("code_static_title");
   const place = explicit ? handles.get(args[0]) : manifest.owner?.kind === "resource" ? manifest.owner.ref : undefined;
   const spec = manifest.events.find(event => event.type === eventType);
-  if (![2, 3].includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
+  if (!(explicit ? [3, 4] : [2, 3]).includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
     throw new CodeError("code_event_owner");
   const own = manifest.owner?.kind === "resource" && place.type === manifest.owner.ref.type && place.id === manifest.owner.ref.id;
   const entrypoint = "event:" + eventType + "@" + spec.version + (own ? "" : ":place:" + schedules.filter(value => value.kind === "event").length);
   if (schedules.some(value => value.kind === "event" && value.event.type === eventType &&
       value.event.version === spec.version && value.event.place.type === place.type && value.event.place.id === place.id))
     throw new CodeError("code_duplicate_on");
-  schedules.push({ kind: "event", entrypoint, cron: null, event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
+  schedules.push({ kind: "event", entrypoint, cron: null, ...(title === undefined ? {} : { title: title.trim() }), event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
   return app;
 };
 for (const method of ["get", "post", "put", "delete", "all"]) app[method] = (path, second, third) => {
   const [handler, options] = typeof second === "function" ? [second, third] : [third, second];
   if (typeof path !== "string" || typeof handler !== "function") throw new CodeError("code_sdk_invalid_route");
+  const title = displayTitle(options?.title, "code_sdk_invalid_route_title");
   const route = { method: method.toUpperCase(), path, public: options?.public === true, ...(options?.layout === "plain" ? { layout: "plain" } : {}),
     ...(options?.audience === "owner-data" ? { audience: "owner-data" } : {}) };
   const entrypoint = "route:" + route.method + ":" + path;
   if (routes.some(value => value.entrypoint === entrypoint)) throw new CodeError("code_sdk_duplicate_route");
-  routes.push({ entrypoint, route, handler, middleware: [...middleware] });
+  routes.push({ entrypoint, route, title, handler, middleware: [...middleware] });
   return app;
 };
 Object.freeze(app);
@@ -1235,7 +1250,7 @@ const http = Object.freeze({
 // A page is HTML that only the html tag makes; Cloud shows it in a sandboxed frame. A plain string never becomes a page.
 const htmlValues = new WeakSet();
 const htmlEscapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\\x60": "&#96;" };
-const htmlValue = text => { const value = Object.freeze({ text }); htmlValues.add(value); return value; };
+const htmlValue = (text, status = 200) => { const value = Object.freeze({ text, status }); htmlValues.add(value); return value; };
 const htmlPart = value => {
   if (value === null || value === undefined || value === false) return "";
   if (htmlValues.has(value)) return value.text;
@@ -1311,11 +1326,12 @@ const __codeSdk = Object.freeze({
     bridge = cloud;
   },
   entries: () => [...schedules.map(({ kind, entrypoint, cron, at, timeZone, title, event }) => ({ kind, entrypoint, cron, ...(at === undefined ? {} : { at }), ...(timeZone === undefined ? {} : { timeZone }), ...(event === undefined ? {} : { event }), ...(title === undefined ? {} : { title }) })),
-    ...routes.map(({ entrypoint, route }) => ({ kind: "route", entrypoint, route, cron: null }))],
+    ...routes.map(({ entrypoint, route, title }) => ({ kind: "route", entrypoint, route, cron: null, ...(title === undefined ? {} : { title }) }))],
   diagnostics: () => diagnostics.map(value => ({ ...value })),
   async run(entrypoint, input) {
     const registered = routes.find(value => value.entrypoint === entrypoint);
     if (registered) {
+      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const raw = new Request("https://code.invalid" + input.path + input.query, {
         method: input.method, headers: { "Content-Type": input.contentType },
         ...(input.method === "GET" || input.method === "HEAD" ? {} : { body: input.body }),
@@ -1324,16 +1340,21 @@ const __codeSdk = Object.freeze({
       const status = (value) => { if (!Number.isInteger(value) || value < 200 || value > 599) throw new CodeError("code_invalid_response"); return value; };
       const variables = new Map();
       const c = {
+        locale: input.locale ?? "en", timeZone: input.timeZone ?? "UTC",
         set: (key, value) => { variables.set(key, value); },
         get: key => variables.get(key),
         user: registered.route.public || !input.user ? null : {
           id: input.user.id, username: input.user.username, groupIds: [...input.user.groupIds], groupNames: [...input.user.groupNames], kind: input.user.kind,
           name: input.user.name,
         },
-        req: { raw, path: new URL(raw.url).pathname, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
+        req: { raw, path, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
+        html: (page, code = 200) => {
+          if (!htmlValues.has(page) || [204, 205].includes(code) || (code >= 300 && code < 400)) throw new CodeError("code_invalid_response");
+          return htmlValue(page.text, status(code));
+        },
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
         file: (body, options = {}) => {
           const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
@@ -1345,7 +1366,6 @@ const __codeSdk = Object.freeze({
           return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
         },
       };
-      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));
       let last = -1;
       const dispatch = async index => {
@@ -1374,7 +1394,7 @@ const __codeSdk = Object.freeze({
       const response = await dispatch(0);
       if (htmlValues.has(response)) {
         if (new TextEncoder().encode(response.text).byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
-        return { kind: "html", status: 200, body: response.text };
+        return { kind: "html", status: response.status, body: response.text };
       }
       const result = routeResponses.get(response);
       if (!result) throw new CodeError("code_invalid_response");

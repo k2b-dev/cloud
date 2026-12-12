@@ -28,10 +28,10 @@ export type TypeRole = Exclude<keyof typeof typeRoles, "figure">;
 export const fontWeights = [400, 500, 600] as const;
 
 /**
- * Where text starts in a column: 20 px from 768 px, 16 px below. After an icon the text edge is 24 px further in
+ * Where text starts in a column: 20 px from 1024 px, 16 px below. After an icon the text edge is 24 px further in
  * (16 px icon and 8 px gap), so 44 px and 40 px on the phone.
  */
-export const textEdge = { wide: 20, phone: 16, afterIcon: 24, phoneBelow: 768 } as const;
+export const textEdge = { wide: 20, phone: 16, afterIcon: 24, phoneBelow: 1024 } as const;
 
 /** The one hairline: 1 px in one colour. Lines separate groups and reach the edges of their column. */
 export const hairline = { width: 1 } as const;

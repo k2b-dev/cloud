@@ -20,6 +20,7 @@ describe("EntitySearch group names", () => {
   for (const [locale, shown] of [
     ["de", "Buchhaltung"],
     ["en", "buchhaltung"],
+    ["de", "Büro Leitung"],
   ] as const) {
     test(`${locale}: shows the display name and selects the stored name`, async () => {
       const dom = createDomTestHarness();
@@ -28,7 +29,18 @@ describe("EntitySearch group names", () => {
       globalThis.fetch = Object.assign(
         async () =>
           Response.json({
-            items: [{ kind: "group", group: { id: "group-1", provider: "local", name: "buchhaltung", description: null } }],
+            items: [
+              {
+                kind: "group",
+                group: {
+                  id: "group-1",
+                  provider: "local",
+                  name: "buchhaltung",
+                  ...(shown === "Büro Leitung" ? { label: shown } : {}),
+                  description: null,
+                },
+              },
+            ],
           }),
         { preconnect: originalFetch.preconnect },
       );
@@ -53,8 +65,14 @@ describe("EntitySearch group names", () => {
         await waitFor(() => dom.root.querySelector("button.k2b-button") !== null, "the search result");
         const row = dom.root.querySelector<HTMLButtonElement>("button.k2b-button")!;
         expect(row.textContent).toContain(shown);
+        expect(row.textContent).toContain("buchhaltung");
         row.click();
-        expect(selected).toMatchObject({ type: "group", groupId: "group-1", name: "buchhaltung" });
+        expect(selected).toMatchObject({
+          type: "group",
+          groupId: "group-1",
+          name: "buchhaltung",
+          ...(shown === "Büro Leitung" ? { label: shown } : {}),
+        });
       } finally {
         dispose();
         globalThis.fetch = originalFetch;

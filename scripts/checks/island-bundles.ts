@@ -29,7 +29,33 @@ const budgets = [
   // before it: 3,096,364 B); after merging main with #4333: 3,360,532 B, about 0.8 % headroom. My apps, Personalize and
   // Project settings stand in the island so their server data is the first picture: a lazy part of an island cannot
   // keep its server markup until its code arrives (#4419).
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3308 },
+  // Measured 2026-12-05 on the test VM after the v2 runs tab (v4 rows, run detail, VirtualTableBody with paging):
+  // 3,401,800 B (main with the old runs tab 3,372,723 B); about 0.4 % headroom.
+  // Measured 2026-12-06 on the test VM after the shared Code page got its empty state (`CodeProject.empty`, the copied
+  // cld command) and its view of Code the person may not see: 3,419,662 B (main 2eeed6e701 before it: 3,413,061 B);
+  // about 0.4 % headroom. Both views render on the server, so a lazy part would lose their first picture (#4419).
+  // Measured 2026-12-07 on the test VM on 70c81a7fbc (#5921, heads fold before the first paint): 3,434,725 B (3,434,430
+  // B before main 2b6992ba5a came in; main 367d62a3c0: 3,431,557 B). The growth is the live fold's code (fold-measure/bar-fold +2 KB minified, the tabs'
+  // reset, focus and count room +0.8 KB); the page's script itself goes in the page head, not the island. About 0.2 %
+  // headroom; the coordinator's decision on #5921.
+  // Measured 2026-12-09 on the test VM after a split tells its column it is the column's only content (#6070):
+  // 3,440,043 B (main af6411ee17 before it: 3,439,748 B, +295 B); 597 B headroom, so the budget stays.
+  // Measured 2026-12-09 on the test VM after a toast's Undo answers Ctrl+Z (#921; one keydown listener per toast
+  // region that clicks the first `[data-undo]` button, and the `undo` mark on the toast's action): 3,440,840 B (main
+  // d68e79f3b1 before it: 3,440,163 B, +677 B); 824 B headroom; the coordinator's decision on #6130.
+  // Measured 2026-12-09 on the test VM after the capability contracts split into calls and manifests (#6163; Chat loads
+  // the manifest schemas only with the first catalog, the Assistant still loads both at once): 3,441,750 B (main
+  // e00b54dd37 before it: 3,441,354 B, +396 B); one more KiB, 938 B headroom.
+  // Measured 2026-12-09 on the test VM after the UnsavedBar's cut reason opens whole in a popover (its first popover:
+  // the popover primitive comes with it; a lazy part does not help, as the shared overlays module holds it):
+  // 3,444,650 B (main 7caf076e1a before it: 3,442,056 B, +2,594 B); three more KiB, 1,110 B headroom.
+  // Measured 2026-12-09 on the test VM (Bun 1.4.4) after a Project's chats and the Code list draw only the rows in view
+  // (#6158): 3,456,160 B (main 32962dcd36 before it: 3,444,675 B, +11,485 B: `VirtualList` with its paging end, the
+  // list's first in the island; Code's `VirtualTableBody` was in it already). Both lists render on the server, so a lazy
+  // part would lose their first picture (#4419). Twelve more KiB, 1,888 B headroom; the coordinator's decision on #6158.
+  // Measured 2026-12-09 after Pane default previews and the Code versions pane heads (#6228), with main merged:
+  // 3,459,123 B; two more KiB cover the shared contract and frame, with 973 B headroom.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3379 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { meterSql, type SqlMeter } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
+import { withRequestSql } from "../../runtime/request-sql";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { appRegistry } from "../../_internal/registry";
 import type { AppRegistryEntry } from "../../contracts/registry";
@@ -57,7 +58,10 @@ suite("statement budget of an ordinary signed-in request", () => {
     const app = new Hono<AuthContext>()
       .use(requireAppAccess(entry, async (_c, message) => new Response(message, { status: 403 })))
       .get("/private", auth.requireRole("authenticated"), (c) => c.body(null, 204));
-    const call = () => app.request("/private", { headers: { cookie: `session_token=${token}` } });
+    const call = () => {
+      const request = new Request("http://localhost/private", { headers: { cookie: `session_token=${token}` } });
+      return withRequestSql(request, () => app.fetch(request));
+    };
     // The first request fills the process caches; the budget is for every request after it.
     expect((await call()).status).toBe(204);
     const requests = 5;

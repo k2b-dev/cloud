@@ -16,6 +16,7 @@ import * as access from "../../../code/access";
 import * as authoringChecks from "../../../code/authoring-check";
 import type { CodeSourceFiles } from "../../../code/contracts";
 import { databaseDeletionDate } from "../../../code/database-deadline";
+import { createCodeResourceContext } from "../../../code/permissions";
 import { readCodePolicySnapshot, updateCodePolicy } from "../../../code/policy";
 import { CODE_SETTINGS, codeSettings } from "../../../code/settings";
 import { codeBundleHash, codeSourceHash, insertCodeRun } from "../../../code/store";
@@ -128,7 +129,10 @@ const source = (n: number) => `export const run${n} = ${n};\nexample.item.change
 /** A Code of a person with its first version submitted for review. */
 const pendingCode = async (id: string, owner: keyof typeof people, title: string) => {
   await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by) VALUES(${id},'person',${people[owner]}::uuid,${title},${people[owner]}::uuid)`;
-  return submitCodeVersion(submission(id, source(id.length + title.length), null), context(people[owner], false));
+  return submitCodeVersion(
+    submission(id, source(id.length + title.length), null),
+    createCodeResourceContext(context(people[owner], false)),
+  );
 };
 
 /** The section's first view as the page loads it, with the admin counts the request read for the admin bar. */
@@ -218,13 +222,20 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       VALUES('code:example.item:lager-nord','code',${people.lea}::uuid) RETURNING id`;
     await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,service_account_id,title,created_by)
       VALUES('c_place1','resource','example.item','lager-nord',${account!.id}::uuid,'Lager zählen',${people.lea}::uuid)`;
-    versions.c_place1 = await submitCodeVersion(submission("c_place1", source(7), null), context(people.lea, false));
-    await decideCodeVersion(versions.c_pins01!.binding, { outcome: "approved" }, reviewer);
-    await decideCodeVersion(versions.c_pins02!.binding, { outcome: "approved" }, context(people.ada));
-    await decideCodeVersion(versions.c_pins03!.binding, { outcome: "rejected", comment: "Bitte ohne Löschen." }, reviewer);
+    versions.c_place1 = await submitCodeVersion(
+      submission("c_place1", source(7), null),
+      createCodeResourceContext(context(people.lea, false)),
+    );
+    await decideCodeVersion(versions.c_pins01!.binding, { outcome: "approved" }, createCodeResourceContext(reviewer));
+    await decideCodeVersion(versions.c_pins02!.binding, { outcome: "approved" }, createCodeResourceContext(context(people.ada)));
+    await decideCodeVersion(
+      versions.c_pins03!.binding,
+      { outcome: "rejected", comment: "Bitte ohne Löschen." },
+      createCodeResourceContext(reviewer),
+    );
     versions.c_pins01v2 = await submitCodeVersion(
       submission("c_pins01", `${source(1)}\nexample.item.change();`, versions.c_pins01!.version.id),
-      context(people.lea, false),
+      createCodeResourceContext(context(people.lea, false)),
     );
     for (const [code, state] of [
       ["c_pins01", "succeeded"],
@@ -307,7 +318,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       decided: 2,
       "decided open": 13,
       automations: 3,
-      "automation open": 18,
+      "automation open": 16,
       // the policy also names its three newest changes beside it, in one statement (`readCodeAdminRecentPolicyChanges`)
       policy: 9,
       groups: 8,
@@ -389,7 +400,7 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       // Two more people's Code, one decided by the second admin, another policy change and another unused database.
       versions.c_pins07 = await pendingCode("c_pins07", "kai", "Urlaubsplan");
       versions.c_pins08 = await pendingCode("c_pins08", "eva", "Bestellungen");
-      await decideCodeVersion(versions.c_pins08!.binding, { outcome: "approved" }, context(people.ada));
+      await decideCodeVersion(versions.c_pins08!.binding, { outcome: "approved" }, createCodeResourceContext(context(people.ada)));
       const current = await readCodePolicySnapshot();
       await updateCodePolicy(
         {

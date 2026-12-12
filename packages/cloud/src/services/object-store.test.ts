@@ -3,7 +3,7 @@ import { S3Client } from "bun";
 import { objectStoreBackend, testObjectStoreConnection } from "../_internal/object-store-config";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
 import { DEFAULT_STORAGE_BUCKET_ID, StorageBucketIdSchema } from "../contracts/storage-buckets";
-import { storage } from "./object-store";
+import { MAX_IN_MEMORY_OBJECT_BYTES, storage } from "./object-store";
 import * as settingsStore from "./settings/store";
 
 const defaults = {
@@ -121,12 +121,12 @@ describe("object-store key boundary", () => {
   });
   test("two apps in one declared package resolve to the same area", async () => {
     clearProcessApplicationId();
-    bindProcessApplicationId("orders", [], "warenfluss");
+    bindProcessApplicationId("orders", [], "shop");
     const first = new URL(await storage.file("document.pdf").presign()).pathname;
     clearProcessApplicationId();
-    bindProcessApplicationId("stock", [], "warenfluss");
+    bindProcessApplicationId("stock", [], "shop");
     expect(new URL(await storage.file("document.pdf").presign()).pathname).toBe(first);
-    expect(first).toBe("/cloud-test/private/warenfluss/document.pdf");
+    expect(first).toBe("/cloud-test/private/shop/document.pdf");
     expect(() => storage.public.file("photo.png").presign()).toThrow("url");
   });
   test("requires a started application and validates even internal app identifiers", () => {
@@ -153,10 +153,20 @@ describe("object-store key boundary", () => {
     expect(signed.pathname).toStartWith("/cloud-test/private/inventory/");
     expect(signed.searchParams.get("X-Amz-Credential")).toStartWith("test-access/");
   });
+  test("a GET presign names the download as RFC 8187 asks, and a type needs that name", async () => {
+    const file = storage.file("file");
+    const url = new URL(await file.presign({ fileName: `Max's "Plan" (v2)*ä.txt`, type: "text/plain" }));
+    expect(url.searchParams.get("response-content-disposition")).toBe(
+      `attachment; filename="Max's _Plan_ (v2)*_.txt"; filename*=UTF-8''Max%27s%20%22Plan%22%20%28v2%29%2A%C3%A4.txt`,
+    );
+    expect(url.searchParams.get("response-content-type")).toBe("text/plain");
+    expect(() => file.presign({ type: "text/html" })).toThrow("fileName");
+    expect(() => file.presign({ method: "HEAD", fileName: "a.txt" })).toThrow("GET");
+  });
   test("bounds known and streamed upload sizes before contacting S3 and cancels overload", async () => {
     const file = storage.file("file");
     for (const data of ["界".repeat(11), new Uint8Array(33), new ArrayBuffer(33), new Blob([new Uint8Array(33)])]) {
-      await expect(file.write(data)).rejects.toThrow("32-byte");
+      await expect(file.write(data)).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
     }
     let cancelled = false;
     const data = new ReadableStream<Uint8Array>({
@@ -167,7 +177,7 @@ describe("object-store key boundary", () => {
         cancelled = true;
       },
     });
-    await expect(file.write(new Response(data))).rejects.toThrow("32-byte");
+    await expect(file.write(new Response(data))).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
     expect(cancelled).toBe(true);
   });
   test("returns a stable installation URL only for public objects", async () => {
@@ -331,6 +341,107 @@ describe("object-store transport boundary", () => {
   });
 });
 
+describe("object-store call budgets and cancellation", () => {
+  test("a call may lower the operator budget and never raise it", async () => {
+    const bodies: number[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        if (request.method === "PUT") {
+          bodies.push((await request.arrayBuffer()).byteLength);
+          return new Response(null, { headers: { etag: '"etag"' } });
+        }
+        return new Response("x".repeat(40));
+      },
+    });
+    config["storage.endpoint"] = server.url.origin;
+    try {
+      const file = storage.file("big.bin");
+      const source = () => new Blob([new Uint8Array(40)]).stream();
+      // The operator budget (32 bytes here) is the ceiling: a call can lower it, never raise it.
+      for (const options of [{}, { maxBytes: 64 }])
+        await expect(file.write(source(), options)).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
+      await expect(file.write("x".repeat(20), { maxBytes: 10 })).rejects.toMatchObject({ code: "storage_write_too_large" });
+      expect(await file.write("x".repeat(20), { maxBytes: 64 })).toBe(20);
+      expect(bodies).toEqual([20]);
+      for (const maxBytes of [0, 1.5]) await expect(file.write("x", { maxBytes })).rejects.toThrow("maxBytes");
+      await expect(new Response(file.stream()).bytes()).rejects.toThrow("32-byte");
+      await expect(new Response(file.stream({ maxBytes: 64 })).bytes()).rejects.toThrow("32-byte");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("text() and bytes() keep their own memory ceiling below a larger operator budget", async () => {
+    const size = MAX_IN_MEMORY_OBJECT_BYTES + 1;
+    const chunk = new Uint8Array(1024 ** 2);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        let sent = 0;
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent >= size) return controller.close();
+            const next = chunk.subarray(0, Math.min(chunk.byteLength, size - sent));
+            sent += next.byteLength;
+            controller.enqueue(next);
+          },
+        });
+        return new Response(body, { headers: { "content-length": String(size) } });
+      },
+    });
+    config["storage.endpoint"] = server.url.origin;
+    config["storage.max_object_bytes"] = 64 * 1024 ** 3;
+    try {
+      const file = storage.file("huge.bin");
+      await expect(file.bytes()).rejects.toThrow(`${MAX_IN_MEMORY_OBJECT_BYTES}-byte`);
+      await expect(file.text()).rejects.toThrow(`${MAX_IN_MEMORY_OBJECT_BYTES}-byte`);
+      // A stream reads past it, up to the operator budget.
+      let read = 0;
+      for await (const part of file.stream()) read += part.byteLength;
+      expect(read).toBe(size);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("a read follows its signal and an aborted write or copy sends nothing", async () => {
+    let requests = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        requests++;
+        return new Response(
+          new ReadableStream({
+            pull: async (controller) => {
+              await Bun.sleep(5);
+              controller.enqueue(new Uint8Array(1));
+            },
+          }),
+        );
+      },
+    });
+    config["storage.endpoint"] = server.url.origin;
+    config["storage.max_object_bytes"] = 1024;
+    try {
+      const caller = new AbortController();
+      const reader = storage.file("slow.bin").stream({ signal: caller.signal }).getReader();
+      await reader.read();
+      caller.abort(new Error("request closed"));
+      await expect(reader.read()).rejects.toThrow("request closed");
+      const before = requests;
+      await expect(storage.file("a").write("data", { signal: caller.signal })).rejects.toThrow("request closed");
+      await expect(storage.file("a").copy("b", { signal: caller.signal })).rejects.toThrow("request closed");
+      expect(requests).toBe(before);
+    } finally {
+      await server.stop(true);
+    }
+  });
+});
+
 describe("saved storage connection", () => {
   test("rejects incomplete, invalid and unreadable settings without exposing secrets", async () => {
     for (const endpoint of [
@@ -360,6 +471,8 @@ describe("saved storage connection", () => {
       port: 0,
       async fetch(request) {
         requests.push({ method: request.method, path: new URL(request.url).pathname });
+        if (new URL(request.url).searchParams.has("list-type"))
+          return new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
         if (request.method === "PUT") {
           content = await request.text();
           return new Response(null);
@@ -375,9 +488,9 @@ describe("saved storage connection", () => {
     config["storage.endpoint"] = server.url.origin;
     try {
       await testObjectStoreConnection();
-      expect(requests.map((request) => request.method)).toEqual(["PUT", "GET", "DELETE", "HEAD"]);
-      expect(new Set(requests.map((request) => request.path)).size).toBe(1);
-      expect(requests[0]?.path).toStartWith("/cloud-test/cloud-connection-test/");
+      expect(requests.map((request) => request.method)).toEqual(["GET", "GET", "PUT", "GET", "DELETE", "HEAD"]);
+      expect(new Set(requests.slice(2).map((request) => request.path)).size).toBe(1);
+      expect(requests[2]?.path).toStartWith("/cloud-test/cloud-connection-test/");
       expect(content).toBeUndefined();
     } finally {
       await server.stop(true);

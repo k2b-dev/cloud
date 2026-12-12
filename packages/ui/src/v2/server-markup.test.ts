@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { mutation } from "@k2b/stdlib/solid";
 import { createComponent, type JSX } from "solid-js";
-import { renderToString } from "solid-js/web";
+import { Dynamic, renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import type { ButtonMutation } from "./index";
 
@@ -53,6 +53,16 @@ test("busy actions send their state, original name and spinner without native di
   expect(markup).not.toMatch(/ disabled(?:[ =>])/);
 });
 
+test("a bad notice is an alert unless it says it was there on load; other tones never are", () => {
+  const role = (props: Parameters<typeof Notice>[0]) => renderToString(() => createComponent(Notice, props)).match(/role="([a-z]+)"/)?.[1];
+  expect(role({ tone: "bad", children: "Die Waage antwortet nicht." })).toBe("alert");
+  expect(role({ tone: "bad", announce: true, children: "Die Waage antwortet nicht." })).toBe("alert");
+  // a problem already standing when the page loads reads as a note: no alert on every visit
+  expect(role({ tone: "bad", announce: false, children: "Der Beleg steht im Fehler." })).toBe("note");
+  expect(role({ tone: "warn", children: "Wartet auf Freigabe." })).toBe("note");
+  expect(role({ tone: "note", announce: true, children: "Interne Notiz." })).toBe("note");
+});
+
 test("number targets arrive once with readable names before JavaScript", () => {
   const markup = renderToString(() => [
     createComponent(Figures, {
@@ -91,7 +101,8 @@ test("numbers without targets retain bare values and empty targets retain their 
     ]).replace(/<!--.*?-->/g, "");
   const plain = render();
   expect(plain).not.toContain("k2-number-link");
-  expect(plain).toContain(">2</b>");
+  // a figure stands in its value's place (HeldValue), with no link around it
+  expect(plain).toContain('<span class="k2-held">2</span></b>');
   expect(plain).toContain(">3 unread</span>");
   expect(plain).toContain(">4</b>");
   expect(plain).toContain(">5 tables</span>");
@@ -285,6 +296,26 @@ test("NavFold opens every ancestor of a current descendant on the server and lea
   expect(markup.match(/data-holds-current/g)).toHaveLength(2);
 });
 
+test("NavFold with open starts open on the server without a current descendant", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Office",
+      icon: "receipt",
+      groups: [
+        {
+          items: [
+            { label: "Outgoing", open: true, items: [{ label: "Drafts", icon: "file", href: "/drafts" }] },
+            { label: "Archive", items: [{ label: "2025", icon: "archive", href: "/archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(markup.match(/aria-expanded="true"/g)).toHaveLength(1);
+  expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(markup).not.toContain("data-holds-current");
+});
+
 test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
   expect(checkReactionMessages()).toEqual([]);
   const markup = renderToString(() =>
@@ -379,6 +410,38 @@ test("a workspace draws the empty detail's place only while no detail is open, a
     );
   expect(page(true)).not.toContain("data-detail-empty");
   expect(page(false)).toContain("data-detail-empty");
+});
+
+// `detailEmpty widen`: while no detail is open, the server already gives its place to the column before it (the split
+// says so, no empty place stands), so the first picture is the wide list; an open detail brings the plain split back.
+test("a workspace whose empty detail widens marks its split only while no detail is open, also on the server", () => {
+  const page = (open: boolean) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        detail: true,
+        detailEmpty: { widen: true },
+        get children() {
+          return createComponent(Pane.Split, {
+            get children() {
+              return [
+                createComponent(Pane, {
+                  label: "Liste",
+                  width: { min: 320, default: 432 },
+                  children: createComponent(Text, { children: "Eintrag" }),
+                }),
+                open
+                  ? createComponent(Pane, { label: "Nachricht", detail: true, children: createComponent(Text, { children: "Text" }) })
+                  : undefined,
+              ];
+            },
+          });
+        },
+      }),
+    );
+  expect(page(false)).toMatch(/class="k2-split"[^>]*data-widen=""/);
+  expect(page(false)).not.toContain("data-detail-empty");
+  expect(page(true)).not.toContain("data-widen");
+  expect(page(true)).not.toContain("data-detail-empty");
 });
 
 // HTML drops one newline at the start of a textarea's text: the server sends one more, so leading blank lines stay.
@@ -979,6 +1042,93 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+// Section heads A and B carry no symbol (QA round 40: Pulse's "Wird gelöscht" showed a bin): a section's head draws its
+// title on the text edge, also where a screen still passes `icon` and `color`.
+test("a section's head carries no symbol, also where icon and color are passed", () => {
+  const markup = renderToString(() =>
+    createComponent(Section, {
+      title: "Wird gelöscht",
+      icon: "trash",
+      color: "#dc2626",
+      count: 2,
+      children: createComponent(Row, { lines: ["Lager"] }),
+    }),
+  );
+  const head = markup.match(/<div class="k2-sh"[^>]*>([\s\S]*?)<\/h[23]>/)?.[1] ?? "";
+  expect(head).toContain("Wird gelöscht");
+  expect(head).not.toMatch(/k2-icon|k2-stile|data-name="trash"/);
+});
+
+// `reason` changes a button only while it is disabled: a button without one sends the markup it sent before `reason`
+// came (copied from main 83c2d20cf1), and a disabled button with one keeps the focus and carries its words.
+test("a button without a reason sends the markup it sent before; a disabled one with a reason keeps the focus", async () => {
+  const { Button } = await import("./button");
+  const draw = (props: Parameters<typeof Button>[0]) =>
+    renderToString(() => createComponent(Button, props)).replace(/ data-hk="[^"]*"/g, "");
+  const words = '<span class="k2-btn-label">Buchen</span>';
+  expect(draw({ children: "Buchen" })).toBe(`<button type="button" class="k2-btn " data-k2-part="Button" >${words}</button>`);
+  expect(draw({ disabled: true, children: "Buchen" })).toBe(
+    `<button type="button" disabled class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  expect(draw({ disabled: true, href: "/x", children: "Öffnen" })).toBe(
+    '<a aria-disabled="true" class="k2-btn " data-k2-part="Button" ><span class="k2-btn-label">Öffnen</span></a>',
+  );
+  expect(draw({ title: "Hinweis", children: "Buchen" })).toBe(
+    `<button type="button" title="Hinweis" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  // a reason on a button that can be pressed changes nothing
+  expect(draw({ reason: "Nur eine Admin-Person", children: "Buchen" })).toBe(draw({ children: "Buchen" }));
+  const why = draw({ disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(why).not.toMatch(/ disabled[ >]/);
+  for (const part of ['aria-disabled="true"', 'aria-description="Nur eine Admin-Person"', 'title="Nur eine Admin-Person"'])
+    expect(why).toContain(part);
+  // the assistant's deed shows its verb alone, and the server already says whose deed it is, before a reason; a name
+  // that already says it is not told twice (English here: the server without a locale speaks English)
+  expect(draw({ variant: "ai", children: "Investigate" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", disabled: true, reason: "Only an admin", children: "Investigate" })).toContain(
+    'aria-description="Assistant. Only an admin"',
+  );
+  expect(draw({ variant: "ai", label: "Ask the assistant", children: "Ask" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: "Assistant settings" })).not.toContain("aria-description");
+  // a word of its own, also with a short ending ("assistants"), never inside a longer one ("assistantship"); words in
+  // an element of their own are not read: the visible words never name the assistant (the ai-button-words check)
+  expect(draw({ variant: "ai", children: "Apply for assistantship" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", label: "Open the assistants' corner", children: "Open" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: createComponent(Dynamic, { component: "span", children: "Assistant settings" }) })).toContain(
+    'aria-description="Assistant"',
+  );
+  const { LocaleProvider } = await import("../intl/locale");
+  const german = renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "de",
+      get children() {
+        return [
+          createComponent(Button, { variant: "ai", children: "Untersuchen" }),
+          createComponent(Button, { variant: "ai", children: "Assistentenrechte prüfen" }),
+          createComponent(Button, { variant: "ai", label: "Fragen beim Assistenten", children: "Fragen" }),
+        ];
+      },
+    }),
+  );
+  // German too: inside a compound it is described, an inflected word of its own names it already
+  expect(german.match(/aria-description="Assistent"/g)).toHaveLength(2);
+  // a disabled link with a reason is an anchor without an address that still takes the focus
+  const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
+  for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);
+  expect(link).not.toContain("href=");
+  // a submit button without a reason stays one; with its reason it is a plain button after an unseen disabled submit
+  // button of the same form, which takes Enter in a field (the first submit button) and sends nothing
+  expect(draw({ type: "submit", form: "zahlung", children: "Buchen" })).toBe(
+    `<button type="submit" form="zahlung" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  const submit = draw({ type: "submit", form: "zahlung", disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(submit).toMatch(
+    /^<button type="submit" form="zahlung" disabled hidden aria-hidden="true" tabindex="-1"><\/button><button type="button" form="zahlung" /,
+  );
+  expect(submit.match(/<button/g)).toHaveLength(2);
+  expect(submit).toContain('aria-disabled="true"');
 });
 
 // A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.

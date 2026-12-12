@@ -450,7 +450,7 @@
   outline: 1px solid var(--k2-line);
 }
 
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .core-visit .cv-qr-wrap {
     grid-template-columns: 1fr;
     justify-items: center;

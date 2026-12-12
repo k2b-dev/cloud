@@ -6,14 +6,17 @@ import type { z } from "zod";
 import {
   boundConversation,
   type ChatContext,
+  type ConversationContext,
   type ConversationRow,
   capPermission,
+  conversationAccess,
   discoveryAllowed,
   discoveryGroupCondition,
+  isMember,
+  joinPermission,
   messages,
   principalCondition,
   repairMemberCount,
-  requireConversation,
   subjectPrincipal,
 } from "./access";
 import {
@@ -24,7 +27,7 @@ import {
   DiscoveryUpdateSchema,
   MAX_PARTICIPANTS,
 } from "./contracts";
-import { addDirectSubject, conversations, lockConversation, projectConversations, record, transaction } from "./conversations";
+import { addDirectSubject, lockConversation, projectConversation, projectConversations, record, transaction } from "./conversations";
 import { validateDiscovery, writeDiscovery } from "./discovery";
 import { chatLive } from "./live";
 import { publishMembership } from "./live-updates";
@@ -64,16 +67,20 @@ export const countAudience = async (db: TransactionSQL, entries: Entry[], contex
     throw error;
   }
 };
-const preview = async (input: ChatContext & { input: unknown; conversationId?: string }) => {
+const preview = async (
+  input: (ChatContext & { conversationId?: undefined; input: unknown }) | (ConversationContext & { input: unknown }),
+) => {
+  const admission = input.conversationId === undefined ? null : await conversationAccess(input, "admin");
+  if (admission && !admission.ok) return admission;
   const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok || (bound.data !== null && !input.conversationId) || capPermission("read", input.actor) === "none")
+  if (!bound.ok || (bound.data !== null && !admission) || capPermission("read", input.actor) === "none")
     return fail(err.forbidden(messages(input).forbidden));
-  if (!input.conversationId && input.accessSubject.type !== "user") return fail(err.badInput(messages(input).personalAccountRequired));
+  if (!admission && input.accessSubject.type !== "user") return fail(err.badInput(messages(input).personalAccountRequired));
   const parsed = DiscoveryEntriesSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   return sql.begin(async (db) => {
-    if (input.conversationId) {
-      const allowed = await requireConversation({ ...input, conversationId: input.conversationId, required: "admin" }, db);
+    if (admission) {
+      const allowed = await admission.data.read(db);
       if (!allowed.ok) return allowed;
     }
     const valid = await validateDiscovery(db, parsed.data, input);
@@ -93,9 +100,11 @@ const discoveryRevision = (entries: readonly { group_id: string | null; permissi
         .join(","),
     )
     .digest("hex");
-const get = async (input: ChatContext & { conversationId: string }) =>
-  sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
-    const allowed = await requireConversation({ ...input, required: "admin" }, db);
+const get = async (input: ConversationContext) => {
+  const admission = await conversationAccess(input, "admin");
+  if (!admission.ok) return admission;
+  return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
+    const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     const entries = await db<{ access_id: string; group_id: string | null; permission: "read" | "write"; name: string | null }[]>`
     SELECT ca.access_id, a.group_id, a.permission, COALESCE(NULLIF(g.name, ''), g.cn) AS name
@@ -116,12 +125,15 @@ const get = async (input: ChatContext & { conversationId: string }) =>
       ...audience.data,
     });
   });
-const update = async (input: ChatContext & { conversationId: string; input: unknown }) => {
+};
+const update = async (input: ConversationContext & { input: unknown }) => {
+  const admission = await conversationAccess(input, "admin");
+  if (!admission.ok) return admission;
   const parsed = DiscoveryUpdateSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   return transaction(async (db) => {
-    await lockConversation(db, input.conversationId);
-    const allowed = await requireConversation({ ...input, required: "admin" }, db);
+    await lockConversation(db, admission.data.id);
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     const data = parsed.data;
     if (data.entries.length && !(data.name === undefined ? allowed.data.name : data.name))
@@ -162,9 +174,10 @@ const update = async (input: ChatContext & { conversationId: string; input: unkn
         kind: "system",
         system: { code: "discovery_changed", params: { count: data.entries.length } },
       });
-      await record(db, input, input.conversationId, "chat.discovery.update", { count: data.entries.length });
+      await record(db, input, admission.data.id, "chat.discovery.update", { count: data.entries.length });
     }
-    return conversations.get(input, db);
+    const current = await admission.data.read(db);
+    return current.ok ? projectConversation(input, current.data, db) : current;
   });
 };
 const browse = async (input: ChatContext & { query?: unknown }) => {
@@ -198,25 +211,32 @@ const browse = async (input: ChatContext & { query?: unknown }) => {
     });
   });
 };
-const join = async (input: ChatContext & { conversationId: string }) =>
-  transaction(async (db) => {
-    await lockConversation(db, input.conversationId);
-    const allowed = await requireConversation({ ...input, required: "read" }, db);
+const join = async (input: ConversationContext) => {
+  const admission = await conversationAccess(input, "read");
+  if (!admission.ok) return admission;
+  const member = await isMember({ ...input, conversationId: admission.data.id });
+  const grant = member ? null : await joinPermission({ ...input, conversationId: admission.data.id });
+  if (grant && !grant.ok) return grant;
+  return transaction(async (db) => {
+    await lockConversation(db, admission.data.id);
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     const self = subjectPrincipal(input.accessSubject);
-    const [existing] = await db<{ member: boolean; rank: number }[]>`SELECT
-    EXISTS(SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND ${principalCondition(input.accessSubject, db)} AND (ca.role = 'member' OR ${discoveryGroupCondition(input.accessSubject, db)}) AND a.permission IN ('read', 'write', 'admin')) AS member,
-    (SELECT COALESCE(MAX(CASE a.permission WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END), 0)::int FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-      WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'discoverable' AND ${principalCondition(input.accessSubject, db)} AND (ca.role = 'member' OR ${discoveryGroupCondition(input.accessSubject, db)}) AND (NOT a.authenticated_only OR ${await discoveryAllowed(db)})) AS rank`;
-    if (existing?.member) return conversations.get(input, db);
-    if (!existing?.rank) return fail(err.forbidden(messages(input).forbidden));
-    if (existing.rank >= 2 && capPermission("write", input.actor) === "read") return fail(err.forbidden(messages(input).forbidden));
+    const currentInput = { ...input, conversationId: admission.data.id, permissions: allowed.data.permissions };
+    if (await isMember(currentInput)) return projectConversation(currentInput, allowed.data, db);
+    const fresh = await joinPermission(currentInput);
+    if (!fresh.ok) return fresh;
+    const permission = fresh.data;
     if ((await repairMemberCount(allowed.data.id, db)) >= MAX_PARTICIPANTS) return fail(err.badInput(messages(input).participantLimit));
-    await addDirectSubject(db, allowed.data, self, existing.rank >= 2 ? "write" : "read", input);
+    await addDirectSubject(db, allowed.data, self, permission, input);
     await repairMemberCount(allowed.data.id, db);
     await publishMembership(db, allowed.data, [self.type === "user" ? self.id : `service_account:${self.id}`]);
-    await record(db, input, input.conversationId, "chat.member.join");
-    return conversations.get(input, db);
+    await record(db, input, admission.data.id, "chat.member.join");
+    const current = await admission.data.read(db);
+    return current.ok
+      ? projectConversation(input, current.data.kind === "system" ? current.data : { ...current.data, permission }, db)
+      : current;
   });
+};
 const options = async () => ok({ allowAuthenticated: await discoveryAllowed() });
 export const channels = { options, preview, get, update, browse, join };

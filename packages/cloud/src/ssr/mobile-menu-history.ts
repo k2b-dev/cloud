@@ -18,8 +18,8 @@ export function openMobileMenu(view: (beforeSelect: () => Promise<boolean>) => D
     history.pushState({ ...previous, [marker]: id }, "");
     const abort = new AbortController();
     let leavingPage = false;
-    // The sheet lives below `md` (48rem), where the title row shows.
-    const mobile = window.matchMedia("not all and (min-width: 48rem)");
+    // The sheet lives below `lg` (64rem), where the title row shows.
+    const mobile = window.matchMedia("not all and (min-width: 64rem)");
     const pop = () => {
       if (history.state?.[marker] !== id) abort.abort();
     };

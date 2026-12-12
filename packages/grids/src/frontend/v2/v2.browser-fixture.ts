@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import type { Env, Hono } from "hono";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
+import { type Crumb, renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { recordResizeObservers } from "../../../../ui/test/resize-observers";
 
@@ -107,7 +108,7 @@ export const startV2Browser = async (shots?: string) => {
   if (shots) mkdirSync(shots, { recursive: true });
   const [shell, browser] = await Promise.all([
     renderCloudShell({ id: "grids", name: "Grids", icon: "table", appearance: { accent: "#008f4c" } }),
-    launchBrowser(),
+    launchBrowser({ args: ["--lang=de-DE"] }),
   ]);
   setup = { browser, shell, css, harness, icons, plex, shots };
 };
@@ -117,28 +118,54 @@ export const stopV2Browser = async () => {
   await setup?.browser.close();
 };
 
-/** What the page itself gives the shell: its title, and whether the phone bar names it instead of the app. */
-export type ShellTitle = { title: string; headTitle?: "page" };
+/**
+ * What the page itself gives the shell: its title (or its title array, whose page above the phone bar names as its way
+ * up), and whether the phone bar names it instead of the app.
+ */
+export type ShellTitle = { title: string | Crumb[]; headTitle?: "page" };
 
-const pageFor = async (address: string, own?: ShellTitle) => {
-  if (!setup) throw new Error("startV2Browser first");
-  const html = own
-    ? await setup.shell.page(address, [{ title: own.title }], own.headTitle)
-    : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
-  return html
+/** What the page marks for the shell while the server renders it: its menu "…" for the phone bar. */
+export type ShellMarks = { pageMenu?: boolean };
+
+/** A page of the shell with the test's styles in place of the production links. */
+const styled = (html: string, css: string) =>
+  html
     .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")
     .replace(
       "</head>",
-      `<link rel="stylesheet" href="${origin}/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${setup.css}</style></head>`,
-    )
-    .replace("</body>", `<script type="module" src="${setup.harness.entry}"></script></body>`);
+      `<link rel="stylesheet" href="${origin}/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style></head>`,
+    );
+
+const pageFor = async (address: string, own?: ShellTitle, marks?: ShellMarks) => {
+  if (!setup) throw new Error("startV2Browser first");
+  const html = own
+    ? await setup.shell.page(address, typeof own.title === "string" ? [{ title: own.title }] : own.title, own.headTitle, marks)
+    : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }], undefined, marks);
+  return styled(html, setup.css).replace("</body>", `<script type="module" src="${setup.harness.entry}"></script></body>`);
+};
+
+/**
+ * What Grids' own `routes` answer for an address, drawn by the server whole in the same shell (apps, person, styles)
+ * and without the harness: `openV2`'s `configure` serves it, e.g. the old Grids' "no longer available".
+ */
+export const serverPage = async <E extends Env>(routes: Hono<E>, address: string) => {
+  if (!setup) throw new Error("startV2Browser first");
+  const { status, html } = await setup.shell.respond(routes, address);
+  return { status, html: styled(html, setup.css) };
 };
 
 /** Opens a v2 address in a fresh light context of the view's size. */
-export const openV2 = async (view: View, address: string, configure?: (tab: Page) => Promise<void>, shell?: ShellTitle) => {
+export const openV2 = async (
+  view: View,
+  address: string,
+  configure?: (tab: Page) => Promise<void>,
+  shell?: ShellTitle,
+  marks?: ShellMarks,
+) => {
   if (!setup) throw new Error("startV2Browser first");
   const current = setup;
   const context: BrowserContext = await current.browser.newContext({
+    locale: "de-DE",
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
     isMobile: view.touch,
@@ -152,8 +179,8 @@ export const openV2 = async (view: View, address: string, configure?: (tab: Page
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/app/grids/v2" || url.pathname.startsWith("/app/grids/v2/"))
-      return route.fulfill({ contentType: "text/html; charset=utf-8", body: await pageFor(`${url.pathname}${url.search}`, shell) });
+    if (url.pathname === "/app/grids" || url.pathname.startsWith("/app/grids/"))
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: await pageFor(`${url.pathname}${url.search}`, shell, marks) });
     const script = current.harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: current.icons.css });

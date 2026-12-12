@@ -81,7 +81,8 @@ const shape = (page: Page) =>
       lead: middle(lead),
       leadShape: { kind: lead.classList.contains("k2-mk") ? "mark" : "avatar", width: leadBox.width, height: leadBox.height },
       leadRadius: getComputedStyle(lead).borderTopLeftRadius,
-      actions: [...bar.querySelectorAll(":scope > .k2-bar-end .k2-btn")].map(middle),
+      // the bar's own "…" stays in the page, hidden, while nothing folds
+      actions: [...bar.querySelectorAll(":scope > .k2-bar-end .k2-btn")].filter((button) => !button.closest("[hidden]")).map(middle),
       // the kinds that show, each on the name's row; none half cut at the start's edge
       kinds: chips.filter(shows).map(middle),
       halfCut: chips.filter((chip) => {

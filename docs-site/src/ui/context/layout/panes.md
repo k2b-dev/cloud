@@ -84,6 +84,8 @@ See `PanesItem` in the [API reference](#api-reference).
 
 `render` is lazy: Panes invokes it only for the active item in each group. Switching tabs unmounts the previous content. Reordering a group does not recreate its active content.
 
+`actions` places the item's own controls, such as its menu, at the end of its group's tab row while it is the active tab. Use it instead of a head row inside the pane that would hold only those controls.
+
 The presence of `onClose` enables the close control. Its callback only reports intent; the application updates its domain state and layout. The close control is available on hover or keyboard focus and does not start a drag.
 
 An empty workspace shows a round mark and "No pane is open." without a box. Pass `onAddItem` to show a plus control in every group and below that sentence. It receives an item id from the target group, or `null` for an empty workspace. The application chooses or creates the item, then updates the layout with `addPanesItem`.
@@ -188,6 +190,7 @@ type PanesIntent =
 
 type PanesItem = {
   id: string; title: string; icon?: string; render: () => JSX.Element; onClose?: () => void;
+  actions?: () => JSX.Element;
 };
 
 type PanesProps = {

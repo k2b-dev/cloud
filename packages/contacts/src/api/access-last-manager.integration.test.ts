@@ -153,7 +153,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     expect((await request(`/books/${target.shortId}/access/${codeAccess.id}`, manager, "DELETE")).status).toBe(200);
   });
 
-  test("a manager revoked while a new grant waits cannot share with a Code account", async () => {
+  test("a grant waiting for the book lock is denied after revocation", async () => {
     const target = await book();
     const manager = await person(),
       other = await person();
@@ -161,16 +161,29 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     const own = await grant(target.id, { userId: manager.id });
     const codeId = await account(target.id, "agent");
     await sql`UPDATE auth.service_accounts SET kind = 'code' WHERE id = ${codeId}::uuid`;
-    const [revoked, stale] = await inLockOrder(holdBook(target.id), [
+    const [revoked, stale, key] = await inLockOrder(holdBook(target.id), [
       () => request(`/books/${target.shortId}/access/${own}`, other, "DELETE"),
       () =>
         request(`/books/${target.shortId}/access`, manager, "POST", {
           principal: { type: "service_account", serviceAccountId: codeId },
           permission: "read",
         }),
+      () => request(`/books/${target.shortId}/api-keys`, manager, "POST", { name: "Pending key" }),
     ]);
     expect(revoked!.status).toBe(200);
     expect(stale!.status).toBe(403);
+    expect(key!.status).toBe(403);
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE app_id = 'contacts' AND resource_id = ${target.id}`).toHaveLength(0);
+    expect(await permissions(target.id)).toHaveLength(1);
+    expect(await accessChanges(target.id)).toBe(1);
+    expect(
+      (
+        await request(`/books/${target.shortId}/access`, manager, "POST", {
+          principal: { type: "service_account", serviceAccountId: codeId },
+          permission: "read",
+        })
+      ).status,
+    ).toBe(403);
   });
 
   test("two managers lowering their own grants concurrently leave exactly one manager", async () => {
@@ -188,7 +201,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     expect((await permissions(target.id)).filter((entry) => entry.permission === "admin")).toHaveLength(1);
   });
 
-  test("a manager lowered while waiting cannot change another manager's grant", async () => {
+  test("a manager lowered while waiting for the book lock cannot update or remove another grant", async () => {
     const target = await book();
     const a = await person();
     const b = await person();
@@ -196,15 +209,19 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     await grant(target.id, { userId: a.id });
     const ownB = await grant(target.id, { userId: b.id });
     const ownC = await grant(target.id, { userId: c.id });
-    const [first, stale] = await inLockOrder(holdBook(target.id), [
+    const [first, stale, removal] = await inLockOrder(holdBook(target.id), [
       () => request(`/books/${target.shortId}/access/${ownB}`, a, "PATCH", { permission: "read" }),
       () => request(`/books/${target.shortId}/access/${ownC}`, b, "PATCH", { permission: "read" }),
+      () => request(`/books/${target.shortId}/access/${ownC}`, b, "DELETE"),
     ]);
     expect(first!.status).toBe(200);
     expect(stale!.status).toBe(403);
+    expect(removal!.status).toBe(403);
+    expect(await accessChanges(target.id)).toBe(1);
     const entries = await permissions(target.id);
     expect(entries.find((entry) => entry.id === ownB)?.permission).toBe("read");
     expect(entries.find((entry) => entry.id === ownC)?.permission).toBe("admin");
+    expect((await request(`/books/${target.shortId}/access/${ownC}`, b, "PATCH", { permission: "read" })).status).toBe(403);
   });
 
   test("an agent can remain as manager when the person leaves, publishing one access change", async () => {

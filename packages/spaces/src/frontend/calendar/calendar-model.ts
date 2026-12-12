@@ -233,6 +233,19 @@ export const itemInRange = (item: ShownCalendarItem, range: CalendarRange, dateC
   return start === end ? start >= from && start < to : start < to && end > from;
 };
 
+/**
+ * The next timed entry of today after `now`: what the status row names. The server keeps it in the month's first
+ * picture, so the row says the same before and after the browser read the cut days (#6092).
+ */
+export const nextTodayItem = <T extends ShownCalendarItem>(items: readonly T[], now: string, today: string, dateConfig?: DateContext) => {
+  const at = Date.parse(now);
+  const end = Date.parse(midnight(today, 1, dateConfig));
+  return items
+    .flatMap((item) => (item.type !== "deadline" && item.time.kind === "instant" ? [{ item, start: Date.parse(item.time.start) }] : []))
+    .filter((entry) => entry.start > at && entry.start < end)
+    .sort((left, right) => left.start - right.start)[0];
+};
+
 /** A bounded detail lookup: the first day of a date event, or one millisecond at an instant or deadline. */
 export const itemRange = (item: ShownCalendarItem, dateConfig?: DateContext): CalendarRange => {
   const { start } = itemSpan(item, dateConfig);
@@ -281,6 +294,20 @@ export const itemColor = (item: ShownCalendarItem, calendar: CalendarChoice | un
 
 export const itemTitle = (item: ShownCalendarItem, t: Messages) => (item.type === "busy" ? t.busy : item.title);
 
+/** Where an item stands in the shared calendar: what the calendar lays out, on the server as in the browser. */
+export const eventTimes = (item: ShownCalendarItem): { start: string; end: string; allDay: boolean; display?: "marker" } => {
+  if (item.type === "deadline") {
+    const due = item.due;
+    return {
+      start: due.kind === "date" ? due.date : due.at,
+      end: due.kind === "date" ? nextDateKey(due.date) : due.at,
+      allDay: due.kind === "date",
+      display: "marker" as const,
+    };
+  }
+  return { start: item.time.start, end: item.time.end, allDay: item.time.kind === "date" };
+};
+
 /** The shared calendar's entry for an item; dates stay dates, so the calendar keeps them in the person's days. */
 export const toCalendarEvent = (item: ShownCalendarItem, lookup: CalendarLookup, t: Messages): CalendarEvent => {
   const entry = lookup.get(calendarKey(item.appId, item.calendarId));
@@ -289,26 +316,17 @@ export const toCalendarEvent = (item: ShownCalendarItem, lookup: CalendarLookup,
     title: itemTitle(item, t),
     colorHex: itemColor(item, entry?.calendar),
     calendarName: entry ? calendarLabel(entry.source, entry.calendar) : undefined,
+    ...eventTimes(item),
   };
-  if (item.type === "deadline") {
-    const due = item.due;
+  if (item.type === "deadline")
     return {
       ...base,
-      start: due.kind === "date" ? due.date : due.at,
-      end: due.kind === "date" ? nextDateKey(due.date) : due.at,
-      allDay: due.kind === "date",
-      display: "marker",
       checked: item.done,
       accessibleDetail: [t.deadline, item.done ? t.done : null, base.calendarName].filter(Boolean).join(", "),
     };
-  }
-  const time = item.time;
   const cancelled = item.status === "cancelled";
   return {
     ...base,
-    start: time.start,
-    end: time.end,
-    allDay: time.kind === "date",
     location: item.type === "event" ? (item.location ?? undefined) : undefined,
     accessibleDetail: [cancelled ? t.cancelled : null, base.calendarName].filter(Boolean).join(", "),
   };

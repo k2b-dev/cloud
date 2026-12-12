@@ -4,6 +4,7 @@ import { resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { actorId, candidate, historyBinding, historyFixture, home, otherId, publicBaseId } from "../../test/activity-reader-fixture";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
@@ -32,6 +33,7 @@ suite("Files listing facts in one batched page read", () => {
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,display_name text,avatar_hash text)`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text)`.simple();
+    await migrateGroupLabels();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY)`.simple();
     await migrate();
   });
@@ -283,7 +285,7 @@ suite("Files listing facts in one batched page read", () => {
           expect(result.items.every((item) => item.facts?.author?.name === "Live Bob")).toBe(true);
         });
         expect(statements).toEqual([
-          "SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists",
+          "SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists, ARRAY(SELECT o.kind || ':' || o.identity_id FROM filesv2",
           "SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number:",
           "SELECT * FROM filesv2.operations WHERE root=$1 AND source=$2 AND state='pending'",
           "WITH page AS ( SELECT * FROM unnest( $1 ::text[], $2 ::text[], $3 ::text[], $4 ::boolean[] ) AS entry(path,target,item_i",

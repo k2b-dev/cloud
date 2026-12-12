@@ -1,11 +1,12 @@
 // biome-ignore assist/source/organizeImports: Gate test infrastructure before importing application services.
 import { testFor } from "../../../scripts/fixtures/test-infra";
 import { expect } from "bun:test";
-import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
 import { sql } from "@k2b/cloud";
+import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { spacesCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
+import { withAuthority } from "./permissions.test-fixture";
 import { dashboardSnapshot } from "./service/items";
 
 testFor("database")("Today filters every snapshot query and authorizes the selected Space on every call", async () => {
@@ -74,7 +75,7 @@ testFor("database")("Today filters every snapshot query and authorizes the selec
     });
 
     const read = (space?: string, size?: DashboardWidgetSize, locale = "en") => {
-      const context: CapabilityExecutionContext = {
+      const context: CapabilityExecutionContext = withAuthority({
         actor: { kind: "user", user },
         accessSubject: { type: "user", userId: user.id },
         user,
@@ -83,7 +84,7 @@ testFor("database")("Today filters every snapshot query and authorizes the selec
         origin: "http",
         signal: new AbortController().signal,
         ...(size ? { widget: { size } } : {}),
-      };
+      });
       return spacesCapabilities.queries.today.run(space ? { space } : {}, context);
     };
     const answer = async (...args: Parameters<typeof read>) => {

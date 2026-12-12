@@ -2,7 +2,7 @@ import type { Tool, ToolContext } from "@k2b/nessi";
 import { defineTool as defineNessiTool } from "@k2b/nessi";
 import type { z } from "zod";
 import type { CapabilityActionCallReview } from "../contracts/capabilities";
-import type { RequestActor } from "../server";
+import type { RequestActor, RequestAuthority } from "../server";
 import { aiToolNeedsApproval } from "./approvals";
 import { resolveAiToolResultMaxChars } from "./tool-result-budget";
 import type {
@@ -60,6 +60,8 @@ export const defineAiTool = <TInput extends z.ZodType, TOutput extends z.ZodType
         input: z.infer<TInput>,
         ctx: ToolContext & {
           actor: RequestActor;
+          /** Current verified turn authority; absent callers cannot read app resources. */
+          authority?: RequestAuthority;
           conversationId?: string;
           turnId?: string;
           attachedFilePaths?: ReadonlySet<string>;
@@ -121,6 +123,7 @@ export type PreparedAiTools = {
 export type AiToolPreparationContext = {
   effectiveArguments?: (callId: string, name: string, args: unknown) => Promise<{ args: unknown; fields: string[] }>;
   actor?: RequestActor;
+  authority?: RequestAuthority;
   conversationId?: string;
   turnId?: string;
   attachedFilePaths?: ReadonlySet<string>;
@@ -261,6 +264,7 @@ export const prepareAiTools = (input: AiToolPreparationContext & { tools?: AiRun
         const result = await tool.run(toolInput, {
           ...(await approvalContext(toolInput, ctx, aiToolNeedsApproval(tool.def.approval))),
           actor: input.actor,
+          authority: input.authority,
           conversationId: input.conversationId,
           turnId: input.turnId,
           attachedFilePaths: input.attachedFilePaths,

@@ -1,0 +1,6 @@
+### A row-count helper raced scroll restoration and the virtual window
+
+- **What happened:** The Grids WebKit reload test sometimes reported 23 rendered rows instead of the 2,400 it had loaded. The page requests and saved position had passed their assertions. The same failure occurred in one of five unmodified repetitions on the test VM, within the existing deadline.
+- **Root cause:** The helper scrolled once and read the virtual window after generic layout settling. It assumed the view would stay at the loaded end, but restoration could still replay the saved position. Diagnostics caught that saved offset returning after the scroll. Settled layout did not prove that the loaded end rows were drawn.
+- **Error class:** A browser test samples a recycled DOM window after an action without waiting for the required window to exist.
+- **Guard:** The helper follows the current scroll end until the virtual body's last child is an indexed row, with no trailing spacer, then reads its index in the same browser task. The page's existing deadline bounds the wait. A browser regression holds scroll-event delivery while layout settles, verifies the count is still pending, then releases the event and checks the loaded count. The reload test keeps its three bounded requests, saved place, 2,400-row count, and history-state assertions. Existing timeouts remain unchanged.

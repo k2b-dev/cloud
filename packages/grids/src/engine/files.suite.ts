@@ -1,9 +1,11 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock } from "./engine.test-fixture";
-import { FILE_CHUNK, FILE_STAGING_IDLE_MS, fileHashSql, invalidFileNameSql, parseFileRef } from "./files";
+import { FILE_CHUNK, FILE_REFERENCE_GROUP, FILE_STAGING_IDLE_MS, fileHashSql, fileTables, invalidFileNameSql, parseFileRef } from "./files";
+import { MemoryHost } from "./memory-store";
 import type { BaseSchema } from "./model";
+import { TABLE_FIELDS_MAX } from "./schema";
 import { applySchema, retire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
@@ -103,6 +105,72 @@ export function filesSuite(host: Host) {
           ),
         ).toBe("file_immutable");
       }
+    });
+
+    test("file collection fits the store limits at the maximum file-field width and without file fields", async () => {
+      // Valid table j and field value must not shadow the collector's outer JSON row.
+      for (const width of [0, TABLE_FIELDS_MAX]) {
+        const fixture = await GridsBase.create(
+          new MemoryHost(),
+          "wide_files",
+          {
+            version: 1,
+            tables: [
+              {
+                name: "j",
+                label: "Documents",
+                rules: {},
+                fields: width
+                  ? Array.from({ length: width }, (_, i) => ({ name: i === 0 ? "value" : `scan_${i}`, type: "file" as const }))
+                  : [{ name: "title", type: "text" }],
+              },
+            ],
+          },
+          frozenClock(),
+        );
+        const unused = await upload(fixture, new Uint8Array([1]));
+        const live = [];
+        for (let i = 0; i < Math.ceil(width / FILE_REFERENCE_GROUP); i++) live.push(await upload(fixture, new Uint8Array([i + 2])));
+        if (live.length)
+          await fixture.insert(
+            anna,
+            "j",
+            Object.fromEntries(live.map((file, i) => [`scan_${Math.min(width - 1, (i + 1) * FILE_REFERENCE_GROUP - 1)}`, file.ref])),
+          );
+        // A current reference must protect the file even without retained audit references (an older file).
+        const image = Database.deserialize(await fixture.store.exportFile());
+        image.exec("DROP TRIGGER grids_file_audit_refs_no_delete");
+        image.exec("DELETE FROM grids_file_audit_refs");
+        image.exec(fileTables.find((sql) => sql.startsWith("CREATE TRIGGER grids_file_audit_refs_no_delete "))!);
+        const file = new Uint8Array(image.serialize());
+        image.close();
+        const base = await GridsBase.open(await host.importFile(`files${n++}`, file), frozenClock());
+        expect((await base.collectUnusedFiles(anna, cleanup)).removed).toBe(1);
+        expect(await base.readFile(unused.sha256)).toBeNull();
+        for (const file of live) expect(await base.readFile(file.sha256)).not.toBeNull();
+        expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('file_collection', 'file_maintenance')")).toEqual([]);
+      }
+    }, 60_000);
+
+    test("file collection rolls back its scratch page and removals when storage refuses deletion", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      await base.store.transaction([
+        {
+          sql: "CREATE TRIGGER collection_refusal BEFORE DELETE ON grids_files BEGIN SELECT RAISE(ABORT, 'grids:file_cleanup_test'); END",
+        },
+      ]);
+      try {
+        await expect(base.collectUnusedFiles(anna, cleanup)).rejects.toMatchObject({ code: "file_cleanup_test" });
+        expect(await base.readFile(file.sha256)).not.toBeNull();
+        expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('file_collection', 'file_maintenance', 'expect')")).toEqual(
+          [],
+        );
+        expect(await base.store.query("SELECT actor FROM grids_context WHERE id = 1")).toEqual([{ actor: null }]);
+      } finally {
+        await base.store.transaction([{ sql: "DROP TRIGGER collection_refusal" }]);
+      }
+      expect((await base.collectUnusedFiles(anna, cleanup)).removed).toBe(1);
     });
 
     test("stored block conflicts are refused while identical retries renew activity and preserve the upload marker", async () => {
@@ -500,59 +568,73 @@ export function filesSuite(host: Host) {
       expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'file_install'")).toEqual([]);
     });
 
-    test("a previous file preview gains claim and nonce columns before accepting uploads", async () => {
-      const base = await fresh();
-      const sha256 = "a".repeat(64);
-      const input = { sha256, n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
-      await base.stageFileChunk(anna, input);
-      const db = Database.deserialize(await base.store.exportFile());
-      let file: Uint8Array;
-      try {
-        db.run("DROP TRIGGER grids_files_insert");
-        db.run("DROP TRIGGER grids_files_update");
-        db.run("ALTER TABLE grids_files DROP COLUMN claimed_at");
-        db.run("ALTER TABLE grids_file_uploads DROP COLUMN upload_id");
-        db.run("UPDATE grids_meta SET value = '2' WHERE key = 'files'");
-        file = db.serialize();
-      } finally {
-        db.close();
-      }
-      for (const mode of ["ordinary", "concurrent", "unavailable", "invalid"]) {
-        const store = await host.importFile(`files${n++}`, file);
-        let raced = 0;
-        const interleaved: BaseStore = {
-          name: store.name,
-          query: (sql, params) => store.query(sql, params),
-          transaction: async (statements) => {
-            if (statements.some((s) => /^ALTER TABLE grids_(files|file_uploads) ADD COLUMN/.test(s.sql))) {
-              if (mode === "unavailable") throw new GridsDbError("upgrade storage unavailable", "unavailable");
-              if (mode === "invalid") throw new GridsDbError("upgrade SQL refused", "sql");
-              if (mode === "concurrent") {
-                // A competing opener wins between this opener's catalog read and its ALTER.
-                await store.transaction(statements);
-                raced++;
+    // A previous file preview, made once for the four modes below: an upload staged, then the claim and nonce columns
+    // and the triggers that fill them taken away. Each mode imports its own copy, so each upgrade runs within its own
+    // budget instead of four imports sharing one, and the making counts against none of them.
+    describe("a previous file preview", () => {
+      const previewUpload = { sha256: "a".repeat(64), n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
+      let previewFile: Uint8Array;
+      beforeAll(async () => {
+        const base = await fresh();
+        await base.stageFileChunk(anna, previewUpload);
+        const db = Database.deserialize(await base.store.exportFile());
+        try {
+          db.run("DROP TRIGGER grids_files_insert");
+          db.run("DROP TRIGGER grids_files_update");
+          db.run("ALTER TABLE grids_files DROP COLUMN claimed_at");
+          db.run("ALTER TABLE grids_file_uploads DROP COLUMN upload_id");
+          db.run("UPDATE grids_meta SET value = '2' WHERE key = 'files'");
+          previewFile = db.serialize();
+        } finally {
+          db.close();
+        }
+      });
+
+      test.each(["ordinary", "concurrent", "unavailable", "invalid"] as const)(
+        "gains claim and nonce columns before accepting uploads (%s)",
+        async (mode) => {
+          const { sha256 } = previewUpload;
+          const store = await host.importFile(`files${n++}`, previewFile);
+          let raced = 0;
+          let writes = 0;
+          const interleaved: BaseStore = {
+            name: store.name,
+            query: (sql, params) => store.query(sql, params),
+            transaction: async (statements) => {
+              writes++;
+              if (statements.some((s) => /^ALTER TABLE grids_(files|file_uploads) ADD COLUMN/.test(s.sql))) {
+                if (mode === "unavailable") throw new GridsDbError("upgrade storage unavailable", "unavailable");
+                if (mode === "invalid") throw new GridsDbError("upgrade SQL refused", "sql");
+                if (mode === "concurrent") {
+                  // A competing opener wins between this opener's catalog read and its ALTER.
+                  await store.transaction(statements);
+                  raced++;
+                }
               }
-            }
-            return store.transaction(statements);
-          },
-          exportFile: () => store.exportFile(),
-          duplicate: (target) => store.duplicate(target),
-        };
-        let opened: GridsBase;
-        if (mode === "unavailable" || mode === "invalid") {
-          await expect(GridsBase.open(interleaved, frozenClock())).rejects.toMatchObject({
-            code: mode === "invalid" ? "sql" : "unavailable",
-          });
-          expect(await store.query("SELECT value FROM grids_meta WHERE key = 'file_install'")).toEqual([{ value: "1" }]);
-          opened = await GridsBase.open(store, frozenClock());
-        } else opened = await GridsBase.open(interleaved, frozenClock());
-        expect(raced).toBe(mode === "concurrent" ? 2 : 0);
-        expect(await opened.readFileUpload(sha256)).toBeNull();
-        await opened.stageFileChunk(anna, input);
-        expect((await opened.readFileUpload(sha256))?.uploadId).toMatch(/^[a-f0-9]{32}$/);
-        expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'files'")).toEqual([{ value: "3" }]);
-        await upload(opened, new Uint8Array([2]));
-      }
+              return store.transaction(statements);
+            },
+            exportFile: () => store.exportFile(),
+            duplicate: (target) => store.duplicate(target),
+          };
+          let opened: GridsBase;
+          if (mode === "unavailable" || mode === "invalid") {
+            await expect(GridsBase.open(interleaved, frozenClock())).rejects.toMatchObject({
+              code: mode === "invalid" ? "sql" : "unavailable",
+            });
+            expect(await store.query("SELECT value FROM grids_meta WHERE key = 'file_install'")).toEqual([{ value: "1" }]);
+            opened = await GridsBase.open(store, frozenClock());
+          } else opened = await GridsBase.open(interleaved, frozenClock());
+          // The fence, the tables, each column, the replaced triggers and indexes together, the staged blocks and the
+          // version: each write is a round trip on rsql, one per trigger took about a second there (#5583).
+          if (mode === "ordinary") expect(writes).toBe(7);
+          expect(raced).toBe(mode === "concurrent" ? 2 : 0);
+          expect(await opened.readFileUpload(sha256)).toBeNull();
+          await opened.stageFileChunk(anna, previewUpload);
+          expect((await opened.readFileUpload(sha256))?.uploadId).toMatch(/^[a-f0-9]{32}$/);
+          expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'files'")).toEqual([{ value: "3" }]);
+          await upload(opened, new Uint8Array([2]));
+        },
+      );
     });
 
     test("unpublished chunks stay unreadable and cleanup is bounded, retryable and publication-safe", async () => {
@@ -711,7 +793,18 @@ export function filesSuite(host: Host) {
       const id = await base.insert(anna, "document", { scan: file.ref });
       await base.finalise(ben, "document", id);
       const backup = await base.store.duplicate(`backup${n++}`);
-      const copy = await importBase(host, `files${n++}`, await base.store.exportFile(), frozenClock(), budget);
+      // Imports must discard scratch metadata rather than let it block the next collection turn.
+      const image = Database.deserialize(await base.store.exportFile());
+      let imported: Uint8Array;
+      try {
+        image.run("INSERT INTO grids_meta (key, value) VALUES ('file_collection', '[]')");
+        imported = new Uint8Array(image.serialize());
+      } finally {
+        image.close();
+      }
+      const copy = await importBase(host, `files${n++}`, imported, frozenClock(), budget);
+      expect(await copy.store.query("SELECT key FROM grids_meta WHERE key = 'file_collection'")).toEqual([]);
+      expect((await copy.collectUnusedFiles(anna, cleanup)).removed).toBe(0);
       for (const store of [backup, copy.store]) {
         expect(await store.query("SELECT * FROM grids_files")).toEqual(await base.store.query("SELECT * FROM grids_files"));
         expect(await store.query("SELECT sha256, n, hex(data) AS data FROM grids_file_chunks ORDER BY sha256, n")).toEqual(

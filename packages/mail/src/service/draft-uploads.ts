@@ -19,6 +19,7 @@ import { requireDraftLeaseAvailable } from "./draft-leases";
 import { MAX_DRAFT_ATTACHMENTS } from "./draft-provider-mime";
 import { queueDraftProjectionInTransaction } from "./draft-provider-projection";
 import { draftAttachmentCapacity, getDraft, sanitizeContentType, sanitizeFilename, wakeDraftProjection } from "./drafts";
+import { mailLimitFailure } from "./limit-errors";
 
 export const DRAFT_UPLOAD_CHUNK_BYTES = 1024 * 1024;
 const DRAFT_UPLOAD_TTL_HOURS = 24;
@@ -86,7 +87,7 @@ const conflict = (message: string): Result<never> => fail({ code: "CONFLICT", me
 
 const validateSize = (value: number): Result<void> => {
   if (!Number.isSafeInteger(value) || value < 0) return fail(err.badInput("Attachment byte length is invalid"));
-  if (value > MAX_DRAFT_ATTACHMENT_BYTES) return fail(err.badInput("Draft attachments cannot exceed 100 MiB"));
+  if (value > MAX_DRAFT_ATTACHMENT_BYTES) return fail(mailLimitFailure("draftAttachmentSize", MAX_DRAFT_ATTACHMENT_BYTES));
   return ok();
 };
 

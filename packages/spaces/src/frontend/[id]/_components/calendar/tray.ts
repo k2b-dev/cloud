@@ -1,3 +1,4 @@
+import type { SpaceItem } from "@/contracts";
 import { defaultFilter, type FilterState, writeFilterParams } from "../filter/types";
 import type { CalendarFilter } from "./filter";
 
@@ -40,3 +41,13 @@ export const taskTrayListHref = (spacePath: string, query: FilterState): string 
   writeFilterParams(params, query);
   return `${spacePath}?${params.toString()}`;
 };
+
+/** Why a task of the tray cannot be planned into the day, or null when it can. */
+export type TaskTrayPlanBlock = "claimed" | "estimated";
+
+/**
+ * Planning a task gives it a time slot, which the server refuses while someone has claimed it or while it carries an
+ * estimated duration (`service/items.ts`, `update`). The tray offers no drag that is sure to fail (#1701).
+ */
+export const taskTrayPlanBlock = (item: Pick<SpaceItem, "claim" | "estimatedDurationMinutes">): TaskTrayPlanBlock | null =>
+  item.claim ? "claimed" : item.estimatedDurationMinutes != null ? "estimated" : null;

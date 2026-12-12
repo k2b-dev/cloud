@@ -24,7 +24,7 @@ afterAll(() => {
 });
 
 test("Grids forwards explicit unreadable replacement and preserves the default 409", async () => {
-  const key = "grids.workflow_concurrency";
+  const key = "grids.query_concurrency";
   const error = new SettingUnreadableError(key);
   update.mockRejectedValue(error);
   const response = await router.request(`/${key}`, { method: "PUT", headers, body: JSON.stringify({ value: 10 }) });

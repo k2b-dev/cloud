@@ -11,6 +11,9 @@ const MacAddressSchema = z
   .transform(normalizeMacAddress)
   .refine((value) => MAC_ADDRESS_REGEX.test(value), "Invalid MAC address. Use format AA:BB:CC:DD:EE:FF.");
 
+/** Error code of a change FreeIPA made that the host mirror could not take yet; a retry or the next sync completes it. */
+export const DIRECTORY_ACCEPTED = "DIRECTORY_ACCEPTED";
+
 export const ErrorResponseSchema = z.object({
   message: z.string(),
   code: z.string().optional(),

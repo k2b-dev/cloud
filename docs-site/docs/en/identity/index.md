@@ -27,12 +27,12 @@ Keep these boundaries separate on every request:
 | Authentication | Is the credential valid, and who acted? | Cloud authentication |
 | App access | May this identity use the application? | Application declaration, evaluated by Cloud |
 | Route policy | May this kind of caller enter the route? | Application middleware |
-| Resource authorization | May this caller perform this operation on this resource now? | Application service |
+| Resource authorization | May this caller perform this operation on this resource now? | Application entry, then a required PermissionSet in services |
 
 A valid login does not grant access to every resource. A route role does not
-replace a resource permission check. Every entry point that reaches the same
-domain operation—HTTP, SSR, capability, CLI, or background work—should converge
-on the same permission-aware application service.
+replace a resource permission check. Each API, SSR, capability, CLI-over-HTTP, job or workflow entry resolves a
+`PermissionSet` once and passes it to the shared domain service. Lists keep
+filtering records in SQL; services preserve database and transaction invariants.
 
 ## Continue by task
 

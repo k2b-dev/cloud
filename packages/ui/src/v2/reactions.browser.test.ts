@@ -28,7 +28,7 @@ for (const width of [1440, 1024, 390])
         .evaluateAll((all) =>
           all.map((part) => [Math.round(part.getBoundingClientRect().height), Math.round(part.getBoundingClientRect().top)]),
         );
-      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([width < 768 ? 36 : 28]));
+      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([width < 1024 ? 36 : 28]));
       expect(new Set(boxes.map(([, top]) => top)).size).toBe(1);
       const spacing = await chips().evaluateAll((all) =>
         all.map((chip) => {
@@ -94,7 +94,7 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("Enter");
       await page.getByRole("gridcell").first().waitFor();
       expect(await search(page).evaluate((element) => element === document.activeElement)).toBe(true);
-      expect(await page.locator(".k2-pop").getAttribute("data-presentation")).toBe(width < 768 ? "sheet" : "popover");
+      expect(await page.locator(".k2-pop").getAttribute("data-presentation")).toBe(width < 1024 ? "sheet" : "popover");
       const emoji = await page.getByRole("gridcell").evaluateAll((cells) => cells.slice(0, 10).map((cell) => cell.textContent));
       await page.keyboard.press("ArrowDown");
       expect(await focused(page)).toBe(emoji[0]);

@@ -11,6 +11,7 @@ import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
 import { mailCapabilities } from "../capabilities";
 import { draftEditableContentInputSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { draftReviewAudience, grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { actorRefFromRequest } from "./auth";
@@ -70,15 +71,16 @@ suite("Mail per-call reviews with real grants and draft state", () => {
   const conversations: Array<{ id: string; shortId: string }> = [];
   const grantIds: string[] = [];
 
-  const context = (locale = "de"): CapabilityExecutionContext => ({
-    ...owner,
-    user: owner.actor.kind === "user" ? owner.actor.user : null,
-    requestId: "mail-action-review-fixture",
-    origin: "assistant",
-    target: { type: "mail.mailbox", id: mailboxShortId },
-    locale,
-    signal: new AbortController().signal,
-  });
+  const context = (locale = "de"): CapabilityExecutionContext =>
+    withAuthority({
+      ...owner,
+      user: owner.actor.kind === "user" ? owner.actor.user : null,
+      requestId: "mail-action-review-fixture",
+      origin: "assistant",
+      target: { type: "mail.mailbox", id: mailboxShortId },
+      locale,
+      signal: new AbortController().signal,
+    });
   const createUser = async (name: string) => {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, mail, admin)
       VALUES (${`mail-review-${newShortId()}`}, 'local', 'user', ${name}, ${`${name}@internal.test`}, false) RETURNING id`;
@@ -486,6 +488,57 @@ suite("Mail per-call reviews with real grants and draft state", () => {
       }
     }, 30_000);
 
+  test("create, update and the reader return the same real draft reference, current revision and composer route", async () => {
+    const create = mailCapabilities.actions["draft.create"];
+    const created = unwrap(
+      await create.run(
+        create.input.parse({
+          senderIdentityId: identityShortId,
+          subject: "Assistant result",
+          body: "Editable in Mail",
+          to: [recipient],
+          cc: [{ address: "copy@internal.test" }],
+          bcc: [{ address: "hidden@internal.test" }],
+          attachments: [{ filename: "proof.txt", contentType: "text/plain", base64: Buffer.from("proof").toString("base64") }],
+        }),
+        { ...context(), idempotencyKey: "assistant-real-draft" },
+      ),
+    );
+    const ref = created.refs?.[0];
+    expect(ref).toMatchObject({ type: "mail.draft", id: created.data.id, revision: String(created.data.revision) });
+    expect(created.links).toContainEqual({ rel: "open", href: `/app/mail/${mailboxShortId}/compose/${created.data.id}` });
+    const read = mailCapabilities.queries["draft.read"];
+    const opened = unwrap(await read.run(read.input.parse({ id: created.data.id }), context()));
+    expect(opened.refs?.[0]).toMatchObject({ ...ref, preview: "Editable in Mail" });
+    expect(opened.data).toMatchObject({
+      to: [recipient],
+      cc: [{ address: "copy@internal.test" }],
+      bcc: [{ address: "hidden@internal.test" }],
+    });
+    expect(opened.data.attachments).toHaveLength(1);
+    expect(opened.data.senderIdentityId).toBe(identityShortId);
+    const update = mailCapabilities.actions["draft.update"];
+    const input = update.input.parse({
+      draftId: created.data.id,
+      expectedRevision: created.data.revision,
+      draft: {
+        senderIdentityId: identityShortId,
+        subject: "Edited in Mail",
+        body: opened.data.body,
+        to: opened.data.to,
+        cc: opened.data.cc,
+        bcc: opened.data.bcc,
+        format: opened.data.format,
+      },
+    });
+    // Transport inputs deliberately select editable fields; reader-only IDs and state are never a second draft.
+    const updated = unwrap(await update.run(input, { ...context(), idempotencyKey: "assistant-real-draft-update" }));
+    expect(updated.data.id).toBe(created.data.id);
+    expect(updated.refs?.[0]).toMatchObject({ type: "mail.draft", id: created.data.id, revision: String(updated.data.revision) });
+    expect(updated.data.revision).toBeGreaterThan(created.data.revision);
+    expect((await update.review({ ...input, draft: { ...input.draft, subject: "A competing edit" } }, context())).ok).toBe(false);
+  }, 30_000);
+
   test("unsaved create, patch and replacement reviews retain all content without mutating drafts", async () => {
     const counts = async () =>
       (await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM mail.drafts WHERE mailbox_id=${mailboxId}::uuid`)[0]!.count;
@@ -625,12 +678,15 @@ suite("Mail per-call reviews with real grants and draft state", () => {
       const denied = await accounts.users.get({ id: memberId });
       if (!denied) throw new Error("Missing denied review actor");
       expect(
-        await action.review(input, {
-          ...context(),
-          actor: { kind: "user", user: denied },
-          user: denied,
-          accessSubject: { type: "user", userId: denied.id },
-        }),
+        await action.review(
+          input,
+          withAuthority({
+            ...context(),
+            actor: { kind: "user", user: denied },
+            user: denied,
+            accessSubject: { type: "user", userId: denied.id },
+          }),
+        ),
       ).toMatchObject({ ok: false });
     }, 30_000);
 
@@ -948,23 +1004,29 @@ suite("Mail per-call reviews with real grants and draft state", () => {
         undoSeconds: 20,
       };
       const review = unwrap(
-        await mailCapabilities.actions["draft.send"].review(input, {
-          ...context(),
-          ...standalone,
-          requestId: "standalone-review",
-          user: null,
-        }),
+        await mailCapabilities.actions["draft.send"].review(
+          input,
+          withAuthority({
+            ...context(),
+            ...standalone,
+            requestId: "standalone-review",
+            user: null,
+          }),
+        ),
       );
       if (standalone.actor.kind !== "service_account") throw new Error("Expected standalone actor");
       // A credential without Mail scopes cannot read the mailbox, so the review answers as for an unknown one.
       expect(
-        await mailCapabilities.actions["draft.send"].review(input, {
-          ...context(),
-          ...standalone,
-          requestId: "standalone-unscoped",
-          user: null,
-          actor: { ...standalone.actor, scopes: [] },
-        }),
+        await mailCapabilities.actions["draft.send"].review(
+          input,
+          withAuthority({
+            ...context(),
+            ...standalone,
+            requestId: "standalone-unscoped",
+            user: null,
+            actor: { ...standalone.actor, scopes: [] },
+          }),
+        ),
       ).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       expect(reviewText(review)).toContain("Signed by Mail review agent");
       expect(reviewText(review)).not.toContain("Signed by Owner");
@@ -1170,12 +1232,15 @@ suite("Mail per-call reviews with real grants and draft state", () => {
     if (!user) throw new Error("Missing user");
     expect(
       (
-        await mailCapabilities.queries["draft.send.check"].run(checkInput(), {
-          ...context(),
-          actor: { kind: "user", user },
-          accessSubject: { type: "user", userId: assignedId },
-          user,
-        })
+        await mailCapabilities.queries["draft.send.check"].run(
+          checkInput(),
+          withAuthority({
+            ...context(),
+            actor: { kind: "user", user },
+            accessSubject: { type: "user", userId: assignedId },
+            user,
+          }),
+        )
       ).ok,
     ).toBeFalse();
   }, 30_000);

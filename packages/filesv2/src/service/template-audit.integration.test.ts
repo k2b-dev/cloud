@@ -1,9 +1,11 @@
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import type { Principal, RequestActor } from "@k2b/cloud/server";
+import { createPermissionContext, type Principal, type RequestActor } from "@k2b/cloud/server";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migrateCodeAccountHandles } from "../../../core/src/migrate/core/code-account-handles";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
@@ -66,6 +68,10 @@ suite("Template administration security audit", () => {
   };
   const failingCall = { ...call, requestId: "template-audit-failure" };
   const readerCall = testCall(reader);
+  const readerRequest = () => ({
+    ...readerCall,
+    permissions: createPermissionContext({ ...readerCall, credentialKind: "session", scopes: [] }, { app: "filesv2" }),
+  });
   const sourceCalls: Array<{ call: UserFilesCall; input: typeof source }> = [];
   const createCalls: Array<{
     call: UserFilesCall;
@@ -144,6 +150,7 @@ suite("Template administration security audit", () => {
     await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,
       account_expires timestamptz,display_name text,avatar_hash text)`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text,gid_number integer)`.simple();
+    await migrateGroupLabels();
     // The grant path looks up a named service account; a missing one is refused before any write.
     await sql`CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text,delegated_user_id uuid,app_id text,resource_type text,resource_id text,created_by uuid,created_at timestamptz)`.simple();
     await migrateCodeAccountHandles();
@@ -270,10 +277,12 @@ suite("Template administration security audit", () => {
   for (const principal of principals) {
     test(`grant and revoke preserve ${principal.type} read permissions and audit bounded principal metadata`, async () => {
       await seedTemplate();
+      if (principal.type === "group") await sql`UPDATE auth.groups SET label='Büro Leitung' WHERE id=${groupId}::uuid`;
       // Extra input fields must never leak into audit metadata.
       const supplied = { ...principal, displayName: "Private name", credential: "never-store-this" };
       const entry = await service.grant(call, templateId, supplied);
       expect(entry).toMatchObject({ principal, permission: "read" });
+      if (principal.type === "group") expect(entry).toMatchObject({ displayName: "Büro Leitung", groupLabel: "Büro Leitung" });
       expect(await service.grants(call, templateId)).toEqual([entry]);
       const principalId = principal.type === "user" ? principal.userId : principal.type === "group" ? principal.groupId : null;
       const metadata = { access_id: entry.id, principal_type: principal.type, principal_id: principalId, permission: "read" };
@@ -398,21 +407,30 @@ suite("Template administration security audit", () => {
   test("list, get, grants and use keep their permission checks and do not emit administration events", async () => {
     await seedTemplate();
     expect((await service.list(readerCall, { q: "Seed" })).items).toHaveLength(0);
-    await expect(service.get(readerCall, templateId)).rejects.toMatchObject({ code: "forbidden", status: 403 });
+    await expect(service.get(readerRequest(), templateId)).rejects.toMatchObject({ code: "forbidden", status: 403 });
     await expect(service.grants(readerCall, templateId)).rejects.toMatchObject({ code: "admin_required", status: 403 });
     const target = { baseId: "target-base", path: "copy.md" };
-    await expect(service.use(readerCall, templateId, target)).rejects.toMatchObject({ code: "forbidden", status: 403 });
+    await expect(service.use(readerRequest(), templateId, target)).rejects.toMatchObject({ code: "forbidden", status: 403 });
     expect(createCalls).toHaveLength(0);
     await seedGrant();
     const before = await state();
     expect((await service.list(readerCall, { q: "Seed" })).items.map((row) => row.id)).toEqual([templateId]);
     expect((await service.list(call, { q: "Seed" }, true)).items.map((row) => row.id)).toEqual([templateId]);
-    expect(await service.get(readerCall, templateId)).toMatchObject({ name: "Seed" });
-    expect(await service.get(call, templateId, true)).toMatchObject({ name: "Seed" });
+    const meter = await meterSql();
+    try {
+      const request = readerRequest();
+      const statements = await meter.during(async () => {
+        expect(await service.get(request, templateId)).toMatchObject({ name: "Seed" });
+        expect(await service.use(request, templateId, target)).toBe(created);
+      });
+      expect(statements.filter((query) => query.includes("FROM auth.access a"))).toHaveLength(1);
+      expect(createCalls[0]?.call).toBe(request);
+    } finally {
+      await meter.close();
+    }
+    expect(await service.read(call, templateId)).toMatchObject({ name: "Seed" });
     expect(await service.grants(call, templateId)).toHaveLength(1);
-    expect(await service.use(readerCall, templateId, target)).toBe(created);
     expect(createCalls).toHaveLength(1);
-    expect(createCalls[0]?.call).toBe(readerCall);
     expect(createCalls[0]?.input).toEqual({ ...target, templateId });
     expect(Buffer.from(createCalls[0]!.bytes)).toEqual(Buffer.from("seed bytes"));
     expect(await state()).toEqual(before);

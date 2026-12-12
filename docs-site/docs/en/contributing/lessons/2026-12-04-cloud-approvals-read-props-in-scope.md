@@ -1,0 +1,6 @@
+### The approval card read its props in its answer handlers
+
+- **What happened:** `ApprovalFrame` of `@k2b/cloud` made memos outside any owner in six test files: answering a question, opening the full proposal, or a disabled check read `confirm`, `waiting`, `unavailable`, `details` or `remember`. Two test harnesses also made memos outside any owner themselves: the Code page harness made its data at module level, and the badge fixture ran an effect at module level.
+- **Root cause:** Solid compiles a prop that its owner writes as a condition into a getter that makes a memo on each read. The card read such props in click handlers and after an `await`, and gave its props to the lazily loaded proposal dialog, which read them again. No owner existed there, so each memo was never disposed.
+- **Error class:** A component reads a reactive prop where no owner exists: in an event handler, after an await, or in a module that it loads later.
+- **Guard:** The ratchet in `packages/ui/test/ownerless-known.txt`. The six files left the list, so a new memo there fails their test. The card reads these props once, through memos of its own scope. The proposal dialog receives a view of the props that reads `details` and `remember` through those memos. The harnesses make their data and effects inside `createRoot`.

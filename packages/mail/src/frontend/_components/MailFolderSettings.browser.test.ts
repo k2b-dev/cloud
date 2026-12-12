@@ -131,7 +131,7 @@ const server = Bun.serve({
       // The settings frame of Mail's settings dialog: centred on wide screens, the whole screen on phones.
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<link rel="stylesheet" href="/styles.css"><style>#root{position:fixed;inset:2rem;margin:auto;max-width:64rem;display:flex;flex-direction:column}' +
-        "@media (max-width:47.999rem){#root{inset:0}}</style></head>" +
+        "@media (max-width:63.999rem){#root{inset:0}}</style></head>" +
         '<body class="k2b-ui" style="margin:0"><div id="root" class="paper"></div><script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );

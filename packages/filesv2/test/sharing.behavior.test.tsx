@@ -21,6 +21,11 @@ if (!isServer)
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
+/** Waits a few frames for the condition: the list loads its next page at its end, which a page without layout is. */
+const until = async (condition: () => boolean) => {
+  for (let i = 0; i < 50 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(condition()).toBe(true);
+};
 /** What a button is called: its words, or the title that names it (a row's open button lies over the row, empty). */
 const buttonName = (button: HTMLButtonElement) =>
   button.textContent ||
@@ -80,9 +85,11 @@ describe("public folder navigation", () => {
     );
     await flush();
     expect(dom.root.textContent).toContain("a.txt");
-    click("Load more");
-    await flush();
+    // the end of the list asks for the next page itself, without a button
+    expect([...dom.root.querySelectorAll("button")].some((button) => buttonName(button).includes("Load more"))).toBe(false);
+    await until(() => requests.length === 2);
     expect(requests[1]?.after).toBe("cursor");
+    expect(requests[1]?.path).toBe("Docs");
     requests[1]!.resolve(
       Response.json({ ...initial, path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", directory: false, size: 2 }] }),
     );
@@ -128,8 +135,9 @@ describe("public folder navigation", () => {
       dispose();
       dom.cleanup();
     };
-    [...dom.root.querySelectorAll("button")].find((button) => buttonName(button).includes("Load more"))!.click();
-    await flush();
+    // the end of the list asks for the next page with the stored cursor
+    await until(() => requests.length === 1);
+    expect(requests[0]?.after).toBe("expired");
     requests[0]!.resolve(Response.json({ code: "cursor_invalid", message: "Changed" }, { status: 409 }));
     await flush();
     expect(requests[1]?.after).toBeUndefined();
@@ -141,6 +149,8 @@ describe("public folder navigation", () => {
     await flush();
     expect(dom.root.textContent).toContain("new.txt");
     expect(dom.root.textContent).toContain("This folder changed");
+    // the new first page has no next page: nothing more is asked
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(requests).toHaveLength(2);
   });
 });

@@ -161,6 +161,18 @@ export const complete = (clause: Clause | undefined) =>
   clause.field !== "" &&
   (clause.op === "empty" || clause.op === "filled" || clause.other !== undefined || (clause.value ?? "").trim() !== "");
 
+/** As the engine (`engine/schema.ts`): a typed text has at most this many characters. */
+export const VALUE_TEXT_MAX = 500;
+/** As the engine: a typed number has at most 15 digits before its point and 12 after it. */
+const DECIMAL = /^-?\d{1,15}(\.\d{1,12})?$/;
+/** What is wrong with a clause's typed value before the base is asked: too long a text, or a number the engine refuses. */
+export const valueProblem = (clause: Clause | undefined, fields: readonly Field[]): "valueTooLong" | "valueNumber" | undefined => {
+  const value = clause?.value ?? "";
+  if (!clause || !COMPARE.has(clause.op) || clause.other !== undefined || value === "") return undefined;
+  if (numberField(fields.find((entry) => entry.id === clause.field))) return DECIMAL.test(value) ? undefined : "valueNumber";
+  return value.length > VALUE_TEXT_MAX ? "valueTooLong" : undefined;
+};
+
 /** A free name for a new rule: `regel_1`, `regel_2`, … (the engine keeps rules by name). */
 export const freeRuleName = (taken: readonly string[]) => {
   let n = 1;

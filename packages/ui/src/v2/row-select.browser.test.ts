@@ -145,7 +145,7 @@ for (const width of [1440, 390])
         expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
         // on the phone the list is the page while nothing is open: the detail closes through its way back, its one
         // way out there (the × gives way)
-        if (width < 768) {
+        if (width < 1024) {
           expect(await page.getByRole("link", { name: "Schließen" }).isVisible()).toBe(false);
           await page.getByRole("link", { name: "Posteingang" }).click();
           await page.locator(".k2-pane[data-detail]").waitFor({ state: "detached" });

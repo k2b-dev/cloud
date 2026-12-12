@@ -213,7 +213,7 @@ export function BottomSheetDemo() {
       description="A bottom-edge sheet that follows the finger, with guarded dismissal; a short decision that becomes a centered dialog from tablet width; and a long picker with detents that opens at half height. Drag the handle, the header, or the list."
       code={`dialogCore.open((close, context) => <BottomSheet onDismiss={context.requestDismiss}>\n  <BottomSheet.Header title="Details" close={context.requestDismiss} />\n  <BottomSheet.Body>Content</BottomSheet.Body>\n</BottomSheet>, bottomSheetOptions);
 
-// A decision switches in place from sheet to dialog at 48rem.
+// A decision switches in place from sheet to dialog at 64rem.
 dialogCore.open((close, context) => (
   <BottomSheet onDismiss={context.requestDismiss}>
     <BottomSheet.Header title="Apply changes?" />

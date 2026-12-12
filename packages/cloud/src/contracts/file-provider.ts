@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { type CapabilityManifest, CloudResourceRefSchema } from "./capabilities";
+import type { CapabilityManifest } from "./capabilities";
 import { type CapabilityContract, type CapabilityContractIssue, capabilityContractIssues } from "./capability-compatibility";
+import { CloudResourceRefSchema } from "./resource-reference";
 
 /**
  * Provider-neutral file-provider contract.

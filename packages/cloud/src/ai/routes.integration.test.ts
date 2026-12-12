@@ -28,6 +28,7 @@ import * as assistantModels from "./assistant-models";
 import { aiFileStore } from "./files-store";
 import { aiLive } from "./live";
 import { AI_LOCAL_TOOL_NAMES } from "./local-tool-contracts";
+import { aiMemories } from "./memories";
 import { enqueueChatMessage, listQueuedMessages } from "./message-queue";
 import { migrateCloudAi } from "./migrate";
 import { aiProjects } from "./projects";
@@ -91,6 +92,34 @@ suite("global AI conversation boundaries", () => {
     expect(byCursor.status).toBe(200);
     expect(await byCursor.json()).toEqual({ runs: [], perPage: 20, total: 0, nextCursor: null });
     expect((await get("page=2&before=NoSuchRun")).status).toBe(400);
+  });
+  test("memory search pages by offset through equal ranks and stays with the caller", async () => {
+    const userId = await insertUser();
+    const otherUserId = await insertUser();
+    const token = await createTestSession(userId);
+    const get = (query: string) => aiRoutes.request(`/memories?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+    const ids = async (query: string) => {
+      const response = await get(query);
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { id: string }[]).map((memory) => memory.id);
+    };
+    try {
+      const noon = await aiMemories.create({ userId, kind: "fact", content: "Drinks rooibos at noon." });
+      const dusk = await aiMemories.create({ userId, kind: "fact", content: "Drinks rooibos at dusk." });
+      await aiMemories.create({ userId: otherUserId, kind: "fact", content: "Drinks rooibos at dawn." });
+      await sql`UPDATE ai.memories SET updated_at = '2026-01-01T00:00:00Z' WHERE user_id IN (${userId}::uuid, ${otherUserId}::uuid)`;
+
+      const first = await ids("q=rooibos&limit=1&offset=0");
+      const second = await ids("q=rooibos&limit=1&offset=1");
+      expect(first).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect([...first, ...second].sort()).toEqual([noon.shortId, dusk.shortId].sort());
+      expect(await ids("q=rooibos&limit=1&offset=2")).toEqual([]);
+
+      for (const query of ["offset=-1", "offset=1.5", "limit=51"]) expect((await get(`q=rooibos&${query}`)).status).toBe(400);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${otherUserId}::uuid)`;
+    }
   });
   test("conversation and message read APIs keep thinking content out of step details", async () => {
     const userId = await insertUser();

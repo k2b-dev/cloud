@@ -582,7 +582,7 @@
 }
 
 /* ── phone: a full screen, the preview as a second step ── */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   [data-port="global-search"] {
     grid-template-rows: auto auto minmax(0, 1fr);
   }

@@ -10,16 +10,17 @@ const avatarUrl = (user: Pick<MailAssignableUser, "id" | "avatarHash">): string 
   user.avatarHash ? `/api/accounts/users/${encodeURIComponent(user.id)}/avatar?rev=${encodeURIComponent(user.avatarHash)}` : undefined;
 
 /**
- * The people responsible for a row, named from the mailbox's assignable people the reader may list. Anyone else keeps
- * the placeholder name and no picture, so a row never shows more about a person than the reader may see.
+ * The people responsible for a row, named from the people the reader already sees: the mailbox's assignable people, the
+ * assignees each row brought with it, and those a conversation's collaboration named. Anyone else keeps the placeholder
+ * name and no picture, so a row never shows more about a person than the conversation itself shows the reader.
  */
 export const mailRowAssignees = (
   userIds: readonly string[],
-  users: readonly Pick<MailAssignableUser, "id" | "displayName" | "avatarHash">[],
+  people: ReadonlyMap<string, Pick<MailAssignableUser, "id" | "displayName" | "avatarHash">>,
   unknownName: string,
 ): MailRowAssignee[] =>
   userIds.map((id) => {
-    const user = users.find((candidate) => candidate.id === id);
+    const user = people.get(id);
     return user ? { id, name: user.displayName, src: avatarUrl(user) } : { id, name: unknownName, unknown: true };
   });
 

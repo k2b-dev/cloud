@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { testPermissions } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { PAGE_TEMPLATE_LIMIT } from "../lib/page-templates";
 import { notebooksService } from "../service";
@@ -168,6 +169,24 @@ suite("Notebooks page templates", () => {
       expect(full.status).toBe(409);
       expect((await (await asWriter(`/${notebook.shortId}/page-templates`)).json()).length).toBe(PAGE_TEMPLATE_LIMIT + 3);
 
+      // A warmed request cannot authorize a later transaction after a revocation.
+      const warmed = { notebookId: notebook.id, permissions: testPermissions(writer), templateId: own.id };
+      expect((await notebooksService.pageTemplate.list(warmed)).ok).toBe(true);
+      const [removed] = await sql<{ access_id: string }[]>`DELETE FROM notebooks.notebook_access WHERE notebook_id=${notebook.id}::uuid
+        AND access_id IN (SELECT id FROM auth.access WHERE user_id=${writer}::uuid) RETURNING access_id`;
+      try {
+        expect(await notebooksService.pageTemplate.update({ ...warmed, name: "Forbidden" })).toMatchObject({
+          ok: false,
+          error: { status: 403 },
+        });
+        expect(await notebooksService.pageTemplate.remove(warmed)).toMatchObject({ ok: false, error: { status: 403 } });
+        expect(
+          await notebooksService.pageTemplate.create({ ...warmed, name: "Forbidden", noteId: page.data.id, createdBy: writer }),
+        ).toMatchObject({ ok: false, error: { status: 403 } });
+      } finally {
+        await sql`INSERT INTO notebooks.notebook_access(notebook_id,access_id) VALUES(${notebook.id}::uuid,${removed!.access_id}::uuid)`;
+      }
+
       // Deleting leaves pages made from the template as they are.
       expect((await asReader(`/${notebook.shortId}/page-templates/${own.id}`, { method: "DELETE" })).status).toBe(403);
       expect((await asWriter(`/${notebook.shortId}/page-templates/${own.id}`, { method: "DELETE" })).status).toBe(200);
@@ -176,15 +195,17 @@ suite("Notebooks page templates", () => {
 
       // The service enforces the rule for every caller, not only these routes.
       const direct = { notebookId: notebook.id, templateId: "meeting-notes", placeholders: { date: "2026-01-02", author: "A" } };
-      expect(await notebooksService.pageTemplate.draft({ ...direct, permission: "read" })).toMatchObject({
+      expect(await notebooksService.pageTemplate.draft({ ...direct, permissions: testPermissions(reader) })).toMatchObject({
         ok: false,
         error: { code: "FORBIDDEN" },
       });
-      expect(await notebooksService.pageTemplate.list({ notebookId: notebook.id, permission: "none" })).toMatchObject({ ok: false });
+      expect(
+        await notebooksService.pageTemplate.list({ notebookId: notebook.id, permissions: testPermissions(crypto.randomUUID()) }),
+      ).toMatchObject({ ok: false });
       expect(
         await notebooksService.pageTemplate.create({
           notebookId: notebook.id,
-          permission: "read",
+          permissions: testPermissions(reader),
           name: "Direct",
           noteId: page.data.id,
           createdBy: reader,

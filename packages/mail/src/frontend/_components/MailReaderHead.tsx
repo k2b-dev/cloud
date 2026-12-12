@@ -10,7 +10,7 @@ import { getMailAction } from "./mail-actions";
 import type { MailLinkedItem } from "./mail-conversation-links";
 import { mailReaderMessages } from "./mail-reader-messages";
 
-// Local on purpose: `@k2b/cloud/account/ui` would pull Zod into the mailbox's first load (mailbox-first-load.test.ts).
+// Local on purpose: avoid loading the account UI schemas for this label.
 export const cloudAvatarSource = (userId: string | null | undefined, avatarHash: string | null | undefined): string | undefined =>
   userId && avatarHash ? `/api/accounts/users/${encodeURIComponent(userId)}/avatar?rev=${encodeURIComponent(avatarHash)}` : undefined;
 

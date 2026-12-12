@@ -8,6 +8,48 @@ import { layerOrigin } from "./layer-origin";
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
 
+/** What a `ref` of a `VirtualList` or a `Table` can do. */
+export type RowsHandle = {
+  /**
+   * Brings the loaded row with this `rowKey` into view, from however far outside the rows drawn, by the least scroll
+   * that shows it whole, and puts the focus on it: its chevron, link or button, else the row itself. A key of no loaded
+   * row changes nothing. Returns whether the row was found.
+   */
+  reveal: (rowKey: string) => boolean;
+};
+
+/**
+ * A revealed row takes the focus now, or once the window has drawn it: right after the current update (a reveal inside
+ * a batch or an effect, or one that scrolled first, whose window keeps its offset and focus until then), else in the
+ * next frame, unless the focus moved meanwhile to another place than the page.
+ */
+export const focusSoon = (focus: () => boolean) => {
+  if (focus()) return;
+  queueMicrotask(() => {
+    if (focus()) return;
+    const before = document.activeElement;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now === before || !now || now === document.body) focus();
+    });
+  });
+};
+
+/** The element shows, at least in part: inside the page's view and inside every ancestor that clips it. */
+export const shows = (element: Element | null | undefined) => {
+  if (!element?.isConnected) return false;
+  const box = element.getBoundingClientRect();
+  let top = Math.max(box.top, 0);
+  let bottom = Math.min(box.bottom, window.innerHeight);
+  for (let at = element.parentElement; at && bottom > top; at = at.parentElement) {
+    if (getComputedStyle(at).overflowY === "visible") continue;
+    const clip = at.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    bottom = Math.min(bottom, clip.bottom);
+  }
+  return bottom > top;
+};
+
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
 /**
  * A page may add no rows and still continue: a reader that filters after paging (what a person may not see) leaves
@@ -22,6 +64,12 @@ export const useVirtualPaging = <T>(options: {
   paging: () => VirtualPaging | undefined;
   restoring: () => boolean;
   loaded: (count: number) => string;
+  /**
+   * Focuses the first row a retry brought, in the frame after its page came: into view (the list's `reveal`) when the
+   * end row stood in view as the page came (`scroll`) and the row still `shows`, else only a drawn row, without
+   * scrolling. A person who scrolled in that moment keeps their place (#6026).
+   */
+  focus?: (rowKey: string, scroll: boolean) => void;
 }) => {
   const [waiting, setWaiting] = createSignal(false);
   const [stopped, setStopped] = createSignal(false);
@@ -36,6 +84,14 @@ export const useVirtualPaging = <T>(options: {
   let first: string | undefined;
   let recordedCount = 0;
   let replaced = false;
+  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes): `end`, the
+  // rows it waits behind, and whether the end row still stands in view (the person may have scrolled away).
+  let held: { end: HTMLElement; rows: number; view: boolean; seen: IntersectionObserver } | undefined;
+  const letGo = () => {
+    held?.seen.disconnect();
+    held?.end.removeAttribute("tabindex");
+    held = undefined;
+  };
   const cancelFrame = () => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -52,6 +108,7 @@ export const useVirtualPaging = <T>(options: {
       empty = 0;
       setStopped(false);
       cancelFrame();
+      letGo();
       if (pending) replaced = true;
     }
     previousPaging = paging;
@@ -84,8 +141,35 @@ export const useVirtualPaging = <T>(options: {
   });
   onCleanup(() => {
     if (frame) cancelAnimationFrame(frame);
+    held?.seen.disconnect();
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
+  // When the retried page fails again, the focus goes back to Retry; when it comes, to its first row, as Failed promises
+  // (what comes takes it).
+  createEffect(
+    on(
+      () => options.paging()?.loadingMore() ?? false,
+      (loading, was) => {
+        if (loading || !was || !held) return;
+        const { end, rows, view } = held;
+        if (failed()) {
+          if (document.activeElement === end) end.querySelector<HTMLElement>("button")?.focus();
+          letGo();
+          return;
+        }
+        const all = options.rows();
+        if (all.length <= rows) return;
+        letGo();
+        const first = options.key(all[rows]!, rows);
+        // in the next frame: the window draws the new rows in this update and keeps its offset in a microtask after it
+        requestAnimationFrame(() => {
+          const now = document.activeElement;
+          if (now === end || now === document.body || !now) options.focus?.(first, view);
+        });
+      },
+      { defer: true },
+    ),
+  );
   const load = () => {
     const paging = options.paging();
     if (!paging || paging.loadingMore() || waiting() || failed()) return;
@@ -95,13 +179,25 @@ export const useVirtualPaging = <T>(options: {
     failed,
     waiting,
     load,
-    retry: () =>
-      batch(() => {
+    /** Loads the failed page again; `end`, the end row, keeps the focus that stood on its Retry. */
+    retry: (end?: HTMLElement) => {
+      if (end?.contains(document.activeElement)) {
+        letGo();
+        const seen = new IntersectionObserver((entries) => {
+          if (held) held.view = entries.at(-1)!.isIntersecting;
+        });
+        seen.observe(end);
+        held = { end, rows: options.rows().length, view: true, seen };
+        end.tabIndex = -1;
+        end.focus({ preventScroll: true });
+      }
+      return batch(() => {
         cancelFrame();
         empty = 0;
         setStopped(false);
         return options.paging()?.loadMore();
-      }),
+      });
+    },
   };
 };
 
@@ -109,8 +205,16 @@ export const useVirtualPaging = <T>(options: {
 export const VIRTUAL_OVERSCAN = 4;
 // Fetch one phone screen ahead, independent of page size or the speed of the connection.
 export const VIRTUAL_PREFETCH_PX = 600;
+/**
+ * Before a list knows its view (on the server and in the browser's first render, which must draw the same), it draws the
+ * rows that fill this many px by their heights, as VirtualFeed's server render does: taller than the visible area of
+ * almost every screen, so the first picture is full. A spacer stands for the rest; once mounted, the window takes over.
+ */
+export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 
-// The status-height failure owns its compact control and touch target; loading reserves three real rows.
+// The status-height failure owns its compact control and touch target; loading reserves three real rows. The end is the
+// list's last box and stands at least this tall (`min-height`): a failure whose words wrap in a narrow pane grows it, and
+// nothing after it moves, so the engine needs no measure of it (#6131).
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
 
 export type VirtualOptions = {
@@ -119,10 +223,28 @@ export type VirtualOptions = {
    * reload and Back. Derive it from everything that changes the rows, such as the route, a folder's ID or a filter: two
    * lists, or two states of one list, with the same key share one place. When it changes, the list keeps its last look
    * under the old key and comes back to the place under the new one. Session storage keeps the latest 50 places.
+   * Omit it for rows that exist only in the browser (what the person added on this page): a reload starts them anew, so
+   * a stored place would be one of other rows; without it the list neither stores nor restores a place.
    */
-  restoreKey: string;
+  restoreKey?: string;
 };
 
+/**
+ * While a stored place waits for its rows, only what scrolls the list gives it up (`abandon` in `useVirtualRows`): the
+ * wheel, a touch, a press on the scrollbar, and these keys on the list's own rows, or the same keys and Space on the
+ * scroller itself (the page's body when the document scrolls). The place's own scroll writes are no such signal, so
+ * the engine never has to tell them apart from a person's.
+ */
+const ROW_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+const SCROLL_KEYS = new Set([...ROW_KEYS, " "]);
+/**
+ * Inside the list, what keeps those keys for itself: text, choices and what opens a popup. A row's link or button
+ * keeps no arrow key (the list moves from row to row, or the browser scrolls), so a key on it gives the place up.
+ */
+const OWN_KEYS =
+  "input:not(.k2-mark-input), textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox], [role=slider], [role=spinbutton], [aria-haspopup]:not([aria-haspopup=false])";
+/** An open overlay: its keys, wheel and touches are its own, also over a list that the document scrolls. */
+const OVERLAY = "dialog, [role=dialog], [role=alertdialog], [popover], [role=menu], [role=listbox]";
 /** Session storage of the places: one entry per `restoreKey`, and the keys from the oldest to the latest. */
 const PLACES = "k2-virtual";
 /**
@@ -130,7 +252,11 @@ const PLACES = "k2-virtual";
  * 50 entries.
  */
 const KEPT_PLACES = 50;
-type Place = { offset: number; count: number };
+/**
+ * A place: the offset, how many rows the list held, and the row at its top by key with how far into it (`at`). The
+ * offset alone lands elsewhere once rows above come back with other heights than their estimates; the row does not.
+ */
+type Place = { offset: number; count: number; row?: string | number; at?: number };
 const isPlace = (value: unknown): value is Place =>
   typeof value === "object" &&
   value !== null &&
@@ -144,7 +270,10 @@ const isPlace = (value: unknown): value is Place =>
   value.count >= 0;
 const placeOf = (key: string): Place | undefined => {
   const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${key}`) ?? "null");
-  return isPlace(stored) ? { offset: stored.offset, count: stored.count } : undefined;
+  if (!isPlace(stored)) return undefined;
+  const { row, at } = stored;
+  const anchored = (typeof row === "string" || typeof row === "number") && typeof at === "number" && Number.isFinite(at);
+  return anchored ? { offset: stored.offset, count: stored.count, row, at } : { offset: stored.offset, count: stored.count };
 };
 const keepPlace = (key: string, place: Place) => {
   sessionStorage.setItem(`${PLACES}:${key}`, JSON.stringify(place));
@@ -195,7 +324,7 @@ export const useVirtualRows = (options: {
     return active ? (options.key ? positions().get(active.key) : active.index) : undefined;
   });
   const [snapshot, setSnapshot] = createSignal<VirtualItem[]>([]);
-  const [restore, setRestore] = createSignal<{ offset: number; count: number }>();
+  const [restore, setRestore] = createSignal<Place>();
   const enabled = () => options.enabled?.() !== false;
   /** Where each item starts in the list, by the very heights the engine lays it out with. */
   const starts = createMemo(() => {
@@ -303,8 +432,16 @@ export const useVirtualRows = (options: {
     // The continuation stays in flow after the data spacer, but its estimate belongs to this same engine.
     return Math.max(0, (core?.size() ?? 0) - (options.endHeight?.() ?? 0));
   };
+  /** How many rows the first view holds before the list knows its view: those that start within its height. */
+  const firstView = createMemo(() => {
+    const at = starts();
+    let end = 0;
+    while (end < at.length && at[end]! < VIRTUAL_FIRST_VIEW_PX) end++;
+    return end;
+  });
   const indices = createMemo(() => {
-    if (!enabled() || !mounted()) return Array.from({ length: options.count() }, (_, index) => index);
+    if (!enabled()) return Array.from({ length: options.count() }, (_, index) => index);
+    if (!mounted()) return Array.from({ length: firstView() }, (_, index) => index);
     // A shrinking query/tree updates its rows before the SDK refresh effect. Never expose stale tail indices.
     const count = options.count();
     if (!visible() && !drawn()) return [];
@@ -327,7 +464,14 @@ export const useVirtualRows = (options: {
     return result;
   });
   const tail = () => {
-    if (!enabled() || !mounted() || !(visible() || drawn())) return 0;
+    if (!enabled()) return 0;
+    if (!mounted()) {
+      // the rows after the first view, by the same heights: the server's page has the list's whole scroll height
+      const count = options.count();
+      const end = firstView();
+      return end < count ? starts()[count - 1]! + options.height(count - 1) - starts()[end]! : 0;
+    }
+    if (!(visible() || drawn())) return 0;
     const last = snapshot().findLast((item) => item.index < options.count());
     const reserve = restore() ? restore()!.offset + view().height : 0;
     return Math.max(total(), reserve) - (last ? last.start + last.size : 0);
@@ -341,6 +485,11 @@ export const useVirtualRows = (options: {
   // Held on scroll and on focus, never in an effect: one that ran after rows changed but before the place is kept
   // would hold the moved row where it stands now.
   let held: { key: unknown; start: number }[] = [];
+  // The scroller's offset right before rows change, read while the page still shows the old rows: a layout in the
+  // middle of the change can shorten the list for a moment (an open row's details that move from far above to a row at
+  // the end), and the browser then pulls the offset back. A scroll before the change, also one a script made in the
+  // same task, is in it.
+  let before: number | undefined;
   const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
   const hold = (offset = scroller?.scrollTop) =>
     untrack(() => {
@@ -390,7 +539,7 @@ export const useVirtualRows = (options: {
         const index = positions().get(place.key);
         if (index === undefined) continue;
         const moved = starts()[index]! - place.start;
-        return moved ? scroller.scrollTop + moved : undefined;
+        return moved ? (before ?? scroller.scrollTop) + moved : undefined;
       }
     });
   const read = () => {
@@ -399,8 +548,12 @@ export const useVirtualRows = (options: {
     const root = options.root();
     if (!scroller || !root || root.getClientRects().length === 0) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
-    saved = { offset: scroller.scrollTop, count: options.count() };
     hold();
+    const top = held[0];
+    saved =
+      top && (typeof top.key === "string" || typeof top.key === "number")
+        ? { offset: scroller.scrollTop, count: options.count(), row: top.key, at: scroller.scrollTop - origin - top.start }
+        : { offset: scroller.scrollTop, count: options.count() };
     sync();
   };
   const schedule = () => {
@@ -424,8 +577,10 @@ export const useVirtualRows = (options: {
         let parent = root.parentElement;
         while (parent) {
           const scrolls = (element: Element) => /^(auto|scroll)$/.test(getComputedStyle(element).overflowY);
+          // v2.css grows only a table that fills its pane alone into a scroller of its own (#6124).
           const tableViewport =
             parent.matches(".k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid])") &&
+            getComputedStyle(parent).flexGrow !== "0" &&
             parent.parentElement !== null &&
             scrolls(parent.parentElement);
           // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow.
@@ -455,16 +610,54 @@ export const useVirtualRows = (options: {
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
+      // Someone scrolls the list on their own while a stored place still waits for its rows: the place is given up, so
+      // the view stays where they scrolled, and the rows still load. What counts is said at ROW_KEYS.
+      /** The element is in an open overlay that does not hold the list. */
+      const overlaid = (at: EventTarget | null) => {
+        const overlay = at instanceof Element ? at.closest(OVERLAY) : null;
+        return overlay !== null && !overlay.contains(root);
+      };
+      const abandon = (event: Event) => {
+        if (restore() && !overlaid(event.target)) setRestore(undefined);
+      };
+      // on the document before anything else, so a row that takes the key (`preventDefault`) still gives the place up
+      const keyed = (event: KeyboardEvent) => {
+        const at = event.target;
+        if (!restore() || !scroller || !(at instanceof Element) || event.altKey || event.ctrlKey || event.metaKey) return;
+        const own = at.closest(OWN_KEYS);
+        const page = scroller === document.documentElement && at === document.body;
+        if (
+          at === scroller || page
+            ? SCROLL_KEYS.has(event.key)
+            : ROW_KEYS.has(event.key) && root.contains(at) && !(own && root.contains(own))
+        )
+          abandon(event);
+      };
+      // a press on the scroller's scrollbar, outside its content box
+      const grabbed = (event: Event) => {
+        if (!(event instanceof MouseEvent) || !restore() || !scroller) return;
+        if (scroller !== document.documentElement && event.target !== scroller) return;
+        const box = scroller === document.documentElement ? { left: 0, top: 0 } : scroller.getBoundingClientRect();
+        const x = event.clientX - box.left - scroller.clientLeft;
+        const y = event.clientY - box.top - scroller.clientTop;
+        if (x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight) abandon(event);
+      };
       const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
+        target?.removeEventListener("pointerdown", grabbed);
         scroller = next;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
+        target.addEventListener("wheel", abandon, { passive: true });
+        target.addEventListener("touchmove", abandon, { passive: true });
+        target.addEventListener("pointerdown", grabbed);
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
@@ -548,6 +741,7 @@ export const useVirtualRows = (options: {
       // on the document: the focus in a row's popup at the page's end is outside the list
       document.addEventListener("focusin", focusIn);
       document.addEventListener("focusout", focusOut);
+      document.addEventListener("keydown", keyed, true);
       onCleanup(() => {
         recycleVersion++;
         retainedFocus = undefined;
@@ -562,15 +756,26 @@ export const useVirtualRows = (options: {
         stop?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
+        target?.removeEventListener("pointerdown", grabbed);
         window.removeEventListener("pagehide", save);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         document.removeEventListener("focusin", focusIn);
         document.removeEventListener("focusout", focusOut);
+        document.removeEventListener("keydown", keyed, true);
         core = undefined;
         scroller = undefined;
       });
     });
+  });
+  // before the rows on the page change (a computed runs before the page is drawn again)
+  createComputed(() => {
+    if (!mounted() || !enabled()) return;
+    starts();
+    options.endHeight?.();
+    before = untrack(() => (scroller && inSight() ? scroller.scrollTop : undefined));
   });
   createEffect(() => {
     if (!mounted() || !enabled()) return;
@@ -579,6 +784,7 @@ export const useVirtualRows = (options: {
     options.endHeight?.();
     untrack(() => {
       const offset = keep();
+      before = undefined;
       // the spacers grow only with the next window, so the browser may clamp the offset until then; sync's restore
       // sets it again once the window stands
       if (scroller && offset !== undefined) scroller.scrollTop = offset;
@@ -624,6 +830,58 @@ export const useVirtualRows = (options: {
       ),
     );
   });
+  /**
+   * Goes to the place of a restore whose rows are all loaded. Rows not drawn yet stand at their estimates, and after a
+   * reload only the first view is measured, so the place can lie beyond the end as estimated, and the rows a step draws
+   * change the estimates of the rows above them. Each frame the list goes to the place, as far as the end as estimated
+   * lets it, and measures the rows it drew; the restore is over once the end stayed the same for two frames, and the
+   * offset is taken then. Each step that moves the end has measured rows, so the steps are bounded by the rows the list
+   * had when the restore began. A person who scrolls meanwhile gives the place up (`abandon`), as `scrollToIndex` does;
+   * the step waiting for its frame is then cancelled and writes no offset.
+   */
+  let settling: Place | undefined;
+  let settleFrame = 0;
+  const settle = (place: Place, end?: number, calm = 0, left = untrack(options.count)) => {
+    settleFrame = 0;
+    if (restore() !== place) return;
+    // out of sight the scroller shows other content; the restore goes on when the list shows again
+    if (!inSight()) {
+      settling = undefined;
+      return;
+    }
+    // the rows the last step drew, measured, in the end
+    options.measure?.();
+    core?.refresh();
+    const now = origin + total();
+    const still = end !== undefined && Math.abs(now - end) < 0.5 ? calm + 1 : 0;
+    const further = still < 2 && left > 0;
+    // the row the place stood at, where it stands by the heights known now; else the stored offset
+    const { row, at } = place;
+    const index = row === undefined ? undefined : positions().get(row);
+    const target = index === undefined || at === undefined ? place.offset : origin + starts()[index]! + at;
+    const offset = further ? Math.max(0, Math.min(target, now - view().height)) : Math.max(0, Math.min(target, now));
+    if (!further) {
+      settling = undefined;
+      setRestore(undefined);
+    }
+    if (scroller) scroller.scrollTop = offset;
+    core?.refresh();
+    read();
+    retainedOffset = scroller?.scrollTop;
+    if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
+  };
+  // a place given up or replaced ends its steps (read first: `settling` is no signal, and the effect must follow `restore`)
+  createEffect(() => {
+    const current = restore();
+    if (!settling || current === settling) return;
+    if (settleFrame) cancelAnimationFrame(settleFrame);
+    settleFrame = 0;
+    settling = undefined;
+  });
+  // (a server render disposes too, and has no frames)
+  onCleanup(() => {
+    if (settleFrame) cancelAnimationFrame(settleFrame);
+  });
   createEffect(() => {
     if (!mounted() || !visible()) return;
     const failed = options.failed?.();
@@ -640,15 +898,12 @@ export const useVirtualRows = (options: {
         }
       }
       if (options.count() < restoring.count && !failed && options.more?.()) untrack(() => batch(() => options.load?.()));
-      else {
-        const offset = Math.min(restoring.offset, origin + total());
-        setRestore(undefined);
-        if (scroller) scroller.scrollTop = offset;
-        untrack(() => {
-          core?.refresh();
-          read();
-          retainedOffset = scroller?.scrollTop;
-        });
+      else if (settling !== restoring) {
+        if (settleFrame) cancelAnimationFrame(settleFrame);
+        settling = restoring;
+        // each step in a frame of its own: inside this effect the spacers of a new window are not drawn yet, and the
+        // browser would clamp the offset to the old height
+        settleFrame = requestAnimationFrame(() => settle(restoring));
       }
     } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && !failed && options.more?.())
       untrack(() => batch(() => options.load?.()));
@@ -667,6 +922,7 @@ export const useVirtualRows = (options: {
       snapshot().find((item) => item.index === index)?.size ??
       (index === options.count() ? (options.endHeight?.() ?? 0) : options.height(index)),
     scrollToIndex: (index: number) => {
+      setRestore(undefined);
       core?.scrollToIndex(index);
       read();
     },

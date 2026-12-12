@@ -2,7 +2,8 @@ import { type Context, Hono } from "hono";
 import { bindAppAccessRequest } from "../_internal/app-access-request";
 import { hasLocalResourceAppAccess, resourceAccessApp } from "../_internal/app-access-resources";
 import type { AppMeta } from "../contracts/app";
-import { type AuthContext, auth, type RequestAuthority } from "../server/middleware/auth";
+import { hasCredentialScope } from "../server/credential-scope";
+import { type AuthContext, auth, oauthScopeByOperation, type RequestAuthority } from "../server/middleware/auth";
 import { rateLimit } from "../server/middleware/rate-limit";
 import { AppAccessUnavailableError, canUseApp } from "../services/app-access";
 import { resolveInvocationAuthority } from "../services/identity/invocation-actor";
@@ -32,7 +33,7 @@ export const createResourceAppAccessRoutes = (app: Pick<AppMeta, "id" | "access"
   if (app.id === "core")
     router.post(
       "/apps/:appId",
-      auth.readOnly,
+      oauthScopeByOperation,
       async (c, next) => {
         c.header("Cache-Control", "private, no-store");
         const token = c.req.header("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
@@ -49,5 +50,6 @@ export const createResourceAppAccessRoutes = (app: Pick<AppMeta, "id" | "access"
 const answerCoreProbe = async (c: Context<AuthContext>, authority: RequestAuthority): Promise<Response> => {
   const target = await resourceAccessApp(c.req.param("appId") ?? "", c.req.raw);
   if (!target || target.access?.kind !== "resources") return c.body(null, 404);
+  if (!hasCredentialScope(authority, target.id, "read", "admin")) return c.body(null, 403);
   return c.body(null, (await canUseApp(bindAppAccessRequest(authority, c.req.raw), target)) ? 204 : 403);
 };

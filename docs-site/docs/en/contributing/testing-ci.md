@@ -1,0 +1,857 @@
+---
+title: Continuous integration checks
+navTitle: Continuous integration checks
+section: Contributing
+order: 1309
+description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
+tags: [contributing, testing, ci]
+updated: 2026-12-12
+---
+
+# Continuous integration checks
+
+Continue from [Testing](/en/docs/contributing/testing).
+
+## What CI runs
+
+Draft pull requests run only `changes`, the shared UI build in `setup`,
+`check` (`bun run check` and PR metadata checks), and `gate`. They skip all
+test shards and path-filtered jobs, including browser tests, integration,
+Grids certification, documentation builds, production bundles, images, and
+the image mirror. The `check` job reports the light checks. The required
+`gate` deliberately fails with "Draft: light checks only - the full gate
+runs after ready for review", even when all light checks pass. Run focused
+tests locally while the PR is a draft.
+
+Marking a PR ready for review (`ready_for_review`) starts the full gate,
+even without a new commit. Wait for the **new full gate run** to pass before
+merging or enabling auto-merge: its `gate` job appears only after its
+dependencies finish, and the previous draft gate remains red until then.
+Opening, reopening, or pushing to a non-draft PR
+also runs the full gate. Every `merge_group` and manual workflow run uses
+the full gate, regardless of draft state. New PR runs cancel older runs of
+the same PR; merge queue runs each have a unique concurrency group and are
+never cancelled by this concurrency policy.
+This reduces draft runner demand but does not give merge queue jobs a
+scheduler priority over other jobs already queued.
+
+A failed merge queue run cancels itself when `check` or `docs` fails. These
+jobs fail early, while the test shards still run or wait for runners. The
+jobs `stop-after-check` and `stop-after-docs` then cancel the rest of the
+run, and the `gate` reports the failure and the cancelled jobs. They are the
+only jobs whose token may write actions; they check out nothing and run one
+command. Pull requests keep running every job, because their run shows every
+failure. A job that runs into its `timeout-minutes` ends as cancelled and
+does not start a stop job. The `ci-gate` check enforces these rules.
+
+The full `gate` runs `bun run check`, `bun run test`, and the
+integration suites against PostgreSQL 17, NATS JetStream, Valkey,
+Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
+certification, the WebKit browser tests, the documentation checks, and the image
+boot smoke, run when
+their inputs changed. The gate runs on the pull request and again in the merge
+queue, and its result is authoritative.
+
+The path-filtered `mail-bm25` job runs Mail's migration and startup-index
+integration suites again on PostgreSQL 17 with checksum-pinned `pg_textsearch`
+1.5.1 preloaded. It covers BM25 builds, concurrent-build exclusion, interrupted
+index repair, and the shared Mail startup lease. It runs for Mail and shared
+input changes, including its Dockerfile. The ordinary integration shards keep
+covering native search without the optional extension. Development Compose
+uses PostgreSQL 15 without it; production Compose leaves Postgres to the
+operator, so this job builds its own test image. Extension creation must
+succeed before tests start. When the package is available, the BM25 build test
+also requires integration setup to have enabled it in its private database.
+
+Manual PostgreSQL waits and SQL commands in all GitHub workflows, including
+nightly and release runs, use `.github/psql.sh`.
+It requires a successful `SELECT 1` over TCP against the named database within
+60 seconds before running the requested command once. A socket-only init
+server or a `pg_isready` success for a missing database does not pass this
+check. A timeout reports the last probe's error to help diagnose missing
+databases, authentication failures, or unreachable servers. The `ci-postgres`
+rule scans every workflow and prevents direct Docker or Compose SQL commands
+and readiness probes, including quoted scripts that span lines, from
+bypassing the helper.
+
+On a pull request, the unit (including Chromium), WebKit, and integration
+shards test only the affected workspaces: the changed ones, every workspace
+that depends on them transitively through its `package.json` dependencies,
+and every workspace whose source names a path in them. A workspace whose tests
+walk every workspace (through `packageIds()`,
+`appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
+capability catalog test, runs with every application selection. Changes are compared
+against the merge base of the PR head and base, so changes that landed on the
+base branch alone do not select tests. A moved file counts at its old and
+its new path. WebKit also runs when the selection holds a workspace with
+browser tests. The workspace root unit suites under `tests/` and `scripts/`
+always run; application selections also include the root browser and
+integration suites.
+The full set runs when a change touches a shared workspace (`packages/cloud`,
+`packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
+`packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
+root configuration, `bun.lock`, `styles.css`, `scripts/` (including rules),
+`.github/`, patches, or shared test fixtures. Selection or test discovery
+errors also run the full set. Documentation can be an input to application
+tests: changes under `docs-site/docs/` select the documentation workspace and
+the packages whose tests read it. Skill files and Markdown outside a workspace
+select the full set. The existing documentation path filter still applies.
+The `check` job always runs every rule over the whole repository. The merge
+queue, `workflow_dispatch`, and nightly keep their full test sets.
+`scripts/affected-workspaces.ts` prints the selection and shard counts:
+
+```bash
+git diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
+bun run test --workspaces "packages/mail packages/chat"
+```
+
+`gate` runs with `always()` and rejects draft PR events before aggregation,
+so a light result for the same head SHA cannot authorize a PR after it becomes
+ready. Ready runs aggregate every job and require `mirror` and `unit` to
+succeed. Integration may skip only on a pull request whose selection contains
+no integration tests; merge groups and manual runs always require it. WebKit
+may skip when its selection contains no browser tests. Existing path filters
+still control the other optional jobs; failed or cancelled jobs fail the gate.
+The `ci-gate` rule and its tests check the job list, exact draft and path conditions,
+the red draft gate, skip allowances, event triggers, and concurrency policy.
+
+The full test set uses at least fifteen unit shards and thirty WebKit shards,
+and seven integration shards. Unit and WebKit counts follow the total measured
+weight, reserving 15% of aggregate capacity for growth. The actual plan must
+still fit the existing 15-minute unit or 11-minute WebKit target on every shard.
+CI discovers the actual suites, so new files also contribute
+their table's estimate for an unmeasured suite. The minimum counts preserve existing headroom;
+the 20-minute execution budgets stay unchanged. A suite that exceeds the
+target on its own still needs to split or have its measurement refreshed;
+adding shards cannot divide it. A PR selection uses the same planner without
+the full-set minimum counts, at most one shard per discovered suite. Each mode
+uses its measured seconds per suite in `scripts/test-weights.json`, assigning
+the longest suites first. An unknown
+suite counts as the median of its table; an unknown integration suite counts as
+the 90th percentile (nearest rank) of the integration table, so it is planned as
+one of the slow ones until CI has measured it. Each shard lists its unmeasured
+suites as a notice in its log; a new test still needs no entry of its own. The browser table contains WebKit
+measurements; Chromium runs inside the unit suites. Equal weights use the suite
+name to order suites; the least-loaded shard wins, with suite count and shard
+index breaking load ties. No unit suite weighs more than nine tenths of the
+15-minute target; a larger one splits into `test:part:*` scripts of its package.
+The unit runner also checks this 810-second planning cap against each completed
+suite's observed time. An overrun emits a warning naming the suite, its elapsed
+time, the cap and the weight-refresh hint before the next suite starts. It does
+not change the exit code or stop the shard because runner speeds vary.
+Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
+including behavior tests and files inside bracketed route directories.
+A shard names each suite that ran more than 1.2 times its weight, so the table
+is refreshed before the shard reaches its budget. Each suite runs in a session of
+its own. A process that is still running in that session after the suite
+exited is stopped, and the shard names the suite and the process in a
+"Test suite left processes running" warning. Such a process holds the job's
+output open, and GitHub then waits for it until the job timeout (#4748). Integration keeps the Grids
+exclusion; Grids certification runs in its own path-filtered job. Every
+integration shard gets fresh service containers, and `gate` requires the whole
+matrix to succeed. Stalwart starts on every integration shard because suite
+assignment changes with the weights and file set. Its startup overlaps
+installation; immediately before the tests, CI waits up to 90 seconds for
+`/jmap/session` to return `200` (the measured 60-second startup plus 30 seconds
+of reserve). Nightly uses the same server and readiness check in each Postgres
+matrix entry.
+
+The path-filtered `stdlib` job runs when `packages/stdlib` changed. It checks
+the finance generators of `@k2b/stdlib` against independent validators: the
+EN16931 Schematron with Saxon on the runner's Java, a Python cross-check,
+DATEV's pinned schemas, and original CII invoices. The scripts download their
+pinned inputs and verify their SHA-256. The unit tests of `@k2b/stdlib` run in
+the `unit` shards; its DATEV schema tests also fetch the pinned DATEV archives.
+
+The path-filtered `ui` job builds and typechecks `@k2b/ui` and its standalone
+fixture. UI tests run in the existing unfiltered `unit` shards, including the
+package's test parts, behavior suite, standalone fixture render test, and
+packed-consumer check. The `ui` job does not repeat them. `gate` requires both
+`unit` and, when `changes.outputs.ui` is true, `ui`.
+
+The unit, WebKit, integration, and Grids jobs run on the runner that the
+repository variable `CI_HEAVY_RUNNER` names, and on `ubuntu-24.04` when it is
+unset. Maintainers set it to a larger GitHub-hosted runner when standard runner
+capacity is short; that runner is billed per minute. Deleting the variable
+returns the jobs to standard runners without a pull request.
+
+Each shard prints its predicted and actual time. Its runner stops an active
+suite and fails with an annotation at the 20-minute budget, before the
+30-minute job limit. A shard that finishes above its target (11 minutes for
+WebKit, 15 for unit and integration) stays green and gets a warning annotation
+that asks for a weight refresh. The budget also includes NATS housekeeping and
+integration database bootstrap.
+To refresh the weights, run
+`bun scripts/test-weights.ts --run <id> <id> <id>` with recent completed runs,
+including slow or failed runs, using `gh-agent` authentication; add
+`--mode integration` to refresh only integration timings. The script keeps the
+maximum measurement in the selected runs, including completed suites from
+failed jobs. It retains previous measurements for suites an aborted job
+did not finish and removes suites no longer in the checkout. An interrupted
+suite's elapsed time is only a lower bound, so it does not replace a complete
+measurement. Later refreshes replace observed weights, so an exceptional slow
+runner does not increase them permanently. The script plans the current checkout,
+excluding Grids from integration.
+It reports the smallest shard count whose predicted slowest shard fits 11
+minutes for WebKit, or 15 for unit and integration. For example, refresh WebKit
+with `bun scripts/test-weights.ts --mode browser --run <id> <id>`.
+Leave measured room below the target for new files. A recommendation that only
+just fits can fail the runner guard as soon as another browser file is added.
+If one suite alone exceeds that target, split the suite: `test:part:<name>`
+scripts in the package become the suites `<package> <name>` in place of its `test`
+script, and together they must run the same files. Cloud runs `src/ssr`,
+`src/ai`, and `src/code` as separate `ssr`, `ai`, and `code` parts; its `rest`
+part excludes these trees,
+and browser behavior tests keep their separate suite. When splitting a suite,
+the importer cannot divide its old aggregate measurement between new names.
+Derive initial weights from completed file-group timestamps, account for
+process overhead, and record the source run and calculation in the pull request.
+The next completed run replaces those estimates through the normal importer.
+An integration suite that
+a package runs through its own script splits with `test:integration:list`,
+which turns each listed file into a suite of its own; the runner test fails
+when a single integration suite is weighted above 10 minutes. Commit the
+refreshed weights and adjust the matrix together; keep the 20-minute execution
+budget unchanged. Refresh after browser suites grow or timings drift, even
+when the jobs still pass. An outdated table can balance predicted times while
+leaving actual times far apart.
+
+Each completed green suite immediately reports when it exceeds its planning
+weight by more than 20%, including the estimate used for a new or
+renamed suite. The annotation remains available if a later suite exhausts the
+shard budget. Refresh those measurements before queueing the change; a new
+suite's estimate is not evidence that a long browser flow fits it.
+
+The runner tests check that every unit, WebKit, and integration suite is
+assigned exactly once and each predicted shard fits its target. WebKit must
+fit 55% of its 20-minute execution budget. They also cover deterministic
+assignment and distributing unmeasured new files. A UI coverage guard derives
+its expected files from `listTestFiles(packages/ui)` and expands the actual
+`unit` matrix's package parts and behavior commands. Every UI test file must
+run exactly once; adding a file outside the selected paths fails the guard.
+The packed-consumer check must also run once. These
+checks validate the measured plan rather than a future runner's speed.
+Importer tests cover failed jobs, unexecuted suites, and replacing old weights
+when the selected runs are faster. Actual times still depend on the runner: a whole
+job running several times slower cannot be bounded by historical file weights.
+
+The WebKit target comes from the November 7 measurements for
+[#1998](https://github.com/k2b-dev/cloud/issues/1998). That first refresh used all
+33 WebKit job logs from runs
+[42371812311](https://github.com/k2b-dev/cloud/actions/runs/42371812311),
+[42373338426](https://github.com/k2b-dev/cloud/actions/runs/42373338426), and
+[42377096341](https://github.com/k2b-dev/cloud/actions/runs/42377096341).
+The latter two stopped shard 4 at 20 minutes with no preceding failed tests;
+the first finished that shard in 13.7 minutes. Across the 65 completed-file
+observations shared with the green shard, the per-file duration ratios had
+medians of 1.490 and 1.480 in the failed runs. Their combined nearest-rank p95
+was 1.610 (sort the ratios, take observation `ceil(0.95 * 65)`). This is evidence
+of a job-wide slowdown; its hardware or process cause remains unconfirmed.
+
+Reserve the full 2-minute browser warm-up limit, then allow that measured
+slowdown: `11 * 1.61 + 2 = 19.71 < 20` minutes. The first refresh selected
+fifteen shards at 10.97 minutes, leaving too little room for new browser files:
+adding one file in [#2810](https://github.com/k2b-dev/cloud/pull/2810) tipped
+the runner guard to 660.45 seconds against its 660-second target.
+
+The current browser weights use maxima from the WebKit jobs of runs
+[45486435794](https://github.com/k2b-dev/cloud/actions/runs/45486435794), a
+main merge queue run, and
+[45498231860](https://github.com/k2b-dev/cloud/actions/runs/45498231860), a
+failed pull request run. The table covers all 514 current files. Nineteen
+shards predict 724.8 seconds, above the target, and twenty-one predict 655.9
+seconds, only 4.1 seconds below it. Twenty-two predict 626.1 seconds
+(10.44 minutes), leaving 33.9 seconds (5.1%) below the target. Replaying the
+plan with ten additional unmeasured files at the table's 11.6-second median
+gives 631.3 seconds, still 28.7 seconds below the target.
+These are historical planning estimates, not new CI wall times or a guarantee
+for files of any size. Keep contexts isolated between tests, as required above.
+Refresh the weights and reconsider the matrix when the measured workload grows;
+keep the execution budget at 20 minutes.
+
+Inspect a selection without
+starting services with `bun run test --integration --exclude grids --shard 1/3 --list`.
+
+One third of the job limit stays in reserve because setup and GitHub's job
+finalization count against it. Finalization took up to about 5 minutes during
+a GitHub Actions incident.
+
+The `packed` job packs `@k2b/cloud`, `@k2b/ui`, `@k2b/ssr`, `@k2b/editor`, and `@k2b/stdlib` with
+`npm pack`, using the same file list as `npm publish`. It installs them in a
+fresh project outside the workspace, typechecks the public source, builds a
+page with an island using the installed production build script, and starts
+the app against disposable services. Normal pull requests use the workspace
+tarballs. On a release pull request, whose diff changes
+`.release-please-manifest.json`, it runs with `--release`, also in the merge
+queue. Older sibling pins still come from npm. For a published pin equal to the
+workspace version, it compares the tarballs’ TypeScript files and public package
+metadata before choosing npm. If Cloud’s own version is already published, the
+checkout is a snapshot: changed sibling sources use current tarballs. If Cloud’s
+version is unpublished, changed same-version sibling sources fail with “source
+changed without a version bump”. Refresh a stale release PR, or land a scoped
+`fix`/`feat` commit for the affected package so release-please bumps it. This is a
+byte comparison, so shipped comments and compiler output changes also count.
+Matching
+published types come from npm, and unpublished sibling pins must match the
+workspace version. Registry or comparison failures fail the check. Run it locally
+with Docker and npm available:
+
+```bash
+bun run --cwd packages/ui build
+bun --no-env-file scripts/heavy.ts bun scripts/check-cloud-packed-consumer.ts --release
+```
+
+Both the Cloud and UI packed-consumer installs inherit the repository's minimum
+release age. If Bun explicitly blocks dependency resolution on that policy, the
+check reports `PACKED_CONSUMER_RELEASE_AGE_BLOCKED` and retains Bun's original
+output with the package, required range, and age limit. Inspect that dependency:
+its required version must reach the configured age, or the upstream dependency
+range must be corrected. The check stays failed because consumer validation is
+incomplete. It does not retry, skip validation, or relax the age policy.
+
+Both packed-consumer installs use `scripts/ci-install.ts` with captured
+output. In CI (`CI=true`), each attempt gets two minutes and one retry only
+after exceeding that total-time limit. Local installs get 300 seconds and do
+not retry. A CI retry removes only that consumer's partial `node_modules`,
+retaining the tarballs, manifest, age policy and download cache. Ordinary
+failures, including age blocks, fail immediately. Eight recent green packed
+jobs measured p50 1.50 s and p95/max 5.60 s from the install label to the next
+step, including the intervening isolation checks. After exhausting the
+permitted attempts, `PACKED_CONSUMER_INSTALL_STALLED` names the install stall.
+The UI artifact stays outside `node_modules` until installation, including a
+retry, finishes. Before installation, `PACKED_CONSUMER_ARTIFACT_STAGED_EARLY`
+rejects a package staged where retry cleanup would delete it.
+On POSIX, stalled installs terminate the process group, including descendants
+holding captured output pipes open or using inherited output. Bounded commands
+forward SIGINT, SIGTERM and SIGHUP to the group, then remove the handlers.
+
+UI pack, extraction and runtime-smoke commands have a 120-second
+process deadline with forced termination. Recent green UI packed checks took
+about 12 seconds for the whole check, so this reuses the measured CI install
+bound with ample headroom. A timeout reports `PACKED_CONSUMER_COMMAND_TIMEOUT`,
+the command, working directory and the last 64 KiB of each output stream.
+This diagnostic limit applies per command, including an exhausted install;
+successful command output remains complete. POSIX timeout cleanup also kills
+the command's process group. The `packed-consumer-processes` check rejects raw
+`Bun.spawn` or `Bun.spawnSync` calls without an explicit timeout in consumer
+scripts (including `scripts/check-cloud-packed-consumer.ts`) and their command
+and disposable-infrastructure helpers. Cloud commands retain their existing
+five-minute limit while sharing
+the asynchronous runner, process-group cleanup and signal forwarding.
+
+The release checks parse with the `release-please` root devDependency, which
+`bun install` provides, so they need no download. The `release-please-version`
+check keeps it on the version that the comment of `main.yml`'s
+release-please-action pin names, as in `# v5.0.0, release-please 17.6.0`.
+When you bump that pin, update the comment and the devDependency together.
+
+The `release-body` job parses the live release PR body with that parser,
+including in the merge queue. It fails if a bumped component is missing, has
+another version, or swallowed another section. It also tests historical
+fixtures when the guard, its fixtures, or the parser pin changes. Its self-test
+then also reads the pinned action's `package-lock.json` and fails when the
+action bundles another release-please than the comment names. The `check` job
+runs `bun scripts/check-release-pr-body.ts --message` on pull requests and
+again in the merge queue. It reads the live PR title and body, refuses
+HTML-like markup in the parts that release-please copies into release notes,
+and parses the squash message that the merge will write. After fixing the
+text, re-run the failed `check` job to check it again. See
+[Release process](/en/docs/contributing/release-process#let-release-please-cut-the-release).
+
+Jobs of the CI and nightly workflows install workspace dependencies through
+`.github/actions/install`. It restores the Bun install cache that `main.yml`
+writes for the current `bun.lock`. With that cache, `bun ci` needs no
+registry. `scripts/ci-install.ts` stops an install that takes over two
+minutes and retries a stalled install once. Any other install failure fails
+at once. A pull request that changes `bun.lock` installs from the registry
+until it merges. Before the install, the action sets the default TCP receive
+buffer to 8 MiB, so a slow browser cannot stall a test server's response; see
+[When a page never fires load](/en/docs/contributing/testing#when-a-page-never-fires-load). The
+`ci-install` check rejects direct dependency installs in workflows. Only the release workflow keeps a plain `bun ci`, because it can
+finish an older release from a commit without the install action.
+
+Dockerfiles copy the same standalone helper and run
+`bun scripts/ci-install.ts --image --ignore-scripts`, followed by their
+existing production or workspace filters. Image mode uses
+`bun install --frozen-lockfile`. Image installs have no total-time limit by
+default, preserving source and development builds on slow operator networks.
+The optional `INSTALL_LIMIT_SECONDS` build argument opts into a limit, with
+integer seconds from 1 to 2,147,483 to stay within the timer's supported range.
+CI image builds, including nightly browser smoke, explicitly pass `120`.
+The argument declared in the dependencies stage is inherited by `deps-dev`;
+independent build stages declare their own. CI measurements support that
+CI-only bound: 38 uncached layers across eight green runs took p50 7.8 s,
+p95 12.9 s and at most 16.2 s. They do not bound operator installs.
+Only an attempt exceeding the opted-in limit is retried once, after removing
+partial workspace installs while retaining the download cache. Other failures
+stop at once. Warning/error markers inside BuildKit are plain build-log text,
+not GitHub annotations, because BuildKit prefixes their output.
+The `ci-image-builds` rule requires the explicit CI build argument on build-push
+actions and literal `docker build` / `docker buildx build` commands at the start
+of a run-step command. The `ci-install` rule also requires an
+`ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
+Its install detection strips leading Docker RUN `--flag` words, then checks
+literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
+`install` or `i`, optionally after assignment words. It checks JSON exec forms,
+plain `sh -c` / `bash -c` command strings, and shell heredocs with no command or
+an explicit `sh` / `bash` prefix. Commands after shell separators are checked;
+comments and echo/data arguments are ignored. Continuations require a backslash
+at the end of the line, with no trailing whitespace. This is not a full shell
+interpreter: control words such as `if`, `env` / `exec` prefixes, other `sh -c`
+forms, variable-expanded commands and npm can remain outside detection.
+
+The standalone `cld` test compiles the release target. On Linux x64, Bun
+downloads that target's runtime into its install cache on first use. The
+`unit` job and the nightly `ubuntu-next` job fetch it in a named step before
+the tests, so the download runs outside the test's 60 s budget. When the test
+fails or comes within five seconds of its timeout, it prints a trace of every
+step and child process: pid, duration, exit status, output sizes, whether each
+stream ended, and the last output. This shows which step stalled.
+
+The Assistant CLI recovery and local-tool unit suites run in private child
+processes so their filesystem module instrumentation cannot leak into other
+package tests. Their parents have a 60-second bound; each real child test keeps
+its existing budget. These suites print
+`[assistant-cli-trace]` only when a test or its setup/cleanup fails or times
+out. The trace keeps the last 128 phase events, elapsed times and a dropped
+count. It includes filesystem calls, numbered handle operations (including
+each real `sync()`), stream reads and tool/download phases; it records no
+paths, file contents or request credentials. A cleanup timeout may print its
+trace before the next test or at the end of the file, because Bun can skip
+`onTestFinished` in that case. These diagnostics preserve the existing real
+filesystem operations. The added Promise boundaries can shift microtask
+ordering, so green runs with tracing cannot disprove an ordering race in
+#5354. The filesystem instrumentation is guarded against activation outside the
+private child process.
+
+Locally, run the typecheck and the focused tests of each package you touched,
+for example:
+
+```bash
+bun run --cwd packages/grids typecheck
+bun run test --filter packages/grids
+```
+
+The focused run includes the package's behavior tests and its browser tests in
+Chromium, so it also covers a UI change. When you changed server code, add
+`bun run test --integration --filter packages/grids` with the `CLOUD_TEST_*`
+targets from [Run integration tests](/en/docs/contributing/testing#run-integration-tests). A documentation
+change runs the checks in
+[Document Cloud core changes](/en/docs/contributing/document-cloud-core-changes#run-the-relevant-checks).
+Run the full `bun run check` and `bun run test` only when you change the
+repository checks, the build or test system, or many packages.
+
+The integration and Grids jobs run Gotenberg at debug log level, so the
+service log at the end of a failed job contains LibreOffice's own error
+message for a failed PDF/A conversion. GitHub Actions prints that raw debug
+log under **Stop containers**, including after successful jobs; it is not
+filtered or redacted. Each service retains one to two MiB in two rotating
+one-MiB log files.
+
+After a failure, a best-effort step also prints only that job's Gotenberg
+container status, OOM flag, exit code and restart count. The step has a
+one-minute limit and cannot replace the original job failure. No conversion
+is repeated, restarted or given more time. The diagnostics gather evidence
+for #926; its exit-1 PDF/A failure remains unexplained.
+
+Cleanup and diagnostic steps conditioned on `always()` or `failure()` have
+their own one-minute timeout and `continue-on-error: true`. This bounds them
+independently of the job timeout and preserves a test failure. Container log
+commands print at most their last 200 lines (50 for Playwright). The
+`ci-cleanup-timeouts` check requires a positive step timeout on these
+conditions in every workflow, including compound conditions; a job timeout
+does not satisfy the check.
+
+An integration suite that starts its own container needs only Docker and its
+`CLOUD_TEST_*` targets, so it runs in the gate as well; the Files
+stable-reference suite starts a private Filegate this way, and the Assistant
+artifact suite a disposable PostgreSQL. The integration job pulls such images
+first through `.github/pull-images.sh`, with retries, because `docker run` does
+not retry a failed pull. When you add a suite like this or change its image,
+add the image to that pull step in `.github/workflows/ci.yml` and
+`.github/workflows/nightly.yml`. The `mirror-images` check cannot see which job
+runs a test file, so it does not report a missing image there; without it, the
+job pulls a Docker Hub image from Docker Hub.
+
+Tests that read a rendered PDF call Poppler's `pdftotext`, `pdfinfo`, `pdffonts`, and
+`pdfimages` from `PATH`; locally, install Poppler (`poppler-utils` on Debian
+and Ubuntu). CI does not install Poppler on the runner: `.github/poppler.sh
+install` pulls a Poppler image pinned by digest with the job's other images,
+starts it without network access, and links the four tools into
+`/usr/local/bin` as wrappers that run each call in that container. Installing
+from the runner's apt mirror hung, and Homebrew failed when its API host
+`formulae.brew.sh` timed out. In CI, the tools can open only files under the
+checkout, the temporary directory, and `$RUNNER_TEMP`. A test that writes its
+PDF anywhere else fails there with `Couldn't open file`, although it passes
+locally. To move to another Poppler version, bump the image in
+`.github/mirror-images.txt` and the mirror reference in that script, as
+described under [Where CI images come from](/en/docs/contributing/testing#where-ci-images-come-from). The
+image's publisher deletes its date tags after about eight months, so move the
+pin to a newer tag before that.
+
+### Scale acceptance
+
+The nightly `scale-acceptance` job runs `scripts/scale-acceptance.ts`. It boots
+one gateway and two replicas each of Core, Mail, Chat, and Notebooks from
+`compose.prod.yml` and the test overlay `compose.scale-test.yml`, in its own
+Compose project with its own PostgreSQL, NATS, Valkey, and SMTP sink. It never
+uses the development stack or `.env`, and it removes every container, volume,
+and built image tag when it ends, also after a failure or a signal.
+
+The gateway and all Core replicas start together. Once Core is ready, all
+replicas of Mail, Chat, and Notebooks start together. After readiness, the
+harness inspects every application container and requires `RestartCount` to
+be zero, reporting the container name and count on failure.
+
+Steps pin requests to one replica through its own published port, except the
+Mail and Chat steps that explicitly use the gateway:
+
+- a Chat message posted on replica A reaches a live socket on replica B;
+- a Notebooks Yjs update sent through replica A reaches a client on replica B;
+- one durable outgoing mail is delivered once while two Core replicas run;
+- Mail compose opens through the gateway; acquiring again on B with the same editor returns A's lease;
+- six Mail autosaves alternate between A and B without lost revisions or recovery copies;
+- Mail heartbeats on B keep the lease while eight concurrent saves run on A;
+- reloading Mail compose releases on one pod and acquires on the other;
+- a Mail takeover on B reaches the old editor live on A and rejects its old token;
+- a Mail attachment upload starts on A, resumes and finishes on B, and downloads intact on A;
+- sending a Mail draft on B removes its editing lease everywhere;
+- Mail A restarts gracefully while editing continues through B and the gateway;
+  every routing gap fails the run, with request samples kept as evidence;
+- Chat A stops gracefully and is removed, then a surge adds replacements, which
+  must be ready with `RestartCount` 0, before the last original Chat replica
+  stops. Gateway requests continue for at least
+  70 seconds after each stop. Registry gaps fail the run. Upstream-unavailable
+  502s and network errors during a stop and its next five seconds are counted
+  separately as `p4InFlight` (RISK P4); every other failure fails the run;
+- Core is killed with SIGKILL while it sends a mail, and the other Core
+  replica delivers it exactly once after recovery, which takes about five
+  minutes.
+
+At the end, the run fails unless both replicas of every app are different
+running containers and each served at least one step, except for the explicitly
+killed Core and retired Chat containers. Retirement never excuses an unserved
+replica. The Chat stop and surge scenario adds at least 140 seconds. The suite
+runs nightly, not on pull requests, because it builds five images. Run it
+locally with Docker:
+
+```bash
+bun run --cwd packages/ui build
+bun --no-env-file scripts/scale-acceptance.ts
+```
+
+The script takes a heavy slot itself. Add `--image-tag <tag>` to use published
+images instead of building them. `--replicas 1` is the negative control: every
+step reaches the only container of each app, and the final check fails because
+replica B is replica A.
+
+### Release versus main under load
+
+The nightly `gateway-load` job compares the latest Cloud release recorded in
+`.release-please-manifest.json` with the exact main commit selected by the
+workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
+and records their resolved image identities in `.local/gateway-load-report.json`.
+Image pulls have five attempts with five- to twenty-second backoffs and a
+one-minute limit per attempt. An unavailable image then fails clearly; the
+job never substitutes an older main image.
+
+Five pairs run in alternating order against separate, disposable stacks.
+Each round sends 80 requests to Core's login page through the gateway with one
+Core replica, then 80 with two ready replicas. Replacing the old replica starts
+a 1,400-request phase, matching scale acceptance's 70-second observation window.
+Arrivals are 50 ms apart, with a two-second
+client deadline and at most 40 requests outstanding. The generator does not
+retry requests. An arrival that exceeds its concurrency budget counts as a
+failure. The report retains p50, p95, failed request counts and scheduling lag
+for every phase and round, including failed requests in latency measurements.
+
+Each phase derives its latency limit from the five release controls:
+`maximum + (maximum - minimum)`. Main's median round p50 and p95 must stay
+within those limits. The same formula defines the failed-request limit,
+compared with main's worst round. An error-free release therefore permits no new
+errors; an already failing release does not establish a zero-loss guarantee.
+The JSON artifact includes the controls, resulting limits, total and round
+durations, and comparison. A swap p95 limit at or above the client deadline is
+marked uninformative because timeouts dominate it. The artifact is retained
+also when the comparison fails. This is a fixed-profile regression test, not
+a capacity certification or a guarantee for every update.
+
+`scripts/gateway-load.test-fixture.ts` uses the database, NATS and Valkey gates
+from `scripts/fixtures/test-infra.ts`. Without all three `CLOUD_TEST_*` targets
+it skips; configured but unreachable targets fail. The measured stacks own
+fresh infrastructure so release and main do not share schemas, caches or
+broker state. No installation settings or credentials are used. The fixture
+is explicitly invoked by nightly and is outside ordinary test discovery:
+
+```bash
+bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
+```
+
+Run with the usual test-infrastructure variables and `GITHUB_SHA` set to the
+full main commit whose images have been published. The fixture cleans up its
+containers, volumes and networks on success, failure and normal interruption;
+private scratch is retained under `.local/` and excluded from the artifact.
+
+### Where CI images come from
+
+No workflow pulls from Docker Hub: its limit for anonymous pulls failed CI runs.
+Every Docker Hub image that CI, the release workflows, or the image builds use
+is pinned by digest in `.github/mirror-images.txt` and comes from the public
+mirror `ghcr.io/k2b-dev/mirror/<name>:<tag>`, which serves the same digest:
+
+- Service containers, the `docker/setup-buildx-action` BuildKit image, the
+  SBOM generator of the release image builds, and the `# syntax=` and `FROM`
+  lines of every Dockerfile name the mirror reference, for example
+  `ghcr.io/k2b-dev/mirror/postgres:17-alpine@sha256:…`.
+- Steps and test fixtures that start an image by its Docker Hub name, such as
+  `docker run nats:2.14.3-alpine`, Compose, or the Files Filegate suites, get
+  it from `.github/pull-images.sh` in the same job. The script pulls the
+  mirrored digest and tags it with the Docker Hub name, so Docker finds the
+  image locally and never contacts Docker Hub. A script may name the mirror
+  reference instead, as the runtime recovery acceptance and
+  `.github/poppler.sh` do.
+
+The `mirror` job in `ci.yml` runs `.github/mirror-images.sh` before every job
+that pulls an image. It copies each listed image whose digest the mirror does
+not serve yet, unchanged, and checks that every listed digest can be pulled
+without credentials. Consumers pull by digest, so the mirror's tags are only
+labels. Registry requests are retried, and an image that still fails does not
+stop the others. The same workflow, `mirror-images.yml`, also runs weekly and
+on demand. A new package created by the first copy must be public; if the
+check reports that it is not, change its visibility in the package settings on
+GitHub once.
+
+The Core image's DB-IP snapshot is the one mirror entry that is not a Docker
+Hub image: `ghcr.io/k2b-dev/mirror/dbip-lite:<YYYY-MM>`. It is referenced by
+tag and pinned by the gzip checksums in the Dockerfile. `.github/mirror-images.sh`
+copies it from DB-IP while DB-IP still serves that month. It holds only data
+and is pushed for `linux/amd64`; the Dockerfile takes that manifest with
+`FROM --platform=linux/amd64`, so source builds for other architectures can
+copy the same data. Published release images target `linux/amd64` only.
+
+The `mirror-images` check fails when a workflow or Dockerfile would pull a
+Docker Hub image directly, including through BuildKit's default SBOM generator,
+when a mirror reference does not carry the digest from the list, and when a
+list entry is no longer used.
+
+To add or bump an image:
+
+1. Look up the digest of its manifest list:
+
+   ```bash
+   docker buildx imagetools inspect postgres:17-alpine --format '{{json .Manifest}}' | jq -r .digest
+   ```
+
+2. Add or change the `<name>:<tag>@sha256:<digest>` line in
+   `.github/mirror-images.txt`.
+3. Use `ghcr.io/k2b-dev/mirror/<name>:<tag>@sha256:<digest>` in Dockerfiles,
+   service containers, BuildKit, and scripts, or pass the Docker Hub name to
+   `.github/pull-images.sh` before a step starts it. Run
+   `bun scripts/check.ts mirror-images`; it names every reference that still
+   carries the old digest.
+
+The pull request mirrors the new digest in its own `mirror` job before its other
+jobs pull it. A pull request from a fork cannot write packages: its `mirror` job
+fails on a new digest until a maintainer runs the `Mirror images` workflow on a
+branch of this repository with the same list. Dependabot does not update Docker
+images in this repository; bump them through the list.
+
+To try the copy against a local registry, log in to Docker Hub first: the
+script copies every listed image, which takes more manifest requests than
+Docker Hub allows anonymous clients.
+
+```bash
+docker run --detach --rm --name mirror-registry --publish 127.0.0.1:5000:5000 registry:2
+MIRROR=localhost:5000/mirror .github/mirror-images.sh
+docker rm --force mirror-registry
+```
+
+`gate` is the only required status check. It needs every other job in
+`ci.yml` and passes only when each one reports `success`, or `skipped` for a
+path-filtered job listed in its `MAY_SKIP` variable. Any other result fails it
+and names the job: `failure`, `cancelled`, `timed_out`, a job skipped behind a
+failed `setup`, and `abandoned` from a GitHub Actions outage. A path-filtered
+job skipped because `changes` did not succeed fails through the result of
+`changes`. The gate fails as well when it receives no job results.
+
+The `ci-gate` check keeps `needs` and `MAY_SKIP` in line with the jobs. A job
+may have an `if:` only as a path filter: it needs `changes`, and its condition
+reads `needs.changes.outputs`. `scripts/checks/ci-gate.test.ts` runs the gate
+step from `ci.yml` against these results. Like the runner, it needs `jq` on
+`PATH`.
+
+The gate also builds the production bundle of every application whose package
+changed, and of every application when `packages/cloud`, `packages/ssr`,
+`packages/stdlib`, `packages/ui`, or another shared input changed. The production build rejects code that
+development and the tests accept, such as a Bun builtin imported into browser
+code. Build one application the same way with:
+
+```bash
+NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
+```
+
+`bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
+them again in WebKit with `bun run test --browser`, against
+the Playwright image as in [Run WebKit locally](/en/docs/contributing/testing#run-webkit-locally). It runs
+when the selection contains browser tests, including consumer tests, and with
+every full selection, such as a change to `packages/cloud` or `scripts/`. At its end, it lists every process that crashed on the
+runner; see
+[When WebKit reports an internal error](/en/docs/contributing/testing#when-webkit-reports-an-internal-error).
+
+CI and nightly start the Playwright server through `.github/start-playwright.sh`.
+It installs the exact catalog version with up to three attempts, then starts
+the server without an npm download. A failed start prints the container logs
+and recreates the container, with up to three attempts and a 120-second
+readiness wait each. The `ci-runtime-downloads` check rejects inline
+`run-server` commands in workflow steps; use the helper when adding a job.
+The standalone CLI test's Bun runtime prefetch also gets three attempts before
+the tests start. Each download attempt is limited to 120 seconds.
+
+The nightly workflow repeats the integration suites against PostgreSQL 15, the
+oldest supported version, 17, and 18, which production runs but the supported
+range does not include yet. It also runs the longer acceptance checks that are too
+slow for every pull request. Its `browser-smoke` job builds the Core, gateway,
+Accounts, Grids, Mail, and Chat images, boots them against fresh infrastructure,
+and runs the Grids, Mail, and Chat browser smokes against that stack. It runs
+independently of the Assistant browser suites, so a failure in one does not hide
+the other's result.
+
+Timing budgets run nightly, not in the pull request gate, which checks
+deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
+with the minified islands in Chromium and WebKit. For now it only reports each
+median with the runner, the browser version, and the commit. Its budget comes from
+at least five of these nightly runs: their largest median times 1.1.
+
+The Nightly `grids` job retains complete phase logs, JUnit reports, and
+verification environment metadata in a `nightly-grids-certification-*` artifact
+when certification fails, as the pull request Grids job does. Read these
+reports before attributing a phase failure to a specific test.
+
+The smokes accept pending legal documents using the version
+rendered in the consent page's `data-legal-version` attribute; they must not read
+island props, whose encoding is internal.
+
+Grids and Chat also receive `--app-url` for the public origin. When the browser
+reaches the stack over loopback, their smokes relay the application's session
+live socket with that public origin and the fixture's session cookie. The
+application's origin checks still apply. Grids reports only known refusal
+codes and close metadata; it does not print cookies, frame bodies, or arbitrary
+close reasons.
+
+### Read what a failed suite left running
+
+After an integration suite fails, the runner prints `Database activity:` next
+to the suite's output: every statement still running on the test server, how
+long it has run, what it waits on, and which backends block it. A statement
+listed there outlived its test.
+
+Such a statement cannot stall the suites after it in the `integration` and
+`packed` jobs: their PostgreSQL sets `client_connection_check_interval`, so it
+ends within seconds of its test process and logs `connection to client lost`.
+Find its plan in the slow statement log below only when it finished; otherwise
+the activity line has its text.
+
+### Read slow statements from a CI run
+
+The test PostgreSQL in the `integration`, `grids`, and `packed` jobs logs every
+completed statement that took 250 ms or longer. For queries whose execution
+took as long, `auto_explain` also logs the plan, including queries that run
+inside functions. Use these entries when a test got slower in CI but not
+locally: they tell a slow database apart from a slow test process.
+
+Find the PostgreSQL log in the job log:
+
+- `integration` and `packed`: open the `Stop containers` step and look for
+  `Print service container logs:` followed by the `postgres` container name.
+- `grids`: open the `Print the Postgres log and remove containers` step and
+  expand the `grids-postgres log` group.
+
+To search it, download the job log and filter it, for example:
+
+```bash
+gh run view --job <job-id> --log > job.log
+grep -n -A 20 'duration: ' job.log
+```
+
+Each entry starts with the time in UTC, the process ID, the database, and the
+application name:
+
+- Suites that create their own database show it as `<prefix>_<random>_test`,
+  such as `mail_a931..._test`. Suites that use the job's shared database show
+  `cloud_ci_test`, `cloud_packed_test`, or `grids_test`; tell them apart by the
+  statement text and the time. `CREATE DATABASE` and `DROP DATABASE` also run
+  on the shared database.
+- Most test connections set no application name and show `[unknown]`.
+  Connections that an application opens through its declaration show
+  `cloud:<app>`.
+
+A slow query produces a statement entry and a plan entry with the same process
+ID. They can come in either order: for a prepared query that returns rows,
+the `execute` entry and its parameters come first; for an `INSERT`, `UPDATE`,
+or `DELETE` without `RETURNING`, the plan comes first.
+
+```text
+2026-10-05 13:12:03.456 UTC [812] mail_a931..._test [unknown]: LOG:  duration: 903.530 ms  execute P...: SELECT ... WHERE mc.mailbox_id = $3 ::uuid
+2026-10-05 13:12:03.456 UTC [812] mail_a931..._test [unknown]: DETAIL:  Parameters: $1 = '...', $2 = '...', $3 = '...'
+2026-10-05 13:12:03.457 UTC [812] mail_a931..._test [unknown]: LOG:  duration: 903.211 ms  plan:
+	Query Text: SELECT ... WHERE mc.mailbox_id = $3 ::uuid
+	Query Parameters: $1 = '...', $2 = '...', $3 = '...'
+	Nested Loop  (cost=0.84..16.90 rows=1 width=28)
+	  ...
+```
+
+Not every slow statement has a plan. `auto_explain` times only the execution
+of a query, so DDL and other utility statements, such as migrations,
+`CREATE DATABASE`, `DROP DATABASE`, `ANALYZE`, or `COMMIT`, and queries that
+spent their time in parsing or planning show only the statement entry. The
+PostgreSQL 15 of the `grids` job has no `Query Parameters` line in its plans;
+read the parameters from the statement entry.
+
+Compare the PostgreSQL time at the start of each entry with the GitHub
+timestamps of the test step's output. Ignore the GitHub timestamps in front of
+the PostgreSQL lines: the log is printed when the job ends, so they all show
+the time of that step.
+
+- Entries in the slow window show which statements took the time. The plan
+  shows the chosen strategy with estimated costs; a `JIT:` section means the
+  query was compiled. The plan has no actual row counts or timings, so
+  reproduce a suspicious plan locally with `EXPLAIN (ANALYZE, BUFFERS)`.
+- A statement that fails or is cancelled logs no duration. Look for `ERROR:`
+  and `FATAL:` lines in the slow window, such as `canceling statement due to
+  statement timeout` or `terminating connection due to administrator command`.
+- No `duration:` and no `ERROR:` or `FATAL:` lines in the slow window, while
+  the log still starts with the database initialization, mean that no
+  statement took 250 ms or longer. The time went to the test process, the
+  network, or many shorter statements.
+- PostgreSQL logs checkpoints by default. A long checkpoint in the same window
+  can point to slow disk writes on the runner.
+
+A plan can also come from statistics that no longer describe a table. When
+autovacuum analyzes a table while earlier tests have left it empty, and a test
+then fills it faster than autovacuum analyzes it again, PostgreSQL plans as if
+the table were still empty. Such a plan changes with whether autovacuum ran in
+between. Skewed data or a condition whose selectivity PostgreSQL misjudges can
+look similar. Two signs in the plan point to stale statistics:
+
+- A scan that runs once over the whole table, such as most `Seq Scan` nodes,
+  estimates far fewer rows than the test inserted. On the inner side of a
+  nested loop and in a subplan, an estimate counts the rows of one loop, so
+  `rows=1` for a lookup by key is normal there.
+- An index is used without a condition on its first column, such as an
+  `Index Cond` on only the second column of a two-column index. Each loop then
+  reads the whole index.
+
+To check a table locally, compare `reltuples` and `relpages` in `pg_class` and
+`last_analyze` and `last_autoanalyze` in `pg_stat_user_tables` with what the
+test inserted. A table with `reltuples` 0 and `relpages` above 0 is planned as
+empty however many rows it holds. If `EXPLAIN (ANALYZE, BUFFERS)` shows a
+different plan after an `ANALYZE` of the table, the statistics were the cause.
+A test that measures a query runs `ANALYZE` on every table it bulk-loads that
+the query reads before it measures, as
+`packages/mail/src/service/view-counts.integration.test.ts` does.
+
+The log is bounded: Docker keeps two log files of 4 MB for each PostgreSQL
+container and drops the oldest entries when both are full. A full local
+integration run writes about 0.7 MB, most of it the text of large migrations
+that took longer than 250 ms. If the log no longer starts with the database
+initialization, entries were dropped. Parameter values are cut after 256 bytes.

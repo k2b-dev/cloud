@@ -1,19 +1,26 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
+import { authorizedId } from "@k2b/cloud/server";
 import { Placeholder } from "@k2b/ui";
 import { renderToString } from "solid-js/web";
 import { type BookSnapshot, bookNavigationTarget } from "../frontend/[id]/_components/book/book-state";
 import { bookMessages } from "../frontend/[id]/_components/book/messages";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "../lib/query-blocks";
+import type { NotebookPermissions } from "../permissions";
 import * as activity from "./activity";
 import { countOpenAnnotations } from "./annotation-count";
-import { loadBookNote } from "./book";
+import { readBookNote } from "./book";
 import * as notebooks from "./notebooks";
 import * as tags from "./tags";
 import { countNotes } from "./tree-levels";
 import * as workspaceEvents from "./workspace-events";
 
 /** A Book refresh uses the same authorization and renderer as the direct page. */
-export const loadBookRoute = async (params: {
+export const loadBookRoute = async ({
+  permissions,
+  notebookId: requested,
+  ...params
+}: {
+  permissions: NotebookPermissions;
   notebookId: string;
   notebookShortId: string;
   userId: string;
@@ -23,10 +30,11 @@ export const loadBookRoute = async (params: {
   bypassAccess?: boolean;
   geoCaller?: CapabilityCaller;
 }) => {
-  const permission = params.bypassAccess
-    ? "admin"
-    : await notebooks.getPermission({ notebookId: params.notebookId, userId: params.userId });
-  if (permission === "none") return { kind: "denied" as const };
+  const { context, rule } = permissions;
+  const admitted = await context.require(rule, requested, "read");
+  if (!admitted.ok) return { kind: "denied" as const };
+  const notebookId = authorizedId(admitted.data, rule, "read");
+  const permission = await context.level(rule, notebookId);
   const target = bookNavigationTarget(params.href, params.origin, params.notebookShortId);
   if (!target) return { kind: "invalid" as const };
   const route = target.pathname.slice(`/app/notebooks/${params.notebookShortId}/`.length);
@@ -38,10 +46,10 @@ export const loadBookRoute = async (params: {
     return { kind: "invalid" as const };
   }
   // Cursor before data: updates during the snapshot are replayed, never lost.
-  const cursor = await workspaceEvents.latestCursor({ notebookId: params.notebookId });
-  const notebook = await notebooks.get({ id: params.notebookId });
+  const cursor = await workspaceEvents.latestCursor({ notebookId });
+  const notebook = await notebooks.get({ id: notebookId });
   if (!notebook) return { kind: "not_found" as const };
-  const [count, tagList] = await Promise.all([countNotes(params.notebookId), tags.listForNotebook({ notebookId: params.notebookId })]);
+  const [count, tagList] = await Promise.all([countNotes(notebookId), tags.listForNotebook({ notebookId })]);
   const common = {
     href: `${target.pathname}${target.search}${target.hash}`,
     notebookName: notebook.name,
@@ -64,7 +72,7 @@ export const loadBookRoute = async (params: {
     return { kind: "ok" as const, snapshot };
   }
   if (kind === "notes") {
-    const loaded = await loadBookNote({
+    const loaded = await readBookNote(admitted.data, rule, {
       ...params,
       noteShortId: resource,
       pages: parseQueryPages(target.searchParams.get(QUERY_PAGES_PARAM)),

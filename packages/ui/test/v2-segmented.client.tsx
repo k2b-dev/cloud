@@ -9,11 +9,14 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Format?: string;
+    __disableSegments: (disabled: boolean) => void;
   }
 }
 
 const [format, setFormat] = createSignal("webp");
 window.__k2Format = format();
+const [disabled, setDisabled] = createSignal(false);
+window.__disableSegments = setDisabled;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("segmented: #root is missing");
@@ -54,6 +57,7 @@ render(
             {/* the kind of account above a sign-in form: each value its own address, the whole width */}
             <SegmentedControl
               label="Kontoart"
+              disabled={disabled()}
               wide
               value="cloud"
               options={[

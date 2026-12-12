@@ -5,7 +5,7 @@ section: Operations
 order: 1142
 description: Every environment variable Cloud processes read, generated from the configuration registries.
 tags: [configuration, environment, reference]
-updated: 2026-11-11
+updated: 2026-12-07
 ---
 
 # Configuration reference
@@ -29,6 +29,7 @@ Declared in `packages/cloud/src/config/env.ts`.
 | `HOSTNAME` | string | runtime | unset | no | Container or host name; the default instance identity in worker leases and gateway registration. |
 | `DATABASE_URL` | string | runtime | unset | no | Postgres connection read by Bun SQL and by application-owned pools. Aliases: `DATABASEURL`, `TLS_DATABASE_URL`, `POSTGRES_URL`, `PGURL`, `PG_URL`, `TLS_POSTGRES_DATABASE_URL`. |
 | `CLOUD_DATABASE_POOL_MAX` | number | runtime | `10` | no | Maximum connections in this process's global Cloud SQL pool; integer 1–2147483647 (Bun's signed 32-bit pool bound), default 10; restart to apply and size within the database's connection budget; separate createSql pools and Bun-global clients are independent. |
+| `CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS` | number | runtime | `5000` | no | Maximum milliseconds each HTTP-request SQL pool acquisition may wait; default 5000. Applies to shared and createSql pools, including streamed requests; request disconnect cancels waiting acquisitions, not statements already executing. Background workers keep their own lifecycle and retry policy. Restart to apply. |
 | `REDIS_URL` | string | runtime | unset | no | Valkey connection used by Bun Redis for caches and rate limits. Aliases: `VALKEY_URL`. |
 | `NATS_SERVERS` | list | runtime | empty list | no | Comma-separated NATS JetStream bootstrap servers; the client dials all of them. |
 | `SYNC_NAMESPACE` | string | runtime | empty | no | Sync namespace shared by every app of one installation; separates NATS resource names, not access. Use one NATS account per installation. |

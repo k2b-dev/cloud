@@ -375,3 +375,12 @@ for (const reason of ["no target", "empty target-scoped result (not a manager, m
     expect(lookups).toBe(reason === "no target" ? 0 : 1);
   });
 }
+
+test("group display labels resolve to the same UUID as their stable identifiers", async () => {
+  const groupId = "99999999-9999-4999-8999-999999999999";
+  const item = { kind: "group", group: { id: groupId, provider: "local", name: "bro-leitung", label: "büro Leitung", description: null } };
+  for (const ref of [item.group.name, item.group.label]) {
+    const { ctx } = createContext([], {}, () => Response.json({ items: [item], pagination: { has_next: false } }));
+    expect(await resolveAccessPrincipal(ctx, { group: ref })).toEqual({ type: "group", groupId });
+  }
+});

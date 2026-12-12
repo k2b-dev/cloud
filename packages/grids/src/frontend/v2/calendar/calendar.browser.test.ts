@@ -12,7 +12,7 @@ import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl }
 beforeAll(() => start(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stop);
 
-const address = (variant = "plain") => `/app/grids/v2/werkstatt/termine/calendar?variant=${variant}`;
+const address = (variant = "plain") => `/app/grids/werkstatt/termine/calendar?variant=${variant}`;
 const band = (tab: Page, title: string) => tab.locator(".k2b-calendar-band", { hasText: title });
 
 /** What lies on top at a point, and whether it belongs to the given band or to the now line. */
@@ -51,7 +51,7 @@ describe("the calendar view", () => {
               .getAttribute("aria-current"),
           ).toBe("true");
           expect(await band(tab, "Lastenrad, Bremse vorne").locator("a").first().getAttribute("href")).toBe(
-            "/app/grids/v2/werkstatt/termine/t-03",
+            "/app/grids/werkstatt/termine/t-03",
           );
           // every entry shows its title and who it is for, and no line is cut at the entry's bottom edge
           expect((await band(tab, "Inspektion annehmen").innerText()).replace(/\s+/g, " ").trim()).toContain("Mia Lindqvist · Jonas");
@@ -125,13 +125,13 @@ describe("the calendar view", () => {
         await tab.locator(".gc-week").waitFor({ state: "hidden" });
         expect(await tab.locator(".gc-weeknav b").textContent()).toBe("KW 49");
         expect(await tab.getByRole("link", { name: "Nächste Woche" }).getAttribute("href")).toBe(
-          "/app/grids/v2/werkstatt/termine?ansicht=woche&woche=2026-12-07",
+          "/app/grids/werkstatt/termine?ansicht=woche&woche=2026-12-07",
         );
         if (variant === "plain") {
           expect((await tab.locator(".gc-day").first().innerText()).replace(/\s+/g, " ")).toBe("Heute · Mo., 30.11.");
           const first = tab.locator(".gc-row").first();
           expect((await first.innerText()).replace(/\s+/g, " ").trim()).toBe("09:00 10:30 Inspektion annehmen Mia Lindqvist · Jonas");
-          expect(await first.getAttribute("href")).toBe("/app/grids/v2/werkstatt/termine/t-01");
+          expect(await first.getAttribute("href")).toBe("/app/grids/werkstatt/termine/t-01");
           expect(await tab.locator(".gc-day").count()).toBe(5);
         }
         if (variant === "empty") await tab.getByText("Keine Termine in dieser Woche").waitFor();

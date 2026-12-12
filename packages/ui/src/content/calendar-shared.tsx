@@ -3,7 +3,7 @@ import type { JSX } from "solid-js";
 import { createMemo, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { AvatarFaces } from "../surfaces/AvatarStack";
-import type { CalendarEvent, CalendarProps } from "./Calendar";
+import type { CalendarEvent, CalendarEventTimeChange, CalendarProps } from "./Calendar";
 import type { NormalizedEvent } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
 
@@ -19,6 +19,17 @@ export type CalendarOwner = Omit<CalendarProps, "view" | "customViews" | "childr
   calendarNow?: () => Date;
   /** Without `onEventActivate`: opens the calendar's own detail of an entry beside the element that opened it. */
   openEventDetail?: (event: CalendarEvent, anchor: HTMLElement) => void;
+};
+
+/** Ends a drag of an entry at `next`: a copy when Alt was held and the owner copies (#922), else a move. */
+export const dropEntry = (
+  owner: Pick<CalendarOwner, "onEventDrop" | "onEventCopy">,
+  event: CalendarEvent,
+  next: CalendarEventTimeChange,
+  copy: boolean,
+): void => {
+  if (copy && owner.onEventCopy) owner.onEventCopy(event, next);
+  else owner.onEventDrop?.(event, next);
 };
 
 /** `data` keys the calendar writes as `data-*` attributes: camelCase letters and digits, none of the calendar's own. */
@@ -114,6 +125,10 @@ export const EventChip = (props: {
   /** Day and week views: Space on the chip checks the box the calendar draws beside it, as on the box itself. */
   onCheck?: () => void;
   onMovePointerDown?: (event: PointerEvent, onActivate: () => void) => void;
+  /** Day and week views: the keys that move or lengthen the entry, as `aria-keyshortcuts` names them. */
+  moveKeys?: string;
+  /** What those keys do; true when a key changed the entry. */
+  onMoveKey?: (event: KeyboardEvent) => boolean;
   /** How many faces of the attendees fit: up to three in a band, one in the day list, none by default. */
   faces?: number;
   /** Shows how many links the entry has, where there is room beside the title or time. */
@@ -293,8 +308,9 @@ export const EventChip = (props: {
     event.stopPropagation();
     activate(event.currentTarget as HTMLElement);
   };
-  /** Space on an entry with a box checks it; Enter still opens the entry. */
+  /** Space on an entry with a box checks it; Enter still opens the entry. Alt with an arrow moves it where it can. */
   const onCheckKeyDown = (event: KeyboardEvent) => {
+    if (props.moveKeys && props.onMoveKey?.(event)) return true;
     if (event.key !== " " || !props.onCheck || event.altKey || event.ctrlKey || event.metaKey) return false;
     event.preventDefault();
     props.onCheck();
@@ -331,6 +347,8 @@ export const EventChip = (props: {
     "data-stop": props.stop?.id,
     "data-col": props.stop?.column,
     "data-minute": props.stop?.minute,
+    "aria-keyshortcuts": props.moveKeys,
+    "data-move-entry": props.moveKeys ? props.event.id : undefined,
     style: style(),
     // Visible content names the entry, including custom content and its actual time format. The full range and
     // nonvisual state supplement it as a description instead of replacing that name (WCAG 2.5.3).

@@ -9,7 +9,17 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 
 /** The hint Core publishes on its `code` channel, as browsers parse it. */
-const CodeRunEventSchema = z.object({ type: z.literal("code.run"), runId: z.uuid(), state: z.string(), at: z.string() }).strict();
+// The hint's whole shape: identity, state and times, never content.
+const CodeRunEventSchema = z
+  .object({
+    type: z.literal("code.run"),
+    runId: z.uuid(),
+    state: z.string(),
+    at: z.string(),
+    entrypoint: z.string().min(1),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
 
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";

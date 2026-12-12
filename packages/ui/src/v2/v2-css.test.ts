@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { shippedV2Css } from "../../scripts/v2-island-css";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
 
@@ -23,24 +24,27 @@ const declarations = (selector: string, media?: string): Map<string, string> => 
 };
 
 const scope = declarations(".k2-ui");
-const phone = declarations(".k2-ui", "not all and (min-width: 768px)");
+const phone = declarations(".k2-ui", "not all and (min-width: 1024px)");
 
 test("the type roles in v2.css are the roles in tokens.ts", () => {
   for (const [role, { size, lineHeight, weight }] of Object.entries(typeRoles))
     expect(scope.get(`--k2-t-${role}`)).toBe(`${weight} ${size}px/${lineHeight}px var(--k2-font)`);
 });
 
-test("the phone is one query, `not all and (min-width: 768px)`, so a fractional width at zoom has no gap", () => {
-  // `max-width: 767px` leaves 767.5 px between the phone and the wide screen: rules of both sides would miss it
+test("the phone is one query, `not all and (min-width: 1024px)`, so a fractional width at zoom has no gap", () => {
+  // `max-width: 1023px` leaves 1023.5 px between the phone and the wide screen: rules of both sides would miss it
   const media: string[] = [];
   root.walkAtRules("media", (rule) => {
     media.push(rule.params);
   });
-  expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => params === "not all and (min-width: 768px)"));
+  // A host's bar (Cloud's phone bar) shows under 64rem, which a browser font other than 16 px moves away from 1024px.
+  // The rules that hand a part to that bar, or keep it where no such bar shows, use its edge: a query and its complement.
+  const edges = ["not all and (min-width: 1024px)", "not all and (min-width: 64rem)", "(min-width: 64rem)"];
+  expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => edges.includes(params)));
   expect(media.filter((params) => /max-width/.test(params))).toEqual([]);
 });
 
-test("the text edge is 20 px, 16 px below 768 px, and 24 px further in after an icon", () => {
+test("the text edge is 20 px, 16 px below 1024 px, and 24 px further in after an icon", () => {
   expect(scope.get("--k2-edge")).toBe(`${textEdge.wide}px`);
   expect(phone.get("--k2-edge")).toBe(`${textEdge.phone}px`);
   expect(scope.get("--k2-edge-icon")).toBe(`calc(var(--k2-edge) + ${textEdge.afterIcon}px)`);
@@ -163,7 +167,18 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // toast region writes its height on the page's root (`--k2-stack-toasts`), so the tray leaves it room above itself; the
 // tray writes what of its pane stands above the part of the window on screen (`--k2-tray-panned`), and core writes that
 // part's height on the toast region with the keyboard's inset (`--visual-viewport-height`)
+// a toast region writes how far its toasts rise above the bars at the bottom of a column on a wide screen on its
+// workspace (`--k2-stack-column`, tray-stack.ts)
+// the PDF pages of the Lightbox write CSS pixels per point on each page (`--total-scale-factor`, the name the layer's
+// size reads, pdf-engine.ts); pdf.js writes the least font size on its text layer and each span's height, width and
+// turn on the span (lightbox-pdf.tsx)
 const foreignVariables = new Set([
+  "--total-scale-factor",
+  "--min-font-size",
+  "--font-height",
+  "--scale-x",
+  "--rotate",
+  "--k2-stack-column",
   "--k2-stack-tray",
   "--k2-stack-toasts",
   "--k2-tray-panned",
@@ -320,38 +335,101 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
   expect(css).toMatch(/\.k2-sign\[data-tone="warn"\]\s*\{[^}]*--k2-warn-tint[^}]*--k2-warn-ink/);
 });
 
-test("the floating bars take their colours only where the browser has @scope, C without relative colours", () => {
-  // @k2b/ui's own bars and an app's floating toolbar (`k2-floatbar`) alike
-  const list = ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar";
-  // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope)
+test("the floating bars take the primary under white ink only where the browser has @scope, never the app's colour", () => {
+  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`) and a toast that is no error alike
+  const list = '.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])';
+  // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope); this is
+  // also the plain bar an app may choose (`k2-floatbar-plain`), which no scope of the bars' colours starts on
   const plain = declarations(`.k2-ui :is(${list})`);
   expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
-  // in the bars' scope, without relative colours: the light bar is variant C's neutral one, with its own safe ink;
-  // with them: the app's colour darkened under white ink, or n800 for yellow, ochre and brown
+  const scoped = list.replace(".k2-floatbar,", ".k2-floatbar:not(.k2-floatbar-plain),");
+  // the scope's root by each bar's class (see the test below)
+  const scopeRoot =
+    ':scope.k2-selbar.k2-selbar, :scope.k2-unsaved.k2-unsaved, :scope.k2-actionbar.k2-actionbar, :scope.k2-floatbar.k2-floatbar, :scope.k2-toast:not([data-type="error"])';
+  // in the bars' scope one surface and one ink for light and dark: the page's primary under white
   const inScope: string[] = [];
   root.walkAtRules("scope", (scope) => {
-    if (!scope.params.startsWith(`(.k2-ui :is(${list}))`)) return;
+    if (!scope.params.startsWith(`(.k2-ui :is(${scoped}))`)) return;
     scope.walkRules((rule) => {
-      if (rule.selector !== `:scope:is(${list})`) return;
-      const where = rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule) : undefined;
-      const supports = where?.name === "supports" ? `${where.params} ` : "";
-      rule.walkDecls("--k2-bar-bg", (declaration) => void inScope.push(`${supports}${declaration.value}`));
+      if (rule.selectors.join(", ") !== scopeRoot) return;
+      rule.walkDecls(/^--k2-bar-(bg|ink)$/, (declaration) => void inScope.push(`${declaration.prop}: ${declaration.value}`));
     });
   });
-  expect(inScope).toEqual([
-    "var(--k2-n800)",
-    "(color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1)",
-  ]);
-  // the query asks for every part the app colour's surface is reckoned with, so a browser without one keeps C instead
-  // of an invalid, transparent surface under white words (Chromium 119 to 137 has relative colours but not `sign()`)
-  const used = ["oklch(from", "srgb-linear", "sign("];
-  for (const part of used) expect(inScope[1]!.split(") color(")[0]).toContain(part);
-  // the app's colour is never taken outside `@supports` within the scope
-  let outside = 0;
+  expect(inScope).toEqual(["--k2-bar-bg: var(--k2-primary)", "--k2-bar-ink: #ffffff"]);
+  // the app's colour never reaches a bar's colours
+  const fromApp: string[] = [];
   root.walkDecls(/^--k2-bar-/, (declaration) => {
-    const parent = declaration.parent?.parent;
-    if (declaration.value.includes("--k2-app") && !(parent?.type === "atrule" && (parent as postcss.AtRule).name === "supports"))
-      outside += 1;
+    if (declaration.value.includes("--k2-app")) fromApp.push(declaration.value);
   });
-  expect(outside).toBe(0);
+  expect(fromApp).toEqual([]);
+});
+
+test("a scope's root rule, named by the bars' classes, matches every root of its scope as `:scope:is(…)` did", () => {
+  // A root rule (`:scope.k2-selbar.k2-selbar, …`) matches a root that carries one of its branches; `:scope:is(<bars>)`
+  // matched every root, since each root is one of the bars. So each root the prelude can start, also through an
+  // island wrapper as shipped, must carry every simple selector of one branch in its own compound.
+  const compound = (selector: selectorParser.Selector): selectorParser.Node[] => {
+    const nodes: selectorParser.Node[] = [];
+    for (const node of selector.nodes) {
+      if (node.type === "combinator") nodes.length = 0;
+      else nodes.push(node);
+    }
+    return nodes;
+  };
+  /** The subject compounds a root selector can stand for, as sets of simple selectors; an `:is()` in it opens. */
+  const subjects = (selector: selectorParser.Selector): Set<string>[] => {
+    let alternatives = [new Set<string>()];
+    for (const node of compound(selector)) {
+      if (node.type === "pseudo" && node.value === ":is")
+        alternatives = alternatives.flatMap((before) =>
+          node.nodes.flatMap((inner) => subjects(inner).map((after) => new Set([...before, ...after]))),
+        );
+      else for (const one of alternatives) one.add(String(node).trim());
+    }
+    return alternatives;
+  };
+  const checked: string[] = [];
+  const unmatched: string[] = [];
+  for (const sheet of [css, shippedV2Css(css)])
+    postcss.parse(sheet).walkAtRules("scope", (scope) => {
+      const rootRules: string[][] = [];
+      scope.walkRules((rule) => {
+        const branches = selectorParser().astSync(rule.selector).nodes;
+        if (!branches.every((branch) => String(branch.nodes[0]).trim() === ":scope")) return;
+        if (branches.some((branch) => branch.nodes.some((node) => node.type === "combinator"))) return;
+        rootRules.push(...branches.map((branch) => [...new Set(branch.nodes.slice(1).map((node) => String(node).trim()))]));
+      });
+      if (rootRules.length === 0) return;
+      const roots = splitTopLevel(scope.params.slice(scope.params.indexOf("(") + 1, scope.params.indexOf(") to (")), ",");
+      for (const root of roots)
+        for (const selector of selectorParser().astSync(root).nodes)
+          for (const subject of subjects(selector)) {
+            checked.push([...subject].join(""));
+            if (!rootRules.some((branch) => branch.every((part) => subject.has(part)))) unmatched.push(String(selector).trim());
+          }
+    });
+  expect(checked.length).toBeGreaterThan(0);
+  expect(unmatched).toEqual([]);
+});
+
+test("every rule in a scope names a class, ID, attribute or tag in its subject", () => {
+  // WebKit files a rule under a class, ID, attribute or tag of its subject's own compound, outside parentheses; a
+  // subject such as `:scope:is(.k2-selbar, …)` names none, so WebKit tried the rule, with its scope's root and limit,
+  // on every element of every page (#5621).
+  const unfiled: string[] = [];
+  root.walkAtRules("scope", (scope) => {
+    scope.walkRules((rule) => {
+      selectorParser((selectors) => {
+        selectors.each((selector) => {
+          const subject: string[] = [];
+          for (const node of selector.nodes) {
+            if (node.type === "combinator") subject.length = 0;
+            else subject.push(node.type);
+          }
+          if (!subject.some((type) => ["class", "id", "attribute", "tag"].includes(type))) unfiled.push(String(selector).trim());
+        });
+      }).processSync(rule.selector);
+    });
+  });
+  expect(unfiled).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CapabilityAppIdSchema } from "./capabilities";
+import { CapabilityAppIdSchema } from "./capability-calls";
 
 /** The folders below a provider's root that the chooser remembers; a deeper place keeps its last levels. */
 export const FILE_CHOOSER_PLACE_MAX_FOLDERS = 16;

@@ -91,7 +91,7 @@ export default ssr<AuthContext>(async (c) => {
   ];
   const groups = (allGroups ? parted : parted.slice(0, GROUPS_FIRST)).map((group) => ({
     ...group,
-    label: groupDisplayName(group.name, locale),
+    label: groupDisplayName(group, locale),
   }));
   const action = c.req.query("action");
   const expiryNotice = user.accountExpires ? accountExpiryNotice(user.accountExpires, t) : null;

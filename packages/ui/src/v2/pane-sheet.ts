@@ -1,7 +1,7 @@
 import { phoneQuery } from "./phone";
 
 /**
- * The phone's sheet of a detail (`Pane detail phone="sheet"`): while the window is a phone (below 768 px, the one query
+ * The phone's sheet of a detail (`Pane detail phone="sheet"`): while the window is a phone (below 1024 px, the one query
  * of v2.css for the phone layout), the detail stands over what it belongs to as a sheet (v2.css draws it: the dimmed
  * content, the sheet 14 px below the top, its grip). This module gives it what a sheet does: it is a modal dialog for
  * assistive technology, the focus goes into it and stays there, and Escape, a tap on the dimmed content or a swipe

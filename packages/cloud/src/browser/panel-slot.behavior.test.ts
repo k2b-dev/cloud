@@ -47,6 +47,23 @@ else {
     const navigation = new dom.window.EventTarget();
     if (navigationApi) Object.defineProperty(dom.window, "navigation", { value: navigation });
     dom.window.innerWidth = viewport;
+    // Happy DOM starts a MediaQueryList's change state at "no match", so a query that matched when the controller
+    // listened never reports leaving it; a browser does. The column query (from 1024 px) follows the browser here.
+    const nativeMatchMedia = dom.window.matchMedia.bind(dom.window);
+    dom.window.matchMedia = (media: string) => {
+      const list = nativeMatchMedia(media);
+      const listen = list.addEventListener.bind(list);
+      list.addEventListener = (type, listener) => {
+        if (type !== "change" || typeof listener !== "function") return listen(type, listener);
+        let matches = list.matches;
+        dom.window.addEventListener("resize", () => {
+          if (list.matches === matches) return;
+          matches = list.matches;
+          listener(new dom.window.Event("change"));
+        });
+      };
+      return list;
+    };
     document.documentElement.style.fontSize = "16px";
     const providerIds = contextOptions.providerIds ?? ["fixture", "second"];
     const initialProvider = providerIds[0];
@@ -194,18 +211,18 @@ else {
     expect(h.slot.querySelector("[data-cloud-panel-status]")?.textContent).toBe("");
   });
 
-  for (const viewport of [390, 767, 768, 834, 1440])
-    test(`toggle uses the correct flag and writes cookies only from 768 px (${viewport})`, () => {
+  for (const viewport of [390, 834, 1023, 1024, 1440])
+    test(`toggle uses the correct flag and writes cookies only from 1024 px (${viewport})`, () => {
       const h = setup(viewport);
       handlePanelRequest({ action: "toggle" });
-      const attribute = viewport < 768 ? "panelSheet" : "panel";
+      const attribute = viewport < 1024 ? "panelSheet" : "panel";
       expect(h.canvas.dataset[attribute]).toBe("open");
       expect(h.opener.getAttribute("aria-expanded")).toBe("true");
-      expect(document.cookie).toBe(viewport < 768 ? "" : "cloud_panel=1:fixture:24");
+      expect(document.cookie).toBe(viewport < 1024 ? "" : "cloud_panel=1:fixture:24");
       handlePanelRequest({ action: "toggle" });
       expect(h.canvas.dataset[attribute]).toBeUndefined();
       expect(h.opener.getAttribute("aria-expanded")).toBe("false");
-      expect(document.cookie).toBe(viewport < 768 ? "" : "cloud_panel=0:fixture:24");
+      expect(document.cookie).toBe(viewport < 1024 ? "" : "cloud_panel=0:fixture:24");
     });
 
   test("transient canvases open and close without changing the shared cookie", () => {
@@ -254,7 +271,7 @@ else {
     const pageShow = Object.assign(new Event("pageshow"), { persisted: true });
     window.dispatchEvent(pageShow);
     expect(h.canvas.dataset.panelSheet).toBeUndefined();
-    h.resize(834);
+    h.resize(1024);
     expect(h.slot.dataset.state).toBe("loading");
     expect(h.canvas.dataset.panel).toBe("open");
   });
@@ -384,21 +401,6 @@ else {
     expect(h.slot.dataset.resizing).toBeUndefined();
     expect(h.canvas.style.getPropertyValue("--cloud-panel-width-set")).toBe("25rem");
     expect(document.cookie).toBe("cloud_panel=0:fixture:25");
-  });
-
-  test("drawer mode has no resize behavior, including after a column mode change", () => {
-    const h = setup(834);
-    h.open();
-    const separator = h.slot.querySelector<HTMLElement>(".cloud-panel__resize")!;
-    const key = () => separator.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true }));
-    key();
-    expect(h.canvas.style.getPropertyValue("--cloud-panel-width-set")).toBe("24rem");
-    h.resize(1440);
-    key();
-    expect(h.canvas.style.getPropertyValue("--cloud-panel-width-set")).toBe("25rem");
-    h.resize(834);
-    key();
-    expect(h.canvas.style.getPropertyValue("--cloud-panel-width-set")).toBe("25rem");
   });
 
   for (const viewport of [390, 1440])

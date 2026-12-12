@@ -35,11 +35,11 @@ if (process.env.MAIL_SPACES_CREATE_CHILD !== "1") {
   });
 
   test("Mail discovery accepts the current Spaces context contract", async () => {
-    expect((await getSpacesMailIntegrationAvailability()).context).toBe(true);
+    expect((await getSpacesMailIntegrationAvailability(null)).context).toBe(true);
   });
 
   test("automations retain their durable key while using the current event action", async () => {
-    await createSpaceEventOnce({ title: "Meeting" }, "workflow-step-key", {});
+    await createSpaceEventOnce({ spaceId: "Space1", title: "Meeting" }, "workflow-step-key", {});
     expect(calls[0]).toMatchObject({ capabilityId: "event.create", idempotencyKey: "workflow-step-key" });
   });
 

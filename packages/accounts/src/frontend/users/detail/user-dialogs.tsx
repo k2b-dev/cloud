@@ -1,4 +1,7 @@
+import { groupDisplayName } from "@k2b/cloud/shared";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import { Button, DateInput, Dialog, Facts, Field, Input, Lookup, type LookupLoad, Notice, Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { z } from "zod";
@@ -60,7 +63,7 @@ export function EditUserDialog(props: { user: User; localEmailOptional: boolean;
     if (outcome === "success") props.close(true);
   };
   const enter = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.isComposing) void save();
+    if (event.key === "Enter" && !isComposingKey(event)) void save();
   };
   return (
     <Dialog
@@ -283,7 +286,7 @@ export function CredentialDialog(props: {
 }
 
 const GroupsAnswer = z.object({
-  groups: z.array(z.object({ id: z.string(), name: z.string(), provider: z.enum(["local", "ipa"]) })),
+  groups: z.array(z.object({ id: z.string(), name: z.string(), label: z.string().optional(), provider: z.enum(["local", "ipa"]) })),
 });
 
 /**
@@ -292,6 +295,7 @@ const GroupsAnswer = z.object({
  * ones before it stay added and the page shows them after closing.
  */
 export function AddToGroupsDialog(props: { user: Pick<User, "id" | "provider">; exclude: readonly string[]; open: boolean; close: Close }) {
+  const locale = useLocale();
   const t = useAccountsMessages();
   const r = useUserRecordMessages();
   const [chosen, setChosen] = createSignal<string[]>([]);
@@ -305,7 +309,11 @@ export function AddToGroupsDialog(props: { user: Pick<User, "id" | "provider">; 
     const response = await fetch(`/api/accounts/groups?${params}`, { signal: context.signal });
     if (!response.ok) throw new Error(`groups ${response.status}`);
     const groups = GroupsAnswer.parse(await response.json()).groups.filter((group) => !props.exclude.includes(group.id));
-    return { items: groups.slice(0, context.limit).map((group) => ({ value: group.id, label: group.name })) };
+    return {
+      items: groups
+        .slice(0, context.limit)
+        .map((group) => ({ value: group.id, label: groupDisplayName(group, locale()), meta: group.name })),
+    };
   };
   const adding = mutation.create({
     mutation: async (groups: string[], { abortSignal }) => {

@@ -1,0 +1,6 @@
+### A pending menu consumes Escape meant for its confirmation
+
+- **What happened:** The Grids base-home WebKit test intermittently kept the delete confirmation open after Escape, then timed out waiting for it to leave. Repeated parallel VM runs reproduced the original failure once in 30 attempts.
+- **Root cause:** The delete menu entry returned its async handler's promise, so the shared menu stayed open and pending while the confirmation waited for an answer. Before focus moved into the confirmation, the menu's key handler consumed Escape and closed the menu, leaving the confirmation unanswered. The entry now starts the confirmation without returning its promise, so the menu closes immediately.
+- **Error class:** A launching control retains keyboard handling while a new modal interaction owns the answer.
+- **Guard:** `packages/grids/src/frontend/v2/bases/bases.browser.test.ts`, "the delete confirmation owns Escape even before its first focus leaves the menu", holds back focus into the confirmation and requires one Escape to cancel without sending a delete request. The original base-home test also requires the launching menu to close while the confirmation is visible. No timeout increased.

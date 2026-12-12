@@ -3,6 +3,7 @@ import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceComment, SpaceItem } from "../src/contracts";
+import { buttonNamed, writeMarkdownField } from "./v2-dom";
 
 const now = "2026-09-07T10:00:00.000Z";
 const item: SpaceItem = {
@@ -107,11 +108,11 @@ describe("Spaces live detail comments", () => {
         }),
       dom.root,
     );
-    const composer = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
-    expect(composer).not.toBeNull();
-    composer.value = "Unsent draft";
-    composer.dispatchEvent(new Event("input", { bubbles: true }));
+    // the draft is written in the comment field's editor; it is kept while "Post comment" can be pressed
+    const composer = await writeMarkdownField(dom, "Add comment", "Unsent draft");
     composer.focus();
+    const drafted = () => !buttonNamed(dom, "Post comment")?.disabled;
+    expect(drafted()).toBe(true);
     const earlier = [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.includes("Load earlier comments"))!;
     earlier.click();
     await flush();
@@ -135,8 +136,8 @@ describe("Spaces live detail comments", () => {
     await flush();
     expect(dom.root.textContent).toContain("Updated comment");
     expect(dom.root.textContent).toContain("Updated older comment");
-    expect(dom.root.querySelector("textarea")).toBe(composer);
-    expect(composer.value).toBe("Unsent draft");
+    expect(dom.root.querySelector(".k2-mdfield .cm-content")).toBe(composer);
+    expect(drafted()).toBe(true);
     expect(dom.document.activeElement).toBe(composer);
     const closingCoverage = invalidateSpacesData(["detail"], "8-0", item.id);
     await flush();

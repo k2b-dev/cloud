@@ -1,7 +1,7 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Bar, Button, DateInput, Field, Menu, Popover } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
@@ -14,7 +14,7 @@ import { setItemCompleted, showCompletion } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
-import { formatEstimate, itemPeople } from "./ItemRow";
+import { formatEstimate, itemFaces, itemPeople } from "./ItemRow";
 import { isLaterItem } from "./item-list-groups";
 
 type ItemRowProps = {
@@ -37,6 +37,8 @@ type ItemRowProps = {
   list: () => HTMLElement | undefined;
   /** Owned by the list, so a Retry toast stays open when a refresh renders the rows again. */
   retryToast: RetryToast;
+  /** The list's toast: a completion that hides the row is confirmed there, with Undo, after the row has gone. */
+  toast: ShowToast;
 };
 
 /**
@@ -63,14 +65,15 @@ export default function ItemRow(props: ItemRowProps) {
       const view = {
         leaving: props.leaving,
         isListed: props.isListed,
-        refreshFailed: () => props.retryToast(t.listRefreshFailed, t.retry, refreshList),
+        refreshFailed: () => props.retryToast(t.listRefreshFailed, refreshList),
+        toast: props.toast,
       };
       void showCompletion(change, view, t).then(() => setTicked(null));
     },
     onError: (err, context) => {
       setTicked(null);
       props.leaving.release(props.item.id);
-      props.retryToast(err.message, t.retry, () => context && void tick(context.completed, context.claim));
+      props.retryToast(err.message, () => context && void tick(context.completed, context.claim));
     },
   });
   const tick = (completed: boolean, claim: ClaimFields) => {
@@ -90,7 +93,7 @@ export default function ItemRow(props: ItemRowProps) {
     if (claim) await tick(completed, claim);
     else setTicked(null);
   };
-  const refreshList = (): void => void invalidateSpacesData().catch(() => props.retryToast(t.listRefreshFailed, t.retry, refreshList));
+  const refreshList = (): void => void invalidateSpacesData().catch(() => props.retryToast(t.listRefreshFailed, refreshList));
   const isCompleted = () => ticked() ?? props.leaving.completed(props.item.id) ?? !!props.item.completedAt;
   /** A change of the task or its Undo runs: a held row that offers no Undo has one under way. */
   const busy = () =>
@@ -197,16 +200,11 @@ export default function ItemRow(props: ItemRowProps) {
   };
   const blocked = () => !isCompleted() && props.item.activeBlockerCount > 0;
   /** Who has it, as faces: whoever works on it first, then the others assigned; the label names all, the first as on it. */
-  const people = () => {
-    const claim = props.item.claim;
-    const faces = [
-      ...(claim ? [{ name: claim.displayName, id: claim.actor.kind === "user" ? claim.actor.id : null, hash: claim.avatarHash }] : []),
-      ...(props.item.assignees ?? [])
-        .filter((assignee) => assignee.id !== claim?.actor.id)
-        .map((assignee) => ({ name: assignee.displayName, id: assignee.kind === "user" ? assignee.id : null, hash: assignee.avatarHash })),
-    ];
-    return faces.map((face) => ({ name: face.name, image: face.id && face.hash ? cloudAvatarSource(face.id, face.hash) : undefined }));
-  };
+  const people = () =>
+    itemFaces(props.item).map((face) => ({
+      name: face.name,
+      image: face.userId && face.avatarHash ? cloudAvatarSource(face.userId, face.avatarHash) : undefined,
+    }));
   const urgent = () => (props.item.priority === "urgent" || props.item.priority === "high" ? props.item.priority : undefined);
   const titleId = createUniqueId();
   /** "I'm on it": the reader claims the task, as the open item's button does. */
@@ -215,7 +213,7 @@ export default function ItemRow(props: ItemRowProps) {
       await claimTask({ spaceId: props.spaceId, itemId: props.item.id }, t);
       await invalidateSpacesData();
     } catch (error) {
-      props.retryToast(error instanceof Error ? error.message : t.claimFailed, t.retry, () => void claim());
+      props.retryToast(error instanceof Error ? error.message : t.claimFailed, () => void claim());
     }
   };
   const canTick = () => !isEvent() && props.canWrite && !blocked();
@@ -242,7 +240,7 @@ export default function ItemRow(props: ItemRowProps) {
       setDueDay("");
       await invalidateSpacesData();
     } catch (error) {
-      props.retryToast(error instanceof Error ? error.message : t.updateItemFailed, t.retry, () => void saveDue(day));
+      props.retryToast(error instanceof Error ? error.message : t.updateItemFailed, () => void saveDue(day));
     }
   };
   return (

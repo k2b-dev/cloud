@@ -5,7 +5,7 @@ section: Platform services
 order: 965
 description: Start Code, understand retry and schedule outcomes, and read the recorded calls.
 tags: [code, runs, schedules, runner]
-updated: 2026-11-18
+updated: 2026-12-12
 ---
 
 # Code runs
@@ -332,7 +332,7 @@ no logged steps or messages. These summaries carry no timestamp unless their
 read model supplies one. Readers see no output disclosure; a separate hint
 explains who can view the output. Gustav's **Runs** detail renders
 the server snapshot first and opens available output for Code managers. Completed
-runs without log lines or started-step markers show **No output** as a quiet
+runs without log lines or started-step markers show **No log** as a quiet
 sentence. Waiting and running runs keep their lifecycle head without this
 sentence. Empty output has no disclosure or scroll area. Run rows keep their
 result beside the title on phones; long titles and metadata wrap. A stopped
@@ -436,7 +436,7 @@ Import `logger` from the Code SDK. Declare the steps at the start of the
 handler so viewers can see the planned work before it starts:
 
 ```ts
-import { app, logger } from "@k2b/cloud/code";
+import { app, logger } from "@sdk";
 
 app.schedule({ cron: "0 8 * * *", name: "report" }, async () => {
   const read = logger.step("Read document", {

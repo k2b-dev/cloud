@@ -17,7 +17,7 @@ describe("the tiles view", () => {
   for (const view of [xl, wide, phone])
     for (const variant of ["plain", "worst"] as const)
       test(`keeps the cards and the v2 rules (${view.name}, ${variant})`, async () => {
-        const { context, tab, errors } = await open(view, `/app/grids/v2/werkstatt/ersatzteile/tiles?variant=${variant}`);
+        const { context, tab, errors } = await open(view, `/app/grids/werkstatt/ersatzteile/tiles?variant=${variant}`);
         try {
           await tab.locator(grid).waitFor();
           await shoot(tab, `grids-v2-tiles-${variant}-light-${view.name}`);
@@ -25,7 +25,7 @@ describe("the tiles view", () => {
           expect(await cards.count()).toBe(variant === "plain" ? 8 : 5);
           if (variant === "plain") {
             const second = cards.nth(1);
-            expect(await second.getAttribute("href")).toBe("/app/grids/v2/werkstatt/ersatzteile/et-002");
+            expect(await second.getAttribute("href")).toBe("/app/grids/werkstatt/ersatzteile/et-002");
             expect(await second.getAttribute("aria-current")).toBe("true");
             expect((await second.innerText()).replace(/\s+/g, " ").trim()).toContain("Kette KMC X9");
             // "0 Stück" says the part is out, in red; the chosen choice stands on the picture
@@ -56,15 +56,15 @@ describe("the tiles view", () => {
       }, 90_000);
 
   test("the kind switch shows tiles as the open kind and leads to the same view as a table or a calendar", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/tiles");
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/tiles");
     try {
       const kinds = tab.getByRole("navigation", { name: "Art der Ansicht" });
       expect(await kinds.getByRole("link", { name: "Kacheln" }).getAttribute("aria-current")).toBe("true");
       expect(await kinds.getByRole("link", { name: "Tabelle" }).getAttribute("href")).toBe(
-        "/app/grids/v2/werkstatt/ersatzteile?ansicht=katalog&art=table",
+        "/app/grids/werkstatt/ersatzteile?ansicht=katalog&art=table",
       );
       expect(await kinds.getByRole("link", { name: "Kalender" }).getAttribute("href")).toBe(
-        "/app/grids/v2/werkstatt/ersatzteile?ansicht=katalog&art=calendar",
+        "/app/grids/werkstatt/ersatzteile?ansicht=katalog&art=calendar",
       );
       expect(errors).toEqual([]);
     } finally {
@@ -73,12 +73,10 @@ describe("the tiles view", () => {
   }, 30_000);
 
   test("a full page stays one grid and offers the next page", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/tiles?variant=many");
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/tiles?variant=many");
     try {
       expect(await tab.locator(`${grid} .gk-card`).count()).toBe(96);
-      expect(await tab.getByRole("link", { name: "Weitere zeigen" }).getAttribute("href")).toBe(
-        "/app/grids/v2/werkstatt/ersatzteile?nach=96",
-      );
+      expect(await tab.getByRole("link", { name: "Weitere zeigen" }).getAttribute("href")).toBe("/app/grids/werkstatt/ersatzteile?nach=96");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -87,7 +85,7 @@ describe("the tiles view", () => {
 
   for (const view of [wide, phone])
     test(`a filter nothing matches says so (${view.name})`, async () => {
-      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/ersatzteile/tiles?variant=empty");
+      const { context, tab, errors } = await open(view, "/app/grids/werkstatt/ersatzteile/tiles?variant=empty");
       try {
         await tab.getByText("Kein Datensatz passt zu diesen Filtern").waitFor();
         expect(await tab.locator(grid).count()).toBe(0);

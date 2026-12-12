@@ -5,7 +5,7 @@ section: Platform services
 order: 500
 description: Choose the platform boundary that removes shared infrastructure from an application.
 tags: [platform, api, applications]
-updated: 2026-11-01
+updated: 2026-12-06
 ---
 
 # Platform services
@@ -27,12 +27,14 @@ do not copy files into an application or take ownership of its data model.
 | [Addresses and places](/en/docs/platform/places-and-maps) | Query input and caller identity | Fixed EU provider, shared credit budgets, caching, provenance, and attribution |
 | Runtime configuration | Typed setting declarations and defaults | Validation, encrypted persistence, caching, and request snapshots |
 | [Outgoing mail](/en/docs/platform/outgoing-mail) | A `mail:send` or `mail:read` declaration | Sender profiles, a searchable send log, and operator-controlled application access |
+| [Account sources](/en/docs/platform/account-sources) | An `accounts:source` declaration and directory snapshots | One handle namespace, flat memberships, ordering, and destruction limits |
 | Operational events | A source, message, and structured metadata | Console output, redaction, persistence, retention, and operations views |
 | One operation across boundaries | Span names, events, and safe attributes | Trace storage, timing, status, and operations views |
 | Security evidence | An action, outcome, actor, and target | Durable, sanitized audit storage |
 | User communication | Typed payloads and channel-neutral presentation | Preferences, channel routing, durable delivery, retries, and deduplication |
 | Cross-app and agent operations | Curated Types, Queries, and Actions | Live schemas, generic dispatch, CLI, and MCP tools |
 | [Calendars for other apps](/en/docs/platform/calendar-sources) | Readable calendars, occurrences, deadlines, and optional versioned Actions | A shared source contract and bounded server reader |
+| [Message drafts](/en/docs/platform/message-drafts) | A senders Query and an idempotent create Action | A shared contract and provider discovery, so no application names another |
 | Files for other apps | A list Query, a read stream, and optionally a save Action | The shared file-provider contract, its checks, and discovery in the capability catalog |
 | [App status](/en/docs/platform/app-status) | Administrator-only traffic Queries and an offline forget Action | Role discovery, bounded reads, and provider provenance |
 | Global discovery | One permission-aware Query projected into Universal Search | Provider discovery, query fan-out, and shared search UI |

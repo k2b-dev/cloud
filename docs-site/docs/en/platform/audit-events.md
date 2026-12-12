@@ -5,7 +5,7 @@ section: Platform services
 order: 550
 description: Record security-relevant and administrative actions as durable audit evidence.
 tags: [audit, security, operations]
-updated: 2026-10-22
+updated: 2026-12-08
 ---
 
 # Audit events
@@ -17,7 +17,7 @@ Record permission changes, credential lifecycle events, administrative
 mutations, and denied security decisions. Do not use audit storage for routine
 diagnostics or product analytics.
 
-Domain history belongs to its application (Grids `audit_log`, Files `activity`);
+Domain history belongs to its application (Grids record history, Files `activity`);
 security evidence belongs to audit events.
 
 The Accounts audit page hides automatic app runtime entries by default; **Show**
@@ -52,6 +52,13 @@ await audit.record({
 
 Use a stable, dotted action name. Outcomes are `allowed`, `denied`, and
 `failed`.
+
+For a bounded operation that needs several audit events, use
+`audit.recordMany(events, db?)`. It writes all events in one SQL statement,
+atomically, with the same actor, text and metadata sanitization as
+`audit.record`. The caller bounds the batch; an empty batch does not write.
+Keep one target and an honest outcome per event rather than merging distinct
+security decisions into one allowed event.
 
 The actor and target are optional because system work may have no user and
 some decisions have no persisted target. Include them when known. Map the

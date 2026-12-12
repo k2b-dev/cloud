@@ -4,7 +4,7 @@ import { isServer, render } from "solid-js/web";
 import type { SpaceColumn } from "@/contracts";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { ItemFormData } from "../src/frontend/[id]/_components/shared/ItemForm";
-import { choose, installV2Globals, sendDialog } from "./v2-dom";
+import { choose, installV2Globals, sendDialog, writeMarkdownField } from "./v2-dom";
 
 const SPACE_ID = "11111111-1111-4111-8111-111111111111";
 const columns: SpaceColumn[] = [
@@ -94,9 +94,7 @@ describe("Spaces item quick create", () => {
     quickTitle.value = "Prepare launch";
     quickTitle.dispatchEvent(new Event("input", { bubbles: true }));
 
-    const quickDescription = dom.document.querySelector<HTMLTextAreaElement>("textarea")!;
-    quickDescription.value = "Confirm the release checklist.";
-    quickDescription.dispatchEvent(new Event("input", { bubbles: true }));
+    await writeMarkdownField(dom, "Description", "Confirm the release checklist.");
 
     const moreOptions = [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent?.trim() === "More options",
@@ -107,7 +105,7 @@ describe("Spaces item quick create", () => {
     expect(dom.document.body.textContent).toContain("Assignees");
     expect(dom.document.body.textContent).not.toContain("Location");
     expect(dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')?.value).toBe("Prepare launch");
-    expect(dom.document.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Confirm the release checklist.");
+    expect(dom.document.querySelector(".k2-mdfield")?.textContent).toContain("Confirm the release checklist.");
     expect(dom.document.body.textContent).not.toContain("More options");
 
     dispose();
@@ -141,9 +139,7 @@ describe("Spaces item quick create", () => {
     const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="Event title"]')!;
     title.value = "Design review";
     title.dispatchEvent(new Event("input", { bubbles: true }));
-    const description = dom.document.querySelector<HTMLTextAreaElement>("textarea")!;
-    description.value = "Review the launch screens.";
-    description.dispatchEvent(new Event("input", { bubbles: true }));
+    await writeMarkdownField(dom, "Description", "Review the launch screens.");
 
     choose(dom, "Task");
 
@@ -151,7 +147,7 @@ describe("Spaces item quick create", () => {
     expect(dom.document.body.textContent).toContain("Create Task");
     expect(dom.document.body.textContent).not.toContain("Schedule");
     expect(dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')?.value).toBe("Design review");
-    expect(dom.document.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Review the launch screens.");
+    expect(dom.document.querySelector(".k2-mdfield")?.textContent).toContain("Review the launch screens.");
 
     choose(dom, "Event");
 

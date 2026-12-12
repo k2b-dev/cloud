@@ -106,6 +106,9 @@ export default function MailRemoteImagesNotice(props: {
       ? undefined
       : t().appliesThroughRules({ rules: new Intl.ListFormat(props.locale, { type: "conjunction" }).format(names), count: names.length });
   });
+  // Opening the phone sheet reads these props from the press handler, outside a Solid owner.
+  const menuItems = createMemo(() => (props.kind === "always" ? revokeItems() : allowItems()));
+  const menuNote = createMemo(() => (props.kind === "always" ? ruleNote() : t().externalImagesRisk));
   const quiet = () => props.kind === "once" || props.kind === "always";
   const loading = () => props.kind === "loading";
   const tile = () =>
@@ -241,9 +244,9 @@ export default function MailRemoteImagesNotice(props: {
           </p>
           <Show when={props.kind === "always" || props.sender || props.domain}>
             <Dropdown.Root
-              items={props.kind === "always" ? revokeItems() : allowItems()}
+              items={menuItems()}
               label={t().externalImageOptions}
-              note={props.kind === "always" ? ruleNote() : t().externalImagesRisk}
+              note={menuNote()}
               phone="sheet"
               position="bottom-right"
               disabled={props.busy}

@@ -5,7 +5,7 @@ section: Frontend
 order: 855
 description: Keep an authorized SSR snapshot current with owner-local Solid queries, pagination, mutations, and live invalidation.
 tags: [frontend, solidjs, queries, state]
-updated: 2026-12-02
+updated: 2026-12-12
 ---
 
 # Keep server-backed island state current
@@ -33,6 +33,23 @@ semantics, live transport, and how pages are projected into the UI.
 Every v2 island that reads or writes server data follows these rules. The
 repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
 `fetch` or typed client call, and a query without `initial` or `enabled`.
+It also flags a first load that the browser starts: an `onMount` or a
+`createEffect` that reaches a raw transport, and a `createResource` without
+`initialValue`. An effect that waits for a change (`on(…, { defer: true })`)
+passes, and so does a function handed to `setInterval` or
+`addEventListener`: polling and listeners run after the server's first
+picture. A first load in the browser is accepted in three cases, each with a
+`client-only: <reason>` comment above the call:
+
+- data that exists only in the browser, such as a sign-in this tab started and
+  kept in session storage;
+- a slow optional source that the first picture does without;
+- a component that mounts on an interaction, such as a chooser that opens on
+  demand.
+
+The rule sees `fetch` and the typed client's calls only. A load behind an
+application's own wrapper, such as `api.items()` or a loader imported from
+another module, is not seen, so review such a first load by hand.
 
 1. **The server renders the first picture.**
    - The SSR handler loads every table, list, record and figure the page
@@ -45,7 +62,8 @@ repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
    - A server read that failed reaches the island as failed. The island shows
      the failure with a retry and does not fetch by itself: `enabled` keeps the
      query off until the retry. An infinite query with
-     `initial: { pages: [] }` loads its first page.
+     `initial: { source: props.requestUrl, pages: [] }` loads its first page
+     when that source matches the query's current source.
 2. **A later load shows placeholders in the shape of its result.**
    - When the result for the current request is not on screen yet, `Table`,
      `Facts` and `Loading` stand in with the same rows, lines and bands, so
@@ -56,15 +74,23 @@ repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
      mounted. That covers a refresh after the person's own save, a timer, and
      a live invalidation.
    - "Load more" adds placeholders after the loaded rows.
+   - A list that pages has no "load more" button. It draws only the rows in
+     view with `VirtualList` or `Table virtual`, which take the infinite
+     query as `paging` and load the next page before the end. The
+     repository rule `v2-windowed-lists` flags such a button in a v2 screen.
    - An empty result keeps its empty state.
-3. **A failed load shows one of two forms.**
+3. **A failed load shows one recovery path.**
    - `Failed` stands only where the data never loaded. That includes a
      failed read for another filter, search, range or page: rows of the old
      one are not its result and must not stay under it.
    - Beside content of the same source that stays on screen, a compact
-     `Notice` strip with a retry reports the failed refresh, confirming read or "load more".
+     `Notice` strip with a retry reports an application-owned failed refresh
+     or confirming read.
      It stays until a read works, also while its retry runs, so nothing
-     moves. Only a "load more" retry appends placeholders.
+     moves.
+   - `VirtualList` and `Table virtual` own failed continuation loads. Their
+     `Failed` tail offers retry and keeps the loaded rows. Do not add a second
+     notice for that paging failure; its retry appends placeholders.
 4. **A change is a mutation bound to its button.**
    - Create it with `mutation.create()` and bind it with
      `<Button mutation={save} action={() => save.mutate(vars)}>`. The button
@@ -249,9 +275,26 @@ owns cursor validation and result limits; see
 
 ## Connect live invalidation
 
-A live event tells the query that its authorized snapshot is stale. For an
-event that does not contain a complete authoritative projection, invalidate
-the affected query and let `apply` resolve only after coverage:
+A live event tells the query that its authorized snapshot is stale. In an
+island, name the query in `refresh` of `live.create`; it invalidates the query
+after each batch and moves the cursor only after the read resolved:
+
+```tsx
+import { live } from "@k2b/cloud/browser/live";
+
+live.create({
+  url: "/api/inventory/live",
+  channel: "warehouse",
+  scope: () => ({ warehouse: warehouseId }),
+  cursor: initialCursor,
+  parse: (data) => InventoryEventSchema.parse(data),
+  refresh: [warehouse],
+});
+```
+
+To pass event data to the invalidation, subscribe inside the query instead.
+For an event that does not contain a complete authoritative projection,
+invalidate the affected query and let `apply` resolve only after coverage:
 
 ```tsx
 import { liveConnection } from "@k2b/cloud/browser/live";

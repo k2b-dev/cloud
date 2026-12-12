@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { For, Show } from "solid-js";
 import type { V2Words } from "../messages";
 
@@ -49,7 +50,7 @@ export default function ListEditor(props: ListEditorProps) {
   const focusCell = (row: number, column: number) =>
     grid?.querySelector<HTMLInputElement>(`input[data-row="${row}"][data-column="${column}"]`)?.focus();
   const key = (event: KeyboardEvent, row: number, column: number) => {
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       const next = row + (event.key === "ArrowDown" ? 1 : -1);
       if (next < 0 || next >= props.rows) return;

@@ -30,7 +30,7 @@
   /* a wide detail keeps the study's chart size (about 520 px) instead of stretching the bars */
   max-width: 600px;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .oauth-day-bars {
     padding-inline: 16px;
   }

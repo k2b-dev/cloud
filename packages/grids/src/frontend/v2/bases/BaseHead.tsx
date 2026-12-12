@@ -37,7 +37,7 @@ export default function BaseHead(props: BaseHeadProps) {
             {(tab) => (
               <a href={v2Paths.settings(props.base.id, tab)} aria-current={tab === props.tab ? "page" : undefined}>
                 {label(tab)}
-                <Show when={tab === "zugriff"}>
+                <Show when={tab === "zugriff" && props.grants > 0}>
                   <em>{props.grants.toLocaleString(props.locale)}</em>
                 </Show>
               </a>

@@ -56,12 +56,12 @@ export function CodeVersionCardView(props: {
     if (action.href)
       return (
         <ButtonLink {...common} href={action.href}>
-          {narrow && action.id === "rework" ? c().reworkShort : action.label}
+          {action.label}
         </ButtonLink>
       );
     return (
       <Button {...common} disabled={action.disabled} loading={action.busy} onClick={() => props.onAction(action.id)}>
-        {narrow && action.id === "rework" ? c().reworkShort : action.label}
+        {action.label}
       </Button>
     );
   };

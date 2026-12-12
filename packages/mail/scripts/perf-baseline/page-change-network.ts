@@ -1,6 +1,5 @@
 import type { CDPSession, Page, Request } from "playwright";
 import { validatePage } from "../../../../scripts/perf-baseline/model";
-import { monotonicMs } from "./measure";
 
 type ByteKey = "htmlBytes" | "jsBytes" | "cssBytes";
 const byteKey = (type: string, url: string, target: string): ByteKey | null => {
@@ -39,10 +38,15 @@ export async function boundedSettlement<T>(jobs: Promise<T>[], timeoutMs: number
   }
 }
 
-/** Freeze starts at the observed end state, then settle that exact set before reading bytes or responses. */
+/**
+ * Freeze starts at the observed end state, then settle that exact set before reading bytes or responses.
+ * The window's ends come from the wall clock, the clock Chromium and WebKit stamp a request's start with. Node's
+ * precise clock (timeOrigin + now) drifts from it, and a start just before the end then fell out of the window and
+ * counted no bytes (#6185). The wall clock reads whole milliseconds, so the end rounds up to the next one.
+ */
 export function recordPageChangeNetwork(page: Page, target: string, cdp?: CDPSession) {
   let collecting = true;
-  const beganAt = monotonicMs();
+  const beganAt = Date.now();
   let endedAt = Infinity;
   const requests = new Map<Request, { key: ByteKey; done: Promise<string | null>; finish: (error: string | null) => void }>();
   const transfers = new Map<string, { key: ByteKey; url: string; done: Promise<void>; finish: () => void; bytes: number }>();
@@ -95,7 +99,7 @@ export function recordPageChangeNetwork(page: Page, target: string, cdp?: CDPSes
   return {
     providerDocuments,
     async finish(timeoutMs = 10_000) {
-      endedAt = monotonicMs();
+      endedAt = Date.now() + 1;
       collecting = false;
       const frozen = [...requests];
       const excluded = new Set<Request>();

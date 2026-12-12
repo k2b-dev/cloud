@@ -8,7 +8,7 @@ What people read and look at: reading text, a key or code to copy, files and med
 
 ## A page to read
 
-A guide of Warenfluss: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
+A guide of a consuming app: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
 
 <Example recipe="content" height="560" default="Text" />
 
@@ -17,7 +17,7 @@ A guide of Warenfluss: the title and the one deed "Bearbeiten" in the head, the 
 A chart is the `Chart` of `@k2b/ui` (data types in `@k2b/ui/charts`, every kind in [Charts](/en/ui/charts)) in a `Canvas` with a height, directly in its `Section`. The chart fills the `Canvas`; with no data, `Empty` stands in place of the `Canvas`.
 
 ```tsx
-<Section icon="chart-line" title="Einlieferungen je Monat">
+<Section title="Einlieferungen je Monat">
   <Canvas label="Einlieferungen je Monat, Juni bis November" height={240}>
     <Chart kind="line" style={{ height: "100%" }} series={series} xAxis={{ format: (x) => months[x] ?? "" }} />
   </Canvas>
@@ -42,9 +42,15 @@ A search's hit inside words, such as the letters of a row's title that match wha
 
 <Props of="Hit" />
 
+### VisuallyHidden
+
+Words only for assistive technology: a screen reader reads them where they stand, the screen shows nothing and the layout stays. For words that complete a name the screen gives by place, such as "Belege offen" after a count, or a column head whose column shows no words of its own; never for an action or words a sighted person needs. A control names itself (`Button label`, `Check labelHidden`).
+
+<Props of="VisuallyHidden" />
+
 ### Prose
 
-Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
+Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. Inline code and code blocks use the mono face at the size of the text. A code block stands on the code surface of a `CodeLine` and keeps its lines: a line wider than the column scrolls the block sideways, never the page. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
 
 <Props of="Prose" />
 
@@ -62,7 +68,7 @@ A command, a line of code or a program's output in monospace, with a button that
 
 ### Tiles
 
-Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select.
+Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select. A video without a picture of its own gives its address as `video`: its first frame becomes the picture, and its symbol stands until the frame shows. Among other sections, such as the attachments of a task, `flat` draws the pictures wide and 72 px high. A media tile has no deeds of its own; it opens its file in the `Lightbox`, whose pill holds them (Download, Save to Files, Delete).
 
 <Props of="Tiles Tile" />
 
@@ -71,6 +77,21 @@ Like things to press, such as attachments and media files; each opens its file. 
 The large picture of the open thing at the top of its detail, 4:3; its symbol stands while the picture loads, fails or is missing.
 
 <Props of="Preview" />
+
+### Lightbox
+
+A file or a view shown large over the page: an image, a PDF, a document through its preview PDF, a video, an audio file, or `content` the page already holds. The name and the commands stand in floating bars, the other files in a strip at the foot, and ← and → step. The page carries only a small shell; the rest loads when the Lightbox opens, and a failed load offers **Retry**. Text, Markdown and code need the text view of `@k2b/ui`: pass `renderers={lightboxRenderers}` from `@k2b/ui`, and give the page the `@k2b/ui` stylesheet with a `.k2b-ui` ancestor. Without them, such a file shows its icon, its facts and Download. On the phone, the file's own commands wait behind "…".
+
+```tsx
+import { lightboxRenderers } from "@k2b/ui";
+import { Lightbox } from "@k2b/ui/v2";
+
+<Lightbox items={files} index={index()} onIndexChange={setIndex} onClose={close} renderers={lightboxRenderers} />;
+```
+
+`renderers` is a choice every caller makes: `null` on a page with `v2.css` alone. `actions` returns v2 `Button`s with `variant="ghost"`, the look of the other commands in the pill; a file's own `actions` stand there with their words, and on the phone behind "…".
+
+<Props of="Lightbox" />
 
 ### Canvas
 
@@ -137,7 +158,8 @@ Something that opens in place, such as the answer to a question. Its content is 
 ## Not in v2 yet
 
 - The menus of the Markdown editor: inside a `Canvas` the editor and its toolbar follow v2 (see [Editor](/en/frontend/editor)), but its bubble menu, slash menu and toolbar menus still open with the v1 look.
-- A code block with highlighting (`Code` shows code without colours), and an image or video viewer.
+- A code block with highlighting (`Code` shows code without colours).
+- A text view of its own: the `Lightbox` borrows it from `@k2b/ui` through `renderers`.
 - A chart with `v2.css` alone: without the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor it has no size.
 - A loading or failed state as high as a drawing: `Loading` and `Failed` hold rows, so the page moves while a chart loads.
 

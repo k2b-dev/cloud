@@ -147,170 +147,173 @@
   display: none;
 }
 
-@container k2b-app-area (min-width: 48rem) {
-  .k2b-ui .k2b-app-workspace:has(> #contacts-book-navigation):has(.contacts-address-editor, .contacts-address-editor-unavailable) {
-    /* Editing uses Main's list/reader levels, with the books in the shared
-       overlay. Keep its CSS state aligned with the workspace controller. */
-    --k2b-workspace-sidebar-form: overlay;
-    --k2b-workspace-sidebar-space: 0px;
-    --k2b-workspace-sidebar-track: 0px;
-    padding-inline-end: 0;
-    grid-template-areas: "head" "content" "drawer";
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-
-    & > .k2b-app-workspace__head {
-      position: static;
-      display: flex;
-      width: auto;
-      height: auto;
-      min-height: 2.875rem;
-      margin: 0;
-      padding: 0.25rem 0.5rem;
-      overflow: visible;
-      clip-path: none;
-      white-space: normal;
-    }
-
-    & .k2b-app-workspace__head-toggle {
-      display: inline-flex;
-    }
-
-    & > #contacts-book-navigation {
+/* The books overlay belongs to the wide workspace: on the phone, below 64rem of window, the shell's menu holds them. */
+@media (min-width: 64rem) {
+  @container k2b-app-area (min-width: 48rem) {
+    .k2b-ui .k2b-app-workspace:has(> #contacts-book-navigation):has(.contacts-address-editor, .contacts-address-editor-unavailable) {
+      /* Editing uses Main's list/reader levels, with the books in the shared
+         overlay. Keep its CSS state aligned with the workspace controller. */
       --k2b-workspace-sidebar-form: overlay;
-      position: absolute;
-      z-index: 30;
-      inset: 0 auto 0 0;
-      display: flex;
-      width: min(17.5rem, calc(100% - 3rem));
-      grid-area: 1 / 1 / -1 / -1;
-      visibility: hidden;
-      background: var(--k2b-surface-elevated);
-      box-shadow: var(--k2b-shadow-float);
-      transform: none;
-      transition: none;
+      --k2b-workspace-sidebar-space: 0px;
+      --k2b-workspace-sidebar-track: 0px;
+      padding-inline-end: 0;
+      grid-template-areas: "head" "content" "drawer";
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+
+      & > .k2b-app-workspace__head {
+        position: static;
+        display: flex;
+        width: auto;
+        height: auto;
+        min-height: 2.875rem;
+        margin: 0;
+        padding: 0.25rem 0.5rem;
+        overflow: visible;
+        clip-path: none;
+        white-space: normal;
+      }
+
+      & .k2b-app-workspace__head-toggle {
+        display: inline-flex;
+      }
+
+      & > #contacts-book-navigation {
+        --k2b-workspace-sidebar-form: overlay;
+        position: absolute;
+        z-index: 30;
+        inset: 0 auto 0 0;
+        display: flex;
+        width: min(17.5rem, calc(100% - 3rem));
+        grid-area: 1 / 1 / -1 / -1;
+        visibility: hidden;
+        background: var(--k2b-surface-elevated);
+        box-shadow: var(--k2b-shadow-float);
+        transform: none;
+        transition: none;
+      }
+
+      &[data-sidebar-overlay="open"] > #contacts-book-navigation {
+        visibility: visible;
+      }
+
+      /* A collapsed rail preference belongs to the normal column, not this menu. */
+      & > #contacts-book-navigation [data-sidebar-mode="collapsed"] {
+        display: none;
+      }
+
+      &[data-sidebar-collapsed="true"] > #contacts-book-navigation [data-sidebar-mode="expanded"] {
+        display: block;
+      }
+
+      &[data-sidebar-collapsed="true"] > #contacts-book-navigation :is(
+        .k2b-app-workspace__sidebar-section-header,
+        .k2b-app-workspace__sidebar-item-copy,
+        .k2b-app-workspace__sidebar-item-label,
+        .k2b-app-workspace__sidebar-item-actions
+      ) {
+        display: flex !important;
+      }
+
+      &[data-sidebar-collapsed="true"] > #contacts-book-navigation :is(
+        .k2b-app-workspace__sidebar-item:not(.has-action),
+        .k2b-app-workspace__sidebar-item-main
+      ) {
+        justify-content: flex-start;
+        padding-inline: 0.5625rem;
+      }
+
+      &[data-sidebar-collapsed="true"] > #contacts-book-navigation .k2b-app-workspace__sidebar-item.has-action {
+        justify-content: flex-start;
+        padding-inline: 0;
+      }
+
+      & > .k2b-app-workspace__resize[data-app-workspace-resize="sidebar"] {
+        display: none;
+      }
+
+      & .contacts-results__normal-controls,
+      & .contacts-list__actions,
+      & .contacts-list__selection,
+      & .contacts-list__book,
+      & .contacts-list__normal-context,
+      & .contacts-list__parent,
+      & .contacts-list__tag {
+        display: none;
+      }
+
+      & .contacts-results__compact-heading {
+        position: relative;
+        display: block;
+        flex-shrink: 0;
+        padding: 16px 84px 12px 20px;
+      }
+
+      & .contacts-results__compact-search {
+        overflow: visible;
+        padding: 0;
+        background: transparent;
+      }
+
+      & .contacts-results__compact-search > summary {
+        position: absolute;
+        top: 16px;
+        right: 44px;
+        width: 32px;
+        min-height: 32px;
+        justify-content: center;
+        gap: 0;
+        padding: 0;
+        font-size: 18px;
+      }
+
+      & .contacts-results__compact-search .k2b-disclosure__chevron {
+        display: none;
+      }
+
+      & .contacts-results__compact-search .k2b-disclosure__content {
+        margin-right: -64px;
+        padding: 8px 0 0;
+      }
+
+      & .contacts-results__scroll {
+        padding: 0 10px 16px;
+      }
+
+      & .contacts-list {
+        gap: 0;
+        border-radius: 0;
+        background: transparent;
+        padding: 0;
+      }
+
+      & .contacts-list__row {
+        min-height: 54px;
+        gap: 12px;
+        padding: 8px 10px;
+      }
+
+      & .contacts-list .contact-avatar {
+        width: 32px;
+        height: 32px;
+        color: var(--k2b-text-secondary);
+        background: var(--ui-surface-muted);
+        font-size: 11px;
+      }
+
+      & .contacts-list__compact-context {
+        display: inline;
+      }
+
+      & .contacts-list__context {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     }
 
-    &[data-sidebar-overlay="open"] > #contacts-book-navigation {
-      visibility: visible;
-    }
-
-    /* A collapsed rail preference belongs to the normal column, not this menu. */
-    & > #contacts-book-navigation [data-sidebar-mode="collapsed"] {
-      display: none;
-    }
-
-    &[data-sidebar-collapsed="true"] > #contacts-book-navigation [data-sidebar-mode="expanded"] {
-      display: block;
-    }
-
-    &[data-sidebar-collapsed="true"] > #contacts-book-navigation :is(
-      .k2b-app-workspace__sidebar-section-header,
-      .k2b-app-workspace__sidebar-item-copy,
-      .k2b-app-workspace__sidebar-item-label,
-      .k2b-app-workspace__sidebar-item-actions
-    ) {
-      display: flex !important;
-    }
-
-    &[data-sidebar-collapsed="true"] > #contacts-book-navigation :is(
-      .k2b-app-workspace__sidebar-item:not(.has-action),
-      .k2b-app-workspace__sidebar-item-main
-    ) {
-      justify-content: flex-start;
-      padding-inline: 0.5625rem;
-    }
-
-    &[data-sidebar-collapsed="true"] > #contacts-book-navigation .k2b-app-workspace__sidebar-item.has-action {
-      justify-content: flex-start;
-      padding-inline: 0;
-    }
-
-    & > .k2b-app-workspace__resize[data-app-workspace-resize="sidebar"] {
-      display: none;
-    }
-
-    & .contacts-results__normal-controls,
-    & .contacts-list__actions,
-    & .contacts-list__selection,
-    & .contacts-list__book,
-    & .contacts-list__normal-context,
-    & .contacts-list__parent,
-    & .contacts-list__tag {
-      display: none;
-    }
-
-    & .contacts-results__compact-heading {
-      position: relative;
-      display: block;
-      flex-shrink: 0;
-      padding: 16px 84px 12px 20px;
-    }
-
-    & .contacts-results__compact-search {
-      overflow: visible;
-      padding: 0;
-      background: transparent;
-    }
-
-    & .contacts-results__compact-search > summary {
-      position: absolute;
-      top: 16px;
-      right: 44px;
-      width: 32px;
-      min-height: 32px;
-      justify-content: center;
-      gap: 0;
-      padding: 0;
-      font-size: 18px;
-    }
-
-    & .contacts-results__compact-search .k2b-disclosure__chevron {
-      display: none;
-    }
-
-    & .contacts-results__compact-search .k2b-disclosure__content {
-      margin-right: -64px;
-      padding: 8px 0 0;
-    }
-
-    & .contacts-results__scroll {
-      padding: 0 10px 16px;
-    }
-
-    & .contacts-list {
-      gap: 0;
-      border-radius: 0;
-      background: transparent;
-      padding: 0;
-    }
-
-    & .contacts-list__row {
-      min-height: 54px;
-      gap: 12px;
-      padding: 8px 10px;
-    }
-
-    & .contacts-list .contact-avatar {
-      width: 32px;
-      height: 32px;
-      color: var(--k2b-text-secondary);
-      background: var(--ui-surface-muted);
-      font-size: 11px;
-    }
-
-    & .contacts-list__compact-context {
-      display: inline;
-    }
-
-    & .contacts-list__context {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
   }
-
 }
 
 /* Contact details in the shared outline: the first way to reach the contact

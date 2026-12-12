@@ -300,9 +300,10 @@ export default function QrCodeGenerator() {
         </>
       }
     >
+      {/* the page scrolls as one on the phone, the form column on its own on a wide screen: each keeps its place */}
       <Pane label={t().contentHeading} scrollKey="tools-qr">
         <Pane.Split>
-          <Pane label={t().contentHeading} width={{ min: 360, default: 480 }}>
+          <Pane label={t().contentHeading} width={{ min: 360, default: 480 }} scrollKey="tools-qr-form">
             <Band label={t().contentHeading}>
               <Field label={t().contentType} hint={modeInfo()}>
                 <Select

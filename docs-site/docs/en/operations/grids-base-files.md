@@ -19,6 +19,18 @@ several generations multiplies storage and copy costs; identical hashes deduplic
 within a base, not across generations. Import also reads, verifies and writes
 attachment blocks, so plan temporary disk space and processing time for them.
 
+The `file.upload` capability uses the same upload limit and storage as HTTP
+uploads. Its reservation and completed receipt live in Postgres for 24 hours;
+the hourly attachment job removes expired rows in pages of 1,000. It does not
+keep a database transaction or base lock while receiving or storing bytes.
+The receiver buffers at most the declared file size, bounded by the installation
+limit; assembling the file can temporarily hold a second copy in memory.
+The receipt commits under the base lock after checking current access,
+generation and schema again. Refused or interrupted writes can leave unused
+files, which follow the existing attachment cleanup lifecycle.
+Code requires its ordinary explicit Write grant; this capability creates no
+access grant.
+
 Grids schedules attachment cleanup hourly, at minute 41 UTC, through the Sync
 scheduler `grids:v2-file-sweep` (schedule `grids:v2-files:cleanup`). After downtime,
 only the latest missed slot runs. Each pass uses a cutoff of its start time
@@ -40,7 +52,7 @@ budget is `grids.max_file_size_mb` MiB.
 If an old file exceeds a lowered upload limit, the engine reports its required
 bytes. The job retries that page once with the required bytes and keeps that
 larger budget for the rest of the base. This budget covers existing blocks;
-`grids.v2_base_bytes` only sets the quota of new bases and does not cap cleanup
+`grids.base_bytes` only sets the quota of new bases and does not cap cleanup
 of older bases that retain a larger quota.
 It continues through
 byte-limited staging batches and published-file pages with lease heartbeats.

@@ -1,15 +1,20 @@
 import { sql } from "@k2b/cloud";
 import { freeipa } from "@k2b/cloud/server/services";
-import { getFreeIpaConfig } from "@k2b/cloud/services";
+import { getFreeIpaConfig, logger } from "@k2b/cloud/services";
+import { transformSyncHost, transformSyncHostgroup } from "./sync";
 
 type DbRow = Record<string, unknown>;
+const providerLog = logger("ipa-hosts:provider");
 const disabledResult = (): IpaHostsMutationResult => ({ ok: false, error: "FreeIPA is disabled.", status: 500 });
 const getIpaUrl = async (): Promise<string | null> => {
   const config = await getFreeIpaConfig();
   return config.enabled ? config.url : null;
 };
 
-export type IpaHostsMutationResult = { ok: true } | { ok: false; error: string; status: 400 | 401 | 403 | 404 | 500 };
+/** `directoryAccepted`: FreeIPA made the change, only the mirror lacks it; the audit and the page say so. */
+export type IpaHostsMutationResult =
+  | { ok: true }
+  | { ok: false; error: string; status: 400 | 401 | 403 | 404 | 500; directoryAccepted?: true };
 
 export type IpaHostRecord = {
   fqdn: string;
@@ -313,12 +318,126 @@ export const hostAddToGroup = async (ipaSession: string, fqdn: string, hostgroup
   const failure = Array.isArray(failures) ? failures.find(([, message]) => message !== "This entry is already a member") : undefined;
   if (failure) return { ok: false, error: failure[1] || "Failed to add host to group", status: 400 };
 
-  await sql`
-    INSERT INTO ipa_hosts.host_hostgroups (host_fqdn, hostgroup_cn)
-    VALUES (${fqdn}, ${hostgroupCn})
-    ON CONFLICT DO NOTHING
-  `;
-  return { ok: true };
+  // FreeIPA holds the membership from here on: every later failure answers that, never as a plain error
+  try {
+    // the usual path is one statement: it stores the membership when the mirror holds both records and says which it lacks
+    const [parents] = await sql<{ host: boolean; hostgroup: boolean }[]>`
+      WITH parents AS (
+        SELECT EXISTS (SELECT 1 FROM ipa_hosts.hosts WHERE fqdn = ${fqdn}) AS host,
+               EXISTS (SELECT 1 FROM ipa_hosts.hostgroups WHERE cn = ${hostgroupCn}) AS hostgroup
+      ), stored AS (
+        INSERT INTO ipa_hosts.host_hostgroups (host_fqdn, hostgroup_cn)
+        SELECT ${fqdn}::text, ${hostgroupCn}::text FROM parents WHERE host AND hostgroup
+        ON CONFLICT DO NOTHING
+      )
+      SELECT host, hostgroup FROM parents
+    `;
+    if (parents?.host && parents.hostgroup) return { ok: true };
+    const stored = await storeWithMissingRecords({
+      url,
+      ipaSession,
+      fqdn,
+      hostgroupCn,
+      hasHost: Boolean(parents?.host),
+      hasHostgroup: Boolean(parents?.hostgroup),
+    });
+    return stored ? { ok: true } : acceptedNotMirrored;
+  } catch (error) {
+    providerLog.error("Mirror write after an accepted host-group addition failed", {
+      fqdn,
+      hostgroup: hostgroupCn,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return acceptedNotMirrored;
+  }
+};
+
+/** FreeIPA made the change but the mirror could not take it; a retry or the next sync completes it. */
+const acceptedNotMirrored: IpaHostsMutationResult = {
+  ok: false,
+  status: 500,
+  directoryAccepted: true,
+  error: "FreeIPA added the host to the host group, but Cloud could not show it yet. Try again or wait for the next sync.",
+};
+
+/** A host or host group by its exact name, as FreeIPA holds it now; null when FreeIPA does not deliver it. */
+const readDirectoryRecord = async (config: {
+  url: string;
+  ipaSession: string;
+  method: "host_show" | "hostgroup_show";
+  name: string;
+}): Promise<Record<string, unknown> | null> => {
+  let reason: string;
+  try {
+    const response = await freeipa.client.call({
+      url: config.url,
+      ipaSession: config.ipaSession,
+      method: config.method,
+      args: [config.name],
+      // member lists are not mirrored from here; without them a group of any size answers with one small record
+      options: { all: true, no_members: true },
+    });
+    const record = response.result?.result;
+    if (!response.error && record && typeof record === "object" && !Array.isArray(record)) return record as Record<string, unknown>;
+    reason = response.error?.message ?? "invalid record payload";
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error);
+  }
+  providerLog.warn("FreeIPA record read failed", { method: config.method, name: config.name, error: reason });
+  return null;
+};
+
+/**
+ * FreeIPA accepted a membership for a host or group the mirror lacks under the typed name: created after the last sync,
+ * or typed in another spelling (FreeIPA matches names without case and a final dot). Read the missing records by name and
+ * store them, under the names FreeIPA returns, with the membership in one transaction; a record the mirror already holds
+ * under that name stays as it is. False when FreeIPA does not deliver a record. A record read this way keeps `synced_at`
+ * empty: one read is not a sync, and the page's last sync time and its overdue warning read `synced_at`.
+ */
+const storeWithMissingRecords = async (config: {
+  url: string;
+  ipaSession: string;
+  fqdn: string;
+  hostgroupCn: string;
+  hasHost: boolean;
+  hasHostgroup: boolean;
+}): Promise<boolean> => {
+  const [hostRecord, hostgroupRecord] = await Promise.all([
+    config.hasHost ? null : readDirectoryRecord({ ...config, method: "host_show", name: config.fqdn }),
+    config.hasHostgroup ? null : readDirectoryRecord({ ...config, method: "hostgroup_show", name: config.hostgroupCn }),
+  ]);
+  const host = hostRecord ? transformSyncHost(hostRecord, new Set()) : null;
+  const hostgroup = hostgroupRecord ? transformSyncHostgroup(hostgroupRecord, new Set()) : null;
+  const hostName = config.hasHost ? config.fqdn : host?.fqdn;
+  const hostgroupName = config.hasHostgroup ? config.hostgroupCn : hostgroup?.cn;
+  if (!hostName || !hostgroupName) return false;
+
+  await sql.begin(async (tx) => {
+    if (host) {
+      await tx`
+        INSERT INTO ipa_hosts.hosts (fqdn, description, location, locality, mac_address, platform, os_version, ssh_fingerprints, synced_at)
+        VALUES (
+          ${hostName}, ${host.description}, ${host.location}, ${host.locality},
+          ${freeipa.util.toPgTextArray(host.macAddress)}::text[], ${host.platform}, ${host.osVersion},
+          ${freeipa.util.toPgTextArray(host.sshFingerprints)}::text[], NULL
+        )
+        ON CONFLICT (fqdn) DO NOTHING
+      `;
+    }
+    if (hostgroup) {
+      await tx`
+        INSERT INTO ipa_hosts.hostgroups (cn, description, synced_at)
+        VALUES (${hostgroupName}, ${hostgroup.description}, NULL)
+        ON CONFLICT (cn) DO NOTHING
+      `;
+    }
+    await tx`
+      INSERT INTO ipa_hosts.host_hostgroups (host_fqdn, hostgroup_cn)
+      VALUES (${hostName}, ${hostgroupName})
+      ON CONFLICT DO NOTHING
+    `;
+  });
+  return true;
 };
 
 export const hostRemoveFromGroup = async (ipaSession: string, fqdn: string, hostgroupCn: string): Promise<IpaHostsMutationResult> => {

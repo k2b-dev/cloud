@@ -24,6 +24,7 @@ import {
   Lookup,
   Menu,
   type MenuEntry,
+  menuKeys,
   Pane,
   type Person,
   Popover,
@@ -215,14 +216,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(toast);
   const reactionNotices = createReactionToasts();
   const item = () => props.detail.item;
   const spaceId = props.space.id;
   const baseHref = () => props.route.baseHref();
   const recurring = () => props.detail.recurringContext;
-  const reconcileAfterWrite = (): void =>
-    void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, t.retry, reconcileAfterWrite));
+  const reconcileAfterWrite = (): void => void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, reconcileAfterWrite));
   const failed = (error: Error) => toast(error.message, { status: "bad" });
 
   /**
@@ -231,7 +231,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
    */
   const completion = optimistic.create<SpaceItem>({
     key: (shown) => shown.id,
-    onError: (error, failure) => retryToast(error.message, t.retry, () => void failure.retry()),
+    onError: (error, failure) => retryToast(error.message, () => void failure.retry()),
   });
   const isEvent = () => Boolean(item().startsAt && item().endsAt);
   const isCompleted = () => !!completion.item(item()).completedAt;
@@ -478,7 +478,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       if (context?.intent.itemId === item().id) open(baseHref());
       else reconcileAfterWrite();
     },
-    onError: (err, context) => retryToast(err.message, t.retry, () => context && deleteMutation.mutate(context.intent)),
+    onError: (err, context) => retryToast(err.message, () => context && deleteMutation.mutate(context.intent)),
   });
   const handleDelete = async () => {
     if (deleteMutation.loading()) return;
@@ -491,7 +491,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     mutation: ({ itemId, wormholeId, claim }, context) =>
       transferThroughWormhole({ sourceSpaceId: spaceId, itemId, wormholeId, claim, signal: context.abortSignal, locale: locale() }),
     onSuccess: (result) => {
-      showWormholeTransferToast(result, locale());
+      showWormholeTransferToast(result, toast, locale());
       open(baseHref());
     },
     onError: (error) => {
@@ -682,7 +682,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const itemMenu = (): MenuEntry[] => [
     ...(canEditItem()
       ? [
-          { label: t.editItem, icon: "pencil", keys: "E", onClick: () => void handleEdit() },
+          { label: t.editItem, icon: "pencil", keys: menuKeys("e"), onClick: () => void handleEdit() },
           { label: t.duplicateItem, icon: "copy", onClick: () => void duplicateMutation.mutate() },
           { label: t.saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate() },
         ]
@@ -1064,14 +1064,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     initialPage: props.detail.comments,
     retryToast,
   });
-  /** The phone foot's Comment: the comment field of the open item, in view and focused. */
+  /**
+   * The phone foot's Comment: the comment field of the open item, in view and focused. A field that still reads takes the
+   * focus as its text box, which starts its editor; an open editor takes it itself.
+   */
   const focusComment = () => {
-    const field = document.querySelector<HTMLElement>(`[data-k2-part="Pane"][data-detail] [aria-label="${t.addComment}"]`);
-    field?.scrollIntoView({ block: "center" });
-    const editable = field?.matches('[contenteditable="true"], textarea')
-      ? field
-      : field?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
-    editable?.focus();
+    const composer = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-composer');
+    composer?.scrollIntoView({ block: "center" });
+    composer?.querySelector<HTMLElement>('[contenteditable="true"], textarea, [role="textbox"]')?.focus();
   };
   // The server's answer for the item it opened, so its picture and the browser's first one agree; the drawn rows answer
   // from the next frame on.

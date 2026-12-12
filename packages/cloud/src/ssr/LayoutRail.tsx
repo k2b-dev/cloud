@@ -17,7 +17,7 @@ export default function LayoutRail(props: { currentPath: string; panelOpen?: boo
     <aside
       // named, so it is told apart from a page's own sidebar (also a complementary landmark)
       aria-label={t().navigation}
-      class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex"
+      class="layout-rail w-14 shrink-0 flex-col max-lg:hidden lg:flex"
       data-rail-names={data?.rail?.showNames === false ? undefined : ""}
     >
       <div class="layout-rail-logo flex h-[2.875rem] shrink-0 items-center justify-center">

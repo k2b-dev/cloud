@@ -401,6 +401,15 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
     { label: t().conversationId, value: row.conversationId, mono: true, copy: row.conversationId },
     { label: t().messageId, value: row.id, mono: true, copy: row.id },
   ];
+  // Fact values contain components; build them in this owner, also for the Copy callbacks.
+  const currentRunFacts = createMemo(() => {
+    const row = openRun();
+    return row ? runFacts(row) : [];
+  });
+  const currentFeedbackFacts = createMemo(() => {
+    const row = openFeedback();
+    return row ? feedbackFacts(row) : [];
+  });
   const copyAll = async (title: string, facts: Fact[], extra: string[] = []) => {
     const text = [
       title,
@@ -702,12 +711,13 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                   start={<Text type="body">{row().task}</Text>}
                   end={
                     <>
-                      <Button icon="copy" onClick={() => void copyAll(row().task, runFacts(row()), row().error ? [row().error!] : [])}>
+                      <Button icon="copy" onClick={() => void copyAll(row().task, currentRunFacts(), row().error ? [row().error!] : [])}>
                         {t().copyDetails}
                       </Button>
                       <Button
                         variant="ghost"
                         icon="x"
+                        closes
                         label={t().close}
                         href={closed()}
                         onNavigate={inPlace({ run: null, feedback: null })}
@@ -725,7 +735,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                 )}
               </Show>
               <Section icon="list-details" title={t().details}>
-                <Facts items={runFacts(row())} />
+                <Facts items={currentRunFacts()} />
               </Section>
             </Pane>
           )}
@@ -743,13 +753,14 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                     <>
                       <Button
                         icon="copy"
-                        onClick={() => void copyAll(t().feedback, feedbackFacts(row()), row().comment ? [row().comment!] : [])}
+                        onClick={() => void copyAll(t().feedback, currentFeedbackFacts(), row().comment ? [row().comment!] : [])}
                       >
                         {t().copyDetails}
                       </Button>
                       <Button
                         variant="ghost"
                         icon="x"
+                        closes
                         label={t().close}
                         href={closed()}
                         onNavigate={inPlace({ run: null, feedback: null })}
@@ -767,7 +778,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                 )}
               </Show>
               <Section icon="list-details" title={t().details}>
-                <Facts items={feedbackFacts(row())} />
+                <Facts items={currentFeedbackFacts()} />
               </Section>
             </Pane>
           )}

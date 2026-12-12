@@ -55,9 +55,9 @@ const canvasBackground = async (theme: "light" | "dark", width: number, authenti
   }
 };
 
-// Signed in, the gradient shows behind the app bar from md; anonymous pages show it around their cards.
-test("signed-in phones keep the gradient, tablets use neutral canvas, and anonymous phones stay flat", async () => {
-  const widths = [390, 767, 768, 1024, 1440, 1536];
+// Signed in, the gradient shows behind the shell at every width; anonymous pages show it around their cards from 64rem.
+test("signed-in windows keep the gradient and anonymous phones stay flat", async () => {
+  const widths = [390, 834, 1023, 1024, 1440, 1536];
   const actual = [];
   for (const authenticated of [false, true]) {
     for (const theme of ["light", "dark"] as const) {
@@ -72,7 +72,7 @@ test("signed-in phones keep the gradient, tablets use neutral canvas, and anonym
           authenticated,
           theme,
           width,
-          background: authenticated ? (width >= 768 && width < 1024 ? "canvas" : "gradient") : width < 768 ? "surface" : "gradient",
+          background: authenticated || width >= 1024 ? "gradient" : "surface",
         })),
       ),
     ),
@@ -84,10 +84,10 @@ test("signed-in phones keep the gradient, tablets use neutral canvas, and anonym
 const loadShell = async (width: number, height: number, workspace = false, authenticated = true) => {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
   await page.setContent(`<!doctype html><html><head><style>${insetCss}</style></head><body>
-    <div ${authenticated ? 'data-layout-authenticated="true"' : ""} class="cloud-app-canvas relative flex w-full min-h-dvh md:h-dvh md:overflow-hidden">
+    <div ${authenticated ? 'data-layout-authenticated="true"' : ""} class="cloud-app-canvas relative flex w-full min-h-dvh lg:h-dvh lg:overflow-hidden">
       ${
         authenticated
-          ? `<aside class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex">
+          ? `<aside class="layout-rail w-14 shrink-0 flex-col max-lg:hidden lg:flex">
         <div class="layout-rail-logo flex h-[2.875rem] shrink-0 items-center justify-center">
           <a href="/" aria-label="Home"><span class="block h-5 w-5"></span></a>
         </div>
@@ -99,7 +99,7 @@ const loadShell = async (width: number, height: number, workspace = false, authe
           : ""
       }
       <div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col">
-        <main class="layout-content-main min-h-0 min-w-0 flex-1 md:overflow-auto md:[scrollbar-gutter:stable]">
+        <main class="layout-content-main min-h-0 min-w-0 flex-1 lg:overflow-auto lg:[scrollbar-gutter:stable]">
           ${
             workspace
               ? `<div class="k2b-ui h-full"><div class="k2b-app-workspace" data-sidebar-overlay="open">
@@ -116,13 +116,11 @@ const loadShell = async (width: number, height: number, workspace = false, authe
 };
 
 for (const [width, height] of [
-  [834, 1194],
   [1194, 834],
   [1440, 900],
 ] as const) {
-  const card = width >= 1024;
   // The card keeps whole pixels: 6 px at 1194 px, 8 px from 1440 px.
-  const inset = card ? Math.round(Math.min(8, 4 + (width - 1024) / 104)) : 28;
+  const inset = Math.round(Math.min(8, 4 + (width - 1024) / 104));
   test(`${width}×${height}: regular shell keeps clear of the safe areas and scrolls above the home indicator`, async () => {
     const page = await loadShell(width, height);
     try {
@@ -154,21 +152,20 @@ for (const [width, height] of [
         };
       });
       const padding = shape.padding.map(Number.parseFloat);
-      for (const [index, expected] of (card ? [24, 12, inset, 0] : [32, 20, 28, 24]).entries())
-        expect(Math.abs(padding[index]! - expected)).toBeLessThanOrEqual(0.05);
-      expect(shape.rail.left).toBeCloseTo(card ? 0 : 24, 1);
-      expect(shape.rail.top).toBeCloseTo(card ? 24 : 32, 1);
+      for (const [index, expected] of [24, 12, inset, 0].entries()) expect(Math.abs(padding[index]! - expected)).toBeLessThanOrEqual(0.05);
+      expect(shape.rail.left).toBeCloseTo(0, 1);
+      expect(shape.rail.top).toBeCloseTo(24, 1);
       expect(Math.abs(shape.rail.bottom - (height - inset))).toBeLessThanOrEqual(0.05);
-      expect(shape.rail.width).toBeCloseTo(card ? 56 + 16 : 60, 1);
+      expect(shape.rail.width).toBeCloseTo(56 + 16, 1);
       expect(shape.logo.top).toBeGreaterThanOrEqual(24);
       expect(shape.logo.left).toBeGreaterThanOrEqual(16);
-      expect(shape.railBottom).toBeLessThanOrEqual(card ? height - 20 + 1 : height - 28 - 8 + 1);
-      expect(shape.shell.top).toBeCloseTo(card ? 24 : 32, 1);
-      expect(shape.shell.right).toBeCloseTo(width - (card ? 12 : 20), 1);
+      expect(shape.railBottom).toBeLessThanOrEqual(height - 20 + 1);
+      expect(shape.shell.top).toBeCloseTo(24, 1);
+      expect(shape.shell.right).toBeCloseTo(width - 12, 1);
       expect(Math.abs(shape.shell.bottom - (height - inset))).toBeLessThanOrEqual(0.05);
       expect(Math.abs(shape.mainBottom - (height - inset))).toBeLessThanOrEqual(0.05);
       expect(shape.scrollTop).toBeGreaterThan(0);
-      expect(Math.abs(shape.lastBottom - (height - (card ? 20 : 28)))).toBeLessThanOrEqual(1);
+      expect(Math.abs(shape.lastBottom - (height - 20))).toBeLessThanOrEqual(1);
     } finally {
       await page.close();
     }

@@ -1,4 +1,5 @@
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { batch, createEffect, createMemo, createRoot, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { prefersMenuSheet } from "../actions/phone-sheet";
@@ -674,7 +675,7 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // A refused text keeps Enter too, so it does not submit the form around it.
-    if (event.key === "Enter" && (dirty() || calendar.open() || failure())) {
+    if (event.key === "Enter" && !isComposingKey(event) && (dirty() || calendar.open() || failure())) {
       event.preventDefault();
       commit();
       calendar.close();
@@ -1127,7 +1128,7 @@ function DateRangeTextField(props: {
   };
   const onKeyDown = (event: KeyboardEvent) => {
     // A refused text keeps Enter too, so it does not submit the form around it.
-    if (event.key === "Enter" && (dirty() || calendar.open() || failure())) {
+    if (event.key === "Enter" && !isComposingKey(event) && (dirty() || calendar.open() || failure())) {
       event.preventDefault();
       commit();
       calendar.close();

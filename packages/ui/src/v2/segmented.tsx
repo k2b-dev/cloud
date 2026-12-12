@@ -23,7 +23,10 @@ export type SegmentedControlProps = {
   label?: string;
   /** The value cannot be changed now: every value dimmed, the chosen one still shown. */
   disabled?: boolean;
-  /** The values share the whole width in equal parts, such as the kind of account above a sign-in form. */
+  /**
+   * The values fill the whole width, each as wide as its words and the rest shared in equal parts, such as the kind of
+   * account above a sign-in form.
+   */
   wide?: boolean;
 };
 
@@ -47,14 +50,15 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
         class="k2-seg"
         data-k2-part="SegmentedControl"
         data-wide={props.wide ? "" : undefined}
-        aria-label={field ? undefined : props.label}
+        aria-label={field?.label ? undefined : props.label}
         aria-labelledby={field?.label}
       >
         <For each={props.options}>
           {(option) => (
             <a
               class="k2-seg-item"
-              href={option.href}
+              href={props.disabled ? undefined : option.href}
+              role={props.disabled ? "link" : undefined}
               aria-current={option.value === props.value ? "true" : undefined}
               aria-disabled={props.disabled ? "true" : undefined}
             >
@@ -79,7 +83,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
       class="k2-seg"
       data-k2-part="SegmentedControl"
       data-wide={props.wide ? "" : undefined}
-      aria-label={field ? undefined : props.label}
+      aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
     >

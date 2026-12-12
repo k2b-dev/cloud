@@ -68,18 +68,21 @@ A mockup ports mechanically when it already speaks the library's language.
   Cross-row column alignment stays a visual check: rows can belong to
   unrelated grids, so comparing every marked amount's x-coordinate is unsafe.
   Mark drawer/collapsed navigation `"Nav drawer"` and its head-row create
-  action `"Nav.Primary"` inside `"Bar head"`: at 768–1279 px the check
+  action `"Nav.Primary"` inside `"Bar head"`: at 1024–1279 px the check
   requires that action visibly inside the head. Mark a standalone frame
   `"Workspace standalone"`, its head menu `"Nav.Toggle"`, and its sheet
-  `"Sheet navigation"` (closed is fine); below 768 px it warns when either
+  `"Sheet navigation"` (closed is fine); below 1024 px it warns when either
   is missing. In a detail keep the menu beside the back control. The sheet's
   actual opening, focus and return need an interaction check, not a presence
   warning. All are non-fatal `console.warn` checks; missing marks hide gaps.
-  See look rules 4, 5 and 11 for the current primitive limits (#5059 35–39).
-- **Rows of several fields.** Copy `pattern` from `recipes/row-box.tsx` and
-  mark the editor `data-v2="RowBox"`. `shoot.mjs` warns on a state on the box
-  or row instead of its cell, a line between rows, and a cell at a corner of
-  its box without the box's inner radius.
+  Look rules 4, 5 and 11 say how the primitives draw these.
+- **Rows of several fields.** The port is `RowBox`. Draw it with the part's
+  own markup and classes from `v2.css` (`.k2-rowbox-row`, `.k2-rowbox-box`,
+  `.k2-rowbox-c` with `data-state`; copy the recipe `row-box` as rendered at
+  the width you draw, its grid columns included) and mark the editor
+  `data-v2="RowBox"`. `shoot.mjs` warns on a state on the box or row instead
+  of its cell, a line between rows, and a cell at a corner of its box without
+  the box's inner radius.
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block

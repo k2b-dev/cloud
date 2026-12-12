@@ -24,8 +24,12 @@ export async function nameCodeGrantTargets(
     if (row.target && row.target.text.includes("{name}") && !/[{}]/.test(row.target.text.replace("{name}", "")))
       refs.set(keyOf(row.target.ref), row.target.ref);
   }
+  for (const right of model.mayDo.rights?.items.slice(0, CODE_READ_MODEL_LIST_LIMIT) ?? []) {
+    const hint = right.targetHint;
+    if (hint && hint.text.includes("{name}") && !/[{}]/.test(hint.text.replace("{name}", ""))) refs.set(keyOf(hint.ref), hint.ref);
+  }
   const names = new Map<string, { title: string; href?: string }>();
-  const entries = [...refs];
+  const entries = [...refs].slice(0, CODE_READ_MODEL_LIST_LIMIT);
   // Same bounded provider concurrency as the Code page; no promise per target in an unbounded manifest.
   for (let offset = 0; offset < entries.length; offset += 8) {
     signal?.throwIfAborted();
@@ -69,6 +73,20 @@ export async function nameCodeGrantTargets(
         if (!name || !row.target.text.includes("{name}") || /[{}]/.test(row.target.text.replace("{name}", ""))) return rest;
         return { ...rest, text: row.target.text.replace("{name}", () => name.title), ...(name.href ? { href: name.href } : {}) };
       }),
+      ...(model.mayDo.rights
+        ? {
+            rights: {
+              ...model.mayDo.rights,
+              items: model.mayDo.rights.items.map((right) => {
+                const hint = right.targetHint;
+                const name = hint && refs.has(keyOf(hint.ref)) ? names.get(keyOf(hint.ref)) : undefined;
+                return hint && name && hint.text.includes("{name}") && !/[{}]/.test(hint.text.replace("{name}", ""))
+                  ? { ...right, target: hint.ref, targetLabel: hint.text.replace("{name}", () => name.title) }
+                  : right;
+              }),
+            },
+          }
+        : {}),
     },
   };
 }

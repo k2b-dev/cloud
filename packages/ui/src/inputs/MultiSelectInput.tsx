@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { colorTintStyle, normalizeHexColor } from "../internal/color";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
@@ -214,6 +215,7 @@ export function MultiSelectInput(props: MultiSelectInputProps): JSX.Element {
     setFocusedIndex(nextEnabledChoiceIndex(visibleOptions(), focusedIndex(), direction));
   };
   const handleKeyDown = (event: KeyboardEvent) => {
+    if (isComposingKey(event)) return;
     const inToolbar = Boolean((event.target as HTMLElement | null)?.closest?.(".k2b-choice-toolbar"));
     if (inToolbar && event.key !== "Escape" && event.key !== "Tab") return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

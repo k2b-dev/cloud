@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-11-10
+updated: 2026-12-09
 ---
 
 # Object store operations
@@ -18,8 +18,8 @@ configuration. Existing Grids, Notebooks, and Spaces storage does not move.
 ## Configure Garage
 
 Cloud targets **Garage 2.3.0**. It uses Put/Get/Head/Delete, ListObjectsV2,
-multipart uploads and SigV4 presigned URLs; copies are bounded read/write
-operations through the application. See Garage's
+multipart uploads (including UploadPartCopy) and SigV4 presigned URLs; copies
+run inside Garage with CopyObject and never pass through the application. See Garage's
 [S3 compatibility status](https://garagehq.deuxfleurs.fr/documentation/reference-manual/s3-compatibility/).
 Cloud exposes no ACL, bucket policy, object tagging, versioning or server-side
 encryption options. Garage's compatibility table lists SSE-C, but Cloud does
@@ -35,7 +35,7 @@ Save these settings in the Storage area:
 | Signing region | Garage's configured S3 region; default `garage` |
 | Bucket | Existing private bucket name |
 | Access key ID / Secret access key | Installation-wide Garage key with read/write access to the bucket |
-| Maximum object size (bytes) | Default 33,554,432 (32 MiB), maximum 5 GiB |
+| Maximum object size (bytes) | Default 33,554,432 (32 MiB), maximum 64 GiB |
 
 Gateways now need the installation's `DATABASE_URL`, `APP_SECRET` and
 `REDIS_URL` as well as access to Garage. The production Compose template supplies
@@ -55,10 +55,20 @@ rate-limit setting; that is not credential isolation.
 
 The credentials use Core's encrypted secret fields. They are not environment
 variables. Require TLS outside a trusted internal network. Do not let
-application users choose the endpoint. Save changes, then use **Test connection**:
-Cloud writes, reads and deletes one small `cloud-connection-test/<random-id>`
-object. A failed check leaves a visible error and can be retried after correcting
-the saved settings. If cleanup fails, remove leftover test objects after repair.
+application users choose the endpoint. Save changes, then use **Test**:
+Cloud lists the bucket, then writes, reads and deletes one small
+`cloud-connection-test/<random-id>` object. A failed check shows the step,
+a stable error code and a safe explanation, with advice for the permission or
+connection to check. Provider messages, keys and signed URLs are never stored
+in the check. Correct the settings, then test again. If cleanup fails, remove
+leftover test objects after repair.
+
+Grant the key `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject`
+and `s3:DeleteObject` on its objects so the connection test can complete.
+
+**Used by** names the applications sharing each storage package; packages whose
+applications are unavailable keep their package name. Reading this list stops
+when the request is cancelled or reaches Cloud's ten-second request budget.
 
 Every operation reads the saved connection in one settings snapshot. Changes,
 including credential rotation and limits, apply to the next operation without a
@@ -87,7 +97,10 @@ For each bucket, choose the access:
 Keys are encrypted in the database with the installation `APP_SECRET`, like AI
 provider keys, and are never shown again. There is no environment variable.
 Saving always saves; Cloud then tests the connection at once and shows the
-result, also on the bucket's list row. A test result counts only for the
+result, also on the bucket's list row with the time of its last test. A failed
+or untested bucket can be tested again from its row (**Test again**, **Test**).
+Opening a bucket shows its connection, the apps that use it and who changed it
+last; **Edit** opens its form. A test result counts only for the
 configuration it tested: after any change of endpoint, region, bucket or keys,
 including the default's for **Like Default**, the bucket shows **Not tested**
 until the next test. Cloud does not poll.
@@ -98,8 +111,9 @@ those settings. A change applies to the next operation in every process.
 Objects never move: after a change of target, apps and public links read the
 new target. To move data, copy the objects in the S3 service first.
 
-**Usage** reads the package names with objects under `private/` and `public/`
-directly from the bucket, so it also shows stopped apps. It reads one listing
+**Used by** reads the package names with objects under `private/` and `public/`
+directly from the bucket on request and shows the apps by name, so it also
+shows stopped apps. It reads one listing
 page of each prefix and says when there are more.
 
 **Remove** only disconnects the bucket: Cloud deletes its stored keys and keeps
@@ -172,7 +186,7 @@ delete only its incorrect reservation, correct its declaration, and restart it:
 
 ```sql
 DELETE FROM platform.application_packages
-WHERE app_id = 'warenfluss-orders' AND package_name = 'incorrect-package';
+WHERE app_id = 'shop-orders' AND package_name = 'incorrect-package';
 ```
 
 If objects already exist, stop every app in both affected packages. Back up
@@ -187,13 +201,67 @@ Changing the declaration or metadata alone does not move data.
 
 ## Object size and durability
 
-The default byte limit covers 25 MB documents and 1–5 MB images. Writes buffer
-up to the configured limit before sending data to S3; copies also pass through
-the application process. Allow memory for simultaneous reads, writes, and
-copies, including buffer overhead. Increase the limit only with a matching
-application memory and concurrency budget. Clean up incomplete multipart uploads with Garage’s supported administration
-tools, and back up bucket data with the application's
-Postgres records. A database backup alone cannot restore documents.
+The default byte limit covers 25 MB documents and 1–5 MB images. It is the
+ceiling of every write, copy and read; an app can only lower it for one call.
+If an app needs larger objects, raise the setting. Streamed writes and copies
+use bounded memory (a streamed write holds two parts of 8–64 MiB and one
+chunk, a copy none), but reads that load a whole object into memory use the
+full limit. Increase the limit only with a matching application memory and
+concurrency budget.
+
+Writes larger than one part use S3 multipart uploads. Cloud aborts the uploads
+it starts when a write fails or is cancelled. A process crash can leave an
+incomplete upload: it never becomes a visible object, but its parts use space.
+Remove those with Garage's supported administration tools, for example
+`garage bucket cleanup-incomplete-uploads --older-than 8d <bucket>` on a
+schedule. Keep the age above any resumable-upload window an app documents.
+
+Back up bucket data with the application's Postgres records. A database backup
+alone cannot restore documents.
+
+## Back up and restore with the database
+
+Apps keep object keys in Postgres and the bytes in S3. The two have no shared
+transaction and no shared backup. Cloud defines one contract for apps that
+lets you restore them separately:
+
+- Apps write an object before they commit the record that names it. A
+  committed record never names an object that was not written.
+- Apps that keep object references wait for **Storage > Keep deleted objects
+  (days)** (`storage.deleted_object_retention_days`, default 30) before they
+  delete an unused object. Every object that a database backup of that age
+  names is then still in the bucket.
+
+No built-in app applies the delay yet; they delete objects at once. Until an
+app applies it, a restored database can name objects of that app that are
+gone. The app's documentation says when it follows the contract.
+
+Set the delay at least to the age of the oldest database backup you might
+restore. Space for deleted objects comes back only after the delay. Apps fix
+an object's deletion date when they delete it, so a changed delay applies to
+later deletions only.
+
+**Back up:** back up Postgres as usual. Back up each bucket on its own
+schedule; a bucket backup must be taken after the database backup it belongs
+to, and no later than the delay after it.
+
+**Restore:**
+
+1. Restore Postgres.
+2. If the bucket is intact, keep it. Otherwise restore a bucket backup taken
+   between the database backup and the end of the delay after it.
+3. Start Cloud. If an app offers an object probe, run it: it reports objects
+   that are missing and objects with another size. The report lists the first
+   findings up to the probe's limit and counts all of them.
+4. Objects written after the database backup have no record. They are
+   harmless, but no app removes them today; they keep using space.
+
+A probe that reports missing objects means the restore broke the contract,
+for example a database backup older than the delay or a bucket backup taken
+before the database backup. Restore a matching pair instead. An object with
+another size was overwritten or cut short in the bucket: restore that object
+from a bucket backup that matches the database backup, or restore a matching
+pair.
 
 ## Public delivery and caching
 

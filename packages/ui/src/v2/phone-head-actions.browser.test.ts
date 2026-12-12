@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-phone-head-actions.client";
 import { describeV2Page } from "./testing";
@@ -26,14 +26,17 @@ afterAll(async () => {
 });
 
 const withPage = async (
-  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked" | "folder",
+  kind: NonNullable<Window["__k2HeadKind"]>,
   width: number,
   run: (page: Page) => Promise<void>,
+  /** The browser's default font size in px (Chromium only), which moves where 64rem stands. */
+  font?: number,
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
+    if (font) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: font } });
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-search><div id="root"></div></body></html>`,
     );
@@ -52,6 +55,35 @@ const withPage = async (
 
 const headHeight = (page: Page) =>
   page.evaluate(() => document.querySelector('[data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
+
+// The head's search leaves for the host's bar exactly where that bar shows: under 64rem, whatever the browser's font
+// size. With 12 px 64rem is 768 px, with 20 px it is 1280 px; on each side of that edge one search shows, never none and
+// never two. Where it left, the bar's focus still reaches it and it opens. Only Chromium sets the font size.
+for (const { font, edge, widths } of [
+  { font: 12, edge: 768, widths: [752, 800, 1000] },
+  { font: 20, edge: 1280, widths: [1100, 1270, 1290, 1340] },
+])
+  for (const width of widths)
+    test.skipIf(browserName === "webkit")(
+      `${width}px with a ${font} px font: the head's search stands where no host bar shows`,
+      async () => {
+        await withPage(
+          "list",
+          width,
+          async (page) => {
+            const field = page.locator('[data-slot="head"] [data-k2-part="Input"][data-search]');
+            const stands = () => field.evaluate((element) => element.getBoundingClientRect().width > 2);
+            expect(await stands()).toBe(width >= edge);
+            // the host's bar focuses the page's search: the field opens, also where it had left the head
+            await field.locator("input").focus();
+            await settled(page);
+            expect(await stands()).toBe(true);
+          },
+          font,
+        );
+      },
+      30_000,
+    );
 
 test("390: a chat's head with its menu keeps its height, and the menu opens and acts", async () => {
   await withPage("chat", 390, async (page) => {
@@ -232,6 +264,15 @@ test("390: an open detail is the page, the list's main action does not float ove
   });
 }, 30_000);
 
+test("390: a pane for a wide screen only keeps its main action there, shows its note, and the check says nothing", async () => {
+  await withPage("wide", 390, async (page) => {
+    await page.getByText("Auf dem Telefon liest du nur.", { exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Neue Regel" }).waitFor({ state: "hidden" });
+    expect(await page.locator(".k2-fab").count()).toBe(0);
+    expect(await describeV2Page(page)).not.toContain("the primary action is hidden at this width");
+  });
+}, 30_000);
+
 test("390: a head's main action marked floats without a floating button still gets the check's finding", async () => {
   await withPage("nofab", 390, async (page) => {
     expect(await describeV2Page(page)).toContain("the primary action is hidden at this width");
@@ -243,6 +284,35 @@ test("1440: an open detail keeps its close x beside the list", async () => {
     expect(await page.getByRole("link", { name: "Schließen" }).isVisible()).toBe(true);
   });
 }, 30_000);
+
+// A search with a filter at its end, under a host that folds the head's search (#6134): the filter's menu opens as a
+// sheet and takes the focus out of the field, so the field stays open while the menu is (`data-held`) and the sheet
+// keeps its height. A plain `Input` (Mail's head) and a `HeadSearch` behave the same.
+for (const kind of ["filter", "headfilter"] as const)
+  test(`390: the filter at a hosted head search (${kind}) opens its sheet, and the field stays open while it is`, async () => {
+    await withPage(kind, 390, async (page) => {
+      const field = page.locator('[data-slot="head"] [data-k2-part="Input"][data-search]');
+      await field.locator("input").focus();
+      await field.getByRole("button", { name: "Filter" }).click();
+      const choice = page.getByRole("menuitem", { name: "Ungelesen" });
+      await choice.waitFor({ state: "visible" });
+      const open = await page.evaluate(() => {
+        const box = document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search]')!;
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent?.includes("Ungelesen"))!;
+        const menu = item.closest('[role="menu"]')!.getBoundingClientRect();
+        return { held: box.hasAttribute("data-held"), width: Math.round(box.getBoundingClientRect().width), menu: Math.round(menu.height) };
+      });
+      expect(open.held).toBe(true);
+      expect(open.width).toBeGreaterThan(100);
+      expect(open.menu).toBeGreaterThan(40);
+      await choice.click();
+      expect(await page.evaluate(() => window.__k2HeadOpened)).toBe("unread");
+      // the menu closed: the field folds again once the focus leaves it
+      await page.waitForFunction(
+        () => !document.querySelector('[data-slot="head"] [data-k2-part="Input"][data-search]')!.hasAttribute("data-held"),
+      );
+    });
+  }, 30_000);
 
 test("1440: the list's head keeps its main action, and nothing floats", async () => {
   await withPage("list", 1440, async (page) => {

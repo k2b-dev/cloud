@@ -268,6 +268,8 @@ describe("capability MCP projection", () => {
     const routes = createMcpRoutes({
       listApps: async () => [summary(app)],
       getCapability: async () => app,
+      // The reader's open link must lie within the app's registered routes.
+      getApp: async () => ({ ...summary(app), routes: ["/app/demo"] }),
       authenticate: authenticated,
       getAppUrl: async () => "https://cloud.example",
       fetch: async () =>
@@ -995,7 +997,12 @@ describe("capability MCP projection", () => {
         }),
       ).byteLength;
     body.data.id = "x".repeat(Math.floor((CAPABILITY_MAX_RESULT_BYTES - plainBytes() - 10_000) / 2));
-    const routes = createMcpRoutes({ getCapability: async () => app, fetch: async () => Response.json(body) });
+    const routes = createMcpRoutes({
+      getCapability: async () => app,
+      // The reader's open links must lie within the app's registered routes.
+      getApp: async () => ({ ...summary(app), routes: ["/demo"] }),
+      fetch: async () => Response.json(body),
+    });
     const response = await rpc(routes, {
       jsonrpc: "2.0",
       id: 74,
@@ -1146,7 +1153,7 @@ describe("capability MCP projection", () => {
     };
     const routes = createMcpRoutes({
       getCapability: async () => app,
-      getApp: async () => summary(app),
+      getApp: async () => ({ ...summary(app), routes: ["/app/demo"] }),
       fetch: async () => Response.json(body),
     });
     const response = await rpc(routes, {

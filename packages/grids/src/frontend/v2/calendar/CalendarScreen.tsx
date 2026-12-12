@@ -1,11 +1,12 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import { Calendar, type CalendarEvent } from "@k2b/ui";
-import { Canvas, Pane, useLocale } from "@k2b/ui/v2";
+import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import type { ViewKind } from "../views/view-kind";
 import AgendaList from "./AgendaList";
-import { type CalendarEntry, dayOf } from "./calendar-model";
+import { type CalendarEntry, dayOf, dotColor, drawnEnd } from "./calendar-model";
 
 export type CalendarScreenProps = {
   table: { name: string };
@@ -24,13 +25,15 @@ export type CalendarScreenProps = {
   };
   entries: readonly CalendarEntry[];
   /** "Farbe nach": what each colour stands for. */
-  legend: readonly { label: string; color: string }[];
+  legend: readonly { label: string; color: string; tone?: CapabilityResourceColor }[];
   selected?: string;
   /**
    * A moved or resized entry: the server changes the record, and the table's rules apply. A refused change leaves the
    * entry where it was, and the message names the rule (wired with the records API, slice 6b).
    */
-  onMove?: (id: string, next: { start: Date; end: Date }) => void;
+  onMove?: (id: string, next: { start: Date; end: Date }, revision: number | undefined) => void;
+  /** A week with more entries than one request holds: how many show, and the way to the next ones while allowed. */
+  more?: { text: string; load?: { label: string; onClick: () => void } };
 };
 
 /**
@@ -40,6 +43,9 @@ export type CalendarScreenProps = {
  * and the kind switch in its toolbar. On the phone the week is a day list. The legend, the kind switch and the day list
  * are the mockup's markup and CSS (`styles/grids-calendar.port.css`, `styles/grids-views.port.css`).
  */
+/** The revision an entry carried when the calendar handed it over. */
+const revisionOf = (event: CalendarEvent) => (event.data?.revision === undefined ? undefined : Number(event.data.revision));
+
 export default function CalendarScreen(props: CalendarScreenProps) {
   const locale = useLocale();
   const t = () => viewMessages.resolve([locale()]).t;
@@ -49,9 +55,13 @@ export default function CalendarScreen(props: CalendarScreenProps) {
       title: entry.title,
       meta: entry.meta || undefined,
       start: entry.start,
-      end: entry.end,
+      end: entry.allDay ? entry.end : drawnEnd(entry),
+      allDay: entry.allDay,
       colorHex: entry.color,
       href: entry.href,
+      // the record's revision as the entry showed it when it was taken: a move names it, so a change by someone else
+      // meanwhile is refused instead of overwritten
+      ...(entry.revision === undefined ? {} : { data: { revision: String(entry.revision) } }),
     }));
   const dayKey = (date: Date) => dayOf(date.toISOString(), props.timeZone);
   /** A day some days after the week's first, as `YYYY-MM-DD` (calendar days, no time zone involved). */
@@ -71,6 +81,13 @@ export default function CalendarScreen(props: CalendarScreenProps) {
 
   return (
     <Pane label={props.table.name} scrollKey={`grids-calendar-${props.view}`}>
+      <Show when={props.more}>
+        {(more) => (
+          <Notice tone="warn" actions={more().load ? [{ label: more().load!.label, onClick: more().load!.onClick }] : undefined}>
+            {more().text}
+          </Notice>
+        )}
+      </Show>
       <Canvas label={props.table.name} height="fill">
         <div class="gc">
           <div class="gc-week">
@@ -100,14 +117,14 @@ export default function CalendarScreen(props: CalendarScreenProps) {
                 </>
               )}
               getDateHref={(date) => props.paths.week(dayKey(date))}
-              onEventDrop={props.onMove ? (event, next) => props.onMove?.(event.id, next) : undefined}
-              onEventResize={props.onMove ? (event, next) => props.onMove?.(event.id, next) : undefined}
+              onEventDrop={props.onMove ? (event, next) => props.onMove?.(event.id, next, revisionOf(event)) : undefined}
+              onEventResize={props.onMove ? (event, next) => props.onMove?.(event.id, next, revisionOf(event)) : undefined}
               toolbarContent={
                 <span class="gc-legend" role="group" aria-label={t().colours}>
                   <For each={props.legend}>
                     {(entry) => (
                       <span>
-                        <i style={{ background: entry.color }} aria-hidden="true" />
+                        <i style={{ background: dotColor(entry) }} aria-hidden="true" />
                         {entry.label}
                       </span>
                     )}
@@ -129,7 +146,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
               timeZone={props.timeZone}
               locale={locale()}
               today={dayOf(props.now, props.timeZone)}
-              words={{ today: t().todayHeading, list: props.table.name, empty: t().noDates }}
+              words={{ today: t().todayHeading, list: props.table.name, empty: t().noDates, allDay: t().allDay }}
               week={{
                 number: t().weekNumber({ week: weekNumber() }),
                 range: `${short(props.week)} – ${short(shift(6))}`,

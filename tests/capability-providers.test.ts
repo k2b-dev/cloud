@@ -20,8 +20,8 @@ import { weatherCapabilities } from "../packages/weather/src/capabilities";
 const providers: ReadonlyArray<{
   appId: string;
   definitions: CapabilityDefinitions;
-  types: readonly string[];
-  searches: readonly string[];
+  types: string[];
+  searches: string[];
 }> = [
   {
     appId: "contacts",
@@ -32,7 +32,7 @@ const providers: ReadonlyArray<{
   {
     appId: "grids",
     definitions: gridsCapabilities,
-    types: ["base", "document", "record", "table", "v2_base", "view", "workflow-run"],
+    types: ["base"],
     searches: ["base.search"],
   },
   {
@@ -148,21 +148,10 @@ describe("Capability v2 provider conformance", () => {
       "contacts.contact.delete",
       "contacts.contact.move",
       "contacts.note.create",
-      "grids.document.capture",
-      "grids.document.confirm",
-      "grids.document.create",
-      "grids.document.issue",
-      "grids.record.atomic",
-      "grids.record.close",
-      "grids.record.correction-draft",
+      "grids.file.upload",
       "grids.record.create",
       "grids.record.finalize",
-      "grids.record.upsert-external",
-      "grids.v2.record.create",
-      "grids.v2.record.finalize",
-      "grids.v2.record.update",
-      "grids.view.create",
-      "grids.workflow.record-action",
+      "grids.record.update",
       "mail.conversation.comment.create",
       "mail.conversation.comment.delete",
       "mail.conversation.keep.release",
@@ -181,6 +170,8 @@ describe("Capability v2 provider conformance", () => {
       "mail.mailbox.tag.create",
       "mail.mailbox.tag.delete",
       "mail.mailing-list.unsubscribe",
+      // The messageDrafts role: a retry returns the same draft.
+      "mail.message-draft.create",
       "notebooks.annotation.accept",
       "notebooks.annotation.create",
       "notebooks.annotation.delete",
@@ -257,8 +248,7 @@ describe("Capability v2 Assistant discovery", () => {
     ["mark email unread", "mail", "mail.conversation.mark"],
     ["send draft email", "mail", "mail.draft.send"],
     ["search messages", "mail", "mail.search"],
-    ["inspect grid schema fields", "grids", "grids.gql.context"],
-    ["execute gql", "grids", "grids.gql.execute"],
+    ["list grid records", "grids", "grids.records.list"],
     ["create a grid record", "grids", "grids.record.create"],
     ["list note tree", "notebooks", "notebooks.note.tree"],
     ["browse child notes", "notebooks", "notebooks.note.children"],

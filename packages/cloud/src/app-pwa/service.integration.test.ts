@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import { z } from "zod";
+import { measureSingleConnectionSql } from "../../../../scripts/fixtures/single-connection-sql";
 import { databaseSuite, requireDatabaseUrl, suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import * as clients from "../runtime/clients";
 import { sql } from "../runtime/clients";
@@ -10,8 +11,10 @@ import { GeoapifyAdapter } from "../services/geo/geoapify";
 import { coreGeo, createGeoService } from "../services/geo/service";
 import * as geoSettings from "../services/geo/settings";
 import { createTestBrowserSignIn } from "../services/session/session.test-fixture";
+import { SHARED_WORKSTATION_IDLE_SETTING } from "../services/session/shared-workstation";
 import * as settings from "../services/settings";
 import { encryptValue } from "../services/settings/crypto";
+import { lockWebAuthority } from "./authority";
 import { type AppPwaOptions, type AppPwaWebSignIn, appPwaCommand, appPwaDeviceOperation, appPwaQuery } from "./contracts";
 import { createAppPwaService } from "./service";
 
@@ -147,6 +150,39 @@ suite("App-PWA durable service", () => {
     await sql`DELETE FROM auth.access WHERE id=${grantId}::uuid`;
     await sql`DELETE FROM auth.users WHERE id=${ownerId}::uuid`;
     await sql`DELETE FROM settings.entries WHERE key='user.category.login.enabled'`;
+  });
+
+  suiteFor("database", "valkey")("transaction-bound policy reads", () => {
+    test("web authority reads a cold policy on its one transaction connection", async () => {
+      for (const cold of [true, false]) {
+        await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+        if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+        const statements = await measureSingleConnectionSql(() =>
+          sql.begin(async (tx) => {
+            expect((await lockWebAuthority(tx, signIn)).user).toMatchObject({ provider: "local" });
+          }),
+        );
+        expect(statements).toHaveLength(cold ? 9 : 8);
+      }
+    });
+
+    test("staff device views read cold policies on the same one-connection transaction", async () => {
+      const issued = await issuedDevice();
+      for (const cold of [true, false]) {
+        await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+        if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+        const statements = await measureSingleConnectionSql(async () => {
+          expect((await service.listDevices(signIn)).items.map((item) => item.id)).toContain(issued.id);
+        });
+        // Each cold miss uses the bounded executor, including its timeout setup.
+        expect(statements).toHaveLength(cold ? 34 : 30);
+        // The authority and the device view each read the policy. Transaction
+        // misses never fill the cache, so both misses must use the held executor.
+        expect(statements.filter((statement) => statement.startsWith("SELECT key, value FROM settings.entries"))).toHaveLength(
+          cold ? 2 : 0,
+        );
+      }
+    });
   });
 
   test("an injected database owns table identifiers and query fragments", async () => {
