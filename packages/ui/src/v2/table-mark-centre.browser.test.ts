@@ -119,6 +119,7 @@ for (const width of [1280, 390])
           });
         const before = await position();
         await link.focus();
+        await settled(page);
         const room = await link.evaluate((element) => {
           const box = element.getBoundingClientRect();
           const clip = element.closest(".k2-cell-line")!.getBoundingClientRect();
