@@ -1,13 +1,14 @@
 import { rateLimit, v } from "@k2b/cloud/server";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { z } from "zod";
 import { ResourceShortIdSchema, remoteContentRuleInputSchema } from "../contracts";
-import { type MailRequestContext, remoteContent } from "../service";
+import { remoteContent } from "../service";
 import {
   internalMailboxId,
   internalParams,
   type MailApiContext,
   mailboxParamSchema,
+  requestContext,
   resolveMailboxResourceParam,
   respondPublic,
 } from "./public-resource-boundary";
@@ -17,11 +18,6 @@ const imageParamSchema = z.object({
   mailboxId: ResourceShortIdSchema,
   messageId: ResourceShortIdSchema,
   imageId: z.string().uuid(),
-});
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
 });
 
 const resolveMessageParam = resolveMailboxResourceParam("messages", "messageId", "Message");

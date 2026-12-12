@@ -400,7 +400,7 @@ suite("Mail security operations", () => {
       });
       expect(received).toBe(bytes.length);
       const assessments = statements.filter((statement) => statement.includes("selected_headers")).length;
-      expect({ assessments, statements: statements.length }).toEqual({ assessments: 2, statements: 35 });
+      expect({ assessments, statements: statements.length }).toEqual({ assessments: 2, statements: 27 });
     } finally {
       await meter.close();
     }

@@ -2,8 +2,9 @@ import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../config";
+import { requestContext } from "../request-context";
 import type { MailSecurityPolicy, MailSecurityReport } from "../security-contracts";
-import { type MailRequestContext, security } from "../service";
+import { security } from "../service";
 import { localizeMailError } from "../service/error-messages";
 import MailAdminSecurity, {
   type SecurityReportRow,
@@ -32,11 +33,7 @@ export default ssr<AuthContext>(async (c) => {
     rules: (c.req.query("rules") ?? "").trim(),
     identities: (c.req.query("identities") ?? "").trim(),
   };
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-  };
+  const context = requestContext(c);
   const dateConfig = getDateConfig(c);
   const [reportsResult, policiesResult, identitiesResult, settingsResult, perDayResult] = await Promise.all([
     security.listReports(context, { limit: 100 }),

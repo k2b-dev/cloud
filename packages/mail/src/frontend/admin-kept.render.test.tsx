@@ -74,6 +74,8 @@ const app = () => {
   const server = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   server.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: admin });
+    c.set("accessSubject", { type: "user", userId: admin.id });
+    c.set("credentialKind", "session");
     c.set("user", admin);
     // Mail is installed with its admin page, so the admin bar holds its entry and opens its views under it (shown as
     // to a person without app access rules, which the middleware resolves in a running Cloud)

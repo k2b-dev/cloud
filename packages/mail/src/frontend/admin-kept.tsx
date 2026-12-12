@@ -2,7 +2,8 @@ import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../config";
-import type { MailRequestContext } from "../service";
+import { requestContext } from "../request-context";
+
 import { localizeMailError } from "../service/error-messages";
 import { countKeptPerDay, listKeptConversations } from "../service/kept-conversations";
 import { publicIds } from "../service/public-resources";
@@ -17,11 +18,7 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = mailKeptAdminMessages.resolve([locale]);
   const dateConfig = getDateConfig(c);
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-  };
+  const context = requestContext(c);
   const query = (c.req.query("q") ?? "").trim();
   const cursor = c.req.query("cursor") || null;
   const [result, perDay] = await Promise.all([
