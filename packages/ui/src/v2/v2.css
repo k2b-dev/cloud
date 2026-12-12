@@ -5555,6 +5555,37 @@
 .k2-ui .k2-fact-end > .k2-btn[data-variant="text"]:last-child {
   margin-right: -8px;
 }
+/* Long labels in narrow columns: each term stays with its value, without a line between them. */
+.k2-ui .k2-facts[data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 6px;
+}
+.k2-ui .k2-facts[data-stacked] > .k2-fact-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.k2-ui .k2-facts[data-stacked] > .k2-fact-pair > :is(dt, dd) {
+  padding: 0;
+  max-width: none;
+  border-top: 0;
+}
+.k2-ui .k2-facts[data-stacked][data-lines] {
+  gap: 0;
+  padding-block: 0;
+}
+.k2-ui .k2-facts[data-stacked][data-lines] > .k2-fact-pair > :is(dt, dd) {
+  padding: 0;
+  border-top: 0;
+}
+.k2-ui .k2-facts[data-stacked][data-lines] > .k2-fact-pair {
+  padding-block: 10px;
+}
+.k2-ui .k2-facts[data-stacked][data-lines] > .k2-fact-pair + .k2-fact-pair {
+  border-top: var(--k2-hairline-subtle);
+}
 .k2-ui .k2-facts[data-inline] {
   display: flex;
   flex-wrap: wrap;

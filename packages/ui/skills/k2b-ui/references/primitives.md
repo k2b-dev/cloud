@@ -927,6 +927,8 @@ no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
 
+`stacked` puts each label above its value, for long labels in narrow columns. Values, hints, copy buttons and row ends keep their usual behavior. `fixedLabels` has no effect in this layout. `lines` separates whole pairs, never a label from its value; inline lists and calculations (`total`) keep their own layout.
+
 `items: { label, value, hint?, copy?, mono?, quote?, sign? }[]`: label 12 quiet, value 13, 32 px
 per row; the label column is as wide as the longest label of that list
 (80–160 px), so two `Facts` lists may start their values at different
