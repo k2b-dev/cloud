@@ -43,6 +43,7 @@ import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
 import { SelectEntries, selectedWords, selectValues } from "./select-values";
 import { useSettingMessages } from "./setting-messages";
+import { type FieldSuggestion, type FieldValue, openWords, type SuggestionPart, SuggestionSlot } from "./suggestion-slot";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
 
@@ -63,6 +64,13 @@ export type FieldIds = {
    * label line points at no id with `for`; a press on the label line calls `focus`, as a label does for its control.
    */
   named: (focus: () => void) => void;
+  /**
+   * A control that holds one value tells how to read, compare and write it, so a suggestion never writes over the
+   * person's value and writes its own as a person's change does (suggestion.tsx).
+   */
+  holds?: (value: FieldValue) => void;
+  /** The words of the field's open suggestion, which an empty control shows in place of its placeholder. */
+  suggested?: () => string | undefined;
 };
 /** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
 export const FieldContext = createContext<FieldIds>();
@@ -91,6 +99,16 @@ export type FieldProps = {
    * `href` it is a way elsewhere, such as "Passwort vergessen?", and reads as a link, in the link colour.
    */
   action?: Action;
+  /**
+   * A value that software proposes, such as one AI read from a receipt; shown only inside a `SuggestionGroup`, for an
+   * `Input`, `DateInput`, `TimeInput` or single `Select`. Beside the name: "Vorschlag" (or "unsicher") and
+   * "Übernehmen", "KI liest …", or "von KI" while the value is the one taken over; the empty control shows the value
+   * in place of its placeholder. It never becomes the value by itself: "Übernehmen" writes it through the control's
+   * `onInput` or `onChange`, as a person's change goes. A control without one shows no "Übernehmen".
+   */
+  suggestion?: FieldSuggestion;
+  /** Told the suggestion's id after the person took it over; mark it `accepted`, so the field says "von KI". */
+  onSuggestionAccept?: (id: string) => void;
   /** The one control: `Input`, `Select`, `DateInput`, `TimeInput`, `Choice`, `Rating`, `TagsInput`, `ImageInput`, `CodeInput`, `CodeField`, `Slider` or `ColorInput`. */
   children: JSX.Element;
 };
@@ -126,7 +144,7 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
   ),
 });
 
-export type SettingProps = Omit<FieldProps, "optional" | "required" | "label"> & {
+export type SettingProps = Omit<FieldProps, "optional" | "required" | "label" | "suggestion" | "onSuggestionAccept"> & {
   /** The name of the setting. */
   label: JSX.Element;
   /**
@@ -184,6 +202,10 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   // order is the same on the server and in the browser.
   let grouped = false;
   let named: (() => void) | undefined;
+  let held: FieldValue | undefined;
+  // a suggestion shows only inside a group, which brings its code (suggestion.tsx); a setting has none
+  const slot = frame.setting ? undefined : useContext(SuggestionSlot);
+  const note = slot ? createUniqueId() : undefined;
   const content = (
     <FieldContext.Provider
       value={{
@@ -201,7 +223,10 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
           return props.name;
         },
         get described() {
-          return props.error || props.hint ? message : undefined;
+          const own = props.error || props.hint ? message : undefined;
+          // only a control that holds one value gets a suggestion, and with it the description
+          const suggested = note && held && props.suggestion ? note : undefined;
+          return own && suggested ? `${own} ${suggested}` : (own ?? suggested);
         },
         group: () => {
           grouped = true;
@@ -209,11 +234,36 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
         named: (focus) => {
           named = focus;
         },
+        holds: (value) => {
+          held = value;
+        },
+        suggested: () => (slot ? openWords(props.suggestion, held) : undefined),
       }}
     >
       {props.children}
     </FieldContext.Provider>
   );
+  // the suggestion of a control that says whether it holds a value, made after it and before the label line
+  const suggestion: SuggestionPart | undefined =
+    slot && note && held
+      ? slot({
+          suggestion: () => props.suggestion,
+          report: (id) => props.onSuggestionAccept?.(id),
+          held,
+          // a control that is no input with the field's id, such as the Select's button, focuses as a press on its label does
+          focus: () => (named ? named() : document.getElementById(control)?.focus()),
+          label,
+          name: () => labelText(),
+          note,
+          invalid: () => !!props.error,
+        })
+      : undefined;
+  const suggest = () => {
+    const view = suggestion?.view();
+    // "matches" keeps the field's lines where they stand and takes no tint: a value the person entered is theirs
+    if (view === undefined || view === "none") return undefined;
+    return suggestion?.low() && view === "open" ? "unsure" : view;
+  };
   // made only where it stands: made ahead, a field without a label took a hydration key for a line the server never
   // sent, and the browser looked for it
   const labelLine = () => (
@@ -268,6 +318,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
+      data-suggest={suggest()}
       role={hasLabel() ? "group" : undefined}
       aria-labelledby={hasLabel() ? label : undefined}
     >
@@ -277,6 +328,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
         </span>
       </Show>
       {deed}
+      {suggestion?.status}
       {content}
       {was}
       {messageLine}
@@ -289,6 +341,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
+      data-suggest={suggest()}
     >
       <Show when={hasLabel()}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
@@ -297,6 +350,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
         </span>
       </Show>
       {deed}
+      {suggestion?.status}
       {content}
       {was}
       {messageLine}
@@ -309,6 +363,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
       data-was={props.was ? "" : undefined}
+      data-suggest={suggest()}
     >
       <Show when={hasLabel()}>
         <label class="k2-field-label" id={label} for={control} title={labelText()}>
@@ -316,6 +371,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
         </label>
       </Show>
       {deed}
+      {suggestion?.status}
       {content}
       {was}
       {messageLine}
@@ -537,6 +593,16 @@ export const Input = (incoming: InputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  field?.holds?.({
+    value: () => props.value ?? "",
+    filled: () => (props.value ?? "") !== "",
+    words: (value) => value,
+    get write() {
+      const input = props.onInput;
+      return input && ((value: string) => input(value));
+    },
+    locked: () => !!props.disabled,
+  });
   let input: HTMLInputElement | undefined;
   const hosted = useHostedHeadSearch(
     () => input,
@@ -567,7 +633,7 @@ export const Input = (incoming: InputProps) => {
     // in the server's markup only: a browser that honours a late attribute itself (WebKit) would take the focus from
     // where the person put it; a field made in the browser focuses itself on mount (below)
     autofocus: isServer ? props.autofocus : undefined,
-    placeholder: props.placeholder,
+    placeholder: field?.suggested?.() ?? props.placeholder,
     value: props.value ?? "",
     "aria-label": field?.label ? undefined : props.label,
     "aria-invalid": field?.invalid ? ("true" as const) : undefined,
@@ -761,6 +827,18 @@ export const Select = (incoming: SelectProps) => {
   field?.named(() => trigger?.focus());
   const label = () => selectedWords(props, selectValues(props));
   const placeholder = () => (label() === undefined ? "" : undefined);
+  // a single select whose owner holds the choice takes a suggestion; one that keeps its choice itself shows it only
+  field?.holds?.({
+    value: () => (props.multiple ? "" : (props.value ?? "")),
+    filled: () => label() !== undefined,
+    words: (value) => selectedWords(props, [value]),
+    get write() {
+      if (props.multiple || !props.onChange) return undefined;
+      const change = props.onChange;
+      return (value: string) => change(value);
+    },
+    locked: () => !!props.disabled,
+  });
   const [Live, setLive] = createSignal<typeof import("./select-live").SelectLive>();
   const [pending, setPending] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
@@ -855,7 +933,7 @@ export const Select = (incoming: SelectProps) => {
           >
             <span class="k2-input-value" data-placeholder={placeholder()}>
               <span data-slot="select-value" data-placeholder={placeholder()}>
-                <Show when={label()} fallback={props.placeholder ?? ""}>
+                <Show when={label()} fallback={field?.suggested?.() ?? props.placeholder ?? ""}>
                   {(text) => (
                     <Show when={props.multiple} fallback={<Ends text={text()} />}>
                       {text()}
@@ -1857,6 +1935,7 @@ export const DateInput = (incoming: DateInputProps) => {
     setText(shown(key));
     props.onInput?.(key);
   };
+  field?.holds?.({ value: () => own() ?? "", filled: () => text() !== "", words: shown, write: take, locked: () => false });
   const commit = (typed: string) => {
     if (!typed.trim()) {
       if (keyOf(own()) !== undefined || own()) take("");
@@ -1891,7 +1970,7 @@ export const DateInput = (incoming: DateInputProps) => {
         inputmode="numeric"
         autocomplete="off"
         value={text()}
-        placeholder={props.placeholder}
+        placeholder={field?.suggested?.() ?? props.placeholder}
         aria-label={field?.label ? undefined : props.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={field?.described}
@@ -2010,6 +2089,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
     setText(shown(value));
     props.onInput?.(value);
   };
+  field?.holds?.({ value: own, filled: () => text() !== "", words: shown, write: take, locked: () => !!props.disabled });
   const commit = (typed: string) => {
     if (!typed.trim()) {
       if (own()) take("");
@@ -2055,7 +2135,7 @@ export const TimeInput = (incoming: TimeInputProps) => {
         inputmode={hourCycleOf(locale()) === 12 ? "text" : "numeric"}
         autocomplete="off"
         value={text()}
-        placeholder={props.placeholder}
+        placeholder={field?.suggested?.() ?? props.placeholder}
         disabled={props.disabled}
         aria-label={field?.label ? undefined : props.label}
         aria-invalid={invalid() ? "true" : undefined}

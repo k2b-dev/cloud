@@ -1285,6 +1285,37 @@ screens. Compact buttons keep 28 px.
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.
   Omit `label` (or pass `null`) when the control names itself, such as a consent `Check`: no empty label line or group is added, and its hint or error follows the control.
+- `SuggestionGroup` and `Field suggestion`: values that software proposes
+  for a form a person checks, such as the fields AI read from a receipt.
+  `SuggestionGroup title source onAcceptAll? onRetryAll?` stands around the
+  form's `Section`s (no frame of its own) and puts an AI `Notice` over
+  them: the title, which says what was read and from where ("KI hat 8
+  Felder aus Beleg 4471.pdf gelesen"), and "Alle übernehmen (N)" with the
+  certain suggestions of empty, unlocked fields without an error. It counts
+  nothing the fields say themselves. With none open the deed hides and keeps
+  its place, and its focus goes on to the first value still open. It
+  writes each value once, then tells `onAcceptAll(ids)`. A `Field`
+  shows its `suggestion` only inside a group, so a form without one loads
+  none of it, and only for an `Input`, `DateInput`, `TimeInput` or single
+  `Select`: `{ id, state: "ready", value, label?, confidence, reason?,
+  source?, accepted? }` (`value` is the control's value, such as
+  `"2026-11-26"` or an option's value; `label` only when the control cannot
+  name it), `{ id, state: "loading" }` or `{ id, state: "error", onRetry? }`.
+  Beside the name, in the label line's 20 px and at most 60 % of it, so
+  nothing moves and the name stays: "Vorschlag" (`confidence: "low"`:
+  "unsicher", its `reason` under the pointer) and "Übernehmen"; the
+  person's own value says "KI: 128,40" there and keeps its value; "KI liest
+  …"; "von KI" while the control holds the `accepted` value. A value the
+  person changes is theirs again, an emptied control offers the suggestion
+  anew, and a value equal to the suggestion that the person entered shows
+  nothing. The empty control shows the value as its placeholder on an AI
+  tint (an unsure one with the amber edge); a field being read is a dashed
+  well. The suggestion never becomes the value by itself: "Übernehmen"
+  writes it once through the control's `onInput` or `onChange`, tells
+  `onSuggestionAccept(id)` (mark it `accepted`), and the focus goes on in
+  the control. A control without `onInput` or `onChange` offers no
+  "Übernehmen". The control's description says the suggestion. Give a
+  field with a suggestion a `label`; a `Setting` takes none.
 - `createDraft(stored)` and `UnsavedBar`: settings that change stored values.
   The draft holds the form's values against what is stored: `value()`,
   `set(key, value)` from each control, `changes()` (fields that differ; a

@@ -290,6 +290,9 @@ export { type SelectionAction, SelectionBar, type SelectionBarProps } from "./se
 export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Done, type DoneProps, Empty, type EmptyProps, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
+// Fields whose values software proposes, under one AI notice: a module of its own, so a form without them loads none of it.
+export { SuggestionGroup, type SuggestionGroupProps } from "./suggestion";
+export type { FieldSuggestion } from "./suggestion-slot";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, FourActions, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
