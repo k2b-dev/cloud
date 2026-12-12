@@ -13,32 +13,33 @@
 .k2-ui {
   /* neutral scale */
   /* a cool, muted neutral: lighter lines, quieter colours; the darkest ink is not black */
-  --k2-n50: #f8f9fb;
-  --k2-n100: #f1f2f5;
-  --k2-n200: #e9ebef;
-  --k2-n300: #dadde3;
-  --k2-n400: #a8b0bc;
-  --k2-n500: #737c8a;
-  --k2-n600: #525a67;
-  --k2-n800: #2a303b;
-  --k2-n950: #1a1e26;
+  --k2-n50: #f8f9fa;
+  --k2-n100: #f2f3f5;
+  --k2-n200: #e8eaed;
+  --k2-n300: #d9dce1;
+  --k2-n400: #9ea2aa;
+  --k2-n500: #6b6e77;
+  --k2-n600: #555962;
+  --k2-n800: #2b2f36;
+  --k2-n950: #1b1e24;
 
   /* surfaces and ink */
   --k2-canvas: var(--k2-n50);
   --k2-surface: #ffffff;
   --k2-text: var(--k2-n950);
   --k2-text-2: var(--k2-n800);
-  --k2-muted: #4d5562;
-  --k2-subtle: #636c79;
+  --k2-muted: #4c5059;
+  --k2-subtle: #62666f;
 
   /* Two line weights (identity B). The clear line separates two things: a head and its content, a list and its
      detail, one section and the next, a frame. The quiet line only parts the rows and cells of one thing. */
   --k2-line: var(--k2-n200);
   --k2-hairline: 1px solid var(--k2-line);
-  --k2-line-subtle: var(--k2-n100);
+  /* the quiet line stays clearly lighter than the clear one (the measured rhythm asks for the step) */
+  --k2-line-subtle: #f7f8fa;
   --k2-hairline-subtle: 1px solid var(--k2-line-subtle);
   --k2-line-control: var(--k2-n300);
-  --k2-grip: #8a92a0;
+  --k2-grip: #8a8e97;
 
   /* action and selection */
   --k2-blue: #2563eb;
@@ -110,7 +111,7 @@
 
   /* radii by role: marks, controls and overlays, the app card; structure stays square */
   --k2-r-mark: 4px;
-  --k2-r-control: 6px;
+  --k2-r-control: 8px;
   --k2-r-overlay: 8px;
   --k2-r-round: 999px;
   --k2-r-card: 14px;
@@ -119,9 +120,9 @@
   --k2-float: 0 1px 2px rgb(9 9 11 / 0.06), 0 12px 32px -12px rgb(9 9 11 / 0.28);
   --k2-float-large: 0 2px 4px rgb(9 9 11 / 0.06), 0 24px 64px -16px rgb(9 9 11 / 0.32);
   /* the edge behind a sticky column while the table scrolls under it */
-  --k2-sticky-edge: rgb(26 30 38 / 0.07);
+  --k2-sticky-edge: rgb(27 30 36 / 0.07);
   /* the edge of the app card, and white on a colour */
-  --k2-card-edge: rgb(26 30 38 / 0.06);
+  --k2-card-edge: rgb(27 30 36 / 0.06);
   --k2-white: #ffffff;
   /* the ground of a workspace's sidebar */
   --k2-side-ground: var(--k2-n50);
@@ -180,6 +181,7 @@
     --k2-n950: #fafafa;
 
     --k2-canvas: #090d12;
+    --k2-line-subtle: var(--k2-n100);
     --k2-surface: #11151b;
     --k2-muted: #bdbdc6;
     --k2-subtle: #8d8d98;

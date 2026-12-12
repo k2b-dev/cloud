@@ -36,8 +36,8 @@ export const textEdge = { wide: 20, phone: 16, afterIcon: 24, phoneBelow: 1024 }
 /** The one hairline: 1 px in one colour. Lines separate groups and reach the edges of their column. */
 export const hairline = { width: 1 } as const;
 
-/** Radii by role: a mark (4), a control (6), an overlay (8), round (999), the app card (14). Structure is square. */
-export const radii = { mark: 4, control: 6, overlay: 8, round: 999, card: 14 } as const;
+/** Radii by role: a mark (4), a control or an overlay (8), round (999), the app card (14). Structure is square. */
+export const radii = { mark: 4, control: 8, overlay: 8, round: 999, card: 14 } as const;
 
 /**
  * Fixed heights by place; a primitive takes its height from where it stands. The row heights are minima, as in the
