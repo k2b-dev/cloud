@@ -482,6 +482,28 @@ describe("Files selection pill in a browser", () => {
   });
 });
 
+for (const action of ["Try again", "Without this file"])
+  test(`a failed PDF keeps the other file’s chosen pages on ${action}`, async () => {
+    const { tab } = await open(desktop);
+    try {
+      await tab.route("**/v1/direct/*Expertise*", (route) => route.fulfill({ status: 503, body: "unavailable" }), { times: 1 });
+      await row(tab, "Angebot-0412").click();
+      await row(tab, "Expertise").click({ modifiers: ["Shift"] });
+      await pill(tab).getByRole("button", { name: "Take out pages" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.locator(".filesv2-pdf-order__failed").waitFor();
+      await dialog.getByRole("button", { name: "Page 1", exact: true }).first().click();
+      await dialog.getByRole("button", { name: action }).click();
+      const save = dialog.getByRole("button", { name: "Save as new PDF" });
+      if (action === "Without this file") expect(await dialog.locator(".filesv2-pdf-pick__file").count()).toBe(1);
+      else await dialog.locator(".filesv2-pdf-pick__file").nth(1).locator(".k2b-pdf-thumbnails__toggle").first().waitFor();
+      expect(await save.isEnabled()).toBeTrue();
+      expect(await dialog.locator(".filesv2-pdf-dialog__count").textContent()).toBe("1 page chosen");
+    } finally {
+      await tab.context().close();
+    }
+  });
+
 /** Where the pill, the end of the column, and every row or tile stand, in window coordinates. */
 const layout = (tab: Page) =>
   tab.evaluate(() => {
