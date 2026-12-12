@@ -1207,6 +1207,7 @@ describe("Assistant on v2", () => {
           await shoot(page, `${view.name}-chat-panel-files`);
           // Alarms and Sources, as in the mockup's "Normal" state.
           await tab(panel, "Wecker").click();
+          await settled(page);
           expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual(["Antwort von Berger prüfen"]);
           // The alarm's lone date at the row's end ("Mo., 30.11. 09:00") sets proportional figures: tabular ones give
           // each "1" a full figure's width, which read as "30.1 1.".
@@ -1304,9 +1305,11 @@ describe("Assistant on v2", () => {
         });
       // A click into the history draws no ring: the reading surface gets no box.
       await history.click({ position: { x: 40, y: 40 } });
+      await settled(page);
       expect((await ringOf()).style).toBe("none");
       await page.keyboard.press("Tab");
       await history.focus();
+      await settled(page);
       // The keyboard's focus: 1 px plum inside, rounded, with a soft ring inside it, never a hard square 2 px box.
       const ring = await ringOf();
       expect(ring.style).toBe("solid");

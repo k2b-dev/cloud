@@ -157,7 +157,7 @@
   color: var(--k2-n500);
   font-variant-numeric: tabular-nums;
 }
-:is(.gv-pnl, .gv-sheet) .gv-ptabs > [data-k2-part="Button"] {
+:is(.gv-pnl, .gv-sheet) .gv-ptabs > .gv-end {
   margin-inline-start: auto;
   align-self: center;
 }

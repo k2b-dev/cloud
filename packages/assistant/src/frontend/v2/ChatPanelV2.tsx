@@ -1,7 +1,6 @@
 import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
-import { FileDropTarget, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Button } from "@k2b/ui/v2";
+import { Button, ButtonLink, FileDropTarget, formatFileViewSize, IconButton, useLocale } from "@k2b/ui";
 import {
   type Accessor,
   createEffect,
@@ -218,7 +217,9 @@ export function ChatPanelContent(props: {
             return value.kind === "text" ? (
               <span class="gv-r__end">{value.text}</span>
             ) : (
-              <Button onClick={() => props.actions.onCatchUp(value.id)}>{value.label}</Button>
+              <Button size="sm" variant="secondary" onClick={() => props.actions.onCatchUp(value.id)}>
+                {value.label}
+              </Button>
             );
           }}
         </Show>
@@ -239,19 +240,25 @@ export function ChatPanelContent(props: {
         )}
       </Show>
       <div class="gv-inline__bar">
-        <Button icon="maximize" onClick={() => props.actions.onOpen({ kind: "file", path: unfolded.file.path, title: unfolded.row.title })}>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => props.actions.onOpen({ kind: "file", path: unfolded.file.path, title: unfolded.row.title })}
+        >
+          <i class="ti ti-maximize" aria-hidden="true" />
           {t().openLarge}
         </Button>
-        <Button icon="download" href={props.panel.downloadHref(unfolded.file.path) ?? "#"} download={unfolded.file.name}>
+        <ButtonLink size="sm" variant="secondary" href={props.panel.downloadHref(unfolded.file.path) ?? "#"} download={unfolded.file.name}>
+          <i class="ti ti-download" aria-hidden="true" />
           {t().download}
-        </Button>
+        </ButtonLink>
       </div>
     </li>
   );
 
   const More = (more: { show: boolean; label: string; onClick: () => void }) => (
     <Show when={more.show}>
-      <Button variant="text" onClick={more.onClick}>
+      <Button size="sm" variant="text" onClick={() => more.onClick()}>
         {more.label}
       </Button>
     </Show>
@@ -287,7 +294,8 @@ export function ChatPanelContent(props: {
       <Show when={props.onAddFiles}>
         {(add) => (
           <div class="gv-toolbar">
-            <Button icon="paperclip" label={t().addFiles} onClick={() => add()()}>
+            <Button size="sm" variant="secondary" aria-label={t().addFiles} onClick={() => add()()}>
+              <i class="ti ti-paperclip" aria-hidden="true" />
               {t().add}
             </Button>
             <Show when={props.place === "desk"}>
@@ -563,7 +571,9 @@ export function ChatPanelV2(props: {
         when={!collapsed()}
         fallback={
           <div class="gv-edgebtn">
-            <Button icon="layout-sidebar-right-expand" label={t().show} onClick={toggle} />
+            <IconButton size="sm" variant="secondary" label={t().show} onClick={toggle}>
+              <i class="ti ti-layout-sidebar-right-expand" aria-hidden="true" />
+            </IconButton>
           </div>
         }
       >
@@ -593,7 +603,11 @@ export function ChatPanelV2(props: {
               actions={props.actions}
               place="desk"
               onAddFiles={props.onAddFiles}
-              end={<Button variant="ghost" icon="layout-sidebar-right-collapse" label={t().hide} onClick={toggle} />}
+              end={
+                <IconButton class="gv-end" size="sm" label={t().hide} onClick={toggle}>
+                  <i class="ti ti-layout-sidebar-right-collapse" aria-hidden="true" />
+                </IconButton>
+              }
             />
           </div>
           <Show when={props.onDropFiles}>

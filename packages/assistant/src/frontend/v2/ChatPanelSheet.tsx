@@ -1,6 +1,5 @@
 import type { AiProject } from "@k2b/cloud/ai";
-import { BottomSheet, bottomSheetOptions, dialogCore, useLocale } from "@k2b/ui";
-import { Button } from "@k2b/ui/v2";
+import { BottomSheet, bottomSheetOptions, dialogCore, IconButton, useLocale } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import type { ChatSidebarState } from "../AssistantChatSidebar";
 import { type ChatPanelActions, ChatPanelContent, createChatPanel } from "./ChatPanelV2";
@@ -52,7 +51,11 @@ export const openChatPanelSheet = async (props: {
                   actions={actions}
                   place="sheet"
                   onAddFiles={props.onAddFiles ? leave(props.onAddFiles) : undefined}
-                  end={<Button variant="ghost" icon="x" label={t().close} onClick={dismiss} />}
+                  end={
+                    <IconButton class="gv-end" size="sm" label={t().close} onClick={dismiss}>
+                      <i class="ti ti-x" aria-hidden="true" />
+                    </IconButton>
+                  }
                 />
               </div>
             </BottomSheet.Body>

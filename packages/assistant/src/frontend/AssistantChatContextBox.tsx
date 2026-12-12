@@ -1,7 +1,6 @@
 import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
 import { AnchoredPopover, Button, formatFileViewSize, IconButton, IconButtonLink, Skeleton, useLocale } from "@k2b/ui";
-import { Button as PanelButton } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, on, Show, untrack } from "solid-js";
 import type { AssistantChatContextSnapshot } from "../chat-context";
 import { type ChatSidebarState, createReadingFreeze } from "./AssistantChatSidebar";
@@ -443,7 +442,9 @@ export function AssistantChatContextPlaces(props: {
                 </p>
               )}
             </Show>
-            <PanelButton variant="ghost" icon="layout-sidebar-right" label={label()} onClick={() => props.onSheet()} />
+            <IconButton size="sm" label={label()} aria-haspopup="dialog" onClick={() => props.onSheet()}>
+              <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
+            </IconButton>
           </div>
         )}
       </Show>
