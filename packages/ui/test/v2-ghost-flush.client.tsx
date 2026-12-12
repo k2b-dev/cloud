@@ -43,6 +43,11 @@ render(
                 </Popover>
               </Inline>
             </div>
+            <div id="text">
+              <Button variant="text" flush>
+                Kontakt ändern
+              </Button>
+            </div>
             <div id="alone">
               <Button variant="ghost" flush icon="upload">
                 Datei hinzufügen
@@ -78,6 +83,11 @@ render(
           </div>
           <div id="rtl" dir="rtl" style={{ width: "260px", display: "grid", gap: "12px", margin: "16px 24px" }}>
             <Text>آنا برگ</Text>
+            <div id="rtl-text">
+              <Button variant="text" flush>
+                تغییر نام
+              </Button>
+            </div>
             <div id="rtl-alone">
               <Inline wrap>
                 <Button variant="ghost" flush icon="upload">
@@ -100,6 +110,9 @@ render(
           <Text>Noch keine Datei.</Text>
           <Button variant="ghost" flush icon="upload">
             Datei wählen
+          </Button>
+          <Button variant="text" flush>
+            Ordner öffnen
           </Button>
         </Pane>
       </Workspace>

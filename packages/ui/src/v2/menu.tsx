@@ -224,7 +224,7 @@ export type TriggerProps = {
   floats?: boolean;
   /** A deed for a wide screen only: on the phone it is not there (the app keeps it elsewhere, such as in its foot). As `Button wideOnly`. */
   wideOnly?: boolean;
-  /** A `ghost` button with words that starts a value: its words stand on the text edge. As `Button flush`. */
+  /** A `ghost` or `text` button with words that starts a value: its words stand on the text edge. As `Button flush`. */
   flush?: boolean;
 } & (
   | {
