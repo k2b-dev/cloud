@@ -553,8 +553,14 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   const german = url.searchParams.get("locale") !== "en";
   const selected = url.searchParams.get("conversation");
   const open = selected === "Demo01";
+  // `?sameConversation=1`: the list of single messages shows two hits of one conversation
+  if (url.searchParams.has("sameConversation")) {
+    items.splice(2);
+    for (const item of items) Object.assign(item, { selectionKind: "message", conversationId: "Demo01" });
+  }
   return {
     ...data,
+    listMode: url.searchParams.has("sameConversation") ? "messages" : data.listMode,
     mailbox: { ...data.mailbox, name: v2Sidebar.mailboxes.find((box) => box.id === data.mailbox.id)?.name ?? data.mailbox.name },
     // The server names the list in the page's language (service/workspace.ts: the mailbox's start, without a folder, is
     // "Alle E-Mails"); the shared fixture's is English.
@@ -588,7 +594,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     scheduledPage: data.scheduledMode ? v2Scheduled(url, now) : data.scheduledPage,
     viewCounts: emptyInbox(url)
       ? { ...data.viewCounts, needs_action: 0, mine: 0, waiting: 0 }
-      : { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
+      : { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4, send_problems: url.searchParams.has("sendProblems") ? 1 : 0 },
     // `?listError=<code>`: the list as the server answers a failed load; a search that is not valid brings no rows
     // Drafts, the Outbox and Events list their own entries, never conversations (as the server answers)
     // `?inbox=empty`: the list holds nothing (with `folder`, `q` or `listError` that place is empty)
@@ -1073,7 +1079,9 @@ export default function MailV2Fixture(props: {
                   ...v2Sidebar.mailboxes.slice(3),
                 ],
               }
-            : v2Sidebar
+            : url.searchParams.has("hiddenOpen")
+              ? { ...v2Sidebar, hiddenMailboxIds: ["Box001", ...v2Sidebar.hiddenMailboxIds] }
+              : v2Sidebar
         }
         compose={composeIntent(url.searchParams.get("compose"))}
         {...(openDraft ? { openDraft } : {})}
