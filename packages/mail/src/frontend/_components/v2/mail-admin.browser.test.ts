@@ -183,7 +183,7 @@ const list = (overrides: Partial<NonNullable<KeptHarnessOptions["list"]>> = {}):
 });
 const record = (overrides: Partial<NonNullable<KeptHarnessOptions["record"]>> = {}): KeptHarnessOptions => ({
   locale: "de",
-  record: { nav: keptAdminNav(), record: keptRecord(), dateConfig: keptDateConfig, ...overrides },
+  record: { listHref: "/admin/mail/kept", nav: keptAdminNav(), record: keptRecord(), dateConfig: keptDateConfig, ...overrides },
 });
 
 /** How far the page reaches beyond its window sideways; 0 when nothing scrolls the page itself. */
@@ -233,6 +233,23 @@ describe("Admin › Mail › Kept on v2", () => {
     }
   }, 30_000);
 
+  test("a kept record returns to the same search and page on a phone", async () => {
+    const page = await open(desktop, list({ query: "A & B", cursor: "next+2" }));
+    const href = "/admin/mail/kept?q=A+%26+B&cursor=next%2B2";
+    try {
+      expect(await page.getByRole("link", { name: "Kündigung Mietvertrag Lindenstraße 14" }).first().getAttribute("href")).toBe(
+        "/admin/mail/kept/Box001/Con0001?q=A+%26+B&cursor=next%2B2",
+      );
+    } finally {
+      await page.context().close();
+    }
+    const detail = await open(phone, record({ listHref: href }));
+    try {
+      expect(await detail.getByRole("link", { name: "Aufbewahrte Unterhaltungen" }).first().getAttribute("href")).toBe(href);
+    } finally {
+      await detail.context().close();
+    }
+  }, 30000);
   test("searches and pages through addresses, and every row opens its record", async () => {
     const page = await open(desktop, list({ query: "", cursor: null }));
     try {
@@ -684,11 +701,7 @@ describe("Admin › Mail at its limits (break-ui)", () => {
       { locale: "de", security: securityWorstProps("identities") },
       "niederlassung-20.northwind-industries-holdings.example.org",
     ],
-    [
-      "a kept record at its limits",
-      { locale: "de", record: { nav: keptAdminNav(), record: keptWorstRecord(), dateConfig: keptDateConfig } },
-      "王秀英",
-    ],
+    ["a kept record at its limits", record({ record: keptWorstRecord() }), "王秀英"],
   ];
   for (const [name, options, text] of states)
     test(name, async () => {

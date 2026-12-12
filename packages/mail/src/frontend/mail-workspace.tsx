@@ -1835,11 +1835,16 @@ export function createMailboxController(props: MailboxControllerProps) {
    * The selection's checkbox: selects the shown conversations up to the limit, or clears a selection that holds them
    * all. A part selection grows to all, since the selection bar is where "select all" stands (mail v3, V2).
    */
+  const selectableConversations = createMemo(() => selectAllMailConversations(orderedConversationIds()));
+  const allConversationsSelected = () => {
+    const chosen = conversationSelection().ids;
+    const available = selectableConversations().ids;
+    return available.size > 0 && [...available].every((id) => chosen.has(id));
+  };
   const toggleAllConversations = () => {
     if (!canWrite()) return;
-    const selection = selectAllMailConversations(orderedConversationIds());
-    const chosen = conversationSelection().ids;
-    if (chosen.size > 0 && [...selection.ids].every((id) => chosen.has(id))) {
+    const selection = selectableConversations();
+    if (allConversationsSelected()) {
       clearConversationSelection(false);
       return;
     }
@@ -3121,7 +3126,12 @@ export function createMailboxController(props: MailboxControllerProps) {
    */
   const [laterPending, setLaterPending] = createSignal(false);
   const snoozeSelection = async (until: string) => {
-    const items = selectableRows().filter((item) => item.conversationId && selectedConversationIds().has(item.conversationId));
+    // Later updates a conversation revision once, even if several message hits belong to it.
+    const selected = selectedConversationIds();
+    const byConversation = new Map<string, MailListItem>();
+    for (const row of selectableRows())
+      if (row.conversationId && selected.has(row.conversationId)) byConversation.set(row.conversationId, row);
+    const items = [...byConversation.values()];
     if (!canWrite() || structurePending() || laterPending() || items.length === 0) return;
     setLaterPending(true);
     let failed = 0;
@@ -3365,6 +3375,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     listPercent,
     setDragPercent,
     saveListShare,
+    allConversationsSelected,
     toggleAllConversations,
     completeSelection,
     snoozeSelection,

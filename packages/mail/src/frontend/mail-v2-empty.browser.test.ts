@@ -42,7 +42,7 @@ const state = (page: Page) =>
       size: box ? [Math.round(box.width), Math.round(box.height)] : null,
       // centred across the column
       centred: box && column ? Math.abs(box.left + box.width / 2 - (column.left + column.width / 2)) <= 1 : false,
-      title: ill?.parentElement?.querySelector("h2")?.textContent ?? null,
+      title: ill?.parentElement?.querySelector("h2, .k2-state-text")?.textContent ?? null,
       way: way && getComputedStyle(way).display !== "none" ? way.textContent : null,
       fab: [...document.querySelectorAll<HTMLElement>(".k2-fab")].some((fab) => fab.getBoundingClientRect().width > 0),
     };
@@ -96,6 +96,8 @@ describe("Mail's empty list", () => {
       try {
         const shown = await state(page);
         expect({ motif: shown.motif, size: shown.size, title: shown.title }).toEqual({ motif, size: [160, 120], title });
+        if (motif === "folder" || motif === "search")
+          expect(await page.locator(`[data-k2-part="Empty"]:has([data-name="${motif}"])`).textContent()).toBe(title);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
