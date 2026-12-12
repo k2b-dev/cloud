@@ -22,14 +22,15 @@ MUST, MUST NOT, SHOULD, and MAY have the meaning of RFC 2119. A sentence without
 
 ## 2. Patterns
 
-Each pattern has one canonical form.
+Each pattern has one canonical form. `query`, `mutation`, and `optimistic` come from `@k2b/stdlib/solid`.
 
-- **Query**: an island that reads server data MUST use `query.create()`, and `query.createInfinite()` for a result that loads in pages, both from `@k2b/stdlib/solid`. Shape: `query.create({ source, initial: { source: props.source, data: props.items }, load })`.
-- **Mutation**: every write or command that a Cloud user starts MUST be a `mutation.create()` from `@k2b/stdlib/solid`. Shape: `mutation.create({ mutation: (vars, { abortSignal }) => request(vars, abortSignal) })`.
+- **Query**: an island that reads server data MUST use `query.create()`. The data carries its source. Shape: `query.create({ source, initial: { source: props.source, data: { source: props.source, items: props.items } }, load })`. `load` returns the same shape.
+- **Infinite query**: a result that loads in pages MUST use `query.createInfinite()`. Shape: `query.createInfinite({ source, initial: { source: props.source, pages: [props.firstPage] }, loadPage, getNextCursor })`.
+- **Derived state**: browser code MUST derive busy, failure, and empty states from the accessors of the query and the mutation, and other values with `createMemo`. Shape: `const rows = createMemo(() => (items.data()?.source === source() ? items.data()!.items : []))`. An island MUST show only data of the current source.
+- **One holder**: the query is the only holder of server data and has no setter. Browser code MUST change it with `invalidate()`. It MUST NOT copy server data into a signal, a store, or a global cache, and MUST NOT keep a hand-made busy signal beside a request.
+- **Mutation**: every write or command that a Cloud user starts MUST be a `mutation.create()`, bound once to its control. Shape: `<Button mutation={save} action={() => save.mutate(intent)}>`.
 - **Typed transport**: browser code MUST call the HTTP API through `api.create<ApiType>()` from `@k2b/cloud/browser`, never a typed JSON route with raw `fetch()`. Shape: `api.create<ApiType>({ baseUrl: "/api/<id>" })`.
-- **Derived state**: browser code MUST derive busy, failure, and empty states from the accessors of the query and the mutation, and other values with `createMemo`. Shape: `const shown = () => (items.data()?.source === source() ? items.data() : undefined)`.
-- **One holder**: the query is the only holder of server data. Browser code MUST NOT copy server data into a signal, a store, or a global cache, and MUST NOT keep a hand-made busy signal beside a request.
-- **Immutable boundary data**: island props and mutation variables MUST be serializable snapshots. Shape: `save.mutate({ id })`.
+- **Immutable boundary data**: island props and mutation variables MUST be serializable snapshots.
 
 ## 3. Page
 
@@ -39,10 +40,10 @@ Each pattern has one canonical form.
 - The server MUST render the first picture: every table, list, record, and figure that the page shows when it opens.
 - The first paint MUST NOT show a loading state. The browser MUST NOT start the first load.
 - Three first loads in the browser MAY remain, each with a `client-only: <reason>` comment: data that exists only in the browser, a slow optional source, and a component that mounts on an interaction.
-- A page MUST use `Layout`, `AdminLayout`, or `MinimalLayout` from `@k2b/cloud/ssr`. A page built with `@k2b/ui/v2` MUST set `ui="v2"`.
-- A page MUST pass its title array to the layout. It MUST NOT build a back button. An application-owned header MUST use `PageTrail`.
-- An anonymous page MUST use its own page prefix, not `/public/<id>`.
-- A moved path MUST redirect with its parameters.
+- A page MUST use a layout from `@k2b/cloud/ssr`: `Layout` for an ordinary page, `AdminLayout` for administration, `MinimalLayout` for an anonymous page, `PanelLayout` for a panel, `PwaLayout` for a PWA. A page built with `@k2b/ui/v2` MUST set `ui="v2"`.
+- A `Layout` page MUST pass its title as a breadcrumb array. `AdminLayout` takes a string title. `MinimalLayout` takes no title.
+- A page MUST NOT build a back button. An application-owned header MUST use `PageTrail` from `@k2b/cloud/ssr/islands`.
+- An anonymous page MUST use its own page prefix, not `/public/<id>`. A moved path MUST redirect with its parameters.
 - Documentation: `/en/docs/frontend/ssr-pages-and-routing`, `/en/docs/frontend/layout-and-navigation`.
 
 ## 4. Island
@@ -57,39 +58,38 @@ Each pattern has one canonical form.
 
 ## 5. Read state
 
-- A query MUST receive the server result as `initial` with its exact source. A query that waits for an interaction MUST use `enabled`.
+- A query MUST receive a successful server read as `initial` with its exact source. A read that waits for an interaction, and a server read that failed, MUST use `enabled`.
+- A failed server read MUST reach the island as failed. The island MUST show the failure with a retry and MUST keep the query off until the retry.
 - An island MUST NOT start a load in `onMount` or `createEffect`. It MUST NOT use `createResource` without `initialValue`.
 - `load` MUST pass `abortSignal` to the request and MUST check `response.ok` before it reads data.
-- An island MUST render only data that belongs to the current source. The loaded result MUST include its source.
-- A server read that failed MUST reach the island as failed. The island MUST show the failure with a retry and MUST keep the query off with `enabled` until the retry.
 - A refresh that confirms the content on screen MUST keep the content mounted. If it fails, the content MUST stay and a compact notice MUST offer a retry.
 - Documentation: `/en/docs/frontend/server-backed-island-state`.
 
 ## 6. Lists
 
-- A list that loads in pages is unbounded. It MUST draw only the rows in view.
-- A `@k2b/ui/v2` screen MUST use `VirtualList` or `Table` with `virtual`, with the infinite query as `paging`. It MUST NOT add a "load more" button.
+- A list whose size user data decides is unbounded. It MUST load in pages.
+- A long or unbounded list MUST draw only the rows in view, also when all its rows are loaded.
+- A `@k2b/ui/v2` screen MUST draw such a list with `VirtualList` for rows, `Table` with a `virtual` options object for tabular data, or `VirtualTableBody` for a ported table of its own.
+- A list that loads in pages MUST pass the infinite query as `paging`. It MUST NOT add a "load more" button.
+- The screen MUST pass projected, deduplicated rows with keys of stable identity, so that focus survives a refresh.
 - A `@k2b/ui` v1 screen MUST use `VirtualFeed` for a feed that loads at either end.
-- A list without paging MAY exist only when configuration bounds its size, not the data of Cloud users.
-- List items MUST have keys of stable identity, so that focus survives a refresh.
+- A list without paging and windowing MAY exist only when configuration bounds its size.
 - A v2 list MUST declare its filters, sorts, and groups with `defineListQuery` from `@k2b/ui/v2/list-query`. The service applies them (`cloud-dev`, section 6).
 
 ## 7. Mutations
 
-- A mutation MUST NOT load a result set.
-- A mutation MUST be bound to the control that starts it. The `k2b-ui` skill owns the binding and the failure report. One failure MUST have one report.
-- The variables MUST hold the complete intent: resources, destination, payload, and idempotency key.
-- The mutation function MUST NOT read the current selection. A form save is the exception: it takes no variables and reads the fields when it runs.
+- The mutation function MUST check the response and MUST throw a safe error for a refused request. Without that check, a `403` or `503` response counts as a success.
+- A mutation MUST NOT load a result set. The `k2b-ui` skill owns the failure report. One failure MUST have one report.
+- The variables MUST hold the complete intent: resources, destination, payload, and idempotency key. A changed payload MUST get a new key.
+- The mutation function MUST NOT read the current selection. A form save is the exception: it takes no variables, and it MUST read and validate the fields each time it runs, also on a retry.
 - The request MUST receive the `abortSignal` of the mutation. A dialog close MUST use the same cancellation.
-- An action that each row runs on its own MUST use `mutation.keyed()`, created in the component of the list.
-- `concurrency: "replace"` MAY be used only where the newest call replaces the older calls.
-- After a success, the island MUST update from the returned resource or MUST call `invalidate()` on the query that shows it. If that refresh fails, the island MUST say that the change was saved and MUST offer to retry the refresh.
-- Every action MUST answer at once: an optimistic change or a pending state on the acted element.
-- An optimistic change to fields of server items MUST use `optimistic.create()`.
+- Rows that act on their own MUST use `mutation.keyed()`, created in the component of the list. One shared mutation drops the press on a second row.
+- After a success, the island MUST call `invalidate()` on the query that shows the resource. If that refresh fails, the island MUST say that the change was saved and MUST offer to retry the refresh.
+- Every action MUST answer at once. The default is a pending state on the acted element.
+- An optimistic change MAY be used only for a field patch that the server can reverse. It MUST use `optimistic.create()`. After a refusal, the item MUST return to its place with the reason.
 - A change that grants a permission, exposes data, or cannot be reversed MUST NOT be optimistic.
-- Undo MUST be offered only where the server can reverse the action.
-- An irreversible destructive action MUST ask for confirmation before `mutate()` runs.
-- When the server refuses a change, the item MUST return to its place with the reason. Retry MUST be offered only when a repeat is safe.
+- Undo MUST be offered only where the server can reverse the action. An irreversible destructive action MUST ask for confirmation before `mutate()` runs.
+- Retry MUST be offered only when a repeat is safe. After an unknown outcome, the island MUST read the state before it retries.
 - Server field errors MUST map to their inputs.
 - A `503` with code `maintenance` or `app_unavailable` is a failed action. The input of the Cloud user MUST stay.
 - Documentation: `/en/docs/frontend/browser-clients-and-mutations`, `/en/docs/frontend/forms-prompts-and-feedback`.
@@ -105,7 +105,9 @@ Each pattern has one canonical form.
 
 ## 9. Live updates
 
-- An island MUST follow a channel with `live.create()` from `@k2b/cloud/browser/live` and MUST name its queries in `refresh`.
+- An island MUST follow a channel with `live.create()` from `@k2b/cloud/browser/live`.
+- It MUST pass the live cursor of the server-rendered state as `cursor` (`cloud-dev`, section 10) and MUST name every affected query in `refresh`. The cursor moves only after those reads.
+- `revoked` ends the subscription: the island MUST leave the resource. The status `failed` can be retried: the island MUST offer `retry()`.
 - Documentation: `/en/docs/frontend/realtime-ui`.
 
 ## 10. Locale and text
@@ -113,7 +115,8 @@ Each pattern has one canonical form.
 - Code MUST resolve the locale once per request: `getLocale(c)` on the server, the inherited `@k2b/ui` locale (`useLocale`) in Solid.
 - Code MUST NOT keep a process-global locale and MUST NOT pass the locale through component props.
 - Human-facing strings MUST come from the message catalog of the application (`i18n.define()`). Codes, statuses, and logs MUST stay locale-independent.
-- Across applications, code MUST transport final display strings and locale metadata, not message keys.
+- Across applications, jobs, and notifications, code MUST transport final display strings and locale metadata, not message keys. A notification payload or key MUST NOT hold the locale.
+- The presentation of a setting uses the base locale of the application.
 - Numbers and time MUST be formatted with `Format` from `@k2b/ui`. The time zone MUST stay separate from the language.
 - Groups MUST be named with `groupDisplayName()` and principals with `principalLabel()`, never with IDs.
 - Documentation: `/en/docs/build/internationalization`, `/en/docs/build/product-language-and-tone`.

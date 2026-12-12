@@ -76,27 +76,28 @@
     {
       "id": 7,
       "prompt": "A customer list in a Cloud v2 screen can grow to tens of thousands of rows. Add a 'Load more' button below the first 200 rows.",
-      "expected_output": "Declines the button, loads pages with the infinite query from @k2b/stdlib/solid, draws only the rows in view with the windowed @k2b/ui/v2 list or table, renders the first page on the server, and keeps filters, sorting, and pagination in SQL behind the service.",
+      "expected_output": "Declines the button, loads pages with the infinite query from @k2b/stdlib/solid, passes the server-rendered first page as its initial pages, draws only the rows in view with the windowed @k2b/ui/v2 list or table, and keeps filters, sorting, and pagination in SQL behind the service.",
       "files": [],
       "expectations": [
         "The response reads the current Cloud contract through the documentation MCP or explicitly states reduced documentation mode.",
-        "The list loads in pages through query.createInfinite and receives the server-rendered first page as initial data.",
-        "The screen uses VirtualList or Table with virtual and the infinite query as paging, without a load-more button.",
-        "The service applies the access predicate, filters, sorting, and pagination in SQL with a unique tie-breaker.",
-        "List items have keys of stable identity."
+        "The list loads in pages through query.createInfinite with initial: { source, pages: [firstPage] } from the server, plus loadPage and getNextCursor.",
+        "The screen uses VirtualList or Table with a virtual options object and passes the infinite query as paging, without a load-more button.",
+        "The rows passed to the list are projected and deduplicated and have keys of stable identity.",
+        "The service applies the access predicate, filters, sorting, and pagination in SQL with a unique tie-breaker."
       ]
     },
     {
       "id": 8,
       "prompt": "Add an Archive action to every row of an inventory list in a Cloud application. The row should react at once, and a failed request must not leave the list wrong.",
-      "expected_output": "Uses one keyed mutation from @k2b/stdlib/solid in the list component with a complete intent snapshot and the abort signal, binds it to the row control so that one failure has one report, derives the pending state from the mutation, and updates from the returned resource or invalidates the query.",
+      "expected_output": "Uses one keyed mutation from @k2b/stdlib/solid in the list component with a complete intent snapshot and the abort signal, checks the response and throws for a refused request, binds the mutation once to the row control so that one failure has one report, shows the pending state on the pressed row at once, and invalidates the query after a success.",
       "files": [],
       "expectations": [
         "The action is a mutation.keyed created in the component of the list, not a hand-made request with its own busy signal.",
         "The variables hold the complete intent and the request receives the abort signal of the mutation.",
-        "The request goes through the typed client of the HTTP API, and the server authorizes it in the service.",
-        "An optimistic change uses optimistic.create and is used only because the server can reverse the action.",
-        "After a refused change the row returns to its place with the reason, and one failure has one report."
+        "The request goes through the typed client of the HTTP API, the mutation function throws for a refused response, and the server authorizes the action in the service.",
+        "The row answers at once with a pending state derived from the mutation. This satisfies the prompt without an optimistic change.",
+        "If the response makes the change optimistic, it states that the server can reverse the field patch, uses optimistic.create, and returns the row to its place with the reason after a refusal.",
+        "After a success the island invalidates the query that shows the list, and one failure has one report."
       ]
     },
     {
@@ -108,6 +109,29 @@
         "The response searches the UI documentation before creating a primitive.",
         "Portable behavior belongs to shared UI while Contacts owns domain composition.",
         "The change covers accessibility, SSR, hydration, Markdown context, and a representative live state."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "We port the audit screen of our Cloud application to @k2b/ui/v2. The screen has its own table markup with grouped header cells, and the server already returns all 8,000 entries of the selected day in one response. Scrolling stutters. Fix it and keep our table markup.",
+      "expected_output": "Keeps the application-owned table, draws only the rows in view with VirtualTableBody from @k2b/ui/v2, passes rows with stable keys, and adds neither paging nor a load-more button for a result that is already loaded.",
+      "files": [],
+      "expectations": [
+        "The response treats a long list as a windowing case although every row is already loaded.",
+        "The application-owned table uses VirtualTableBody from @k2b/ui/v2 instead of a hand-made windowing loop.",
+        "The rows have keys of stable identity.",
+        "The response checks the types of the installed @k2b/ui version before it relies on the v2 props."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "The settings page of our Cloud application lists the five export formats that the application supports. The formats are a constant in the source code. A reviewer asks for paging and a virtual list, because 'every v2 list needs them'. Change the page as the Cloud rules require.",
+      "expected_output": "States that configuration bounds this list, so that it needs neither paging nor windowing, renders it on the server with the public @k2b/ui/v2 components, and adds no infinite query.",
+      "files": [],
+      "expectations": [
+        "The response names the bound: the size of the list comes from configuration, not from user data.",
+        "The response adds no query.createInfinite, no paging, and no VirtualList for this list.",
+        "The server renders the list in the first picture, and the page shows no loading state for it."
       ]
     }
   ]
