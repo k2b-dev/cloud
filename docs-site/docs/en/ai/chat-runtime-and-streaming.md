@@ -553,7 +553,7 @@ limit before creating anything.
 | --- | --- |
 | `/status`, `/models` | Read sanitized runtime and model state |
 | `/prefs` | Read or update personalization enablement and learning settings |
-| `/memories`, `/memories/:id` | Search and manage structured personal facts, preferences, and workflow defaults |
+| `/memories`, `/memories/:id` | Search and manage structured personal facts, preferences, and workflow defaults. For GET, `q` filters results, `limit` sets the page size (default 20, maximum 50) and `offset` skips that many matching memories (default 0). The offset counts from the ordered results as they are at each request, so after a memory is added, changed or removed a client restarts at offset 0. |
 | `/conversations` | List and create conversations |
 | `/conversations/:id` | Read or manage one conversation |
 | `/conversations/:id/draft` | Optimistically save text, files, and Cloud resources |
