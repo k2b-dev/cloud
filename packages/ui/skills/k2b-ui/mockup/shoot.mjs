@@ -102,39 +102,28 @@ try {
       for (const entry of states) {
         const [label, state] = entry.includes("=") ? entry.split("=") : [`${name}-${entry}`, entry];
         // a fresh page per state: a state that changed the page must not leak into the next one
-        const open = async () => {
-          await page.goto("about:blank");
-          await page.goto(`${url}#${state}`);
-          await page.evaluate(async (dark) => {
-            if (dark) document.body.dataset.theme = "dark";
-            await document.fonts.ready;
-          }, theme === "dark");
-        };
-        await open();
+        await page.goto("about:blank");
+        await page.goto(`${url}#${state}`);
+        await page.evaluate(async (dark) => {
+          if (dark) document.body.dataset.theme = "dark";
+          await document.fonts.ready;
+        }, theme === "dark");
         // a frame in a fallback font measures differently: a family must have a face that really loaded (checking
         // `document.fonts.check` alone passes for a family nobody declared)
-        const readMissing = () =>
-          page.evaluate(async () => {
-            // the faces the page's own v2 tokens name first; a generic family (older versions: ui-monospace) loads nothing
-            const tokens = getComputedStyle(document.querySelector(".k2-ui") ?? document.body);
-            const named = ["--k2-font", "--k2-font-mono"]
-              .map((token) => tokens.getPropertyValue(token).split(",")[0].trim())
-              .filter((family) => /^["']/.test(family))
-              .map((family) => family.replace(/["']/g, ""));
-            const needed = [...named.map((family) => [`13px "${family}"`, family]), ["16px tabler-icons", "tabler-icons"]];
-            await Promise.all(needed.map(([font]) => document.fonts.load(font).catch(() => [])));
-            const loaded = new Set(
-              [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replace(/["']/g, "")),
-            );
-            return needed.map(([, family]) => family).filter((family) => !loaded.has(family));
-          });
-        let missing = await readMissing();
-        // A face whose one request failed stays failed on this page. One fresh load tells a lost request from a wrong
-        // link: a wrong link is missing again.
-        if (missing.length) {
-          await open();
-          missing = await readMissing();
-        }
+        const missing = await page.evaluate(async () => {
+          // the faces the page's own v2 tokens name first; a generic family (older versions: ui-monospace) loads nothing
+          const tokens = getComputedStyle(document.querySelector(".k2-ui") ?? document.body);
+          const named = ["--k2-font", "--k2-font-mono"]
+            .map((token) => tokens.getPropertyValue(token).split(",")[0].trim())
+            .filter((family) => /^["']/.test(family))
+            .map((family) => family.replace(/["']/g, ""));
+          const needed = [...named.map((family) => [`13px "${family}"`, family]), ["16px tabler-icons", "tabler-icons"]];
+          await Promise.all(needed.map(([font]) => document.fonts.load(font).catch(() => [])));
+          const loaded = new Set(
+            [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replace(/["']/g, "")),
+          );
+          return needed.map(([, family]) => family).filter((family) => !loaded.has(family));
+        });
         if (missing.length) {
           console.error(`${label} ${width}: not loaded: ${missing.join(", ")}; check the font links. No image taken.`);
           failed = true;
