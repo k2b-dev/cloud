@@ -1248,8 +1248,8 @@ test("on the phone the bar holds the page half while the note has no focus, and 
     expect(half.slice(0, 3)).toEqual(["nb-edit", "nb-book-link", "nb-det"]);
     expect(half).not.toContain("k2b-button");
     // Bearbeiten keeps its word; Details is its symbol only, as the mockup draws the phone
-    expect(await page.locator(".nb-pill .nb-edit span").isVisible()).toBe(true);
-    expect(await page.locator(".nb-pill .nb-det-word").isVisible()).toBe(false);
+    await page.locator(".nb-pill .nb-edit span").waitFor({ state: "visible" });
+    await page.locator(".nb-pill .nb-det-word").waitFor({ state: "hidden" });
     const pill = (await page.locator(".nb-pill").boundingBox())!;
     expect(Math.round(pill.height)).toBe(44);
     expect(pill.x).toBeGreaterThan(0);
@@ -1260,7 +1260,6 @@ test("on the phone the bar holds the page half while the note has no focus, and 
     const tools = await shown();
     expect(tools.filter((name) => name === "k2b-button").length).toBeGreaterThan(4);
     expect(tools).not.toContain("nb-edit");
-    expect(await page.locator(".nb-pill .nb-edit").isVisible()).toBe(false);
   } finally {
     await page.context().close();
   }

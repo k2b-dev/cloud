@@ -32,11 +32,8 @@
 :is(.nb-note, .nb-book) .nb-pill.k2b-pill {
   --k2b-pill-control: 32px;
   --k2b-pill-inset: 5px;
-  /* the plain floating bar of @k2b/ui (`k2-floatbar k2-floatbar-plain` in the markup): the page's surface, the float
-     shadow, and here the mockup's edge and words, a control's line and the second ink */
-  --k2-bar-edge: var(--k2-line-control);
-  --k2-bar-ink: var(--k2-text-2);
-  --k2-bar-quiet: var(--k2-muted);
+  /* the plain floating bar of @k2b/ui (`k2-floatbar k2-floatbar-plain` in the markup): the page's surface, its edge
+     and the float shadow */
   position: relative;
   z-index: 5;
   display: flex;
@@ -80,7 +77,7 @@
   background: none;
   font: var(--k2-t-row);
   font-weight: 500;
-  color: var(--k2-bar-ink);
+  color: var(--k2-text-2);
   text-decoration: none;
   cursor: pointer;
 }
@@ -91,32 +88,32 @@
 :is(.nb-note, .nb-book) .nb-pill .nb-book-link:not(:has(span)) {
   padding: 0;
 }
-/* The controls take the bar's colours: their words in its ink, their symbols in its quiet one, a hover on the bar's
-   hover ground, and a pressed or open control on the light blue of a pressed button (mockup: Details, Bearbeiten and an
-   open "⋯"; the writing tools' pressed formats read the same). A donut scope: a menu, popover or dialog that opens from
-   the bar keeps its own colours, and a bar inside it starts its own scope. `.nb-pill` stands three times to keep the
-   weight these rules had before the scope. */
+/* The bar's own controls and the editor's tools in the mockup's colours: words in the second ink, symbols in the muted
+   one, a hover on the bar's hover ground, and a pressed control on the light blue of a pressed button (mockup:
+   Details, Bearbeiten; the writing tools' pressed formats read the same). The bar's v2 buttons ("⋯", the comments)
+   keep the floating bar's own colours. A donut scope: a menu, popover or dialog that opens from the bar keeps its own
+   colours, and a bar inside it starts its own scope. `.nb-pill` stands three times to keep the weight these rules had
+   before the scope. */
 @scope (:is(.nb-note, .nb-book) .nb-pill) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments, .nb-done),
   :scope.nb-pill.nb-pill.nb-pill .nb-pill-tools-room {
-    color: var(--k2-bar-ink);
+    color: var(--k2-text-2);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments) i,
-  :scope.nb-pill.nb-pill.nb-pill .k2-btn > .k2-icon {
-    color: var(--k2-bar-quiet);
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments) i {
+    color: var(--k2-muted);
   }
   :scope.nb-pill.nb-pill.nb-pill
-    :is(.k2b-button, .k2-btn, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
+    :is(.k2b-button, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
     background: var(--k2-bar-hover);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .k2-btn, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) {
     background: var(--k2-blue-tint);
     color: var(--k2-blue-ink);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .k2-btn, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) :is(i, .k2-icon) {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-det):is([aria-pressed="true"], [aria-expanded="true"]) i {
     color: var(--k2-blue-ink);
   }
-  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .k2-btn, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments, .nb-done):focus-visible {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-edit, .nb-book-link, .nb-det, .nb-back, .nb-comments, .nb-done):focus-visible {
     outline: 2px solid var(--k2-blue);
     outline-offset: 2px;
     box-shadow: none;
@@ -173,7 +170,7 @@
 }
 .nb-note .nb-room-style i {
   font-size: 14px;
-  color: var(--k2-bar-quiet);
+  color: var(--k2-muted);
 }
 .nb-note .nb-room-tool {
   display: grid;
@@ -241,6 +238,9 @@
   background: var(--k2-n100);
   color: var(--k2-n600);
 }
+.nb-note .nb-pill-write {
+  display: contents;
+}
 .nb-note .nb-done {
   display: none;
 }
@@ -258,8 +258,8 @@
   }
   /* The editor's bar shows its page half while the note has no focus, or while the focus or an open menu is in that
      half (its "⋯"); an open menu of the writing tools stands outside the note and keeps them, as the focus does. */
-  .nb-note .notebook-editor-frame:not(:focus-within, :has(.nb-pill[data-holding]), :has(.nb-pill [aria-expanded="true"]:not(.nb-pill-page *))) .nb-pill > :not(.nb-pill-page, .nb-pill-status),
-  .nb-note .notebook-editor-frame:has(.nb-pill-page:focus-within, .nb-pill-page [aria-expanded="true"]) .nb-pill > :not(.nb-pill-page, .nb-pill-status) {
+  .nb-note .notebook-editor-frame:not(:focus-within, :has(.nb-pill[data-holding]), :has(.nb-pill [aria-expanded="true"]:not(.nb-pill-page *))) .nb-pill > :is(.nb-pill-write, .nb-sep),
+  .nb-note .notebook-editor-frame:has(.nb-pill-page:focus-within, .nb-pill-page [aria-expanded="true"]) .nb-pill > :is(.nb-pill-write, .nb-sep) {
     display: none;
   }
   /* a bar without a page half (an editor on its own) has nothing to show then */
