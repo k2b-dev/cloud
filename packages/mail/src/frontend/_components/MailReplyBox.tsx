@@ -648,8 +648,11 @@ export default function MailReplyBox(props: {
     setWindowIntent(undefined);
     untrack(() => current.detach?.());
   });
-  props.register({
+  // A request that came before the draft it has to be compared with.
+  let afterLoad: Parameters<MailReplyBoxApi["open"]> | undefined;
+  const api: MailReplyBoxApi = {
     open: (requested, options = {}) => {
+      afterLoad = undefined;
       // Without a verified sender, Reply says why and leads an administrator to the setting that fixes it.
       if (requested !== "note" && !props.identities.some((identity) => identity.status === "verified"))
         return props.onExplainSenderUnavailable();
@@ -664,6 +667,12 @@ export default function MailReplyBox(props: {
       setWindowIntent(undefined);
       const current = mount();
       const message = options.message;
+      // The list of drafts does not say which message a draft answers: compare once the draft itself is here.
+      if (message && !current && (replyDraft() || draftId())) {
+        afterLoad = [requested, options];
+        if (!loading) settle({ autofocus: !options.window });
+        return;
+      }
       // Resolve the source before opening the window. An existing draft keeps its recipients.
       const source = message ?? sourceMessage();
       const replaceSeed =
@@ -698,7 +707,15 @@ export default function MailReplyBox(props: {
       if (!current && !loading) settle({ autofocus: true });
     },
     openDraft,
-  });
+  };
+  createEffect(
+    on(mount, (current) => {
+      const waiting = afterLoad;
+      if (current?.kind !== "draft" || !waiting) return;
+      api.open(...waiting);
+    }),
+  );
+  props.register(api);
 
   /** Takes the draft back from its window into the box; from a large window with the caret where it stood. */
   let bringingBack = false;
