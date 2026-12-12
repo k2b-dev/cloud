@@ -68,7 +68,7 @@ export default function ItemHistorySection(props: Props) {
   // Ported from the approved mockup v6 (frame "task", styles in item.port.css): the section shows its history on request;
   // each entry its symbol, its sentence and its time, and the way to older ones is its own link under them.
   return (
-    <section class="it-sec" data-port="" aria-label={t.history}>
+    <section class="it-sec it-secondary" data-port="" aria-label={t.history}>
       <h3 class="it-sh">
         {t.history}
         <Show when={!shown()}>

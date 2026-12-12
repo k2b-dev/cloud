@@ -24,6 +24,7 @@ export function DetailPaneFixture(props: {
 }) {
   const base = "/app/spaces/Space1?view=list";
   const route: ReturnType<typeof useItemDetailRoute> = {
+    commentDrafts: new Map(),
     detail: () => props.detail(),
     open: () => true,
     error: () => null,

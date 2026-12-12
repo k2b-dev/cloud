@@ -75,10 +75,10 @@ for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(view, locale);
       try {
         await chip(tab, "👍").waitFor();
-        expect(await tab.locator(".it-fl > dt").allTextContents()).toEqual(
+        expect(await tab.locator(".it-sec:first-of-type [data-k2-part=Facts] dt").allTextContents()).toEqual(
           locale === "de" ? ["Tags", "Priorität", "Schätzung", "Übernommen"] : ["Tags", "Priority", "Estimate", "Claimed"],
         );
-        const claimed = await tab.locator(".it-fl > dd").last().boundingBox();
+        const claimed = await tab.locator(".it-sec:first-of-type [data-k2-part=Facts] dd").last().boundingBox();
         const reactions = await group(tab).boundingBox();
         expect(claimed).not.toBeNull();
         expect(reactions).not.toBeNull();

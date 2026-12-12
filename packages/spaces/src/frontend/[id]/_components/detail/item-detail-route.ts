@@ -320,6 +320,7 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
     `spaces-detail-${props.spaceId}-${detail()?.item.id ?? "empty"}-${detail()?.recurringContext?.recurrenceId ?? "series"}`;
 
   return {
+    commentDrafts: new Map<string, string>(),
     /** The open item, or null while none is open, it loads, or it failed. */
     detail,
     /** Whether the address names an item. */

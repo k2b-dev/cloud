@@ -354,6 +354,7 @@ describe("Spaces detail for readers and occurrences", () => {
     const more = [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) =>
       entry.textContent?.startsWith("More about this task"),
     );
+    more?.querySelector("button")?.click();
     const facts = [...(more?.querySelectorAll(".k2-fact-pair") ?? [])].map((pair) => [
       pair.querySelector("dt")?.textContent,
       pair.querySelector("dd")?.textContent,

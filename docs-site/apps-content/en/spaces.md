@@ -357,7 +357,10 @@ search loads the filtered page and keeps your other filters. The start page's
 **For me**, **Today**, and **Upcoming** links also work without JavaScript.
 
 In list and table views, changing search or filters keeps the open item's
-editor and unfinished comment in place. If you select another item while a
+editor and unfinished comment in place. When you step through items, Spaces
+keeps a separate unsent comment for each item or occurrence until you leave
+the page. Expand **More about this task** or **More about this event** to
+find the ID and timestamps. If you select another item while a
 calendar date change is loading, the completed date change keeps your newer
 selection.
 

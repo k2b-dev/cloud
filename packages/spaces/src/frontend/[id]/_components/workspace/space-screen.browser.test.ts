@@ -172,6 +172,8 @@ describe("a Space on v2", () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item01", "worst");
     try {
       // the first by the first name, as the frame writes people ("Robin, Sam"), and +2 for the others
+      const due = tab.locator(".it-dfacts dd").first();
+      expect(await due.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
       const assigned = tab.locator("button", { hasText: "Robin +2" });
       expect(await assigned.count()).toBe(1);
       expect(await assigned.evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true);
@@ -607,7 +609,9 @@ describe("a Space on v2", () => {
           .evaluate((head) => head.firstChild?.textContent),
       ).toBe("Properties");
       expect(await section.locator("h3").getByRole("button", { name: "Edit item" }).count()).toBe(1);
-      expect(await section.locator(".it-fl > dt").allTextContents()).toEqual(expect.arrayContaining(["Tags", "Priority", "Estimate"]));
+      expect(await section.locator("[data-k2-part=Facts] dt").allTextContents()).toEqual(
+        expect.arrayContaining(["Tags", "Priority", "Estimate"]),
+      );
       expect(await detail.locator('[data-k2-part="Section"][aria-label="Properties"]').count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
@@ -638,7 +642,7 @@ describe("a Space on v2", () => {
       const menu = await head.getByRole("button", { name: "More item actions" }).boundingBox();
       const name = await head.locator("h2").boundingBox();
       expect(Math.abs(centre(menu) - (name ? name.y + 11 : Number.NaN))).toBeLessThan(12);
-      const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
+      const foot = tab.locator('[data-k2-part="Pane"][data-detail] [data-foot-fixed]');
       expect(await foot.getByRole("button").allTextContents()).toEqual(["Comment", "Take over", "Mark complete"]);
       expect(errors).toEqual([]);
     } finally {
@@ -649,7 +653,7 @@ describe("a Space on v2", () => {
   test("on the phone an open task has a foot with Comment and Mark complete; Comment goes to the comment field", async () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item05");
     try {
-      const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
+      const foot = tab.locator('[data-k2-part="Pane"][data-detail] [data-foot-fixed]');
       await foot.waitFor();
       // the claim stands between them on the phone, where the head has no row of deeds (coordinator review 29.11.)
       expect(await foot.getByRole("button").allTextContents()).toEqual(["Comment", "Take over", "Mark complete"]);
@@ -670,7 +674,7 @@ describe("a Space on v2", () => {
     const wideOpen = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
     try {
       await wideOpen.tab.locator(".it-dhead").waitFor();
-      await wideOpen.tab.locator(".it-foot").waitFor({ state: "hidden" });
+      await wideOpen.tab.locator("[data-foot-fixed]").waitFor({ state: "hidden" });
       // at 1440 Mark complete stands once, in the head's bar on the tint
       const wideShown = wideOpen.tab
         .locator('[data-k2-part="Pane"][data-detail]')
@@ -729,7 +733,7 @@ describe("a Space on v2", () => {
       expect(await comments.locator(".it-composer .it-cf").getByRole("button", { name: "Post comment" }).count()).toBe(1);
       const history = detail.locator('.it-sec[aria-label="History"]');
       expect(await history.locator("h3").getByRole("button", { name: "Show history" }).count()).toBe(1);
-      expect(await detail.locator('.it-sec[aria-label="More about this task"] h3').textContent()).toBe("More about this task");
+      await detail.getByRole("button", { name: "More about this task" }).waitFor();
       expect(await detail.locator('[data-k2-part="Section"]').count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
@@ -927,7 +931,7 @@ describe("a Space on v2", () => {
       await fab.waitFor({ state: "visible" });
       await tab.getByRole("link", { name: "Count stock on shelf B" }).click();
       await tab.waitForURL(/item=Item05/);
-      await tab.locator('[data-k2-part="Pane"][data-detail] .it-foot').getByRole("button", { name: "Mark complete" }).waitFor();
+      await tab.locator('[data-k2-part="Pane"][data-detail] [data-foot-fixed]').getByRole("button", { name: "Mark complete" }).waitFor();
       expect(await fab.count()).toBe(0);
       await tab.locator('[data-k2-part="Back"] a').waitFor({ state: "visible" });
       await tab.locator('[data-k2-part="Back"] a').click();
@@ -1036,3 +1040,99 @@ describe("a Space on v2", () => {
         }
       }, 60_000);
 });
+
+for (const [id, label] of [
+  ["Item05", "deadline"],
+  ["Item03", "estimate"],
+] as const)
+  test(`saving an unchanged ${label} keeps it and invalid input cannot write`, async () => {
+    const writes: unknown[] = [];
+    const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=" + id, "usual", {
+      api: (_url, route) => {
+        if (route.request().method() === "PATCH") {
+          writes.push(route.request().postDataJSON());
+          return {};
+        }
+      },
+    });
+    try {
+      const button =
+        label === "deadline"
+          ? tab.locator(".it-dfacts dd button").first()
+          : tab.locator('.it-sec[aria-label="Properties"] dt').filter({ hasText: "Estimate" }).locator("..").getByRole("button");
+      await button.click();
+      const panel = tab.locator('[data-k2-part="Popover"]');
+      const save = panel.getByRole("button", { name: "Save", exact: true });
+      await save.click();
+      await settled(tab);
+      expect(writes).toEqual([]);
+      await button.click();
+      const input = panel.locator(label === "deadline" ? '[data-k2-part="TimeInput"] input[type="text"]' : 'input[type="number"]');
+      await input.fill(label === "deadline" ? "99:99" : "1.5");
+      await input.blur();
+      if (label === "deadline") await save.click();
+      else expect(await save.isDisabled()).toBe(true);
+      expect(await input.isVisible()).toBe(true);
+      expect(writes).toEqual([]);
+      if (label === "deadline") {
+        await input.fill("");
+        await save.click();
+      } else await panel.getByRole("button", { name: "Clear" }).click();
+      await settled(tab);
+      expect(writes).toEqual([label === "deadline" ? { deadline: "2026-10-15" } : { estimatedDurationMinutes: null }]);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+test("all-day detail stops on the last included day", async () => {
+  const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Cal002");
+  try {
+    const when = await tab.locator(".it-dfacts dd").first().innerText();
+    expect(when).toContain("22");
+    expect(when).toContain("23");
+    expect(when).not.toContain("24");
+  } finally {
+    await context.close();
+  }
+}, 60000);
+test("the comment follows its task through the detail pager", async () => {
+  const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Item01");
+  try {
+    const field = tab.locator(".it-composer .k2-mdfield");
+    await field.getByRole("textbox").focus();
+    await tab.keyboard.type("Keep my comment");
+    await field.locator(".cm-content").waitFor();
+    await tab.getByRole("button", { name: "Next task" }).click();
+    await tab.waitForURL((url) => url.searchParams.get("item") !== "Item01" && url.searchParams.has("item"));
+    expect(await field.innerText()).not.toContain("Keep my comment");
+    await tab.getByRole("button", { name: "Previous task" }).click();
+    await tab.waitForURL((url) => url.searchParams.get("item") === "Item01");
+    expect(await field.innerText()).toContain("Keep my comment");
+  } finally {
+    await context.close();
+  }
+}, 60000);
+
+test("an invalid visible start time cannot submit the previously valid event", async () => {
+  const writes: unknown[] = [];
+  const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Cal001", "usual", {
+    api: (_url, route) => {
+      if (route.request().method() === "PATCH") {
+        writes.push(route.request().postDataJSON());
+        return {};
+      }
+    },
+  });
+  try {
+    await tab.getByRole("button", { name: "Edit item", exact: true }).click();
+    const dialog = tab.getByRole("dialog");
+    const input = dialog.locator('[data-k2-part="TimeInput"] input[type="text"]').first();
+    await input.fill("99:99");
+    await dialog.getByRole("button", { name: "Save Item", exact: true }).click();
+    expect(await input.getAttribute("aria-invalid")).toBe("true");
+    expect(await input.inputValue()).toBe("99:99");
+    expect(writes).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60000);
