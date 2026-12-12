@@ -1,6 +1,7 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { For, Show } from "solid-js";
 import { hexColor } from "@/frontend/lib/color";
+import { agendaTime } from "./agenda-time";
 import {
   CALENDAR_LIST_DAYS,
   type CalendarLookup,
@@ -44,9 +45,13 @@ export default function AgendaList(props: Props) {
         const start = keyOf(item.time.start);
         const last = keyOf(new Date(Math.max(Date.parse(item.time.start), Date.parse(item.time.end) - 1)).toISOString());
         if (day < start || day > last) return [];
-        return start === day
-          ? [{ item, sort: Date.parse(item.time.start), time: time(item.time.start), end: time(item.time.end) }]
-          : [{ item, sort: -1, time: t.allDay, end: null }];
+        return [
+          {
+            item,
+            sort: start === day ? Date.parse(item.time.start) : -1,
+            ...agendaTime(item.time.start, item.time.end, day, t, props.dateConfig),
+          },
+        ];
       })
       .sort((left, right) => left.sort - right.sort);
   const days = () =>

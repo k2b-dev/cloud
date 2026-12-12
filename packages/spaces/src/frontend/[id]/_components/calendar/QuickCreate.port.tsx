@@ -253,6 +253,7 @@ export default function QuickCreate(props: {
       }}
     >
       <Input
+        disabled={submitting()}
         label={t.title}
         placeholder={t.quickCreatePlaceholder}
         value={title()}
@@ -267,6 +268,7 @@ export default function QuickCreate(props: {
       <div class="sp-qc-kind">
         {/* k2b-ui gap: Choice inline supports multiple values only; this is one item-kind value, not a view. */}
         <SegmentedControl
+          disabled={submitting()}
           label={t.type}
           value={kind()}
           onChange={(next) => {
@@ -294,7 +296,11 @@ export default function QuickCreate(props: {
       <div class="sp-qc-foot">
         <Show when={kindTemplates().length || props.onCreateTemplate} fallback={<span class="sp-qc-template" />}>
           <span class="sp-qc-template">
-            <Menu items={templateItems()} icon={template() ? templateIcon(template()!).replace(/^ti\s+ti-/, "") : "template"}>
+            <Menu
+              disabled={submitting()}
+              items={templateItems()}
+              icon={template() ? templateIcon(template()!).replace(/^ti\s+ti-/, "") : "template"}
+            >
               <span class="sp-qc-template-name" title={template()?.name}>
                 {template()?.name ?? t.quickCreateTemplate}
               </span>

@@ -1,9 +1,10 @@
 import type { DateContext } from "@k2b/stdlib";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { CalendarItem, SpaceColumn } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
+import { agendaTime } from "../../../calendar/agenda-time";
 import { useSpaceMessages } from "../../messages";
 import type { CalendarOverdue } from "../workspace/workspace-types";
 import { calendarItemColors, calendarMarkColor, isCalendarTask } from "./colors";
@@ -57,7 +58,12 @@ export default function PhoneAgenda(props: {
   const t = useSpaceMessages();
   const locale = useLocale();
   const context = () => ({ weekStartsOn: 1 as const, ...props.dateConfig });
-  const today = () => dates.formatDateKey(dates.today(props.dateConfig), props.dateConfig);
+  const [nowAt, setNow] = createSignal(Date.now());
+  onMount(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    onCleanup(() => window.clearInterval(timer));
+  });
+  const today = () => dates.formatDateKey(new Date(nowAt()), props.dateConfig);
   const chosen = () => dates.formatDateKey(props.date, props.dateConfig);
   const noon = (day: string) => new Date(`${day}T12:00:00Z`);
   const fmt = (options: Intl.DateTimeFormatOptions, day: string) =>
@@ -129,15 +135,16 @@ export default function PhoneAgenda(props: {
           : t.allDay;
       }
       if (entry.task) return item.deadline ? time(item.deadline) : "";
-      if (entry.first !== day) return t.allDay;
-      return item.endsAt ? `${time(item.startsAt ?? "")}–${time(item.endsAt)}` : time(item.startsAt ?? "");
+      if (!item.startsAt || !item.endsAt) return item.startsAt ? time(item.startsAt) : "";
+      const part = agendaTime(item.startsAt, item.endsAt, day, t, props.dateConfig);
+      return part.end ? `${part.time}–${part.end}` : part.time;
     })();
     const rest = entry.task
       ? [status(item), (item.tags ?? []).map((tag) => tag.name).join(", ")]
       : [item.location ?? undefined, item.recurrence || item.isRecurringInstance ? t.calendarRepeats : undefined];
     return [when, ...rest].filter(Boolean).join(" · ");
   };
-  const nowAt = () => Date.now();
+
   /** Today's now line goes before its first entry that has not started yet. */
   const nowBefore = (day: string, list: Entry[]) => {
     if (day !== today()) return -1;
@@ -190,6 +197,8 @@ export default function PhoneAgenda(props: {
           <For each={days()}>
             {(day) => {
               const list = () => on(day);
+              const fullDate = () =>
+                `${fmt({ weekday: "long", day: "numeric", month: "long", year: "numeric" }, day)}${list().length > 0 ? `, ${list().length} ${t.calendarEntries({ count: list().length })}` : ""}`;
               return (
                 <a
                   class="sp-cal-pd"
@@ -201,7 +210,8 @@ export default function PhoneAgenda(props: {
                   }}
                   href={props.dayHref(day)}
                   aria-current={day === chosen() ? "date" : undefined}
-                  aria-description={`${fmt({ weekday: "long", day: "numeric", month: "long" }, day)}${list().length > 0 ? `, ${list().length} ${t.calendarEntries({ count: list().length })}` : ""}`}
+                  aria-label={props.view === "month" ? fullDate() : undefined}
+                  aria-description={props.view === "week" ? fullDate() : undefined}
                 >
                   <Show when={props.view === "week"}>
                     <small>{fmt({ weekday: "short" }, day).slice(0, 2)}</small>

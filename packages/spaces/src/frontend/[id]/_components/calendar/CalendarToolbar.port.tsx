@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { FilterBar, Menu } from "@k2b/ui/v2";
+import { FilterBar, Menu, type MenuChoiceSection, usePhone } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import type { SpaceColumn, SpaceTag } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
@@ -37,6 +37,16 @@ export default function CalendarToolbar(props: {
   const viewLabel = (view: CalendarView) =>
     ({ day: t.calendarDayView, week: t.calendarWeekView, month: t.calendarMonthView, year: t.calendarYearView })[view];
   const viewIcon = (view: CalendarView) => (view === "day" ? "calendar-event" : view === "week" ? "calendar-week" : "calendar-month");
+  const phone = usePhone();
+  const colorChoice = (): MenuChoiceSection => ({
+    title: t.colorBy,
+    choice: props.filter.colorBy,
+    onChoose: (value) => {
+      const color = COLORS.find((entry) => entry === value);
+      if (color) props.controls?.setColorBy(color);
+    },
+    items: COLORS.map((color) => ({ label: colorLabel(color), value: color })),
+  });
   const phoneView = () => (props.view === "week" || props.view === "month" ? props.view : null);
   return (
     <div class="sp-cal-toolbar" data-port>
@@ -88,6 +98,7 @@ export default function CalendarToolbar(props: {
                       },
                       items: VIEWS.map((view) => ({ label: viewLabel(view), value: view, icon: viewIcon(view) })),
                     },
+                    ...(phone() ? [colorChoice()] : []),
                   ]}
                 >
                   <span class="sp-cal-view-purpose sr-only">{`${t.calendarView}: `}</span>
@@ -104,21 +115,7 @@ export default function CalendarToolbar(props: {
                 </Menu>
               </span>
               <span class="sp-cal-color">
-                <Menu
-                  variant="text"
-                  icon="palette"
-                  items={[
-                    {
-                      title: t.colorBy,
-                      choice: props.filter.colorBy,
-                      onChoose: (value) => {
-                        const color = COLORS.find((entry) => entry === value);
-                        if (color) props.controls?.setColorBy(color);
-                      },
-                      items: COLORS.map((color) => ({ label: colorLabel(color), value: color })),
-                    },
-                  ]}
-                >
+                <Menu variant="text" icon="palette" items={[colorChoice()]}>
                   <span class="sp-cal-color-word">
                     <span class="sp-cal-menu-word">
                       <span>{colorLabel(props.filter.colorBy)}</span>
