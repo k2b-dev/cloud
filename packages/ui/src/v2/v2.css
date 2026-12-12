@@ -1351,10 +1351,12 @@
   min-height: var(--k2-h-status);
 }
 /* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
-   the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only that bar
-   joins the table: a preceding FilterBar keeps its own line and wrapping height. */
+   the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only the last bar joins the
+   table. A filter before another bar or separate content keeps its line and wrapping height; the pane asks whether its
+   column starts with the table, as no `:has(+ …)` may ask a place (WebKit asks that on every insert, #5652). */
 .k2-ui .k2-scroll:has(> .k2-table-scroll) > .k2-bar:where([data-status-row]),
-.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child {
+.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child,
+.k2-ui :where(.k2-pane:has(> .k2-scroll > .k2-table-scroll:first-child)) > .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-fbar:last-child {
   border-bottom: 0;
 }
 /* A toolbar or status row that stands under a pane's head in a row of its own (a status that does not join the head's
@@ -15427,7 +15429,7 @@
      under the head keeps none: the rule for it above outweighs this one (no further `:has()` here, which would widen
      what a change deep in the page restyles). */
   .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
-  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
+  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > :is(.k2-bar, .k2-fbar):last-child {
     border-bottom: var(--k2-hairline);
   }
   /* the same for a FilterBar beside its StatusRow (`data-pair`): quiet, the line runs on under "+ Filter"; set, the
