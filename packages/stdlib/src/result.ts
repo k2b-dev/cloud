@@ -112,20 +112,25 @@ export const fail = <E extends ServiceError>(error: E): Result<never, E> => ({
 // ==========================
 
 type ErrorKey = keyof ErrorCatalog extends never ? string : keyof ErrorCatalog & string;
+// Check the whole union before CatalogMessage distributes over the supplied keys. Without a catalog every string is a key,
+// also a generic one that a conditional type could not resolve yet.
+type ValidKey<K> = keyof ErrorCatalog extends never ? unknown : [K] extends [ErrorKey] ? { key: ErrorKey } : never;
 type CatalogMessage<K> = K extends keyof ErrorCatalog
   ? { key: K } & (ErrorCatalog[K] extends void ? { params?: never } : { params: ErrorCatalog[K] })
   : never;
-type KeyedMessage<K extends string, P> = { key: K; message?: string } & (keyof ErrorCatalog extends never
-  ? { params?: P }
-  : CatalogMessage<K>);
+type KeyedMessage<K extends string, P> = { message?: string } & (keyof ErrorCatalog extends never
+  ? { key: K; params?: P }
+  : NoInfer<CatalogMessage<K>>);
 
 function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status"], D extends string | undefined = undefined>(
   code: C,
   status: S,
   defaultMessage?: D,
 ) {
-  function create<const K extends ErrorKey, const P extends ServiceError["params"] = undefined>(
-    input: KeyedMessage<K, P>,
+  // Infer K from key alone. Constraining K to ErrorKey would contextually expand
+  // CatalogMessage over the entire catalog before the literal key is known.
+  function create<const K extends string, const P extends ServiceError["params"] = undefined>(
+    input: { key: K } & ValidKey<K> & KeyedMessage<K, P>,
   ): { code: C; message: string; status: S } & KeyedMessage<K, P>;
   // Keep the string result anonymous. A shared alias breaks inference across unions of failed Results.
   function create(...args: D extends string ? [message?: string] : [message: string]): { code: C; message: string; status: S };
