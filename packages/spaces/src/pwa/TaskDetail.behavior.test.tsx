@@ -557,3 +557,23 @@ test("offline the task stays readable, says why, and offers no picker", () => {
   expect(root.querySelector(".spaces-pwa-task__title-button")).toBeNull();
   expect(boxes(root).every((box) => box.disabled)).toBe(true);
 });
+
+test("a failed new search drops the previous people and offers retry", async () => {
+  const root = mount({ kind: "ready", task });
+  answers.push(Response.json([lena]));
+  const trigger = picker(root, 2).querySelector<HTMLButtonElement>("button")!;
+  trigger.dispatchEvent(new FocusEvent("focus"));
+  trigger.click();
+  await waitFor(() => menuItem(lena.displayName) !== undefined, "initial people");
+  const input = dom!.document.querySelector<HTMLInputElement>(
+    'input[aria-label="Find person"],input[placeholder="Find person"],input[type="search"]',
+  )!;
+  answers.push(Response.json({ message: "Offline" }, { status: 503 }));
+  input.value = "Other";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await waitFor(() => !!menuItem("Try again"), "retry");
+  expect(menuItem(lena.displayName)).toBeUndefined();
+  answers.push(Response.json([]));
+  menuItem("Try again")!.click();
+  await waitFor(() => dom!.document.body.textContent?.includes("No matching people") === true, "empty search");
+});

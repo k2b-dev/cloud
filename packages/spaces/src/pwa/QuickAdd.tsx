@@ -1,4 +1,4 @@
-import { Dropdown, IconButton, useLocale } from "@k2b/ui";
+import { Button, Dropdown, IconButton, useLocale } from "@k2b/ui";
 import { createMemo, type JSX, Show } from "solid-js";
 import type { SpaceItemTemplate } from "@/contracts";
 import { buildSpaceHref } from "@/routes";
@@ -94,7 +94,7 @@ export function AddBar(props: BarProps) {
 }
 
 /** A task on its way: a spinner while it saves; ↻ when no answer came, which repeats the same request; the reason when refused. */
-export function OutgoingRow(props: { entry: Outgoing; onResend?: (key: string) => void }) {
+export function OutgoingRow(props: { entry: Outgoing; onEdit?: () => void; onDiscard?: () => void; onResend?: (key: string) => void }) {
   const locale = useLocale();
   const t = () => myTasksMessages.resolve([locale()]).t;
   const failed = () => props.entry.state === "unconfirmed" || props.entry.state === "refused";
@@ -129,6 +129,14 @@ export function OutgoingRow(props: { entry: Outgoing; onResend?: (key: string) =
           <span class={failed() ? "spaces-pwa-composer__failed" : undefined} role={failed() ? "alert" : undefined}>
             {text()}
           </span>
+          <Show when={props.entry.state === "refused" && props.onEdit}>
+            <Button size="sm" variant="secondary" onClick={props.onEdit}>
+              {t().correctTask}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={props.onDiscard}>
+              {t().discardTask}
+            </Button>
+          </Show>
         </span>
       </span>
     </li>

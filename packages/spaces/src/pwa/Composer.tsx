@@ -11,7 +11,7 @@ import { DEADLINE_DEFAULT_TIME, deadlinePresets } from "../frontend/[id]/_compon
 import { type Outgoing, readTemplateDraft } from "./create";
 import { myTasksMessages } from "./messages";
 import PeoplePicker from "./PeoplePicker";
-import { firstOpenStatus, OutgoingRow, type QuickAddTarget } from "./QuickAdd";
+import { firstOpenStatus, type QuickAddTarget } from "./QuickAdd";
 import type { PwaSpaceChoice } from "./space";
 
 type ComposerProps = {
@@ -29,12 +29,10 @@ type ComposerProps = {
   targetFailed?: boolean;
   onRetryTarget?: () => void;
   template?: SpaceItemTemplate;
+  correction?: Outgoing;
   online: boolean;
   dateConfig: DateContext;
-  /** Outgoing tasks of "My tasks", shown above the field; a Space shows them in their status. */
-  outbox?: Outgoing[];
-  onResend?: (key: string) => void;
-  onSubmit: (task: { spaceShortId: string; body: Outgoing["body"] }) => void;
+  onSubmit: (task: { people: SpaceItemAssignee[]; spaceShortId: string; body: Outgoing["body"] }) => void;
   onClose: () => void;
 };
 
@@ -49,14 +47,19 @@ export default function Composer(props: ComposerProps) {
   const space = () => props.target?.shortId ?? "mine";
   // The draft stays on the device for this account, as a comment's does, one per Space and one for "My tasks".
   const draftField = () => `spaces.quick-add:${props.spaces ? "mine" : space()}`;
+  const correction = props.correction;
   const keep = (text: string) => {
+    if (correction) return;
     if (text) pwaDrafts.write(props.userId, draftField(), text);
     else pwaDrafts.remove(props.userId, draftField());
   };
-  const [title, setTitle] = createSignal(pwaDrafts.read(props.userId, draftField()) ?? "");
-  const [statusId, setStatusId] = createSignal<string>();
-  const [deadline, setDeadline] = createSignal<string | null>(null);
-  const [people, setPeople] = createSignal<SpaceItemAssignee[]>(props.spaces ? [props.me] : []);
+  const [title, setTitle] = createSignal(correction?.title ?? pwaDrafts.read(props.userId, draftField()) ?? "");
+  const [statusId, setStatusId] = createSignal<string | undefined>(correction?.statusId);
+  const [deadline, setDeadline] = createSignal<string | null>(correction?.body.deadline ?? null);
+  const [people, setPeople] = createSignal<SpaceItemAssignee[]>(correction?.people ?? (props.spaces ? [props.me] : []));
+  let deadlineEdited = false;
+  let peopleEdited = false;
+  let request = 0;
   const [draft, setDraft] = createSignal<ItemTemplateDraft | null>(null);
   /** A template fills the task before it may go: `loading` until its draft is here, `failed` with a way to try again. */
   const [templateState, setTemplateState] = createSignal<"none" | "loading" | "failed" | "ready">("none");
@@ -68,31 +71,37 @@ export default function Composer(props: ComposerProps) {
     on(
       () => props.target,
       (target, previous) => {
-        if (!target) return setStatusId(undefined);
+        if (!target) return;
         const chosen = statusId();
-        const kept = previous?.shortId === target.shortId && target.statuses.some((entry) => entry.id === chosen && !entry.done);
+        const kept =
+          (previous?.shortId ?? correction?.spaceShortId) === target.shortId &&
+          target.statuses.some((entry) => entry.id === chosen && !entry.done);
         if (!kept) setStatusId(firstOpenStatus(target.statuses)?.id);
       },
     ),
   );
   // A template fills what it proposes, as the form on the web does; the title stays the person's.
   createEffect(
-    on(
-      () => [props.template?.id, props.target?.shortId] as const,
-      ([templateId, spaceShortId]) => void fill(templateId, spaceShortId),
-    ),
+    on([() => props.template?.id, () => props.target?.shortId], ([templateId, spaceShortId]) => void fill(templateId, spaceShortId)),
   );
   createEffect(on(title, keep, { defer: true }));
 
   async function fill(templateId: string | undefined, spaceShortId: string | undefined) {
+    const asked = ++request;
     setDraft(null);
     if (!templateId || !spaceShortId) return setTemplateState("none");
     setTemplateState("loading");
     const read = await readTemplateDraft(spaceShortId, templateId, props.dateConfig.timeZone ?? "UTC");
-    if (props.template?.id !== templateId) return;
+    const template = props.template;
+    if (asked !== request || !template || template.id !== templateId || props.target?.shortId !== spaceShortId) return;
     setDraft(read);
     setTemplateState(read ? "ready" : "failed");
-    if (read?.item.deadline) setDeadline(read.item.deadline);
+    if (!deadlineEdited && read?.item.deadline) setDeadline(read.item.deadline);
+    if (!peopleEdited && read) {
+      const proposed = template.assignees.filter((person) => read.item.assigneeIds.includes(person.id));
+      if (read.item.assignCreator && !proposed.some((person) => person.id === props.me.id)) proposed.push(props.me);
+      setPeople(proposed);
+    }
   }
   const status = () => props.target?.statuses.find((entry) => entry.id === statusId());
   const templateReady = () => templateState() === "none" || templateState() === "ready";
@@ -117,25 +126,24 @@ export default function Composer(props: ComposerProps) {
     const column = statusId();
     const text = title().trim();
     if (!target || !column || !text || !props.online || !templateReady()) return;
-    const filled = draft()?.item;
+    const filled = correction?.body ?? draft()?.item;
     props.onSubmit({
+      people: people(),
       spaceShortId: target.shortId,
       body: {
         title: text,
         columnId: column,
         requestKey: crypto.randomUUID(),
         ...(deadline() ? { deadline: deadline()! } : {}),
-        ...(people().length || filled?.assigneeIds.length
-          ? { assigneeIds: [...new Set([...people().map((person) => person.id), ...(filled?.assigneeIds ?? [])])] }
-          : {}),
+        ...(people().length ? { assigneeIds: people().map((person) => person.id) } : {}),
         ...(filled?.description ? { description: filled.description } : {}),
         ...(filled?.priority ? { priority: filled.priority } : {}),
-        ...(filled?.tagIds.length ? { tagIds: filled.tagIds } : {}),
-        ...(filled?.checklist.length ? { checklist: filled.checklist } : {}),
+        ...(filled?.tagIds?.length ? { tagIds: filled.tagIds } : {}),
+        ...(filled?.checklist?.length ? { checklist: filled.checklist } : {}),
         ...(filled?.estimatedDurationMinutes ? { estimatedDurationMinutes: filled.estimatedDurationMinutes } : {}),
-        ...(filled?.assignCreator ? { assignCreator: true } : {}),
       },
     });
+    if (correction) return props.onClose();
     setTitle("");
     queueMicrotask(grow);
     field?.focus();
@@ -146,10 +154,12 @@ export default function Composer(props: ComposerProps) {
     props.onClose();
   };
 
-  const toggle = (person: SpaceItemAssignee, chosen: boolean) =>
+  const toggle = (person: SpaceItemAssignee, chosen: boolean) => {
+    peopleEdited = true;
     setPeople((current) =>
       chosen ? [...current.filter((entry) => entry.id !== person.id), person] : current.filter((entry) => entry.id !== person.id),
     );
+  };
   const peopleLabel = () => {
     const chosen = people();
     if (!chosen.length) return t().assignee;
@@ -160,11 +170,6 @@ export default function Composer(props: ComposerProps) {
 
   return (
     <div class="spaces-pwa-composer" data-k2b-shell-bottom="keyboard" role="group" aria-label={t().newTask}>
-      <Show when={props.outbox?.length}>
-        <ul class="spaces-pwa__list spaces-pwa-composer__outbox">
-          <For each={props.outbox}>{(entry) => <OutgoingRow entry={entry} onResend={props.onResend} />}</For>
-        </ul>
-      </Show>
       <Show when={!props.online}>
         <p class="spaces-pwa__offline" role="status">
           <i class="ti ti-wifi-off" aria-hidden="true" />
@@ -287,7 +292,10 @@ export default function Composer(props: ComposerProps) {
             appearance="plain"
             placeholder={t().due}
             value={deadline}
-            onValueChange={setDeadline}
+            onValueChange={(value) => {
+              deadlineEdited = true;
+              setDeadline(value);
+            }}
             renderValue={(value) => (
               <span class="spaces-pwa-composer__chip-value">
                 <i class="ti ti-calendar-due" aria-hidden="true" />
@@ -332,7 +340,7 @@ export default function Composer(props: ComposerProps) {
             </PeoplePicker>
           )}
         </Show>
-        <Show when={draft()?.item.checklist.length}>
+        <Show when={correction?.body.checklist?.length ?? draft()?.item.checklist.length}>
           {(count) => (
             <span class="spaces-pwa-composer__note">
               <i class="ti ti-list-check" aria-hidden="true" />

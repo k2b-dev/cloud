@@ -46,15 +46,17 @@ export default function PeoplePicker(props: Props) {
 
   const load = async (search: string) => {
     const asked = ++request;
-    setDirectory((current) => ({ state: "loading", people: current.people }));
+    setDirectory({ state: "loading", people: [] });
     const people = await readAssignable(props.spaceShortId, search);
     // Only the newest search answers.
     if (asked !== request) return;
-    if (!people) return void setDirectory((current) => ({ state: "failed", people: current.people }));
+    if (!people) return void setDirectory({ state: "failed", people: [] });
     setDirectory({ state: "ready", people });
   };
   const searchFor = (value: string) => {
     if (value === query()) return;
+    request++;
+    setDirectory({ state: "loading", people: [] });
     setQuery(value);
     clearTimeout(timer);
     timer = setTimeout(() => void load(value.trim()), 200);
@@ -83,10 +85,12 @@ export default function PeoplePicker(props: Props) {
         },
         { label: t().retry, icon: "ti ti-reload", closeOnSelect: false, action: () => void load(query().trim()) },
       ];
+    if (query().trim() && current.state === "ready" && current.people.length === 0)
+      return [{ label: t().noPeople, description: names() ? t().peopleStay({ names: names() }) : undefined, disabled: true }];
     const me = props.me ?? current.people.find((person) => person.id === props.userId);
     const people: SpaceItemAssignee[] = [
-      // The chosen people stay listed, also when the search does not match them.
-      ...props.selected.filter((person) => !current.people.some((entry) => entry.id === person.id)),
+      // In the unfiltered list a chosen person may be outside the first page.
+      ...props.selected.filter((person) => !query().trim() && !current.people.some((entry) => entry.id === person.id)),
       ...current.people,
     ];
     return [

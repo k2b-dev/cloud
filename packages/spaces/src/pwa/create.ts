@@ -1,6 +1,6 @@
 import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import { apiClient } from "@/api/client";
-import type { CreateItem, ItemTemplateDraft, SpaceAssignableUser, SpaceItem } from "@/contracts";
+import type { CreateItem, ItemTemplateDraft, SpaceAssignableUser, SpaceItem, SpaceItemAssignee } from "@/contracts";
 import { readResponseError } from "../frontend/lib/response";
 
 /** A task on its way to the server; the same request key repeats the same create without a second task. */
@@ -8,6 +8,7 @@ export type Outgoing = {
   key: string;
   spaceShortId: string;
   statusId: string;
+  people?: SpaceItemAssignee[];
   title: string;
   body: CreateItem & { requestKey: string };
   /**
@@ -64,22 +65,24 @@ export async function readAssignable(spaceShortId: string, search: string): Prom
 }
 
 /**
- * Tasks not yet confirmed stay on the device for this account, with their request key, so a reload or a restarted
- * app offers the same request again instead of losing the text or adding the task twice.
+ * An uncertain send keeps its request key across reloads. A refused task keeps its fields and refusal
+ * so the person can edit it or discard it after reopening the app.
  */
 const OUTBOX = "spaces.quick-add.outbox";
 export const outbox = {
   read(accountId: string): Outgoing[] {
     try {
       const entries = JSON.parse(pwaDrafts.read(accountId, OUTBOX) ?? "[]") as Outgoing[];
-      return Array.isArray(entries) ? entries.map((entry) => ({ ...entry, state: "unconfirmed" as const })) : [];
+      return Array.isArray(entries)
+        ? entries.map((entry) => (entry.state === "refused" ? entry : { ...entry, state: "unconfirmed" as const }))
+        : [];
     } catch {
       return [];
     }
   },
   write(accountId: string, entries: readonly Outgoing[]) {
-    const open = entries.filter((entry) => entry.state === "saving" || entry.state === "unconfirmed");
-    if (open.length) pwaDrafts.write(accountId, OUTBOX, JSON.stringify(open.map(({ created: _, reason: __, ...entry }) => entry)));
+    const open = entries.filter((entry) => entry.state !== "created");
+    if (open.length) pwaDrafts.write(accountId, OUTBOX, JSON.stringify(open));
     else pwaDrafts.remove(accountId, OUTBOX);
   },
 };

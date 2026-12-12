@@ -14,7 +14,7 @@ import {
   toast,
   useLocale,
 } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
@@ -28,7 +28,7 @@ import MyTasks, { type WorkItem } from "./MyTasks";
 import { myTasksMessages } from "./messages";
 import { createOnline } from "./online";
 import { listOf, listTaskHref, NO_FILTER, type PwaList, pwaListHref, type SpaceListFilter, taskAddress, taskHref } from "./paths";
-import { AddBar, firstOpenStatus, type QuickAddTarget } from "./QuickAdd";
+import { AddBar, firstOpenStatus, OutgoingRow, type QuickAddTarget } from "./QuickAdd";
 import { refreshOnReturn } from "./refresh-on-return";
 import SpaceList from "./SpaceList";
 import type { PwaRow, PwaSpace, PwaSpaceChoices } from "./space";
@@ -364,7 +364,7 @@ export default function SpacesPwa(props: Props) {
 
   // ------------------------------------------------------------- adding tasks
   const writable = () => props.spaces.writable;
-  const [composing, setComposing] = createSignal<{ template?: SpaceItemTemplate } | null>(null);
+  const [composing, setComposing] = createSignal<{ template?: SpaceItemTemplate; correction?: Outgoing } | null>(null);
   // The field loads when it first opens, with its pickers; the list does not carry it.
   const [composer, setComposer] = createSignal<typeof import("./Composer").default>();
   const [outgoing, setOutgoing] = createSignal<Outgoing[]>([]);
@@ -420,24 +420,36 @@ export default function SpacesPwa(props: Props) {
     if (spaceList() && known && !firstOpenStatus(known.statuses)) return t().noOpenStatus;
     return undefined;
   };
-  const openComposer = async (template?: SpaceItemTemplate) => {
+  const openComposer = async (template?: SpaceItemTemplate, correction?: Outgoing) => {
     if (!composer()) {
       const module = await importOnDemand(() => import("./Composer"));
       if (!module) return;
       setComposer(() => module.default);
     }
-    if (!spaceList()) {
+    if (!spaceList() && correction) void chooseMineSpace(correction.spaceShortId);
+    else if (!spaceList()) {
       const last = readLastSpace();
       const start = writable().find((entry) => entry.shortId === last) ?? writable()[0];
       // A Space whose statuses could not be read is read again on every opening.
       if (start && (start.shortId !== mineSpace() || mineShape() === null)) void chooseMineSpace(start.shortId);
     }
-    setComposing({ template });
+    setComposing({ template, correction });
   };
   createEffect(on(list, () => setComposing(null), { defer: true }));
   // Tasks the server kept leave the list of outgoing ones when another list shows.
   createEffect(on(list, () => setOutgoing((current) => current.filter((entry) => entry.state !== "created")), { defer: true }));
 
+  // A Space shows pending sends in their status. The account list and rejected drafts stay reachable even with the composer closed.
+  const visibleOutbox = createMemo(() => {
+    const current = spaceList();
+    return outgoing().filter(
+      (entry) =>
+        entry.state !== "created" &&
+        entry.key !== composing()?.correction?.key &&
+        (!current || (entry.state === "refused" && entry.spaceShortId === current.spaceShortId)),
+    );
+  });
+  const discard = (key: string) => setOutgoing((current) => current.filter((entry) => entry.key !== key || entry.state !== "refused"));
   const patchOutgoing = (key: string, next: Partial<Outgoing>) =>
     setOutgoing((current) => current.map((entry) => (entry.key === key ? { ...entry, ...next } : entry)));
   const send = async (entry: Outgoing) => {
@@ -462,9 +474,10 @@ export default function SpacesPwa(props: Props) {
       });
     }
   };
-  const submit = (task: { spaceShortId: string; body: Outgoing["body"] }) => {
+  const submit = (task: { people: SpaceItemAssignee[]; spaceShortId: string; body: Outgoing["body"] }) => {
     rememberSpace(task.spaceShortId);
     const entry: Outgoing = {
+      people: task.people,
       key: task.body.requestKey,
       spaceShortId: task.spaceShortId,
       statusId: task.body.columnId,
@@ -472,7 +485,8 @@ export default function SpacesPwa(props: Props) {
       body: task.body,
       state: "saving",
     };
-    setOutgoing((current) => [...current, entry]);
+    const replaced = composing()?.correction?.key;
+    setOutgoing((current) => [...current.filter((candidate) => candidate.key !== replaced), entry]);
     void send(entry);
   };
   const resend = (key: string) => {
@@ -639,7 +653,7 @@ export default function SpacesPwa(props: Props) {
                             onFilterChange={setFilter}
                             onSearchClose={closeSearch}
                             onSpace={setSpace}
-                            outgoing={outgoing().filter((entry) => entry.spaceShortId === spaceShortId)}
+                            outgoing={outgoing().filter((entry) => entry.spaceShortId === spaceShortId && entry.state !== "refused")}
                             onResend={resend}
                             onSettle={settleOutgoing}
                             taskHref={(row) => listTaskHref(spaceShortId, row.shortId, current())}
@@ -691,8 +705,23 @@ export default function SpacesPwa(props: Props) {
                   </Match>
                 </Switch>
               </div>
+              <Show when={visibleOutbox().length}>
+                <ul class="spaces-pwa__list spaces-pwa-composer__outbox">
+                  <For each={visibleOutbox()}>
+                    {(entry) => (
+                      <OutgoingRow
+                        entry={entry}
+                        onResend={resend}
+                        onEdit={() => void openComposer(undefined, entry)}
+                        onDiscard={() => discard(entry.key)}
+                      />
+                    )}
+                  </For>
+                </ul>
+              </Show>
               {/* The bottom edge, under the thumb: "New task", or the quick add above the keyboard. */}
               <Show
+                keyed
                 when={composer() && composing()}
                 fallback={
                   <Show
@@ -723,7 +752,7 @@ export default function SpacesPwa(props: Props) {
                     userId={props.userId}
                     me={props.me}
                     target={target()}
-                    spaces={spaceList() ? undefined : writable()}
+                    spaces={spaceList() || open.correction ? undefined : writable()}
                     spaceSearch={spaceList() || props.spaces.moreWritable === 0 ? undefined : composerSearch.search}
                     onSpaceChange={(shortId: string) => void chooseMineSpace(shortId)}
                     targetShortId={mineSpace()}
@@ -732,11 +761,10 @@ export default function SpacesPwa(props: Props) {
                       const shortId = mineSpace();
                       if (shortId) void chooseMineSpace(shortId);
                     }}
-                    template={open().template}
+                    template={open.template}
+                    correction={open.correction}
                     online={online()}
                     dateConfig={props.dateConfig}
-                    outbox={spaceList() ? undefined : outgoing()}
-                    onResend={resend}
                     onSubmit={submit}
                     onClose={() => setComposing(null)}
                   />
