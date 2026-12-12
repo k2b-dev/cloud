@@ -406,6 +406,9 @@ suite("share authority, public privacy and durable inbox budgets", () => {
       expect(second.next).toBeNull();
       expect(new Set([...first.items, ...second.items].map((row) => row.id)).size).toBe(51);
       const stranger: RequestActor = { ...actor, user: { ...actor.user, id: randomUUID() } };
+      const selected = second.items[0]!.id;
+      expect(await service.ownShare(testCall(actor), selected)).toMatchObject({ id: selected, url: null });
+      await expect(service.ownShare(testCall(stranger), selected)).rejects.toMatchObject({ code: "not_found" });
       expect((await service.listShares(testCall(stranger), input)).items).toEqual([]);
       denied = true;
       await expect(service.listShares(testCall(actor), input)).rejects.toMatchObject({ code: "forbidden" });

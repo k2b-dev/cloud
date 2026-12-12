@@ -1,5 +1,5 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { text } from "@k2b/stdlib";
+import { formatDateKey, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -7,10 +7,10 @@ import {
   Button,
   type Column,
   confirm,
+  Failed,
   HeadSearch,
   Icon,
   Inline,
-  Menu,
   Notice,
   Pane,
   Prose,
@@ -21,7 +21,6 @@ import {
   Table,
   Tabs,
   Text,
-  Tools,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
@@ -37,7 +36,7 @@ import { useSharesMessages } from "./shares-messages";
 import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps } from "./shares-model";
 
 const DAY = 86_400_000;
-/** Links that end within this many days stand in the line above the list. */
+/** Highlight near expiries in the row itself. */
 const SOON_DAYS = 3;
 const sharesUrl = (tab: FilesSharesProps["tab"], open?: string, q?: string) => {
   const params = new URLSearchParams({ view: "shares" });
@@ -63,7 +62,6 @@ export default function FilesShares(props: FilesSharesProps) {
   const s = useStartMessages();
   const locale = useLocale();
   const toast = useToast();
-  const now = () => new Date(props.now).getTime();
 
   // a first page the server could not read loads in the browser, and a failure there offers to try again
   const pages = query.createInfinite({
@@ -95,7 +93,10 @@ export default function FilesShares(props: FilesSharesProps) {
   const shown = () => (props.tab === "ended" ? ended() : active()).filter(matches);
   const loaded = () => pages.pages().length > 0;
   const counted = (count: number) => (!loaded() ? undefined : pages.hasMore() ? `${count}+` : count);
-  const soon = createMemo(() => active().filter((share) => share.expiresAt && Date.parse(share.expiresAt) - now() <= SOON_DAYS * DAY));
+  const [allPaths, setAllPaths] = createSignal(false);
+  const calendarDay = (iso: string) => Date.parse(formatDateKey(iso, { timeZone: props.timeZone })) / DAY;
+  const time = (iso: string) =>
+    new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
   const date = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(
@@ -109,9 +110,10 @@ export default function FilesShares(props: FilesSharesProps) {
     if (share.state === "revoked") return <Text muted>{t().revoked}</Text>;
     if (share.state === "expired") return <Text muted>{t().expired}</Text>;
     if (!share.expiresAt) return t().never;
-    const days = Math.ceil((Date.parse(share.expiresAt) - now()) / DAY);
-    if (days <= 1) return <Text tone="warn">{t().tomorrow}</Text>;
-    if (days <= SOON_DAYS) return <Text tone="warn">{t().inDays(days)}</Text>;
+    const days = calendarDay(share.expiresAt) - calendarDay(props.now);
+    if (days === 0) return <Text tone="warn">{t().todayAt(time(share.expiresAt))}</Text>;
+    if (days === 1) return <Text tone="warn">{t().tomorrow}</Text>;
+    if (days > 1 && days <= SOON_DAYS) return <Text tone="warn">{t().inDays(days)}</Text>;
     return shortDate(share.expiresAt);
   };
   const kindWord = (share: ShareView) => (share.kind === "inbox" ? t().uploadLink : t().downloadLink);
@@ -183,13 +185,6 @@ export default function FilesShares(props: FilesSharesProps) {
       </Show>
     </>
   );
-  /** A link's "…", at the small size of a row's deeds. */
-  const rowMenu = (share: ShareView) => (
-    <Tools>
-      <Menu variant="ghost" label={t().moreFor(share.title)} items={deeds(share)} />
-    </Tools>
-  );
-
   const columns: Column<ShareView>[] = [
     {
       title: t().link,
@@ -197,7 +192,7 @@ export default function FilesShares(props: FilesSharesProps) {
       width: { min: 200, default: 240 },
       mark: (share) => ({ icon: kindIcon(share), color: kindColor(share) }),
       cell: (share) => ({
-        lines: [titled(share), `${kindWord(share)} · ${t().byYou}`],
+        lines: [titled(share), kindWord(share)],
       }),
     },
     {
@@ -209,12 +204,6 @@ export default function FilesShares(props: FilesSharesProps) {
     },
     { title: t().expires, width: { min: 110, default: 120 }, cell: expiry },
     { title: t().accesses, width: { fixed: 80 }, align: "end", drop: true, cell: (share) => String(share.accessCount) },
-    {
-      title: "",
-      width: { fixed: 52 },
-      align: "end",
-      cell: rowMenu,
-    },
   ];
 
   /** The accesses of the open link per day of the last 30, oldest first, from the counted buckets. */
@@ -243,7 +232,9 @@ export default function FilesShares(props: FilesSharesProps) {
           mark={{ icon: kindIcon(share), color: kindColor(share) }}
           meta={`${kindWord(share)} · ${t().madeBy(date(share.createdAt))}`}
           facts={[
-            { label: t().validUntil, value: share.expiresAt ? date(share.expiresAt) : t().never },
+            share.state === "active"
+              ? { label: t().validUntil, value: share.expiresAt ? date(share.expiresAt) + " · " + time(share.expiresAt) : t().never }
+              : { label: t().status, value: share.state === "revoked" ? t().revoked : t().expired },
             { label: t().calls, value: calls(share) },
             { label: t().password, value: share.passwordProtected ? t().passwordSet : t().passwordNone },
           ]}
@@ -260,14 +251,14 @@ export default function FilesShares(props: FilesSharesProps) {
       }
     >
       <Section title={t().accessesTitle} level={3} meta={t().accessesDays}>
-        <Show when={props.access} fallback={<Text muted>{t().accessesFailed}</Text>}>
+        <Show when={props.access} fallback={<Failed text={t().accessesFailed} onRetry={() => refreshCurrentPath()} />}>
           <Inline>
             <Spark values={accessDays()} label={t().accessesLabel(accessDays().reduce((sum, value) => sum + value, 0))} />
           </Inline>
         </Show>
       </Section>
       <Section title={t().contentTitle} level={3} count={pathsOf(share).length}>
-        <For each={pathsOf(share).slice(0, CONTENT_SHOWN)}>
+        <For each={pathsOf(share).slice(0, allPaths() ? undefined : CONTENT_SHOWN)}>
           {(path) => {
             // the thing as it is now, with its picture and size where the server could read it
             const found = readNow(path);
@@ -275,15 +266,21 @@ export default function FilesShares(props: FilesSharesProps) {
             return (
               <Row
                 mark={{ ...sign, image: found ? pictureOf(share.base.id, found, "small") : undefined }}
-                lines={[nameOf(path, share.base.name)]}
+                lines={
+                  path.includes("/")
+                    ? [nameOf(path, share.base.name), path.slice(0, path.lastIndexOf("/"))]
+                    : [nameOf(path, share.base.name)]
+                }
                 meta={found && !found.directory ? bytes(found.size) : undefined}
                 href={contentHref(share, path)}
               />
             );
           }}
         </For>
-        <Show when={pathsOf(share).length > CONTENT_SHOWN}>
-          <Text muted>{t().moreEntries(pathsOf(share).length - CONTENT_SHOWN)}</Text>
+        <Show when={!allPaths() && pathsOf(share).length > CONTENT_SHOWN}>
+          <Button variant="text" onClick={() => setAllPaths(true)}>
+            {t().moreEntries(pathsOf(share).length)}
+          </Button>
         </Show>
       </Section>
       <Show when={share.publicNote}>
@@ -329,31 +326,13 @@ export default function FilesShares(props: FilesSharesProps) {
                   ]}
                 />
               }
-              end={
-                <>
-                  <Text muted>{t().intro}</Text>
-                  <HeadSearch label={t().search} value={search()} onInput={find} />
-                </>
-              }
+              end={<HeadSearch label={pages.hasMore() ? t().searchLoaded : t().search} value={search()} onInput={find} />}
             />
           }
-          status={
-            props.tab === "active" && soon().length > 0 && !search() ? (
-              <Bar
-                start={
-                  <Inline>
-                    <Text tone="warn">{t().expiringSoon(soon().length)}</Text>
-                    <Text muted>
-                      {soon()
-                        .map((share) => share.title)
-                        .join(" · ")}
-                    </Text>
-                  </Inline>
-                }
-              />
-            ) : undefined
-          }
         >
+          <Show when={props.openFailed}>
+            <Failed text={t().openFailed} onRetry={() => refreshCurrentPath()} />
+          </Show>
           <For each={props.issues}>
             {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? s().freeipaUnavailable : s().cloudUnavailable}</Notice>}
           </For>
@@ -373,17 +352,18 @@ export default function FilesShares(props: FilesSharesProps) {
               rows={shown()}
               current={props.open?.id}
               open={(share) => ({ href: sharesUrl(props.tab, share.id, search()) })}
+              menu={deeds}
+              virtual={{ lines: 2, restoreKey: sharesUrl(props.tab, undefined, search()) }}
               paging={pages}
               empty={{
                 icon: "world-share",
                 text: search() ? t().noMatch(search()) : props.tab === "ended" ? t().emptyEnded : t().emptyActive,
               }}
-              // on the phone too, with its lock and its "…" (mockup v4, image 18 at 390)
+              // The title carries the password indicator on narrow screens too.
               phone={(share) => ({
                 lines: [titled(share), `${kindWord(share)} · ${content(share).name}`],
                 mark: { icon: kindIcon(share), color: kindColor(share) },
                 time: expiry(share),
-                marks: rowMenu(share),
               })}
             />
           </Show>

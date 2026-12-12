@@ -225,6 +225,43 @@ const actionNames = (tab: Page) =>
       buttons.filter((button) => !button.closest('[data-overflow="hidden"]')).map((button) => button.getAttribute("aria-label")),
     );
 
+test("a pending one-time share survives Escape and exposes the link even when copying fails", async () => {
+  const { tab } = await open(desktop, "?share");
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  try {
+    await tab.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async () => {
+            throw new Error("unavailable");
+          },
+        },
+      }),
+    );
+    await tab.route("**/shares", async (route) => {
+      started.resolve();
+      await finish.promise;
+      await route.fulfill({ json: { url: "https://files.test/example", passwordProtected: true } });
+    });
+    await row(tab, "Angebot-0412").click();
+    await pill(tab).getByRole("button", { name: "Share publicly" }).click();
+    const dialog = tab.getByRole("dialog");
+    await dialog.locator('button[type="submit"]').click();
+    await started.promise;
+    await tab.keyboard.press("Escape");
+    await settled(tab);
+    expect(await dialog.isVisible()).toBeTrue();
+    expect(await dialog.getByRole("button", { name: "Cancel" }).isDisabled()).toBeTrue();
+    finish.resolve();
+    await dialog.getByText("https://files.test/example", { exact: true }).waitFor();
+    expect(await dialog.getByText("Link created", { exact: true }).isVisible()).toBeTrue();
+  } finally {
+    finish.resolve();
+    await tab.context().close();
+  }
+});
+
 describe("Files selection pill in a browser", () => {
   test("a click shows the pill; Shift+click takes a range, Ctrl+click adds or removes one, Escape-free Clear ends it", async () => {
     const { tab, errors } = await open(desktop);

@@ -290,11 +290,10 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
   },
   freigaben: async (page, width) => {
     await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });
-    if (width >= 600) await page.getByText("2 laufen in 3 Tagen ab").first().waitFor({ state: "visible" });
+    expect(await page.getByText("2 laufen in 3 Tagen ab").count()).toBe(0);
     // the ended links stand under their own tab
     expect(await page.getByText("Aufmaß für Monteur").filter({ visible: true }).count()).toBe(0);
-    // every row keeps its "…" and a link with a password its lock, on the phone too
-    await page.getByRole("button", { name: "Weitere Aktionen für Front für Kundin" }).first().waitFor({ state: "visible" });
+    // Each password indicator is part of the row title at either width.
     await page.locator('[aria-label="Mit Passwort geschützt"]').filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   "freigabe-offen": async (page) => {
@@ -343,6 +342,23 @@ for (const state of Object.keys(pageExpectations))
         await context.close();
       }
     }, 60_000);
+
+test("a visitor can inspect every shared path after the first five previews", async () => {
+  const { page, context } = await open("freigabe-viele", 390, 844);
+  try {
+    await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+    await page.waitForFunction(() => typeof window.mountFilesShares === "function");
+    await page.evaluate(() =>
+      window.mountFilesShares(document.querySelector<HTMLElement>("[data-k2-workspace]")!.parentElement!, "freigabe-viele"),
+    );
+    const detail = page.locator(".k2-pane[data-detail]");
+    expect(await detail.getByText("Ordner 7", { exact: true }).count()).toBe(0);
+    await detail.getByRole("button", { name: "Alle 7 anzeigen" }).click();
+    await detail.getByText("Ordner 7", { exact: true }).waitFor();
+  } finally {
+    await context.close();
+  }
+}, 30000);
 
 // a window lower than the open link, so its page scrolls: its head goes with it, and wide its line stays
 for (const [width, height] of [

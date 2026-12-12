@@ -4,9 +4,11 @@ import { render } from "solid-js/web";
 import type { BaseSummary } from "../contracts";
 import Browser from "./Browser";
 import { createFilesUploads } from "./files-uploads";
+import { openShareDialog } from "./ShareDialog";
 import type { DirectoryView } from "./workspace-state";
 
 // The real Browser on one invented folder; the test serves its listing, previews and PDF actions.
+const showShare = location.search === "?share";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const base: BaseSummary = {
@@ -40,7 +42,10 @@ render(() => {
               bases={[base]}
               source="/app/filesv2"
               uploads={uploads}
-              onShare={(paths) => host.setAttribute("data-shared", JSON.stringify(paths))}
+              onShare={(paths) => {
+                host.setAttribute("data-shared", JSON.stringify(paths));
+                if (showShare) void openShareDialog({ baseId: base.id, kind: "download", defaultTitle: paths[0]!, paths });
+              }}
               onChanged={async () => {
                 setDirectory(await listing());
               }}

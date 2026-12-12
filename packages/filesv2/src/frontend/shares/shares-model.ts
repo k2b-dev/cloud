@@ -14,6 +14,7 @@ export type FilesSharesProps = {
   tab: SharesTab;
   /** The link open beside the list, from the address (`share`). */
   open: ShareView | null;
+  openFailed?: boolean;
   /** Its accesses of the last 30 days; null when they could not be read. */
   access: ShareAccessCounts | null;
   /** The first things it shares as they are now (name, size, preview); one that could not be read is not there. */
