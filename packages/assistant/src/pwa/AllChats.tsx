@@ -68,7 +68,17 @@ export function AllChats(props: {
       .catch(() => undefined);
   };
 
+  // A live hint that arrives while the list is busy (a first page or a search on its way, the next page, a failed
+  // page) is kept, not dropped: the list reads again quietly once it is idle. A read that starts after the hint
+  // already holds its change.
+  let stale = false;
+  const settle = () => {
+    if (!stale || request || loadingMore() || failure() || state() !== "ready" || query().trim() !== searched()) return;
+    stale = false;
+    void load(searched(), true);
+  };
   const load = async (search: string, quiet = false) => {
+    stale = false;
     request?.abort();
     more?.abort();
     setLoadingMore(false);
@@ -97,7 +107,10 @@ export function AllChats(props: {
       if (quiet && chats().length) setFailure("refresh");
       else setState("failed");
     } finally {
-      if (request === current) request = undefined;
+      if (request === current) {
+        request = undefined;
+        settle();
+      }
     }
   };
   const loadMore = async () => {
@@ -123,7 +136,10 @@ export function AllChats(props: {
     } catch {
       if (current === generation && !next.signal.aborted) setFailure("more");
     } finally {
-      if (current === generation) setLoadingMore(false);
+      if (current === generation) {
+        setLoadingMore(false);
+        settle();
+      }
     }
   };
 
@@ -145,8 +161,9 @@ export function AllChats(props: {
     on(
       () => props.revision,
       () => {
-        // A live hint never cancels a search, including the debounce before it starts.
-        if (state() === "ready" && query().trim() === searched() && !request && !loadingMore() && !failure()) void load(searched(), true);
+        // A live hint never cancels a search, including the debounce before it starts: it waits until the list is idle.
+        stale = true;
+        settle();
         refreshArchived();
       },
       { defer: true },
