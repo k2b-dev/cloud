@@ -3739,6 +3739,10 @@ describe("Assistant on v2", () => {
         expect(await dialog.locator(".gc-r").count()).toBeGreaterThan(4);
         expect(await dialog.locator(".gc-day").count()).toBeGreaterThan(0);
         expect(await dialog.getByRole("button", { name: "Weiter" }).count()).toBe(0);
+        // The views stand left, 24 px apart, as before: tabs, not a stretched segment.
+        const tabs = await views.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect()));
+        expect(Math.round(tabs[0]!.left - (await views.evaluate((nav) => nav.getBoundingClientRect().left)))).toBe(0);
+        expect([Math.round(tabs[1]!.left - tabs[0]!.right), Math.round(tabs[2]!.left - tabs[1]!.right)]).toEqual([24, 24]);
         // The search narrows the page as the server does.
         expect((await dialog.locator('[data-k2-part="Input"]').boundingBox())?.height).toBe(36);
         await dialog.getByRole("searchbox").fill("Rechnung");
@@ -3760,6 +3764,16 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().click();
         await until(() => posted.some((entry) => entry.path.endsWith("/restore")));
         expect(posted.some((entry) => entry.path.endsWith("/restore"))).toBe(true);
+        // Below 1024 px fields grow to 44 px; the search stays as high as the project menu beside it.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await settled(page);
+        const heights = await dialog.locator(".gc-tool").evaluate((tool) => {
+          const search = tool.querySelector('.gc-search [data-k2-part="Input"]')!;
+          const menu = [...tool.children].find((child) => !child.classList.contains("gc-search"))!;
+          const trigger = menu.matches("button") ? menu : menu.querySelector("button")!;
+          return [search, trigger].map((control) => Math.round(control.getBoundingClientRect().height));
+        });
+        expect(heights).toEqual([36, 36]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
