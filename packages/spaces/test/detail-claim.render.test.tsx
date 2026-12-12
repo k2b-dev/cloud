@@ -37,7 +37,7 @@ for (const [locale, label, since, earlier] of [
           dateConfig: { timeZone: "Europe/Berlin", locale },
         }),
       );
-      const start = html.indexOf('class="it-fl"');
+      const start = html.indexOf('data-k2-part="Facts"');
       const properties = html.slice(start, html.indexOf("</dl>", start));
       expect([...properties.matchAll(/<dt>([^<]*)<\/dt>/g)].map((match) => match[1])).toEqual(
         locale === "de" ? ["Tags", "Priorität", "Schätzung", "Übernommen"] : ["Tags", "Priority", "Estimate", "Claimed"],

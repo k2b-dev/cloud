@@ -39,7 +39,7 @@ test("390: open a board task, claim it and release it from the phone footer", as
   try {
     await tab.getByRole("link", { name: "Ask the film supplier for a quote" }).tap();
     await tab.waitForURL(/item=Item02/);
-    const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
+    const foot = tab.locator('[data-k2-part="Pane"][data-detail] [data-foot-fixed]');
     await foot.getByRole("button", { name: "I'm on it", exact: true }).tap();
     await foot.getByRole("button", { name: "Release", exact: true }).waitFor();
     expect(writes).toEqual([{ operation: "claim", body: { claimId: expect.any(String) } }]);
@@ -87,7 +87,7 @@ test("390: detail take-over confirms the exact claim and stops on 409 before cla
   try {
     await tab.getByRole("link", { name: "Count stock on shelf B" }).tap();
     await tab.waitForURL(/item=Item05/);
-    const foot = tab.locator('[data-k2-part="Pane"][data-detail] .it-foot');
+    const foot = tab.locator('[data-k2-part="Pane"][data-detail] [data-foot-fixed]');
     const takeover = foot.getByRole("button", { name: "Take over", exact: true });
     await takeover.tap();
     await tab.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).tap();

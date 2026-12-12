@@ -69,10 +69,6 @@
   font-weight: 600;
   line-height: 24px;
   color: var(--k2-n950);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
 .it-ometa {
@@ -94,7 +90,7 @@
 }
 
 /* the three key facts beside each other in ONE row under the name (spaces.css: `.dfacts`, a grid of three columns that
-   may give way, 32 px apart); a value too long for its column is cut, never wrapped under the others */
+   may give way, 32 px apart); long dates wrap inside their own column */
 .it-dfacts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, auto));
@@ -122,6 +118,18 @@
   white-space: nowrap;
   min-width: 0;
   color: var(--k2-n950);
+}
+/* A multi-day event or a long overdue date must not run into the people next to it. */
+.it-dfacts > div:first-child dd {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root .it-dfacts > div:first-child dd button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--k2-h-control-small);
+  white-space: normal;
+  text-align: start;
 }
 /* the facts read as values (mockup v6: no control chrome at rest): the chevron of their editor shows only under the
    pointer and with the focus, beside the value in the column's gap, so it takes no width and nothing moves */
@@ -151,13 +159,17 @@
 /* ── the sections under the head (spaces.css: `.dsec`, `.dsec h3`, `.fl`, `.drow`, `.reacts`) ── */
 .it-sec {
   margin: 0 var(--k2-edge);
-  padding: 18px 0 16px;
-  border-top: 1px solid var(--k2-line);
+  padding: 16px 0 8px;
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
-.it-dhead + .it-sec {
-  border-top: 0;
+.it-discussion {
+  margin-top: 8px;
+  border-top: 1px solid var(--k2-line);
+}
+.it-secondary .it-sh {
+  font: var(--k2-t-row);
+  color: var(--k2-n600);
 }
 .it-sh {
   display: flex;
@@ -345,36 +357,7 @@
   padding-top: 8px;
 }
 
-/* ── the phone foot (spaces.css: `.dfoot`): Comment and Mark complete fixed at the screen's bottom on the phone, with a
-   reserve of its height in the pane's flow, so the last section is never covered and nothing moves; wide screens show
-   none (the deeds stand in the head's bar) ── */
-.it-foot,
-.it-foot-reserve {
-  display: none;
-}
 @media (max-width: 600px) {
-  .it-foot {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 3;
-    display: flex;
-    gap: 10px;
-    padding: 10px var(--k2-edge) 18px;
-    border-top: 1px solid var(--k2-line);
-    background: var(--k2-surface);
-  }
-  .it-foot > * {
-    flex: 1;
-  }
-  .it-foot > :last-child:not(:first-child) {
-    flex: 1.4;
-  }
-  .it-foot-reserve {
-    display: block;
-    height: 66px;
-  }
   /* the frame's phone head is the identity block alone: no row of deeds above the name; its menu "…" stands on the
      name's row (the claim is in the foot), until the phone bar holds a page's menu (#4760). The bar's own line is
      clipped (40 px bar, 39 px seen) */

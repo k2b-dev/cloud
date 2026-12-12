@@ -14,6 +14,7 @@ import {
   confirm,
   DateInput,
   Dialog,
+  Disclosure,
   type Fact,
   Facts,
   Failed,
@@ -31,11 +32,18 @@ import {
   Prose,
   Row,
   Text,
+  TimeInput,
   useToast,
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { isPlayableVideoType, type SpaceDetail, type SpaceItem, type WormholeTransferResult } from "@/contracts";
+import {
+  isPlayableVideoType,
+  MAX_ESTIMATED_DURATION_MINUTES,
+  type SpaceDetail,
+  type SpaceItem,
+  type WormholeTransferResult,
+} from "@/contracts";
 import { deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
 import { summarizeRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
@@ -57,6 +65,7 @@ import {
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
+import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import {
@@ -186,11 +195,17 @@ export default function ItemDetailPane(props: Props) {
           width={{ min: 360, default: 480 }}
           label={props.route.error() ? t.couldNotLoadDetails : t.loadingDetails}
           back={{ label: props.spaceName, href: props.route.baseHref(), onNavigate: () => props.route.close() }}
-          head={
-            <Bar start={<Text type="lead">{props.route.error() ? t.couldNotLoadDetails : t.loadingDetails}</Text>} end={closeButton()} />
-          }
+          head={<Bar end={closeButton()} />}
         >
-          <Show when={props.route.error()} fallback={<Loading rows={6} lines={1} />}>
+          <Show
+            when={props.route.error()}
+            fallback={
+              <>
+                <Loading rows={1} lines={2} lead="avatar" />
+                <Facts loading fixedLabels items={[t.due, t.assigned, t.status].map((label) => ({ label, value: "" }))} />
+              </>
+            }
+          >
             {(error) => <Failed text={`${t.couldNotLoadDetails}: ${error().message}`} onRetry={props.route.retry} />}
           </Show>
         </Pane>
@@ -655,8 +670,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           icon: "ti ti-calendar",
           action: () => {
             if (item().id !== itemId || !canEditItem()) return;
-            setDeadlineDay("");
-            setDeadlineTime("");
+            beginDue();
             setDueDialog(true);
           },
         }),
@@ -829,43 +843,53 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       .join(", ");
   const [deadlineDay, setDeadlineDay] = createSignal("");
   const [deadlineTime, setDeadlineTime] = createSignal("");
-  /** The due date's day and optional time, as the fact's panel and the "Change due date" dialog edit them. */
+  const [dueOpen, setDueOpen] = createSignal(false);
+  let dueForm: HTMLFormElement | undefined;
+  const beginDue = () => {
+    const value = deadlineEdit.value();
+    setDeadlineDay(value ? datePart(value, props.dateConfig) : "");
+    setDeadlineTime(value && !isDateOnlyDeadline(value) ? dates.formatTime(value, props.dateConfig) : "");
+  };
   const dueFields = () => (
-    <>
-      <Field label={t.date} name="due-day">
-        <DateInput value={deadlineDay() || (deadlineEdit.value() ?? "").slice(0, 10)} onInput={(value) => setDeadlineDay(value)} />
-      </Field>
-      <Field label={t.time} name="due-time" optional={t.optional}>
-        <Input
-          value={
-            deadlineTime() ||
-            (deadlineEdit.value() && !isDateOnlyDeadline(deadlineEdit.value()!)
-              ? dates.formatTime(deadlineEdit.value()!, props.dateConfig)
-              : "")
-          }
-          placeholder="09:00"
-          onInput={setDeadlineTime}
-        />
-      </Field>
-    </>
+    <form
+      ref={dueForm}
+      onSubmit={(event) => {
+        event.preventDefault();
+        saveDue();
+      }}
+    >
+      <Field.Row>
+        <Field label={t.date} name="due-day" required>
+          <DateInput value={deadlineDay()} timeZone={props.dateConfig?.timeZone} onInput={setDeadlineDay} />
+        </Field>
+        <Field label={t.time} name="due-time" optional={t.optional}>
+          <TimeInput value={deadlineTime()} placeholder="09:00" onInput={setDeadlineTime} />
+        </Field>
+      </Field.Row>
+    </form>
   );
-  /** Saves the day and time of the fields; false when there is nothing valid to save. */
   const saveDue = () => {
-    const day = deadlineDay() || (deadlineEdit.value() ?? "").slice(0, 10);
-    if (!day) return false;
-    const time = deadlineTime().trim();
-    if (time && !/^\d{1,2}:\d{2}$/.test(time)) {
-      toast(t.invalidTime, { status: "bad" });
-      return false;
+    if (!dueForm?.reportValidity() || !deadlineDay()) return;
+    const value = deadlineEdit.value();
+    // Keep seconds and the original side of a repeated hour when the wall time did not change.
+    if (
+      !value ||
+      datePart(value, props.dateConfig) !== deadlineDay() ||
+      (isDateOnlyDeadline(value) ? "" : dates.formatTime(value, props.dateConfig)) !== deadlineTime()
+    ) {
+      void deadlineEdit.update(deadlineTime() ? instantFromLocalDateTime(deadlineDay(), deadlineTime(), props.dateConfig) : deadlineDay());
     }
-    void deadlineEdit.update(
-      time ? dates.zonedDateTimeToInstant(`${day}T${time}`, props.dateConfig?.timeZone ?? "UTC", { disambiguation: "earlier" }) : day,
-    );
-    return true;
+    setDueOpen(false);
+    setDueDialog(false);
   };
   /** The "Change due date" command's dialog, as main asked for the due date from the command palette. */
   const [dueDialog, setDueDialog] = createSignal(false);
   const [estimateText, setEstimateText] = createSignal("");
+  const [estimateOpen, setEstimateOpen] = createSignal(false);
+  const estimateValid = () => {
+    const minutes = Number(estimateText());
+    return Number.isInteger(minutes) && minutes > 0 && minutes <= MAX_ESTIMATED_DURATION_MINUTES;
+  };
 
   /** A property's value, and for editors the control that changes it in place. */
   const editable = (text: JSXElement, control: () => JSXElement) => (canEditItem() ? control() : text);
@@ -893,7 +917,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         timeZone: props.dateConfig?.timeZone,
       }).format(new Date(iso));
     const sameDay = dates.formatDateKey(new Date(start), props.dateConfig) === dates.formatDateKey(new Date(end), props.dateConfig);
-    if (item().allDay) return sameDay ? day(start) : `${day(start)} – ${day(end)}`;
+    if (recurring()?.allDay ?? item().allDay) {
+      const range = dateOnlyRange(start, end, props.dateConfig);
+      return range.start === range.end
+        ? day(start)
+        : `${day(start)} – ${day(dates.parseCalendarDate(range.end!, props.dateConfig).toISOString())}`;
+    }
     return sameDay
       ? `${day(start)}, ${dates.formatTime(start, props.dateConfig)}–${dates.formatTime(end, props.dateConfig)}`
       : `${day(start)}, ${dates.formatTime(start, props.dateConfig)} – ${day(end)}, ${dates.formatTime(end, props.dateConfig)}`;
@@ -987,26 +1016,49 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 <Popover
                   variant="text"
                   title={t.estimate}
+                  open={estimateOpen()}
+                  onOpenChange={(open) => {
+                    if (open) setEstimateText(String(estimateEdit.value() ?? ""));
+                    setEstimateOpen(open);
+                  }}
                   content={
                     <>
-                      <Field label={t.estimate} name="estimate" optional="min">
+                      <Field
+                        label={t.estimate}
+                        name="estimate"
+                        optional="min"
+                        error={estimateText() && !estimateValid() ? t.invalidEstimate : undefined}
+                      >
                         <Input
                           type="number"
                           min={1}
-                          value={estimateText() || String(estimateEdit.value() ?? "")}
+                          max={MAX_ESTIMATED_DURATION_MINUTES}
+                          value={estimateText()}
                           onInput={setEstimateText}
                         />
                       </Field>
                       <Bar
                         end={
-                          <Button
-                            onClick={() => {
-                              const minutes = Number.parseInt(estimateText(), 10);
-                              void estimateEdit.update(Number.isFinite(minutes) && minutes > 0 ? minutes : null);
-                            }}
-                          >
-                            {t.save}
-                          </Button>
+                          <>
+                            <Button
+                              onClick={() => {
+                                void estimateEdit.update(null);
+                                setEstimateOpen(false);
+                              }}
+                            >
+                              {t.clear}
+                            </Button>
+                            <Button
+                              disabled={!estimateValid()}
+                              onClick={() => {
+                                if (!estimateValid()) return;
+                                void estimateEdit.update(Number(estimateText()));
+                                setEstimateOpen(false);
+                              }}
+                            >
+                              {t.save}
+                            </Button>
+                          </>
                         }
                       />
                     </>
@@ -1120,6 +1172,29 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       label={item().title}
       scrollKey={props.route.scrollKey()}
       back={{ label: props.spaceName, href: baseHref(), onNavigate: () => props.route.close() }}
+      footFixed
+      footPhoneOnly
+      foot={
+        <Show when={props.canWrite || canEditItem()}>
+          <Show when={props.canWrite}>
+            <Button icon="message" onClick={focusComment}>
+              {t.comment}
+            </Button>
+          </Show>
+          {/* the claim of the head's bar, which the phone's head leaves out (mockup v6, frame "task" at 390) */}
+          {claimAction()}
+          <Show when={canEditItem()}>
+            {/* not the primary variant: the foot is hidden on wide screens, and a hidden primary reads as a lost main action */}
+            <Button
+              icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "check"}
+              disabled={busy() || completionBlocked()}
+              onClick={() => void toggleCompleted()}
+            >
+              {isCompleted() ? t.reopen : t.markComplete}
+            </Button>
+          </Show>
+        </Show>
+      }
       // No head of the pane: the item's own head (ItemHead.port.tsx) carries the mockup's bar on the Space's tint.
     >
       {/* The open item's head, ported from the approved mockup v6 (frame "task", ItemHead.port.tsx, item.port.css): on
@@ -1180,17 +1255,28 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   {isEvent()
                     ? eventWhen()
                     : editable(dueText(deadlineEdit.value()), () => (
-                        // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
                         <Popover
                           variant="text"
                           title={t.due}
+                          open={dueOpen()}
+                          onOpenChange={(open) => {
+                            if (open) beginDue();
+                            setDueOpen(open);
+                          }}
                           content={
                             <>
                               {dueFields()}
                               <Bar
                                 end={
                                   <>
-                                    <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
+                                    <Button
+                                      onClick={() => {
+                                        void deadlineEdit.update(null);
+                                        setDueOpen(false);
+                                      }}
+                                    >
+                                      {t.clear}
+                                    </Button>
                                     <Button onClick={() => void saveDue()}>{t.save}</Button>
                                   </>
                                 }
@@ -1266,16 +1352,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 <span class="it-sh-act">{editTrigger(t.editItem)}</span>
               </Show>
             </h3>
-            <dl class="it-fl">
-              <For each={facts()}>
-                {(fact) => (
-                  <>
-                    <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
-                  </>
-                )}
-              </For>
-            </dl>
+            <Facts fixedLabels items={facts()} />
             {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
               and their lazy emoji picker come from the shared v2 Reactions part. */}
             <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
@@ -1461,6 +1538,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           {/* What it is comes first, then who said and did what: comments, then the history. */}
           <Show when={props.canWrite || comments.page().total > 0}>
             <CommentsSection
+              drafts={props.route.commentDrafts}
               spaceId={spaceId}
               itemId={props.detail.commentTarget.itemId}
               recurrenceId={props.detail.commentTarget.recurrenceId}
@@ -1487,20 +1565,21 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           </Show>
 
           <Show when={!isEvent() || eventRecord()}>
-            <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-              <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
-              <Facts
-                items={[
-                  { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
-                  { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
-                  { label: "ID", value: item().id, mono: true, copy: item().id },
-                ]}
-              />
+            <section class="it-sec it-secondary" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+              <Disclosure title={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+                <Facts
+                  items={[
+                    { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
+                    { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
+                    { label: "ID", value: item().id, mono: true, copy: item().id },
+                  ]}
+                />
+              </Disclosure>
             </section>
           </Show>
           <Show when={(!isEvent() || eventRecord()) && props.route.access()}>
             {(access) => (
-              <section class="it-sec" aria-label={t.accessTitle}>
+              <section class="it-sec it-secondary" aria-label={t.accessTitle}>
                 <h3 class="it-sh">{t.accessTitle}</h3>
                 <p class="it-quiet">{t.accessWholeSpace}</p>
                 <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
@@ -1524,33 +1603,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           </Show>
         </div>
       </Canvas>
-      {/* The frame's phone foot: Comment and Mark complete at the bottom, in reach of the thumb, from the first picture on
-          (item.port.css shows it only on the phone, where the pane's head keeps only its way back and its menu). An open
-          item has no floating main action (#4373), so nothing covers it. */}
-      <Show when={props.canWrite || canEditItem()}>
-        <Canvas label={t.moreItemActions}>
-          <div class="it-foot-reserve" />
-          <div class="it-foot">
-            <Show when={props.canWrite}>
-              <Button icon="message" onClick={focusComment}>
-                {t.comment}
-              </Button>
-            </Show>
-            {/* the claim of the head's bar, which the phone's head leaves out (mockup v6, frame "task" at 390) */}
-            {claimAction()}
-            <Show when={canEditItem()}>
-              {/* not the primary variant: the foot is hidden on wide screens, and a hidden primary reads as a lost main action */}
-              <Button
-                icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "check"}
-                disabled={busy() || completionBlocked()}
-                onClick={() => void toggleCompleted()}
-              >
-                {isCompleted() ? t.reopen : t.markComplete}
-              </Button>
-            </Show>
-          </div>
-        </Canvas>
-      </Show>
       <Show when={dueDialog()}>
         <Dialog
           title={t.due}
@@ -1566,7 +1618,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               >
                 {t.clear}
               </Button>
-              <Button variant="primary" onClick={() => saveDue() && setDueDialog(false)}>
+              <Button variant="primary" onClick={saveDue}>
                 {t.save}
               </Button>
             </>

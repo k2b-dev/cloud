@@ -120,7 +120,8 @@ describe("Spaces detail planning rows", () => {
 
   test("an editor sees empty tags, priority and estimate as places to set them; a reader sees no empty rows", async () => {
     // the properties as the frame's label column (item.port.css)
-    const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".it-fl > dt"), (label) => label.textContent);
+    const labels = (dom: DomTestHarness) =>
+      Array.from(dom.root.querySelectorAll(".it-sec:first-of-type [data-k2-part=Facts] dt"), (label) => label.textContent);
     const empty = { priority: null, tags: [], estimatedDurationMinutes: null };
     const editor = createDomTestHarness();
     editor.root.className = "k2b-ui";
