@@ -178,6 +178,26 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
+  test("search offers every matching column and a reset for no hits", async () => {
+    const { context, tab } = await openConsole(wide, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
+    try {
+      const search = tab.getByRole("searchbox", { name: "Tabelle oder Feld" });
+      await search.fill("rechnungen");
+      await tab
+        .getByRole("button", { name: /weitere/ })
+        .first()
+        .click();
+      await tab.locator(".sq-side").getByText("finalised_by", { exact: true }).waitFor();
+      await search.fill("xxmissing");
+      await tab.getByRole("button", { name: "Suche zurücksetzen" }).click();
+      expect(await search.inputValue()).toBe("");
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
   test("running shows the rows in the order written, with their types, and keeps the run in the history", async () => {
     for (const view of [wide, laptop, phone]) {
       let calls: Call[] = [];
@@ -197,7 +217,10 @@ describe("Grids v2 SQL console", () => {
           "offen",
         ]);
         expect(await tab.locator(".sq-meta").innerText()).toContain("18");
+        await tab.getByText("Geld in Cent", { exact: true }).waitFor();
         await shoot(tab, `sql-result-${view.name}`);
+        await editor(tab).fill("SELECT 1");
+        expect(await tab.locator(".sq-meta,.sq-tbl").count()).toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -423,7 +446,7 @@ describe("Grids v2 SQL console", () => {
       await name.fill("Umsatz je Monat");
       await naming.getByRole("button", { name: "Merken", exact: true }).click();
       await naming.waitFor({ state: "hidden" });
-      const saved = tab.locator(".sq-side .h.sv").first();
+      const saved = tab.locator('.sq-side [data-k2-part="Row"]').first();
       expect(await saved.innerText()).toContain("Umsatz je Monat");
       expect(await saved.innerText()).toContain("gerade gemerkt");
       expect(new URL(tab.url()).searchParams.get("q")).toBe("9c7e1f20-3a4b-4c5d-8e6f-000000000099");
@@ -432,10 +455,10 @@ describe("Grids v2 SQL console", () => {
       await tab.getByRole("button", { name: "Mehr zu Umsatz je Kunde", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Löschen", exact: true }).click();
       await tab.getByText("„Umsatz je Kunde“ gelöscht", { exact: true }).waitFor();
-      expect(await tab.locator(".sq-side .h.sv").filter({ hasText: "Umsatz je Kunde" }).count()).toBe(0);
+      expect(await tab.locator('.sq-side [data-k2-part="Row"]').filter({ hasText: "Umsatz je Kunde" }).count()).toBe(0);
 
       await tab.locator(".sq-seg").getByText("Verlauf", { exact: true }).click();
-      await tab.locator(".sq-side .h").nth(1).click();
+      await tab.locator(".sq-side").locator('[data-k2-part="Row"]').nth(1).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
       expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
       await shoot(tab, "sql-history-1440");
@@ -462,7 +485,12 @@ describe("Grids v2 SQL console", () => {
         .locator(".sq-seg")
         .getByText(/^Gemerkt/)
         .click();
-      await tab.locator(".sq-side").getByText("Umsatz je Kunde", { exact: true }).click();
+      const other = tab.locator(".sq-side").getByRole("button", { name: "Umsatz je Kunde", exact: true });
+      await other.click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Abbrechen" }).click();
+      expect(await editor(tab).inputValue()).toContain("-- langsam");
+      await other.click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Verwerfen und öffnen" }).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
       expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
       // Run answers at once, for the query now in the editor
@@ -577,7 +605,7 @@ describe("Grids v2 SQL console", () => {
       // the sheet's own line says who sees the list; its end does not say it again
       expect(await sheet.getByText("Nur für dich", { exact: true }).count()).toBe(1);
       await shoot(tab, "sql-saved-390");
-      await sheet.getByText("Umsatz je Kunde", { exact: true }).click();
+      await sheet.getByRole("button", { name: "Umsatz je Kunde", exact: true }).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
       expect(errors).toEqual([]);
     } finally {

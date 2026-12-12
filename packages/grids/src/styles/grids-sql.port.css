@@ -20,7 +20,7 @@
   font: var(--k2-t-row);
   color: var(--k2-text-2);
 }
-.sq button {
+.sq button:is(.chip,.lnk,.chev,.tb-name) {
   font: inherit;
   color: inherit;
   background: none;
@@ -96,10 +96,11 @@
 }
 .sq-meta {
   display: flex;
+  flex-wrap:wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 16px 10px 24px;
-  font-size: 12.5px;
+  font: var(--k2-t-meta);
   color: var(--k2-text-2);
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -127,25 +128,6 @@
   font-size: 14px;
   color: var(--k2-data-emerald);
 }
-.sq-cap {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 0 16px 10px 24px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--k2-warn-tint);
-  color: var(--k2-warn-ink);
-  font-size: 13px;
-  line-height: 1.45;
-  flex: none;
-}
-.sq-cap > :first-child {
-  color: var(--k2-warn);
-  font-size: 17px;
-  margin-top: 1px;
-}
-.sq-cap b,
 .sq-err b {
   font-weight: 600;
 }
@@ -268,40 +250,10 @@
   align-content: center;
   gap: 6px;
   text-align: center;
-  padding: 40px 24px;
+  padding: 12px 24px;
   flex: 1;
   color: var(--k2-text-2);
   font-size: 13px;
-}
-/* the mockup's marks of 40 px (nothing run, Grids green) and 32 px (nothing saved, star amber), drawn here */
-.sq-big,
-.sq-mid {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  color: var(--k2-data-emerald);
-  background: color-mix(in srgb, var(--k2-data-emerald) 12%, var(--k2-surface));
-  font-size: 22px;
-}
-.sq-mid {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--k2-data-amber);
-  background: color-mix(in srgb, var(--k2-data-amber) 12%, var(--k2-surface));
-  font-size: 18px;
-}
-.sq-empty h4 {
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: var(--k2-text);
-  font-weight: 600;
-}
-.sq-empty p {
-  margin: 0;
-  max-width: 420px;
 }
 .sq-skel td span {
   display: inline-block;
@@ -436,44 +388,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sq-tree .fl {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 26px;
-  padding: 0 18px 0 44px;
-  color: var(--k2-n800);
-  position: relative;
-}
-.sq-tree .fl::before {
-  content: "";
-  position: absolute;
-  left: 31px;
-  top: 0;
-  bottom: 0;
-  border-left: 1px solid var(--k2-n100);
-}
-.sq-tree .fl .mono {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
-}
-.sq-tree .fl .ty {
-  margin-left: auto;
-  color: var(--k2-muted);
-  font-size: 11.5px;
-  white-space: nowrap;
-  flex: none;
-}
-.sq-tree .fl.pk .mono,
-.sq-tree .fl.quiet {
-  color: var(--k2-muted);
-}
-.sq-tree :is(.tb-name, .fl):hover {
+.sq-tree .tb-name:hover {
   color: var(--k2-app-text);
 }
 .sq-acc {
@@ -500,105 +415,9 @@
 .sq-hist {
   font-size: 13px;
 }
-.sq-hist .h {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 10px;
-  width: 100%;
-  padding: 7px 18px;
-  border-bottom: var(--k2-hairline-subtle);
-}
-.sq-hist .h:last-child,
-.sq-hist .h:has(+ .sq-acc) {
-  border-bottom: 0;
-}
-.sq-hist .sq-acc {
-  margin-top: 6px;
-}
-.sq-hist .h .q {
-  font-family: var(--k2-font-mono);
-  font-size: 11.5px;
-  color: var(--k2-n800);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sq-hist .h .w {
-  font-size: 11.5px;
-  color: var(--k2-muted);
-  grid-column: 1 / -1;
-}
-.sq-hist .h .w.at {
-  grid-column: auto;
-}
-.sq-hist .h .w.bad {
-  color: var(--k2-bad);
-}
-.sq-hist .h.on {
-  background: var(--k2-app-tint);
-}
-.sq-hist .h.sv {
-  align-items: center;
-  padding: 8px 10px 8px 18px;
-}
-.sq-hist .sv-open {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.sq-hist .h.sv .nm {
-  font-family: var(--k2-font);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--k2-text);
-  /* a saved query's name wraps instead of being cut on one line; past three lines it ends in … */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-/* the "…" shows on the row under the pointer, the open one and the focused one; hidden only to the eye, so a
-   keyboard and a screen reader still reach it */
-.sq-hist .h.sv .hm {
-  opacity: 0;
-}
-.sq-hist .h.sv:is(:hover, :focus-within, .on) .hm {
-  opacity: 1;
-}
-@media (hover: none) {
-  .sq-hist .h.sv .hm {
-    opacity: 1;
-  }
-}
-.sq-hist .h.sv.fresh .w {
-  color: var(--k2-ok);
-}
-.sq-hist .h.edit {
+.sq-hist .edit {
   display: block;
   padding: 8px 10px 8px 12px;
-}
-.sv-empty {
-  padding: 28px 20px 12px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--k2-text-2);
-  line-height: 1.5;
-}
-.sv-empty > :first-child {
-  margin: 0 auto 10px;
-}
-.sv-empty b {
-  display: block;
-  color: var(--k2-text);
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-.sv-empty p {
-  margin: 0 auto;
-  max-width: 240px;
 }
 /* a list longer than one page ends in its "load more" button, at the list's text edge */
 .sq-more {
@@ -646,9 +465,6 @@
   .sq-bar,
   .sq-meta {
     padding: 10px 16px;
-  }
-  .sq-cap {
-    margin: 0 16px 10px;
   }
   .sq-err {
     margin: 0 16px;
