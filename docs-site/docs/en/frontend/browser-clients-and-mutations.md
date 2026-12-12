@@ -5,7 +5,7 @@ section: Frontend
 order: 850
 description: Call typed application APIs and handle user-initiated writes consistently.
 tags: [browser, api, mutations]
-updated: 2026-11-16
+updated: 2026-12-12
 ---
 
 # Browser clients and mutations
@@ -164,14 +164,17 @@ A deed that each row of a list runs on its own belongs to the list, not to the
 row: create it in the list's component with `mutation.keyed`, which gives one
 mutation per key and keeps a running call when the row is drawn again:
 
-```ts
+```tsx
 const removals = mutation.keyed((id: string) => ({
   mutation: (_: void, { abortSignal }) => remove(id, abortSignal),
-  onError: (error, _context, run) => toast(error.message, { retry: () => void run.retry() }),
 }));
 // in the row
 <Button mutation={removals(row.id)} action={() => removals(row.id).mutate()}>Delete</Button>;
 ```
+
+The bound button reports failures and offers retry. Add no `onError` toast to
+the same mutation; if another reporter owns the failure, set `failed={false}`
+on the button.
 
 A second call while one is `pending` or `loading` is dropped: it runs nothing,
 changes no state, runs no hook (also not `onFinally`), and its Promise resolves
