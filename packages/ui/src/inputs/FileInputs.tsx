@@ -46,12 +46,14 @@ export type FileDropzoneProps = FieldProps & {
 export function FileDropzone(props: FileDropzoneProps): JSX.Element {
   const fileInputMessages = useFileInputMessages();
   const fileDropMessages = useFileDropMessages();
-  const meta = createFieldMeta(props.id);
+  const meta = createFieldMeta(props.id, "button");
+  const hintId = `${meta.controlId}-hint`;
   const disabled = () => Boolean(props.disabled || props.busy);
   const [chooseError, setChooseError] = createSignal<string>();
   const error = () => resolveMaybeAccessor(props.error) ?? chooseError();
   let input: HTMLInputElement | undefined;
   const [button, setButton] = createSignal<HTMLButtonElement>();
+  const aria = fieldControlAria(meta, mergeProps(props, { error }), `${meta.controlId}-copy`);
   const emit = (files: File[]) => {
     if (disabled() || files.length === 0) return;
     setChooseError();
@@ -122,7 +124,8 @@ export function FileDropzone(props: FileDropzoneProps): JSX.Element {
         class="k2b-dropzone"
         data-invalid={error() ? "true" : undefined}
         disabled={disabled()}
-        {...fieldControlAria(meta, mergeProps(props, { error }))}
+        {...aria}
+        aria-describedby={[aria["aria-describedby"], props.hint ? hintId : undefined].filter(Boolean).join(" ") || undefined}
         onClick={() => {
           if (props.choose) choose(props.choose);
           else input?.click();
@@ -131,7 +134,7 @@ export function FileDropzone(props: FileDropzoneProps): JSX.Element {
         <span class="k2b-dropzone__icon" aria-hidden="true">
           <i class={props.busy ? "ti ti-loader-2 k2b-spin" : (props.icon ?? "ti ti-cloud-upload")} />
         </span>
-        <span class="k2b-dropzone__copy">
+        <span id={`${meta.controlId}-copy`} class="k2b-dropzone__copy">
           <strong>{title()}</strong>
           <Show
             when={dragState() === "invalid"}
@@ -144,7 +147,9 @@ export function FileDropzone(props: FileDropzoneProps): JSX.Element {
             <span class="k2b-dropzone__subtitle">{fileInputMessages().chooseMatchingFile}</span>
           </Show>
           <Show when={props.hint}>
-            <span class="k2b-dropzone__hint">{props.hint}</span>
+            <span id={hintId} class="k2b-dropzone__hint">
+              {props.hint}
+            </span>
           </Show>
         </span>
       </button>

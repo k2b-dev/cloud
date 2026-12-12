@@ -216,14 +216,13 @@ describe("@k2b/ui plain controls", () => {
     const trigger = dom.root.querySelector<HTMLButtonElement>(".k2b-date-trigger")!;
     expect(trigger.querySelector(".k2b-date-trigger__value")?.textContent).toBe("due 2026-10-06T17:00");
     expect(dom.root.querySelector(".k2b-date-trigger__clear")).toBeNull();
-    // The name replaces a button's content, so the shown date reaches assistive technology as the description.
-    const description = () =>
-      (trigger.getAttribute("aria-describedby") ?? "")
+    // The name includes both the explicit label and the live value, including the placeholder after clearing.
+    const name = () =>
+      (trigger.getAttribute("aria-labelledby") ?? "")
         .split(" ")
-        .map((id) => dom.document.getElementById(id)?.textContent)
+        .map((id) => (id === trigger.id ? trigger.getAttribute("aria-label") : dom.document.getElementById(id)?.textContent))
         .join(" ");
-    expect(trigger.getAttribute("aria-label")).toBe("Due");
-    expect(description()).toBe("due 2026-10-06T17:00");
+    expect(name()).toBe("Due due 2026-10-06T17:00");
 
     trigger.click();
     const clear = dom.root.querySelector<HTMLButtonElement>(".k2b-date-popover__clear")!;
@@ -231,7 +230,7 @@ describe("@k2b/ui plain controls", () => {
     clear.click();
     expect(commits).toEqual([null]);
     expect(trigger.querySelector(".k2b-date-trigger__value")?.textContent).toBe("No due date");
-    expect(description()).toBe("No due date");
+    expect(name()).toBe("Due No due date");
     expect(dom.root.querySelector(".k2b-date-popover__clear")).toBeNull();
     // Applying a time is localized with the rest of the panel.
     expect(dom.root.querySelector(".k2b-date-apply")?.textContent).toBe("Apply");

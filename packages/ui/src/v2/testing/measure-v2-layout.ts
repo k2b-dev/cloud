@@ -922,13 +922,25 @@ function measureInPage(options: InPage): DomResult {
     // tabs, or a kind that wrapped under a record's name, stands where nothing shows (#4671 gate: Accounts at 390). A
     // control in content that rests (`inert`) is none: no one can press it, so what stands over it on purpose hides
     // nothing a person could reach (an arranged Board's tools over the foot of a tile, #4671 gate).
+    // The rolled line covers the top of its own scroll area. Its actions still compete with one another,
+    // and a control that peeks out below the line still competes there.
+    const rolledHeads = new Map<Element, { line: Element; bottom: number }>();
+    for (const scroll of document.querySelectorAll(".k2-pane[data-head-rolled] > .k2-scroll")) {
+      const line = scroll.querySelector(':scope > [data-slot="head"] > .k2-ohead-line');
+      if (!line?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const style = getComputedStyle(line);
+      if (style.opacity !== "1" || clear(style.backgroundColor)) continue;
+      rolledHeads.set(scroll, { line, bottom: line.getBoundingClientRect().bottom });
+    }
     const seenBox = (element: Element) => {
       const r = element.getBoundingClientRect();
       const clip = clipOf(element);
+      const scroll = rolledHeads.size && element.closest(".k2-pane > .k2-scroll");
+      const head = scroll && rolledHeads.get(scroll);
       return {
         left: Math.max(r.left, clip.left),
         right: Math.min(r.right, clip.right),
-        top: Math.max(r.top, clip.top),
+        top: Math.max(r.top, clip.top, head && !head.line.contains(element) ? head.bottom : 0),
         bottom: Math.min(r.bottom, clip.bottom),
       };
     };
