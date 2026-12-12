@@ -18,6 +18,7 @@ import { z } from "zod";
 import { SHORT_ID_REGEX } from "./lib/short-id";
 import { isPermissionInvalidation, notebooksWorkspace, toPublicWorkspaceEvent } from "./lib/workspace-events";
 import { notebooksYjs } from "./lib/yjs";
+import { sessionPermissions } from "./permissions";
 import { notebooksService } from "./service";
 import { PRESENCE_HEARTBEAT_INTERVAL_MS } from "./service/presence";
 import { yjsSnapshotWorker } from "./service/yjs-snapshot-worker";
@@ -262,7 +263,7 @@ const evaluateResolvedNoteAccess = async (
 ): Promise<AccessEvaluation> => {
   const permission = await notebooksService.notebook.permission.get({
     notebookId: note.notebookId,
-    userId: user.id,
+    permissions: sessionPermissions(user),
   });
 
   if (permission === "none") {
@@ -329,7 +330,7 @@ const evaluateResolvedNotebookAccess = async (
 ): Promise<AccessEvaluation & { notebookId?: string }> => {
   const permission = await notebooksService.notebook.permission.get({
     notebookId: notebook.id,
-    userId: user.id,
+    permissions: sessionPermissions(user),
   });
 
   if (permission === "none") {

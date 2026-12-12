@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.72.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.71.0...npm-ui-v0.72.0) (2026-12-12)
+
+
+### Features
+
+* **ui:** let a Nav fold start open ([#6277](https://github.com/k2b-dev/cloud/issues/6277)) ([55fbcd1](https://github.com/k2b-dev/cloud/commit/55fbcd1f19fc5676f7a178076a60795068906784))
+
+
+### Bug Fixes
+
+* **ui:** browser tests name the setup step that stalled ([#6317](https://github.com/k2b-dev/cloud/issues/6317)) ([df508c1](https://github.com/k2b-dev/cloud/commit/df508c10fecba6bcdd62ecded470f5274a7e83f7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.40.0 to 0.41.0
+
 ## [0.71.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.70.0...npm-ui-v0.71.0) (2026-12-11)
 
 

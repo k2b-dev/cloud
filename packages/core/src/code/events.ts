@@ -2,13 +2,12 @@ import { sql } from "@k2b/cloud";
 import { aiLive } from "@k2b/cloud/ai/live";
 import { CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { type AppEventDeliveryContext, type AppEventEnvelope, AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
-import { requirePermission } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { type ResourceEventBinding, registerResourceEventConsumer, replayResourceEventDelivery } from "@k2b/cloud/services/app-events";
 import { CodeDataError, codePerson } from "./access";
 import { codeEventEntry, codeEventPrincipal } from "./event-access";
 import { CODE_EVENT_CONSUMER } from "./event-subscriptions";
-import type { CodeResourceContext } from "./permissions";
+import { type CodeResourceContext, codeKnownEditor, requireCodeView } from "./permissions";
 import { codeSettings } from "./settings";
 import { findCode, insertCodeRun, listCodeRuns, readCode } from "./store";
 import { requireCodeVersionApproval } from "./versions";
@@ -147,8 +146,8 @@ async function listCodeEventDeliveries(codeId: string) {
 /** Deliberate retry of delivery only; the permanent event receipt prevents repeating an admitted run. */
 export async function replayCodeEventDelivery(codeId: string, deliveryId: string, context: CodeResourceContext) {
   codePerson(context, true);
-  if (!requirePermission(context.permissions, "code", "read").ok) throw new CodeDataError("NOT_FOUND", "Code not found.");
-  if (!requirePermission(context.permissions, "code", "write").ok)
+  await requireCodeView(codeId, context);
+  if (!(await context.permissions.require(codeKnownEditor, codeId, "write")).ok)
     throw new CodeDataError("FORBIDDEN", "Only Code editors may retry delivery.");
   await readCode(codeId, context);
   return sql.begin(async (db) => {

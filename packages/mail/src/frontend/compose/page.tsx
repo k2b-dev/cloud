@@ -1,17 +1,14 @@
 import type { AuthContext } from "@k2b/cloud/server";
 import { ssr } from "../../config";
 import { ResourceShortIdSchema } from "../../contracts";
-import type { MailRequestContext } from "../../service";
+import { requestContext } from "../../request-context";
+
 import { mailComposeDialogHref } from "../_components/mail-compose-route";
 import { readMailWorkspacePreferences } from "../_components/mail-workspace-preferences";
 import { loadMailLanding } from "../mail-sidebar-data";
 
 export default ssr<AuthContext>(async (c) => {
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-  };
+  const context = requestContext(c);
   // New message is a dialog over the requested mailbox, or the one Mail opens.
   // With no mailbox, Mail's own page explains how to create one.
   const requested = ResourceShortIdSchema.safeParse(c.req.query("mailbox"));

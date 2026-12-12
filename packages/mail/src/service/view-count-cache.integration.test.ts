@@ -12,7 +12,12 @@ import type { MailRequestContext } from "./auth";
 import { loadAggregatedViewScope } from "./folder-display";
 import { enqueueMailInvalidation } from "./live";
 import { createMailbox } from "./mailboxes";
-import { type ConversationViewCounts, getConversationViewCounts } from "./messages";
+import {
+  type ConversationViewCounts,
+  getConversationViewCounts,
+  getMailboxConversationCounts,
+  getMailboxConversationCountsBy,
+} from "./messages";
 import {
   cachedConversationViewCounts,
   cachedConversationViewCountsBy,
@@ -74,6 +79,29 @@ suite("Mail count cache", () => {
     await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   });
+  test("changing the input during admission cannot redirect either count cache key", async () => {
+    const other = crypto.randomUUID();
+    const seen: string[] = [];
+    const send = redis.send.bind(redis);
+    const keys = spyOn(redis, "send").mockImplementation((name, args) => {
+      if (name === "GET" && args[0]?.startsWith("mail:view-counts:")) seen.push(args[0]);
+      return send(name, args);
+    });
+    try {
+      for (const read of [getMailboxConversationCounts, getMailboxConversationCountsBy]) {
+        seen.length = 0;
+        const params = { context, mailboxId, cached: true, until: Date.now() + FIRST_RENDER_COUNT_WAIT_MS };
+        const pending = read(params);
+        params.mailboxId = other;
+        expect((await pending).ok).toBeTrue();
+        expect(seen.length).toBeGreaterThan(0);
+        expect(seen.every((key) => key.includes(`:${mailboxId}:`))).toBeTrue();
+      }
+    } finally {
+      keys.mockRestore();
+    }
+  });
+
   test("a cold count holds the HTTP workspace only for its first-render wait and leaves the counts pending", async () => {
     if (context.actor.kind !== "user") throw new Error("Expected person");
     const user = context.actor.user;

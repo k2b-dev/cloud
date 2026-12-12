@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.84.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.83.0...npm-cloud-v0.84.0) (2026-12-12)
+
+
+### Features
+
+* **cloud:** check resource permissions once per request with typed proofs ([#6307](https://github.com/k2b-dev/cloud/issues/6307)) ([01e11bf](https://github.com/k2b-dev/cloud/commit/01e11bf8b1142256fcff87587ffb6647b10a67aa))
+* **cloud:** let a permission context honour the application's own credential scopes ([#6310](https://github.com/k2b-dev/cloud/issues/6310)) ([f91b407](https://github.com/k2b-dev/cloud/commit/f91b407eda09434db14b5e3bbcd1c00b2c18dbe9))
+* **cloud:** resolve entry-established permission minimums ([#6268](https://github.com/k2b-dev/cloud/issues/6268)) ([b0e4d11](https://github.com/k2b-dev/cloud/commit/b0e4d11d0ee366c3d5ee96f18bb909c084eb84af))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.71.0 to 0.72.0
+    * @k2b/stdlib bumped from 0.40.0 to 0.41.0
+    * @k2b/editor bumped from 0.19.1 to 0.19.2
+
 ## [0.83.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.82.0...npm-cloud-v0.83.0) (2026-12-11)
 
 

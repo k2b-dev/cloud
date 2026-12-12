@@ -1,17 +1,11 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { getLocale, jsonResponse, requiresAuth, respond, v } from "@k2b/cloud/server";
 import { ok } from "@k2b/stdlib";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { addresses, type MailRequestContext } from "../service";
-import { type MailApiContext, projectPublicResult, projectRootRelation } from "./public-resource-boundary";
-
-const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
-  requestId: c.req.header("x-request-id") ?? null,
-});
+import { addresses } from "../service";
+import { type MailApiContext, projectPublicResult, projectRootRelation, requestContext } from "./public-resource-boundary";
 
 const resolveQuerySchema = z.object({
   mailbox: z.string().trim().min(1).max(200).describe("Mailbox ID or exact name"),

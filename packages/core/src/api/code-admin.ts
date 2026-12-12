@@ -15,7 +15,7 @@ import { CodeExplanationUnavailableError, codeAdminOwnerNames, explainCodeVersio
 import { CodeIdSchema } from "../code/contracts";
 import { codePageReportContracts } from "../code/page-report-contracts";
 import { listCodePageReports, resolveCodePageReport } from "../code/page-reports";
-import { resolveCodePermissions } from "../code/permissions";
+import { createCodeResourceContext } from "../code/permissions";
 import { previewCodePolicy, readCodePolicy, requireCodePolicyAdmin, updateCodePolicy } from "../code/policy";
 import { codePolicyContracts } from "../code/policy-contracts";
 import { createCodeReviewComment, deleteCodeReviewComment, listCodeReviewComments } from "../code/review-comments";
@@ -113,7 +113,7 @@ export const createCodeAdminRoutes = () => {
           decideCodeVersion(
             input.binding,
             { outcome: input.outcome ?? (input.approved ? "approved" : "rejected"), comment: input.comment },
-            await resolveCodePermissions(input.binding.codeId, context(c), "read"),
+            createCodeResourceContext(context(c)),
           ),
         );
       },
@@ -154,8 +154,8 @@ export const createCodeAdminRoutes = () => {
         const input = c.req.valid("json");
         return run<{ state: "paused" | "active" }>(async () =>
           input.paused
-            ? setCodePaused(input.codeId, true, await resolveCodePermissions(input.codeId, context(c), "execution"))
-            : setCodePaused(input.codeId, false, await resolveCodePermissions(input.codeId, context(c), "execution")),
+            ? setCodePaused(input.codeId, true, createCodeResourceContext(context(c)))
+            : setCodePaused(input.codeId, false, createCodeResourceContext(context(c))),
         );
       },
     )

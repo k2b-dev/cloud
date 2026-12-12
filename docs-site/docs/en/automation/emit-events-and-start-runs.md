@@ -5,7 +5,7 @@ section: Automation
 order: 690
 description: Start durable workflow runs from domain events or direct application requests.
 tags: [workflows, events, workers]
-updated: 2026-12-08
+updated: 2026-12-12
 ---
 
 # Emit events and start runs
@@ -93,6 +93,7 @@ Neither the size limit nor the retention window is configurable.
 ## Run a worker
 
 ```ts
+import { env } from "@k2b/cloud/config";
 import {
   createWorkflowActionPort,
   createWorkflowWorker,
@@ -102,7 +103,7 @@ import {
 } from "@k2b/cloud/workflows/store";
 
 const ports = {
-  worker: process.env.HOSTNAME ?? "inventory-local",
+  worker: env.HOSTNAME ?? "inventory-local",
   appId: "inventory",
   module: inventoryWorkflows,
   actions: createWorkflowActionPort(inventoryWorkflows),

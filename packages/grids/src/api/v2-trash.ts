@@ -4,6 +4,7 @@ import type { Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { baseCaller } from "../v2/access";
 import { getTrashedBase, purgeBase, restoreTrashedBase } from "../v2/bases";
 import { getTrashedRecord, listTrashedRecords, purgeRecord, type RecordRefusal, restoreRecord } from "../v2/records";
 import { trashBasesPage } from "../v2/trash-views";
@@ -55,7 +56,7 @@ const errors = {
 };
 const info = (summary: string, schema: z.ZodType) =>
   describeRoute({ tags: ["Grids:Trash"], summary, responses: { 200: jsonResponse(schema, "Result"), ...errors } });
-const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const caller = (c: Context<AuthContext>) => baseCaller(auth.getAuthority(c));
 /** Preserve rule messages and conflict snapshots just as the normal record API does. */
 const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
   !result.ok && (result.error.current || result.error.details)

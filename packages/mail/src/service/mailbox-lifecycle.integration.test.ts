@@ -7,6 +7,7 @@ import {
   grantMailboxAccess,
   grantMailboxAccessAsPlatformAdmin,
   listMailboxAccessAsPlatformAdmin,
+  requireMailboxLifecycleAdmin,
   revokeMailboxAccessAsPlatformAdmin,
   updateMailboxAccessAsPlatformAdmin,
 } from "./access";
@@ -480,7 +481,10 @@ suite("reversible mailbox lifecycle", () => {
 
     expect((await restoreMailbox(ownerContext, mailboxId)).ok).toBe(false);
     const platformUserId = platformContext.actor.kind === "user" ? platformContext.actor.user.id : null;
-    await sql`UPDATE auth.users SET admin = false WHERE id = ${platformUserId}::uuid`;
+    await sql.begin(async (tx) => {
+      await tx`UPDATE auth.users SET admin = false WHERE id = ${platformUserId}::uuid`;
+      expect(await requireMailboxLifecycleAdmin(platformContext, mailboxId, tx)).toMatchObject({ ok: false, error: { status: 403 } });
+    });
     expect((await restoreMailbox(platformContext, mailboxId)).ok).toBe(false);
     await sql`UPDATE auth.users SET admin = true WHERE id = ${platformUserId}::uuid`;
     const restored = await restoreMailbox(platformContext, mailboxId);

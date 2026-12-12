@@ -45,7 +45,7 @@ import { reserveCodeAiBudget, settleCodeAiBudget } from "./code/ai-budget";
 import { setCodeChatBinding } from "./code/chat-binding";
 import { codeChatBudgetMessages } from "./code/chat-budget-messages";
 import { reserveCodeChatTurnBudget } from "./code/chat-turn-budget";
-import { resolveCodePermissions } from "./code/permissions";
+import { createCodeResourceContext } from "./code/permissions";
 import { codeSettings } from "./code/settings";
 import { codeBundleHash, codeSourceHash } from "./code/store";
 import { migrate as migrateCode } from "./migrate/core/code";
@@ -1967,7 +1967,7 @@ suiteFor(
         }
         await setCodeChatBinding(
           { codeId, chatId: nextChat.shortId, revision: initial.chat_binding_revision },
-          await resolveCodePermissions(codeId, bindingContext, "read"),
+          createCodeResourceContext(bindingContext),
         );
       });
     } finally {

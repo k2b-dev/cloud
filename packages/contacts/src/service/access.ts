@@ -25,9 +25,16 @@ import {
 } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import type { ContactPermissions } from "../permissions";
 import { publishContactChange } from "./live";
 import { conflictError, contactsMessages, notFoundError } from "./messages";
 import { isUuid } from "./shared";
+
+type BookAccessCaller = {
+  actor: RequestActor;
+  accessSubject: AccessSubject;
+  authority: "administration" | ContactPermissions["canManageBook"];
+};
 
 type DbBookAccess = {
   access_id: string;
@@ -195,7 +202,7 @@ export const listBookAccessPaginated = async (config: {
 export const grantBookAccess = async (config: {
   bookId: string;
   actor?: RequestActor;
-  caller?: { actor: RequestActor; accessSubject: AccessSubject; authority: "grant" | "administration" };
+  caller?: BookAccessCaller;
   principal: Principal;
   permission: PermissionLevel;
   permissionLevel?: PermissionLevel;
@@ -237,10 +244,8 @@ export const grantBookAccess = async (config: {
     .begin(async (tx) => {
       if (!(await lockAccessMutationAuthority({ subject: config.caller?.accessSubject ?? null, principal: config.principal }, tx)))
         return fail(err.forbidden("Access denied"));
-      const [book] = await tx`SELECT id FROM contacts.books WHERE id = ${config.bookId}::uuid FOR UPDATE`;
-      if (!book) return fail(err.notFound("Book"));
-      if (config.caller?.authority === "administration" && !(await authorizeBookAdministration(config.caller.actor, tx)))
-        return fail(err.forbidden("Access denied"));
+      const locked = await lockBookForAccessChange(tx, config.bookId, config.caller);
+      if (!locked.ok) return locked;
       const result = await createAccess({ principal: config.principal, permission: config.permission }, tx);
       if (!result.ok) return result;
       await tx`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${config.bookId}::uuid, ${result.data.id}::uuid)`;
@@ -302,7 +307,16 @@ const readBookManagerEntries = async (bookId: string, db: SQL) => {
   }));
 };
 
-/** Installation administration remains a transactional role invariant. Resource grants came from entry. */
+/** A separate statement after the book lock sees grant changes committed while we waited. */
+const lockBookForAccessChange = async (tx: SQL, bookId: string, caller: BookAccessCaller | undefined): Promise<Result<void>> => {
+  const [book] = await tx<{ id: string }[]>`SELECT id FROM contacts.books WHERE id = ${bookId}::uuid FOR UPDATE`;
+  if (!book) return fail(err.notFound("Book"));
+  if (!caller) return ok(); // Initial grant for a newly created book.
+  const allowed =
+    caller.authority === "administration" ? await authorizeBookAdministration(caller.actor, tx) : await caller.authority(book.id, tx);
+  return allowed ? ok() : fail(err.forbidden("Access denied"));
+};
+
 const authorizeBookAdministration = async (actor: RequestActor, db: SQL): Promise<boolean> => {
   const user = userFromActor(actor);
   return Boolean(
@@ -313,14 +327,13 @@ const authorizeBookAdministration = async (actor: RequestActor, db: SQL): Promis
 /**
  * Retain identity and book locks for grant validity and the last-manager invariant.
  */
-export const removeBookAccess = async (config: {
-  bookId: string;
-  accessId: string;
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-  authority: "grant" | "administration";
-  locale?: string;
-}): Promise<Result<void>> => {
+export const removeBookAccess = async (
+  config: BookAccessCaller & {
+    bookId: string;
+    accessId: string;
+    locale?: string;
+  },
+): Promise<Result<void>> => {
   const { bookId, accessId, actor, accessSubject, locale } = config;
   if (!isUuid(bookId) || !isUuid(accessId)) {
     return fail(err.notFound("Book or access entry"));
@@ -328,12 +341,9 @@ export const removeBookAccess = async (config: {
 
   return sql.begin(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: accessSubject, accessId }, tx))) return fail(err.forbidden("Access denied"));
-    const [book] = await tx`SELECT id FROM contacts.books WHERE id = ${bookId}::uuid FOR UPDATE`;
-    if (!book) return fail(err.notFound("Book"));
+    const locked = await lockBookForAccessChange(tx, bookId, config);
+    if (!locked.ok) return locked;
     const before = await readBookManagerEntries(bookId, tx);
-    if (config.authority === "administration" && !(await authorizeBookAdministration(config.actor, tx))) {
-      return fail(err.forbidden("Access denied"));
-    }
     if (!before.some((entry) => entry.id === accessId)) {
       return fail(err.notFound("Access entry for this book"));
     }
@@ -370,15 +380,14 @@ export const removeBookAccess = async (config: {
 /**
  * Retain identity and book locks for grant validity and the last-manager invariant.
  */
-export const updateBookAccessPermission = async (config: {
-  bookId: string;
-  accessId: string;
-  permission: PermissionLevel;
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-  authority: "grant" | "administration";
-  locale?: string;
-}): Promise<Result<void>> => {
+export const updateBookAccessPermission = async (
+  config: BookAccessCaller & {
+    bookId: string;
+    accessId: string;
+    permission: PermissionLevel;
+    locale?: string;
+  },
+): Promise<Result<void>> => {
   const { bookId, accessId, permission, actor, accessSubject, locale } = config;
   if (!isUuid(bookId) || !isUuid(accessId)) {
     return fail(err.notFound("Book or access entry"));
@@ -386,12 +395,9 @@ export const updateBookAccessPermission = async (config: {
 
   return sql.begin(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: accessSubject, accessId }, tx))) return fail(err.forbidden("Access denied"));
-    const [book] = await tx`SELECT id FROM contacts.books WHERE id = ${bookId}::uuid FOR UPDATE`;
-    if (!book) return fail(err.notFound("Book"));
+    const locked = await lockBookForAccessChange(tx, bookId, config);
+    if (!locked.ok) return locked;
     const before = await readBookManagerEntries(bookId, tx);
-    if (config.authority === "administration" && !(await authorizeBookAdministration(config.actor, tx))) {
-      return fail(err.forbidden("Access denied"));
-    }
     if (!before.some((entry) => entry.id === accessId)) {
       return fail(err.notFound("Access entry for this book"));
     }

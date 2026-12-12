@@ -14,6 +14,7 @@ import { forwardMessageBody, quoteReplyBody } from "../compose-quotation";
 import { type DraftContentInput, draftSchema, type MailDraft } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { lockDraftDocumentCoverage, mailDraftDocumentLog } from "./draft-document-log";
@@ -43,16 +44,17 @@ suite("one reply draft per conversation", () => {
   let userId: string;
   const grantIds: string[] = [];
 
-  const cap = (context = owner): CapabilityExecutionContext => ({
-    ...context,
-    user: context.actor.kind === "user" ? context.actor.user : null,
-    requestId: "one-reply-test",
-    origin: "assistant",
-    locale: "en",
-    signal: new AbortController().signal,
-    idempotencyKey: crypto.randomUUID(),
-    target: { type: "mail.mailbox", id: mailboxShortId },
-  });
+  const cap = (context = owner): CapabilityExecutionContext =>
+    withAuthority({
+      ...context,
+      user: context.actor.kind === "user" ? context.actor.user : null,
+      requestId: "one-reply-test",
+      origin: "assistant",
+      locale: "en",
+      signal: new AbortController().signal,
+      idempotencyKey: crypto.randomUUID(),
+      target: { type: "mail.mailbox", id: mailboxShortId },
+    });
   let messageSequence = 0;
   const thread = async () => {
     const [conversation] = await sql<

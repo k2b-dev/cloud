@@ -14,7 +14,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
 import { unwrap } from "../engine/rsql-store";
-import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, scopeCap, V2_BASE_RESOURCE } from "./access";
+import { type BaseCaller, basePrincipalCondition, boundToOneBase, requireBase, scopeCap, V2_BASE_RESOURCE } from "./access";
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import {
@@ -104,8 +104,11 @@ export async function authorizedTransfer(id: string, caller: BaseCaller, db: SQL
   const row = await loadTransfer(id, db);
   if (!row || row.owner !== ownerOf(caller)) return fail(err.notFound("Transfer"));
   if (row.kind === "import" && boundToOneBase(caller.actor)) return fail(err.notFound("Transfer"));
-  if (row.source_base_id && !hasPermission(await basePermission(row.source_base_id, caller, db), "read"))
-    return fail(err.notFound("Transfer"));
+  if (row.source_base_id) {
+    const access = await requireBase(row.source_base_id, caller, "read", db);
+    if (!access?.id) return fail(err.notFound("Transfer"));
+    row.source_base_id = access.id;
+  }
   return ok(row);
 }
 
@@ -150,25 +153,22 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   const bytes = Number(await app.settings.get("grids.base_bytes"));
   if (input.kind === "import" && input.bytes > bytes)
     return fail({ code: "TOO_LARGE", message: "The file exceeds the base storage budget.", status: 413 });
-  if (input.kind === "export" && !hasPermission(await basePermission(input.baseId, caller), "read")) return fail(err.notFound("Base"));
   const sameRequest = (existing: TransferRow) =>
     existing.kind === input.kind &&
     (input.kind === "export"
       ? existing.source_base_id === input.baseId
       : existing.name === input.name && Number(existing.expected_bytes) === input.bytes && existing.file_name === input.fileName);
-  if (input.kind === "export") {
-    const [existing] = await sql<
-      TransferRow[]
-    >`SELECT * FROM grids.transfers WHERE owner=${ownerOf(caller)} AND request_key=${input.key}::uuid`;
-    if (existing)
-      return sameRequest(existing) ? ok(transferView(existing)) : fail(err.conflict("This request key belongs to another transfer."));
-  }
   let maxBytes = bytes;
   if (input.kind === "export") {
-    const [base] = await sql<
-      { object: string | null }[]
-    >`SELECT object FROM grids.bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL`;
+    const [base] = await sql<(TransferRow & { object: string | null })[]>`
+      SELECT b.object, t.* FROM grids.bases b
+      LEFT JOIN grids.transfers t ON t.owner=${ownerOf(caller)} AND t.request_key=${input.key}::uuid
+      WHERE b.id=${input.baseId}::uuid AND b.deleted_at IS NULL`;
     if (!base) return fail(err.notFound("Base"));
+    const access = await requireBase(input.baseId, caller, "read");
+    if (!access?.id) return fail(err.notFound("Base"));
+    input.baseId = access.id;
+    if (base.id) return sameRequest(base) ? ok(transferView(base)) : fail(err.conflict("This request key belongs to another transfer."));
     const database = await connectRsql(GRIDS_RSQL_BUDGETS).database(base.object ?? input.baseId);
     maxBytes = unwrap(await database.overview.get(), "unavailable").storage.quota_bytes;
   }
@@ -179,6 +179,16 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     await tx`SELECT owner FROM grids.transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
     if (input.kind === "import" && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
       return fail(err.forbidden("This account cannot create a base."));
+    const source =
+      input.kind === "export"
+        ? (
+            await tx<
+              { name: string; created_at: Date }[]
+            >`SELECT name,now() AS created_at FROM grids.bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL FOR SHARE`
+          )[0]
+        : undefined;
+    const access = input.kind === "export" && source ? await requireBase(input.baseId, caller, "read", tx) : null;
+    if (input.kind === "export" && !access?.id) return fail(err.notFound("Base"));
     const [existing] = await tx<
       TransferRow[]
     >`SELECT * FROM grids.transfers WHERE owner=${ownerOf(caller)} AND request_key=${input.key}::uuid`;
@@ -220,20 +230,11 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
         tx,
       );
     }
-    const source =
-      input.kind === "export"
-        ? (
-            await tx<
-              { name: string; created_at: Date }[]
-            >`SELECT name,now() AS created_at FROM grids.bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL`
-          )[0]
-        : undefined;
-    if (input.kind === "export" && !source) return fail(err.notFound("Base"));
     const name = input.kind === "import" ? input.name : source!.name;
     const [row] = await tx<TransferRow[]>`INSERT INTO grids.transfers
       (owner,subject,actor_id,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
       VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller.actor)},${userFromActor(caller.actor)?.id ?? null}::uuid,
-        ${input.key}::uuid,${input.kind},${input.kind === "export" ? input.baseId : null}::uuid,
+        ${input.key}::uuid,${input.kind},${access?.id ?? null}::uuid,
         ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : exportFileName(name, source!.created_at)},
         ${maxBytes},${input.kind === "import" ? input.bytes : null},${reservation},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},
         now() + ${TRANSFER_KEEP_MS} * interval '1 millisecond')
@@ -313,6 +314,10 @@ export async function retryTransfer(id: string, caller: BaseCaller): Promise<Res
   return sql.begin(async (tx) => {
     await tx`SELECT owner FROM grids.transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
     const [target] = await tx<TransferRow[]>`SELECT * FROM grids.transfers WHERE id=${id}::uuid FOR UPDATE`;
+    if (target?.source_base_id) {
+      const access = await requireBase(target.source_base_id, caller, "read", tx);
+      if (!access?.id || access.id !== authorized.data.source_base_id) return fail(err.notFound("Transfer"));
+    }
     if (!target || !["failed", "cancelled"].includes(target.status) || target.expires_at <= new Date())
       return fail(err.conflict("This transfer cannot be retried. Start a new transfer if its file expired."));
     const reservation = target.kind === "export" ? Math.max(TRANSFER_CHUNK_BYTES, Number(target.max_bytes)) : Number(target.reserved_bytes);

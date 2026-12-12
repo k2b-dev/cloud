@@ -9,7 +9,7 @@ import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scrip
 import * as producer from "../app-events";
 import { contactsCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
-import { resolveBookPermissions } from "../permissions";
+import { createBookContext } from "../permissions.test-fixture";
 import { type BookCaller, contactsService } from ".";
 import { MAX_BULK_CONTACTS } from "./contacts";
 import * as imports from "./imports";
@@ -35,6 +35,7 @@ beforeAll(async () => {
     const user = await accounts.users.get({ id: row!.id });
     if (!user) throw new Error("Missing test user");
     contexts.push({
+      authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, credentialKind: "session", scopes: [] },
       user,
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId: user.id },
@@ -68,7 +69,7 @@ const pending = async (shortId: string): Promise<AppEventEnvelope[]> =>
 const create = async (bookId: string) =>
   unwrap(
     await contactsService.contact.create({
-      permissions: await resolveBookPermissions({ ...caller(owner), bookId: bookId }),
+      permissions: await createBookContext({ ...caller(owner), bookId: bookId }),
       ...caller(owner),
       bookId,
       data: { firstName: "Ada", emails: [{ label: "Work", email: "private@example.test" }] },
@@ -95,7 +96,7 @@ suite("Contacts transactional automation events", () => {
     const placeReader = contactsCapabilities.queries["book.read"];
     expect((await placeReader.run(placeReader.input.parse({ id: place.short_id }), other)).ok).toBe(false);
     const input = {
-      permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+      permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
       ...caller(owner),
       bookId: place.id,
       data: { firstName: "Once" },
@@ -113,7 +114,7 @@ suite("Contacts transactional automation events", () => {
     const place = await book();
     const contact = await create(place.id);
     const config = {
-      permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+      permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
       ...caller(owner),
       bookId: place.id,
       id: contact.id,
@@ -159,14 +160,14 @@ suite("Contacts transactional automation events", () => {
     const contact = await create(place.id);
     const tag = unwrap(
       await contactsService.tag.create({
-        permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+        permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
         ...caller(owner),
         bookId: place.id,
         data: { name: "Private tag", color: "#123456" },
       }),
     );
     const config = {
-      permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+      permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
       ...caller(owner),
       bookId: place.id,
       contactId: contact.id,
@@ -204,7 +205,7 @@ suite("Contacts transactional automation events", () => {
       await expect(create(place.id)).rejects.toThrow("event rollback");
       await expect(
         contactsService.contact.update({
-          permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+          permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
           ...caller(owner),
           bookId: place.id,
           id: contact.id,
@@ -218,7 +219,7 @@ suite("Contacts transactional automation events", () => {
     expect(
       unwrap(
         await contactsService.contact.get({
-          permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+          permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
           ...caller(owner),
           bookId: place.id,
           id: contact.id,
@@ -233,7 +234,7 @@ suite("Contacts transactional automation events", () => {
     const candidates = Array.from({ length: imports.MAX_IMPORT_CONTACTS }, (_, index) => index);
     const result = unwrap(
       await contactsService.import.commit({
-        permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+        permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
         ...caller(owner),
         bookId: place.id,
         candidates,
@@ -248,7 +249,7 @@ suite("Contacts transactional automation events", () => {
     expect(events.length * (4096 + 1024)).toBeLessThanOrEqual(0.02 * 256 * 1024 ** 2);
     const tag = unwrap(
       await contactsService.tag.create({
-        permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+        permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
         ...caller(owner),
         bookId: place.id,
         data: { name: "Imported", color: "#123456" },
@@ -260,7 +261,7 @@ suite("Contacts transactional automation events", () => {
     expect(
       unwrap(
         await contactsService.contact.bulk.addTags({
-          permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+          permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
           ...caller(owner),
           bookId: place.id,
           ids: imported.map((contact) => contact.id),
@@ -272,7 +273,7 @@ suite("Contacts transactional automation events", () => {
     const creations = async () => (await pending(place.short_id)).filter((event) => event.type === "contacts.contact.created");
     const refused = unwrap(
       await contactsService.import.commit({
-        permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+        permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
         ...caller(owner),
         bookId: place.id,
         candidates: [...candidates, 1001],
@@ -286,7 +287,7 @@ suite("Contacts transactional automation events", () => {
     expect(await creations()).toHaveLength(imports.MAX_IMPORT_CONTACTS);
     await expect(
       contactsService.import.commit({
-        permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+        permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
         ...caller(owner),
         bookId: place.id,
         candidates: ["committed", "stop"],
@@ -305,7 +306,7 @@ suite("Contacts transactional automation events", () => {
     const contacts = await Promise.all([create(place.id), create(place.id), create(place.id)]);
     const tag = unwrap(
       await contactsService.tag.create({
-        permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+        permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
         ...caller(owner),
         bookId: place.id,
         data: { name: "Bulk", color: "#123456" },
@@ -315,7 +316,7 @@ suite("Contacts transactional automation events", () => {
       expect(
         (
           await contactsService.contact.bulk.addTags({
-            permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+            permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
             ...caller(owner),
             bookId: place.id,
             ids: contacts.map((item) => item.id),
@@ -325,7 +326,7 @@ suite("Contacts transactional automation events", () => {
       ).toBe(true);
     expect((await updated(place.short_id)).map((event) => event.data)).toEqual(Array(3).fill({ changed: ["tags"] }));
     const refused = await contactsService.contact.bulk.addTags({
-      permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id }),
+      permissions: await createBookContext({ ...caller(owner), bookId: place.id }),
       ...caller(owner),
       bookId: place.id,
       ids: Array.from({ length: MAX_BULK_CONTACTS + 1 }, () => crypto.randomUUID()),
@@ -337,7 +338,7 @@ suite("Contacts transactional automation events", () => {
     expect(
       (
         await contactsService.contact.bulk.move({
-          permissions: await resolveBookPermissions({ ...caller(owner), bookId: place.id, targetBookId: target.id }),
+          permissions: await createBookContext({ ...caller(owner), bookId: place.id, targetBookId: target.id }),
           ...caller(owner),
           sourceBookId: place.id,
           targetBookId: target.id,

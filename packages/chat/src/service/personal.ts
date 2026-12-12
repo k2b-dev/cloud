@@ -1,18 +1,18 @@
 import { sql } from "@k2b/cloud";
-import { err, fail, ok, requirePermission } from "@k2b/cloud/server";
+import { err, fail, ok } from "@k2b/cloud/server";
 import {
   boundConversation,
   type ChatContext,
   type ConversationContext,
   capPermission,
   conversationAccess,
+  isMember,
   messages,
   personalChannelKey,
-  readConversation,
   subjectPrincipal,
 } from "./access";
 import { PersonalConversationSchema, SidebarPreferencesSchema } from "./contracts";
-import { conversations } from "./conversations";
+import { projectConversation } from "./conversations";
 import { chatLive } from "./live";
 
 // Every personal mutation uses the same account lock, including a first pin with no participant row yet.
@@ -52,18 +52,19 @@ const savePreferences = async (input: ChatContext & { input: unknown }) => {
 };
 const update = async (input: ConversationContext & { input: unknown }) => {
   if (!allowedPersonal(input)) return fail(err.forbidden(messages(input).forbidden));
-  const admission = conversationAccess(input, "read");
+  const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
-  if (!requirePermission(input.permissions, "member", "read").ok) return fail(err.forbidden(messages(input).forbidden));
+  if (!(await isMember({ ...input, conversationId: admission.data.id }))) return fail(err.forbidden(messages(input).forbidden));
   const parsed = PersonalConversationSchema.safeParse(input.input);
   if (!parsed.success) return fail(err.badInput(messages(input).invalidInput));
   const data = parsed.data;
   const result = await sql.begin(async (db) => {
     const self = await lock(input, db);
-    const allowed = await readConversation({ ...input, required: "read" }, db);
+    const allowed = await admission.data.current(db);
     if (!allowed.ok) return allowed;
     const row = allowed.data;
-    if (row.kind === "system") return fail(err.forbidden(messages(input).forbidden));
+    if (row.kind === "system" || !(await isMember({ ...input, conversationId: row.short_id, permissions: allowed.data.permissions })))
+      return fail(err.forbidden(messages(input).forbidden));
     // Validate the relative target before making any write. Archived pins keep their position in this same order.
     const target = data.before ?? data.after;
     const [neighbor] = target
@@ -72,7 +73,7 @@ const update = async (input: ConversationContext & { input: unknown }) => {
         >`SELECT p.pinned_rank FROM chat.participants p JOIN chat.conversations c ON c.id = p.conversation_id
         WHERE p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid AND p.pinned_rank IS NOT NULL AND c.short_id = ${target}`
       : [];
-    if (target && (target === input.conversationId || !neighbor)) return fail(err.badInput(messages(input).invalidInput));
+    if (target && (target === admission.data.id || !neighbor)) return fail(err.badInput(messages(input).invalidInput));
     // Match readAll's global participant lock order before a pin mutation touches multiple rows.
     if (data.pinned === true)
       await db`SELECT conversation_id FROM chat.participants
@@ -104,7 +105,13 @@ const update = async (input: ConversationContext & { input: unknown }) => {
         WHERE p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid AND p.conversation_id = ranked.conversation_id`;
     }
     await publish(input, db);
-    return conversations.get(input, db);
+    const current = await admission.data.read(db);
+    if (!current.ok) return current;
+    return projectConversation(
+      { ...input, conversationId: current.data.short_id },
+      { ...current.data, permission: allowed.data.permission },
+      db,
+    );
   });
   if (result.ok) chatLive.wake();
   return result;

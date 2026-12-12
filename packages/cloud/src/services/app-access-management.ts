@@ -10,12 +10,12 @@ import {
   type AccessEntry,
   buildAccessPrincipalCondition,
   createAccess,
-  getEffectivePermission,
   lockAccessMutationAuthority,
   type Principal,
   updateAccess,
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
+import { authorizedId, createPermissionContext, grantRule } from "../server/services/permission-context";
 import { isAccountExpired } from "./account-model";
 import { recursiveGroupIdsSubquery } from "./accounts/group-sql";
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
@@ -149,11 +149,21 @@ const requireConfigurable = (app: ManagedApp) => {
   return app.access;
 };
 
-export const requireAppAccessManager = async (
+// A named manager grant is Admin. The operation itself requires a write-capable credential.
+const manageAppAccess = grantRule({
+  name: "cloud.app-access",
+  canonicalize: (id) => id || null,
+  accessIds: (id) => sql`SELECT a.id FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id
+    WHERE j.app_id = ${id} AND a.permission = 'admin'
+      AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL)`,
+});
+
+const managedAppId = async (
   authority: RequestAuthority,
   app: ManagedApp,
   options: { repair?: boolean; canManage?: AppAccessDeclaration["canManage"]; db?: SQL } = {},
-): Promise<void> => {
+): Promise<string> => {
+  const id = app.id;
   requireConfigurable(app);
   if (options.repair) {
     if (!canRepairAppAccess(authority))
@@ -165,22 +175,22 @@ export const requireAppAccessManager = async (
         !(await hasInstallationAdminInTransaction(authority.actor.kind === "user" ? authority.actor : { kind: "user", user }, options.db)))
     )
       throw new AppAccessManagementError("FORBIDDEN", "Cloud administration authority is required to repair app access.");
-    return;
+    return id;
   }
-  if (!canWriteList(authority, app.id)) throw new AppAccessManagementError("FORBIDDEN", "This credential cannot manage app access.");
-  const entries = await listEntries(app.id, options.db);
-  const permission = await getEffectivePermission(
-    {
-      accessIds: entries
-        .filter((entry) => entry.principal.type !== "public" && entry.principal.type !== "authenticated")
-        .map((entry) => entry.id),
-      subject: authority.accessSubject,
-    },
-    options.db,
-  );
-  if (permission !== "admin" || (options.canManage && !(await options.canManage(authority, { db: options.db ?? sql })))) {
+  if (!canWriteList(authority, id)) throw new AppAccessManagementError("FORBIDDEN", "This credential cannot manage app access.");
+  const access = await createPermissionContext(authority, { app: id, db: options.db }).require(manageAppAccess, id, "write");
+  if (!access.ok || (options.canManage && !(await options.canManage(authority, { db: options.db ?? sql })))) {
     throw new AppAccessManagementError("FORBIDDEN", "A person who manages this application's access can change the list.");
   }
+  return authorizedId(access.data, manageAppAccess, "write");
+};
+
+export const requireAppAccessManager = async (
+  authority: RequestAuthority,
+  app: ManagedApp,
+  options: { repair?: boolean; canManage?: AppAccessDeclaration["canManage"]; db?: SQL } = {},
+): Promise<void> => {
+  await managedAppId(authority, app, options);
 };
 
 /** Whether the app should show its access settings to this caller. Unexpected failures remain visible to the caller. */
@@ -205,12 +215,11 @@ export const readAppAccess = async (params: {
   repair?: boolean;
   canManage?: AppAccessDeclaration["canManage"];
 }): Promise<AppAccessSnapshot> => {
-  await requireAppAccessManager(params.authority, params.app, params);
-  const [state] = await sql<
-    { configured_at: Date | null }[]
-  >`SELECT configured_at FROM auth.app_access_state WHERE app_id = ${params.app.id}`;
-  const entries = await listEntries(params.app.id);
-  const rule = requireConfigurable(params.app);
+  const app = { ...params.app };
+  app.id = await managedAppId(params.authority, app, params);
+  const [state] = await sql<{ configured_at: Date | null }[]>`SELECT configured_at FROM auth.app_access_state WHERE app_id = ${app.id}`;
+  const entries = await listEntries(app.id);
+  const rule = requireConfigurable(app);
   const inheritedSignedIn = !state?.configured_at && rule.until?.kind === "signedIn";
   if (inheritedSignedIn && !entries.some((entry) => entry.principal.type === "authenticated"))
     entries.unshift({
@@ -229,26 +238,26 @@ export const readAppAccess = async (params: {
     },
   });
   const own = await sql<{ id: string }[]>`SELECT a.id FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id
-    WHERE j.app_id = ${params.app.id} AND ${matches}`;
+    WHERE j.app_id = ${app.id} AND ${matches}`;
 
-  const presentation = await entryPresentation(params.app.id);
+  const presentation = await entryPresentation(app.id);
   // Repair cannot evaluate app-owned restrictions, including for private presentation fields.
-  const canManageTarget = !params.repair || (!params.canManage && (await canManageAppAccess(params.authority, params.app)));
+  const canManageTarget = !params.repair || (!params.canManage && (await canManageAppAccess(params.authority, app)));
   return {
     ownEntryIds: [...own.map((entry) => entry.id), ...(inheritedSignedIn ? ["inherited-authenticated"] : [])],
-    appId: params.app.id,
-    name: params.app.name,
+    appId: app.id,
+    name: app.name,
     entries: (await resolveDisplayNames(entries, { canManageTarget })).map((entry) => ({ ...entry, ...presentation.get(entry.id) })),
     configured: !!state?.configured_at,
     hasEffectiveManager: await hasEffectiveManager(
-      params.app,
+      app,
       sql,
 
       params.repair ? undefined : params.canManage,
       params.authority,
     ),
     inheritedSignedIn,
-    canUse: await canUseApp(params.authority, params.app),
+    canUse: await canUseApp(params.authority, app),
   };
 };
 
@@ -409,8 +418,9 @@ export const changeAppAccess = async (params: {
   canManage?: AppAccessDeclaration["canManage"];
   requestId?: string;
 }): Promise<{ entry?: AccessEntry; canUse: boolean }> => {
-  const rule = requireConfigurable(params.app);
-  const { app, authority, change } = params;
+  const app = { ...params.app };
+  const rule = requireConfigurable(app);
+  const { authority, change } = params;
   const result = await sql.begin(async (db) => {
     if (
       !(await lockAccessMutationAuthority(
@@ -431,7 +441,7 @@ export const changeAppAccess = async (params: {
     const [state] = await db<
       { configured_at: Date | null }[]
     >`SELECT configured_at FROM auth.app_access_state WHERE app_id = ${app.id} FOR UPDATE`;
-    await requireAppAccessManager(authority, app, { ...params, db });
+    app.id = await managedAppId(authority, app, { ...params, db });
     const user = userFromActor(authority.actor);
     const record = (action: string, before: AccessEntry | null, after: AccessEntry | null) =>
       audit.record(

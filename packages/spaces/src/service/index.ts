@@ -89,12 +89,6 @@ export const spacesService = {
       has: spaces.hasGitHubToken,
       get: spaces.getGitHubToken,
     },
-    permission: {
-      canAccess: spaces.canAccess,
-      get: spaces.getPermission,
-      /** Access of one's own, without public access; it decides who may read who has access. */
-      member: access.getSpaceMemberPermission,
-    },
     admin: {
       list: async (config: {
         pagination?: PageParams;
@@ -166,7 +160,6 @@ export const spacesService = {
     draft: itemTemplates.draft,
   },
   wormhole: {
-    actorForUser: wormholes.actorForUser,
     listUsable: wormholes.listUsable,
     listConfigured: wormholes.listConfigured,
     listDestinations: wormholes.listDestinations,
@@ -320,7 +313,6 @@ export const spacesService = {
     update: access.updateSpaceAccessPermission,
     add: (config: { spaceId: string; accessId: string }) => access.addSpaceAccess(config.spaceId, config.accessId),
     count: (config: { spaceId: string }) => access.countSpaceAccess(config.spaceId),
-    getPermission: access.getSpacePermission,
     ensureServiceAccount: access.ensureSpaceServiceAccountAccess,
     apiKeys: {
       list: apiKeys.list,

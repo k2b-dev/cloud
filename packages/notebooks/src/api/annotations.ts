@@ -21,6 +21,7 @@ import * as annotations from "../service/annotations";
 import { notebookV as v } from "./validator";
 
 const context = (c: Context<AuthContext>): annotations.AnnotationContext => ({
+  permissions: c.get("notebookPermissions"),
   actor: c.get("actor"),
   accessSubject: c.get("accessSubject"),
   locale: getLocale(c),
