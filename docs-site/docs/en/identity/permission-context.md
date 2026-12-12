@@ -92,6 +92,13 @@ set in an outer platform router do not reach the application router.
 For routers with read-only POST endpoints, wrap the context middleware in
 [`auth.readOnlyMiddleware(handler)`](/en/docs/identity/route-policies#choose-a-policy).
 
+By default, the service account ceiling considers only global scopes. If your
+application accepts its own scopes, pass its ID in
+`createPermissionContext(authority, { app: "mail" })`. The highest global or
+matching application scope wins. For Mail, `mail:read` and `mail:write` allow
+up to read and write respectively, and `mail:admin` and `mail:*` allow up to
+admin. Scopes for other applications have no effect.
+
 Capabilities create their own context from `context.authority` and
 `context.signal`; a missing authority is an error. Review, execution, and stream
 handlers each have their own entry. Event readers create a fresh context for

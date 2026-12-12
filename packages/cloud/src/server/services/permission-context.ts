@@ -1,6 +1,7 @@
 import { isPromise, isProxy } from "node:util/types";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQLQuery } from "bun";
+import { CapabilityAppIdSchema } from "../../contracts/capability-calls";
 import { sql } from "../../runtime/clients";
 import type { RequestAuthority } from "../middleware/auth";
 import { type AccessDb, getEffectivePermissions, hasPermission, type PermissionLevel } from "./access";
@@ -188,10 +189,15 @@ export type PermissionContext<E = void> = Readonly<{
 }>;
 
 /** The context applies the credential's permission ceiling. */
-function contextCeiling(authority: RequestAuthority): PermissionLevel {
+function contextCeiling(authority: RequestAuthority, app?: string): PermissionLevel {
+  if (app !== undefined) CapabilityAppIdSchema.parse(app);
   const actor = authority.actor;
   if (actor.kind !== "service_account" || actor.serviceAccount.kind === "user_delegated") return "admin";
-  return (["admin", "write", "read"] as const).find((level) => actor.scopes.includes(level)) ?? "none";
+  const scopes = actor.scopes;
+  if (app && scopes.includes(`${app}:*`)) return "admin";
+  return (
+    (["admin", "write", "read"] as const).find((level) => scopes.includes(level) || (app && scopes.includes(`${app}:${level}`))) ?? "none"
+  );
 }
 
 function freezeSnapshot<T>(value: T): T {
@@ -239,24 +245,31 @@ function freezeFacts(values: Iterable<unknown>): void {
   for (const item of objects) Object.freeze(item);
 }
 
+type ContextOptions = { db?: AccessDb; signal?: AbortSignal; app?: string };
+
 /** One authority snapshot and executor for one request, attempt or bounded batch. */
-export function createPermissionContext<E>(
-  authority: RequestAuthority,
-  options: { db?: AccessDb; signal?: AbortSignal; entry: E },
-): PermissionContext<E>;
-export function createPermissionContext(authority: RequestAuthority, options?: { db?: AccessDb; signal?: AbortSignal }): PermissionContext;
+export function createPermissionContext<E>(authority: RequestAuthority, options: ContextOptions & { entry: E }): PermissionContext<E>;
+export function createPermissionContext(authority: RequestAuthority, options?: ContextOptions): PermissionContext;
 export function createPermissionContext<E = void>(
   authority: RequestAuthority,
-  options: { db?: AccessDb; signal?: AbortSignal } | { db?: AccessDb; signal?: AbortSignal; entry: E } = {},
+  options: ContextOptions | (ContextOptions & { entry: E }) = {},
 ): PermissionContext<E> | PermissionContext<void> {
-  const { db = sql, signal } = options;
-  return "entry" in options ? createContext(authority, db, signal, options.entry) : createContext<void>(authority, db, signal, undefined);
+  const { db = sql, signal, app } = options;
+  return "entry" in options
+    ? createContext(authority, db, signal, options.entry, app)
+    : createContext<void>(authority, db, signal, undefined, app);
 }
 
-function createContext<E>(authority: RequestAuthority, db: AccessDb, signal: AbortSignal | undefined, entry: E): PermissionContext<E> {
+function createContext<E>(
+  authority: RequestAuthority,
+  db: AccessDb,
+  signal: AbortSignal | undefined,
+  entry: E,
+  app?: string,
+): PermissionContext<E> {
   if (!authority || !["user", "service_account"].includes(authority.accessSubject?.type)) throw new TypeError("Expected request authority");
   const scope = freezeSnapshot(structuredClone(authority));
-  const ceiling = contextCeiling(scope);
+  const ceiling = contextCeiling(scope, app);
   const facts = new Map<object, Map<string, Promise<unknown>>>();
   const levels = new Map<object, Map<string, Promise<PermissionLevel | undefined>>>();
 

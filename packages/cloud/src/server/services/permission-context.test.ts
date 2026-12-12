@@ -47,6 +47,26 @@ const scopedAuthority = (scopes: string[]): RequestAuthority => ({
   scopes,
 });
 
+test("application scopes raise the ceiling only for the application that opts in", async () => {
+  for (const [scopes, expected] of [
+    [["mail:read"], "read"],
+    [["mail:write"], "write"],
+    [["mail:admin"], "admin"],
+    [["mail:*"], "admin"],
+    [["read", "mail:write"], "write"],
+    [["write", "mail:read"], "write"],
+    [["other:admin", "other:*"], "none"],
+  ] as const) {
+    const caller = scopedAuthority([...scopes]);
+    expect(await createPermissionContext(caller, { app: "mail" }).level(book, "A")).toBe(expected);
+  }
+  const caller = scopedAuthority(["mail:admin"]);
+  expect(await createPermissionContext(caller).level(book, "A")).toBe("none");
+  expect(await createPermissionContext(caller, { app: "chat" }).level(book, "A")).toBe("none");
+  expect(await createPermissionContext(caller, { app: "mail", entry: {} }).level(book, "A")).toBe("admin");
+  for (const app of ["", " ", "mail:admin"]) expect(() => createPermissionContext(authority(), { app })).toThrow();
+});
+
 test("the context applies the credential ceiling to facts, floors and grants while terminal denial ignores grants", async () => {
   const grants = spyOn(access, "getEffectivePermissions").mockResolvedValue(["admin", "admin", "none"]);
   const ids = [
