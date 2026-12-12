@@ -25,9 +25,11 @@ import { apiClient } from "@/api/client";
 import { MY_WORK_ACTIVITY_PAGE, type OverviewView } from "../overview-contracts";
 import { SPACE_MARK_ICON } from "./_components/space-mark";
 import SpacesNav, { useSpacesNav } from "./_components/spaces-nav";
+import { releaseTask } from "./[id]/_components/shared/claim/claim";
 import { setItemCompleted } from "./[id]/_components/shared/completion";
 import type { SidebarSpace } from "./[id]/_components/sidebar/spaces-navigation";
 import { invalidateSpacesData, subscribeToSpacesDataInvalidation } from "./[id]/_components/workspace/workspace-events";
+import { useSpaceMessages } from "./[id]/messages";
 import { readResponseError } from "./lib/response";
 import { type GroupKey, groupWork, nowIndex, type WorkEntry } from "./my-work-groups";
 import { overviewMessages } from "./overview-messages";
@@ -292,6 +294,7 @@ export default function SpacesOverview(props: Props) {
   };
   /** The claims a completion here ended (a completion ends any claim): a reopen then names none; a new claim counts again. */
   const [released, setReleased] = createSignal<ReadonlySet<string>>(new Set());
+  const activeClaim = (item: WorkRow) => (item.claim && !released().has(item.claim.id) ? item.claim : undefined);
   // Rows come and go with every refresh; a row's call belongs to the list, so a row drawn again keeps it.
   type Intent = { item: WorkRow; completed: boolean; held: WorkRow["claim"]; takeover: boolean };
   const completions = mutation.keyed((_key: string) => ({
@@ -321,7 +324,7 @@ export default function SpacesOverview(props: Props) {
   const complete = async (item: WorkRow, completed: boolean) => {
     const completion = completions(keyOf(item));
     if (completion.loading()) return;
-    const held = item.claim && !released().has(item.claim.id) ? item.claim : undefined;
+    const held = activeClaim(item);
     const name = held?.by;
     if (
       name &&
@@ -335,8 +338,18 @@ export default function SpacesOverview(props: Props) {
       return;
     await completion.mutate({ item, completed, held, takeover: Boolean(name) });
   };
+  const taskText = useSpaceMessages();
   const claims = mutation.keyed((_key: string) => ({
     mutation: async (item: WorkRow, { abortSignal }) => {
+      const held = activeClaim(item);
+      if (held) {
+        if (held.by) return;
+        await releaseTask({ spaceId: item.space, itemId: item.id }, held.id, taskText);
+        setReleased((set) => toggle(set, held.id, true));
+        toast(taskText.claimReleased, { status: "ok" });
+        void invalidateSpacesData().catch(() => undefined);
+        return;
+      }
       const response = await apiClient[":id"].items[":itemId"].claim.$post(
         {
           param: { id: item.space, itemId: item.id },
@@ -362,9 +375,14 @@ export default function SpacesOverview(props: Props) {
       noon(day),
     );
   const time = (value: string) => dates.formatTime(value, props.dateConfig);
+  const continues = (entry: WorkEntry) =>
+    entry.day && entry.item.starts && dates.formatDateKey(entry.item.starts, props.dateConfig) < entry.day;
   const when = (entry: WorkEntry, group: GroupKey) => {
     if (!entry.day) return t().noDate;
     if (group === "today") {
+      if (entry.item.allDay) return t().allDay;
+      if (continues(entry) && entry.item.ends)
+        return dates.formatDateKey(entry.item.ends, props.dateConfig) > entry.day ? t().allDay : t().until({ time: time(entry.item.ends) });
       const at = entry.item.starts ?? (entry.at !== null ? entry.item.due : null);
       return at ? time(at) : t().allDay;
     }
@@ -375,6 +393,7 @@ export default function SpacesOverview(props: Props) {
   const meta = (entry: WorkEntry, group: GroupKey) => {
     const item = entry.item;
     if (entry.event) {
+      if (item.allDay || continues(entry)) return [group !== "today" ? t().allDay : "", item.place].filter(Boolean).join(" · ");
       const span =
         group === "today"
           ? item.ends
@@ -385,7 +404,8 @@ export default function SpacesOverview(props: Props) {
             : "";
       return [span, item.place].filter(Boolean).join(" · ");
     }
-    return [item.status, (item.tags ?? []).join(", ")].filter(Boolean).join(" · ");
+    const holder = activeClaim(item)?.by;
+    return [holder ? taskText.onIt({ name: holder }) : "", item.status, (item.tags ?? []).join(", ")].filter(Boolean).join(" · ");
   };
   const groupLabel = (key: GroupKey) =>
     key === "overdue" ? t().overdueGroup : key === "today" ? t().today : key === "week" ? t().thisWeek : t().later;
@@ -483,9 +503,9 @@ export default function SpacesOverview(props: Props) {
                         <For each={previousGroups()} fallback={<LoadingWork rows={[]} />}>
                           {(group, groupIndex) => (
                             <section class="xp-grp">
-                              <h3 class="xp-gh" classList={{ "xp-bad": group.key === "overdue" }}>
-                                {groupLabel(group.key)}
-                                <em>{number(group.entries.length)}</em>
+                              <h3 class="xp-gh" aria-hidden="true">
+                                <Loading.Text width={72} said={false} />
+                                <Loading.Text width={18} said={false} />
                               </h3>
                               <LoadingWork rows={group.entries} said={groupIndex() === 0} />
                             </section>
@@ -534,6 +554,9 @@ export default function SpacesOverview(props: Props) {
                               {(entry, index) => {
                                 const completion = completions(keyOf(entry.item));
                                 const claim = claims(keyOf(entry.item));
+                                const held = () => activeClaim(entry.item);
+                                const claimLabel = () => (held() ? taskText.releaseClaim : t().onIt);
+                                const claimIcon = () => (held() ? "player-stop" : "player-play");
                                 return (
                                   <>
                                     <Show when={group.key === "today" && index() === nowIndex(group.entries, now())}>
@@ -604,14 +627,14 @@ export default function SpacesOverview(props: Props) {
                                         </Show>
                                       </span>
                                       <span class="xp-acts">
-                                        <Show when={!entry.event && !entry.item.readOnly && !isDone(entry.item)}>
+                                        <Show when={!entry.event && !entry.item.readOnly && !isDone(entry.item) && !held()?.by}>
                                           <Button
-                                            icon="player-play"
+                                            icon={claimIcon()}
                                             mutation={claim}
                                             failed={(error) => error.message}
                                             action={() => claim.mutate(entry.item)}
                                           >
-                                            {t().onIt}
+                                            {claimLabel()}
                                           </Button>
                                         </Show>
                                         <Menu
@@ -620,12 +643,12 @@ export default function SpacesOverview(props: Props) {
                                             { label: t().open, icon: "arrow-up-right", href: itemHref(entry.item) },
                                             ...(!entry.event && !entry.item.readOnly
                                               ? [
-                                                  ...(isDone(entry.item)
+                                                  ...(isDone(entry.item) || held()?.by
                                                     ? []
                                                     : [
                                                         {
-                                                          label: t().onIt,
-                                                          icon: "player-play",
+                                                          label: claimLabel(),
+                                                          icon: claimIcon(),
                                                           onClick: () => claim.mutate(entry.item),
                                                         },
                                                       ]),

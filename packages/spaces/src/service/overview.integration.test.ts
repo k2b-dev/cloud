@@ -1,4 +1,4 @@
-import { expect } from "bun:test";
+import { expect, setSystemTime } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor } from "../../../../scripts/fixtures/test-infra";
@@ -109,8 +109,8 @@ testFor("database")("every view counts exactly the rows it pages through", async
   try {
     const [open, done] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name, is_done)
       VALUES (${newShortId()}, ${space!.id}::uuid, 'Open', false), (${newShortId()}, ${space!.id}::uuid, 'Done', true) RETURNING id`;
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = new Date("2026-11-30T00:00:00Z");
+    setSystemTime(today);
     const at = (hours: number) => new Date(today.getTime() + hours * 3_600_000).toISOString();
     const assigned = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
       VALUES
@@ -125,6 +125,10 @@ testFor("database")("every view counts exactly the rows it pages through", async
         (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Ended event fixture', NULL, ${at(-70)}::timestamptz, ${at(-69)}::timestamptz),
         (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Future task fixture', ${at(72)}::timestamptz, NULL, NULL),
         (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Future event fixture', NULL, ${at(50)}::timestamptz, ${at(51)}::timestamptz)`;
+    await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at, all_day) VALUES
+      (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Overnight', ${at(-2)}, ${at(2)}, false),
+      (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Whole day', ${at(0)}, ${at(24)}, true),
+      (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, 'Midnight', ${at(-3)}, ${at(0)}, false)`;
     // More entries today than one page holds, all at the same minute: the order still pages without gaps or repeats.
     for (let index = 0; index < 34; index++)
       await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
@@ -133,6 +137,7 @@ testFor("database")("every view counts exactly the rows it pages through", async
     const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
     const paged = async (view: "mine" | "today" | "upcoming") => {
       const first = await loadOverviewWork({ ...params, view, day: { now: new Date(at(12)) } });
+      if (view === "today") expect(first.items[0]).toMatchObject({ title: "Whole day", allDay: true });
       const rows = [...first.items];
       let offset = first.nextOffset;
       for (let guard = 0; typeof offset === "number" && guard < 10; guard++) {
@@ -148,13 +153,14 @@ testFor("database")("every view counts exactly the rows it pages through", async
     const mine = await paged("mine");
     expect(mine).toEqual({ count: 1, titles: ["Mine fixture"], firstPage: 1 });
     const day = await paged("today");
-    expect(day.count).toBe(35);
-    expect(day.titles).toHaveLength(35);
+    expect(day.count).toBe(37);
+    expect(day.titles).toHaveLength(37);
     expect(day.firstPage).toBeLessThan(35);
     const upcoming = await paged("upcoming");
     expect(upcoming.count).toBe(upcoming.titles.length);
     expect(upcoming.titles.sort()).toEqual(["Future event fixture", "Future task fixture", "Mine fixture"]);
   } finally {
+    setSystemTime();
     await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
     await sql`DELETE FROM auth.access WHERE id = ${access!.id}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;

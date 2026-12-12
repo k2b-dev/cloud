@@ -252,6 +252,29 @@ describe("Spaces overview", () => {
     expect(text).toContain("Urgent");
   });
 
+  test("shows the holder or release instead of offering a second claim", () => {
+    const html = render(null, "en", {
+      items: [{ id: "A", by: "Alex" }, { id: "B" }].map((claimed, index) => ({
+        shortId: index ? "Item09" : "Item08",
+        spaceShortId: "Space1",
+        spaceName: "Launch",
+        spaceColor: null,
+        title: "Claimed work",
+        priority: null,
+        startsAt: null,
+        endsAt: null,
+        deadline: null,
+        deadlineAllDay: false,
+        canWrite: true,
+        claimed,
+      })),
+    });
+    expect(html).toContain("Alex is on it");
+    expect(html).toContain("Release");
+    // Only the unclaimed fixture task offers a claim.
+    expect(html.match(/I'm on it/g)).toHaveLength(1);
+  });
+
   test("ticks only what the reader may change, and names each deed for assistive technology", () => {
     const html = render(null, "en", {
       items: [

@@ -41,12 +41,15 @@ export const groupWork = (items: readonly WorkRow[], now: string, context: DateC
     if (seen.has(key)) continue;
     seen.add(key);
     const event = item.starts !== undefined;
-    const day = item.starts ? dates.formatDateKey(item.starts, ctx) : item.due ? deadlineDayKey(item.due, ctx) : null;
-    const at = item.starts
-      ? Date.parse(item.starts)
-      : item.due && !isDateOnlyDeadline(item.due) && !item.allDay
-        ? Date.parse(item.due)
-        : null;
+    let day = item.starts ? dates.formatDateKey(item.starts, ctx) : item.due ? deadlineDayKey(item.due, ctx) : null;
+    if (day && day < today && item.ends && dates.formatDateKey(new Date(Date.parse(item.ends) - 1), ctx) >= today) day = today;
+    const at = item.allDay
+      ? null
+      : item.starts
+        ? Date.parse(item.starts)
+        : item.due && !isDateOnlyDeadline(item.due)
+          ? Date.parse(item.due)
+          : null;
     const n = day === null ? null : dayNumber(day);
     const end = item.ends ? Date.parse(item.ends) : at;
     const entry: WorkEntry = { item, event, day, at, past: false, late: 0 };

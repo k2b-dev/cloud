@@ -53,9 +53,11 @@ and the **…** menu for **Space settings**, **Copy iCal URL** when enabled, and
 **+** button. If you can edit the Space, the header previews people with access
 beside the menu or inside it when space is limited.
 
-**For me** lists the open tasks assigned to you, **Today** every task and event
-of today, and **Upcoming** the open work that does not start today and is not
-past: overdue tasks and events that ended before today are left out. Each count
+**For me** lists your open tasks and assigned events that have not ended
+before today. **Today** includes tasks due today and events that overlap the
+day, with all-day entries first. An event ending at midnight belongs to the
+previous day. **Upcoming** excludes overdue tasks and events that have
+already started today or earlier. Each count
 is the number of rows its list holds. A list shows its first rows, and **Load
 more** under it adds the next ones until every counted row is shown.
 
@@ -69,7 +71,7 @@ another page adds loading rows beside the existing rows.
 The app's `/api/spaces/overview/work?view=mine|today|upcoming` endpoint uses the
 same permission-filtered reads as SSR and requires an unbound user-backed actor.
 Its answer names `nextOffset` while more rows follow; pass it as `offset` for the
-next page.
+next page. The response includes `allDay: true` for all-day events.
 
 Activity is recorded by the Spaces service, so authorized changes made through
 the web interface, CLI, or capabilities appear consistently. Repeated edits

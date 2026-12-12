@@ -25,7 +25,7 @@ export type WorkRow = {
   ends?: string;
   /** A task's due moment or day. */
   due?: string;
-  /** The due is a day, not a moment. */
+  /** A whole-day event or a date-only deadline. */
   allDay?: true;
   /** Only High and Urgent show. */
   urgency?: "high" | "urgent";
@@ -70,7 +70,7 @@ export const toWorkPage = ({ items, ...page }: OverviewWork): WorkPage => {
       ...(item.startsAt ? { starts: item.startsAt } : {}),
       ...(item.endsAt ? { ends: item.endsAt } : {}),
       ...(item.deadline ? { due: item.deadline } : {}),
-      ...(item.deadlineAllDay ? { allDay: true as const } : {}),
+      ...((item.startsAt ? item.allDay : item.deadlineAllDay) ? { allDay: true as const } : {}),
       ...(item.priority === "high" || item.priority === "urgent" ? { urgency: item.priority } : {}),
       ...(faces.length ? { people: faces } : {}),
       ...(more ? { more } : {}),

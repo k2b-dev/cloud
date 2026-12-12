@@ -188,6 +188,7 @@
 /* the row's deeds: hidden until the row is pointed at or holds the focus; then "I'm on it" and "…" take the place of
    the people and the urgency (the mockup's hover row) */
 .sl-acts {
+  pointer-events: none;
   grid-column: 4 / -1;
   grid-row: 1;
   justify-self: end;
@@ -199,11 +200,23 @@
   z-index: 1;
 }
 .sl-it:is(:hover, :focus-within) > .sl-acts {
+  pointer-events: auto;
   opacity: 1;
 }
 .sl-it:is(:hover, :focus-within):has(> .sl-acts > :nth-child(2)) > :is(.sl-people, .sl-urg) {
   visibility: hidden;
 }
+
+@media (hover: none) {
+  .sl-it > .sl-acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sl-it:not(:focus-within) > .sl-acts > :not(:last-child) {
+    display: none;
+  }
+}
+
 
 /* the tick: tasks tick off in the row; the box itself covers the ring, so the keyboard and the pointer reach it; its
    state comes as data attributes of the ring (as the tick of @k2b/ui does) */
@@ -222,7 +235,9 @@
 }
 .sl-tick > input {
   position: absolute;
-  inset: -4px;
+  inset: -14px -10px;
+  width: calc(100% + 20px);
+  height: calc(100% + 28px);
   margin: 0;
   opacity: 0;
   cursor: pointer;
@@ -327,6 +342,10 @@
     align-items: start;
     row-gap: 1px;
     grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+  .sl-tick > input {
+    inset-block: -10px auto;
+    height: 55px;
   }
   .sl-it > :is(.sl-tick, .sl-evm) {
     margin-top: 1px;

@@ -611,6 +611,7 @@ for (const view of [wide, phone])
       await tab.getByRole("link", { name: /^Today/ }).click();
       const loading = tab.locator('.xp-lpane .xp-it .xp-tm [data-k2-part="Loading.Text"]').first();
       await loading.waitFor();
+      expect(await tab.locator(".xp-lpane .xp-gh").allTextContents()).toEqual(expect.arrayContaining([""]));
       const size = await loading.evaluate((element) => ({
         loading: element.getBoundingClientRect().height,
         row: element.closest(".xp-it")!.getBoundingClientRect().height,
@@ -752,3 +753,24 @@ test("a task ticked off in For me lowers its Space's count and My work in the si
     await context.close();
   }
 }, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.width}: the ring reaches the row edge without invisible actions intercepting a tap`, async () => {
+    const { tab, context } = await open(view);
+    try {
+      const tick = tab.locator(".xp-tick").first();
+      await tick.scrollIntoViewIfNeeded();
+      const result = await tick.evaluate((ring) => {
+        const row = ring.closest(".xp-it")!;
+        const actions = getComputedStyle(row.querySelector(".xp-acts")!);
+        const box = ring.getBoundingClientRect();
+        return {
+          intercepts: actions.opacity === "0" && actions.pointerEvents !== "none" && actions.display !== "none",
+          hits: document.elementFromPoint(box.x + box.width / 2, row.getBoundingClientRect().top + 4)?.closest(".xp-tick") === ring,
+        };
+      });
+      expect(result).toEqual({ intercepts: false, hits: true });
+    } finally {
+      await context.close();
+    }
+  });
