@@ -37,7 +37,20 @@ type FieldLayoutProps = {
 
 export function Field(props: FieldLayoutProps): JSX.Element {
   const error = () => resolveMaybeAccessor(props.error);
-  const messages = useUiMessages();
+  // Keep the existing hydration boundary for ordinary fields. Only button and group fields need extra text.
+  const control = () => {
+    const children = props.children;
+    if (!props.meta.requiredId) return children;
+    const messages = useUiMessages();
+    return [
+      children,
+      <Show when={props.required}>
+        <span hidden id={props.meta.requiredId}>
+          {messages().required}
+        </span>
+      </Show>,
+    ];
+  };
   const label = () => (
     <Show
       when={props.labelFor !== false}
@@ -83,12 +96,7 @@ export function Field(props: FieldLayoutProps): JSX.Element {
           {props.description}
         </p>
       </Show>
-      <Show when={props.required && props.meta.requiredId}>
-        <span hidden id={props.meta.requiredId}>
-          {messages().required}
-        </span>
-      </Show>
-      {props.children}
+      {control()}
       <Show when={error()}>
         <p class="k2b-field__error" id={props.meta.errorId} role="alert" aria-live="polite">
           {error()}
