@@ -3,7 +3,7 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 import { bookPager } from "../../../../lib/book-pager";
 import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { withPresentationMode } from "../../../../lib/presentation-url";
-import type { SidebarTreeState } from "../../../../lib/sidebar-tree";
+import type { SidebarLevel, SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { focusTreeRow } from "../sidebar/NoteTree";
@@ -138,9 +138,51 @@ export function useBookNavigator(props: BookNavigatorProps) {
   const [state, setState] = createSignal(props);
   // The reading order a level at a time, as the workspace sidebar loads it.
   const tree = createSidebarTree({ notebookId: () => props.notebookId, initial: props.navigation, sort: () => "title", book: true });
+  const [previousLevels, setPreviousLevels] = createSignal<SidebarLevel[]>([]);
+  const [previousFailed, setPreviousFailed] = createSignal(false);
+  const [retry, setRetry] = createSignal(0);
+  const retryNavigation = async () => {
+    if (previousFailed()) setRetry((n) => n + 1);
+    else await tree.refresh().catch(() => undefined);
+  };
+  // Only keep the extra windows for this page and this revision of the tree.
+  createEffect(() => {
+    retry();
+    const id = state().selectedNoteId;
+    const levels = tree.levels();
+    setPreviousLevels([]);
+    setPreviousFailed(false);
+    let stale = false;
+    onCleanup(() => {
+      stale = true;
+    });
+    const read = async () => {
+      const extra: SidebarLevel[] = [];
+      // Match the server's maximum ancestor walk (tree-levels). At most two reads per level, first and last.
+      for (let step = 0; step < 2 * 256; step++) {
+        const requests: { parentId: string | null; offset: number }[] = [];
+        bookPager([...extra, ...levels], id, (parentId, offset) => requests.push({ parentId, offset }));
+        const missing = requests[0];
+        if (!missing) {
+          setPreviousLevels(extra);
+          return;
+        }
+        const page = await tree.readPage(missing.parentId, missing.offset);
+        if (stale) return;
+        const current = levels.find((level) => level.parentId === page.parentId);
+        if (current && current.offset === page.offset + 1 && current.items[0]?.id === id) {
+          extra.unshift({ ...page, items: [...page.items, ...current.items] });
+        } else extra.unshift(page);
+      }
+      setPreviousFailed(true);
+    };
+    void read().catch(() => {
+      if (!stale) setPreviousFailed(true);
+    });
+  });
   const sendPlace = () => {
     const selectedNoteId = state().selectedNoteId;
-    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager(tree.levels(), selectedNoteId) };
+    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager([...previousLevels(), ...tree.levels()], selectedNoteId) };
     window.dispatchEvent(new CustomEvent<BookPagerDetail>(BOOK_PAGER_EVENT, { detail }));
   };
   // A page load also unfolds the open note, so its sub-notes stay reachable before or without JavaScript.
@@ -211,9 +253,9 @@ export function useBookNavigator(props: BookNavigatorProps) {
       {/* the reading order as the mockup names it: chapters, by name alone (cloud-dev/notebooks-v2-mockup v1, screen 6) */}
       <AppWorkspace.SidebarSection title={t().chapters}>
         {/* A level that could not load says so, and Retry reads every open level again. */}
-        <Show when={tree.error()}>
+        <Show when={tree.error() || previousFailed()}>
           <NoticeCard role="alert" tone="danger" title={t().navigationFailed}>
-            <Button variant="secondary" size="xs" onClick={() => void tree.refresh().catch(() => undefined)}>
+            <Button variant="secondary" size="xs" onClick={() => void retryNavigation()}>
               {t().retry}
             </Button>
           </NoticeCard>
@@ -317,7 +359,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
     switcher,
     items: () => [
       ...[workspaceEntry()].flatMap((entry) => (entry ? [{ id: "workspace", ...entry }] : [])),
-      ...(tree.error()
+      ...(tree.error() || previousFailed()
         ? [{ id: "retry", label: t().retry, description: t().navigationFailed, icon: "ti ti-refresh", action: "retry" }]
         : []),
       { id: "notes", label: t().chapters, children: levelEntries(null) },
@@ -345,7 +387,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
         return;
       }
       if (action === "retry") {
-        await tree.refresh().catch(() => undefined);
+        await retryNavigation();
         return;
       }
       if (action.startsWith("open:")) openReadingPage(action.slice("open:".length));

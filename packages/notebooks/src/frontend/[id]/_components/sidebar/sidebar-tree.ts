@@ -125,6 +125,14 @@ export function createSidebarTree(options: {
   const preload = (parentId: string) =>
     level(parentId) || isPending(parentId) ? Promise.resolve() : load([{ parentId, offset: 0, limit: SIDEBAR_PAGE_SIZE }]);
 
+  // Book reads the tail separately so a jump to the last child never replaces an open navigation window.
+  const readPage = async (parentId: string | null, offset: number) => {
+    const answer = await fetchLevels(options.notebookId(), options.sort(), [{ parentId, offset, limit: 1 }], undefined, options.book);
+    const page = answer.levels[0];
+    if (!page?.items.length) throw new Error("Missing page in reading order");
+    return page;
+  };
+
   const showMore = (parentId: string | null) => {
     const loaded = level(parentId);
     if (!loaded || isPending(parentId)) return Promise.resolve();
@@ -230,6 +238,7 @@ export function createSidebarTree(options: {
     /** Every level the tree holds, also those of closed branches. */
     levels: () => [...levels().values()],
     preload,
+    readPage,
     isExpanded,
     expandedIds: () => [...expanded()],
     isPending,

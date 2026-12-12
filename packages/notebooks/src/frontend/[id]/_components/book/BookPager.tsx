@@ -44,7 +44,7 @@ export default function BookPager(props: BookPagerProps) {
       fallback={
         <Show when={pager() && (pager()!.previous || pager()!.next)}>
           <nav class="nb-book-pn" aria-label={t().pager}>
-            <Show when={pager()!.previous} fallback={<span />}>
+            <Show when={pager()!.previous}>
               {(previous) => (
                 <a href={href(previous().id)} rel="prev">
                   <small>{t().previousPage}</small>

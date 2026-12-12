@@ -337,6 +337,9 @@ describe("Book navigation tree", () => {
     });
     window.addEventListener(BOOK_PAGER_EVENT, listen);
     try {
+      await flush();
+      expect(places.at(-1)?.pager?.previous?.id).toBe("note02");
+      expect(app.expanded("note01")).toBe("false");
       click(app.label("note01"));
       await flush();
       app.requests[0]!.resolve(Response.json(snapshot("note01")));

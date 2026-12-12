@@ -1,4 +1,4 @@
-import type { SidebarLevel } from "./sidebar-tree";
+import type { SidebarLevel, SidebarNote } from "./sidebar-tree";
 
 /** One way on from the open page: the note to read before or after it. */
 export type BookPagerLink = { id: string; title: string };
@@ -13,12 +13,13 @@ const link = (note: { id: string; title: string }): BookPagerLink => ({ id: note
 
 /**
  * The open page's place in the reading order, read from the levels Book's navigation already holds (the way to the
- * page and, once loaded, its own sub-pages), so it needs no query of its own. Before it: the page before it on its
- * level, else its parent. After it: its first sub-page, else the next page on its level, else the next page after one
- * of its parents. A neighbour the levels do not hold (outside a loaded window, or sub-pages not loaded yet) is
- * unknown: that way stays out, it is never guessed.
+ * page and, once loaded, its own sub-pages). A missing window leaves the corresponding link out until it loads.
  */
-export const bookPager = (levels: readonly SidebarLevel[], selectedId: string | null): BookPager | null => {
+export const bookPager = (
+  levels: readonly SidebarLevel[],
+  selectedId: string | null,
+  missing?: (parentId: string | null, offset: number) => void,
+): BookPager | null => {
   if (!selectedId) return null;
   const levelOf = (parentId: string | null) => levels.find((level) => level.parentId === parentId);
   const placeOf = (id: string) => {
@@ -42,11 +43,41 @@ export const bookPager = (levels: readonly SidebarLevel[], selectedId: string | 
   const chapter = top.level.parentId === null ? top.level.offset + top.index + 1 : 0;
 
   const before = place.level.items[place.index - 1];
+  if (!before && place.level.offset > 0) missing?.(place.level.parentId, place.level.offset - 1);
   const parent = place.level.parentId ? placeOf(place.level.parentId) : null;
   // the first loaded row of a window that starts later has an unknown page before it
-  const previous = before ? link(before) : place.level.offset > 0 ? null : parent ? link(parent.level.items[parent.index]!) : null;
+  const previous = before
+    ? lastPage(before, levelOf, missing)
+    : place.level.offset > 0
+      ? null
+      : parent
+        ? link(parent.level.items[parent.index]!)
+        : null;
 
   return { chapter, chapters, previous, next: nextOf(place, levelOf, placeOf) };
+};
+
+// The last descendant of the previous sibling immediately precedes the open page in depth-first order.
+const lastPage = (
+  sibling: SidebarNote,
+  levelOf: (id: string) => SidebarLevel | undefined,
+  missing?: (parentId: string, offset: number) => void,
+): BookPagerLink | null => {
+  let page = sibling;
+  const seen = new Set<string>();
+  while (page.hasChildren) {
+    if (seen.has(page.id)) return null;
+    seen.add(page.id);
+    const children = levelOf(page.id);
+    if (!children || children.offset + children.items.length < children.total) {
+      missing?.(page.id, children ? children.total - 1 : 0);
+      return null;
+    }
+    const last = children.items.at(-1);
+    if (!last) return null;
+    page = last;
+  }
+  return link(page);
 };
 
 type Place = { level: SidebarLevel; index: number };
