@@ -367,8 +367,8 @@ The primitives draw two lines. Do not add your own.
 - The clear line (`--k2-hairline`, n200) separates what must be told
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
-- The quiet line (`--k2-hairline-subtle`, n100, where your version of
-  `@k2b/ui` has it) separates every pair of rows of a list or table, including
+- The quiet line (`--k2-hairline-subtle`, a step lighter than the clear
+  line, where your version of `@k2b/ui` has it) separates every pair of rows of a list or table, including
   selected, current and tinted rows. Lists and tables, including grids, end
   without a line. No line separates a group heading from its first row.
 - No lines between the columns of a table, and never two lines at one
@@ -581,19 +581,22 @@ column head, a grey hint row, boxed figure tiles) reads as an old admin
 page even when every value is right.
 
 - **No grey bands.** Column heads, group heads, a "next step" line and a
-  strip of stage counts stand on the surface. A head is quiet meta words
-  (500 12px/16px, subtle) over the clear line. Grey ground is only for
+  strip of stage counts stand on the surface. A column head is quiet meta
+  words (500 12px/16px, subtle) over the clear line; a group head keeps its
+  own type. Grey ground is only for
   state and furniture: hover, pressed, the sidebar's ground, the track of
   a segmented control, code.
-- **Colour sits on the sign, not on the words.** A state shows its colour
-  on its icon or dot; its words stay in text ink (rule 7). A column where
+- **Colour sits on the sign, not on the words.** A state that is fine
+  shows its colour on its icon or dot at most; its words stay in text ink.
+  Only a warning or a failure colours its word (rule 7). A column where
   every row says "ready" in green is noise: grey words, green tick.
 - **Secondary keys stay on the name's line.** An article number or a
-  code stands after the name in mono meta type, not on a second line of
-  its own (names still follow rule 4 and are never cut). A reason after a
+  code stands after the name in the row font, quiet (subtle), not on a
+  second line of its own (names still follow rule 4 and are never cut). A reason after a
   state follows it as "· reason" in subtle type and gives way with "…".
-- **Value choices are a segmented control.** A day, a period or a view
-  is `SegmentedControl`, never a row of coloured text links.
+- **Value choices are a segmented control.** A day or a period is
+  `SegmentedControl`, never a row of coloured text links; switching views
+  or panels stays `Tabs`.
 - **Framed buttons are rare.** Beside the page's one primary, deeds are
   `ghost` or `text`. A head never shows a row of framed (`secondary`)
   buttons.
@@ -603,15 +606,17 @@ page even when every value is right.
   not to pickers.
 - **A strip of stages, not boxes.** Pipeline counts stand in one row of
   equal columns without frames or dividers: the state's sign and name, the
-  number (600 22px/26px) with one meta beside it, and a 2 px line under
+  number (600 22px/26px, the one size outside the type steps, only here)
+  with one meta beside it, and a 2 px line under
   each column. The active filter colours its line in the state's colour; a
-  stage at zero fades to n400.
+  stage at zero turns subtle.
 - **The next step is one line.** An amber dot, a bold "Now"/"Jetzt", one
   sentence, one quiet text action with "→", and the due time at the end.
   No band, no box.
 - **Money reads at a glance.** Amount columns are right-aligned tabular
   figures; the column that matters (payout, total) is 600, a negative
-  amount is in the failure colour, and the sum row stands under one clear
+  amount keeps its minus sign in text ink (red only for a real problem,
+  rule 7), and the sum row stands under one clear
   line without a ground.
 - **Air between sections, density in rows.** Sections keep 16 to 20 px
   apart; the rows themselves stay compact.

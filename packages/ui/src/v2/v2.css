@@ -5291,7 +5291,7 @@
 }
 .k2-ui .k2-table-phone .k2-bar {
   border-bottom-color: transparent;
-  background: var(--k2-n50);
+  background: var(--k2-surface);
   height: var(--k2-h-columns);
 }
 .k2-ui .k2-table-phone .k2-bar > .k2-group-row {
@@ -9194,7 +9194,7 @@
     flex-direction: column;
     margin: 0 0 6px;
     padding-bottom: 10px;
-    background: linear-gradient(var(--k2-line-subtle) 0 0) bottom / 32px 1px no-repeat;
+    background: linear-gradient(var(--k2-line) 0 0) bottom / 32px 1px no-repeat;
   }
   .k2-ui .k2-nav[data-primary] > .k2-nav-title > .k2-nav-primary > :last-child {
     order: -1;
@@ -9293,7 +9293,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: var(--k2-line-subtle);
+    background: var(--k2-line);
     visibility: visible;
   }
   .k2-ui .k2-nav-groups > .k2-nav-label:first-child {
