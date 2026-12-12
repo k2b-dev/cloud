@@ -309,8 +309,10 @@ try {
       throw new Error("v2/testing did not resolve inside the packed package: " + resolved);
     }
     const testing = await import("@k2b/ui/v2/testing");
-    for (const name of ["measureV2Layout", "describeV2Page", "settled"])
+    for (const name of ["assertV2Layout", "checkV2Css", "measureV2Layout", "describeV2Page", "settled"])
       if (typeof testing[name] !== "function") throw new Error("packed v2/testing misses " + name);
+    if (testing.checkV2Css(".k2-row { margin: 8px; }").length !== 1) throw new Error("packed CSS check missed spacing");
+    if (testing.checkV2Css("[data-k2-canvas] .drawing { fill: red; }").length) throw new Error("packed CSS check rejected a drawing");
   `;
   await run([process.execPath, "--no-install", "-e", v2TestingSmoke], consumer);
   const v2BrowserEntry = join(consumer, "v2-browser-entry.ts");

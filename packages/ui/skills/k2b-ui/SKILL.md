@@ -13,8 +13,19 @@ description: >
 
 # Build screens with @k2b/ui v2
 
-`@k2b/ui/v2` is **provisional** until the maintainer approves it. Names and
-props may change in any release; check the types of the installed version.
+`@k2b/ui/v2` is **provisional** until the maintainer approves it. Names and props may change in any release; check the installed types.
+
+Apps never set margin, padding, gap or positioning on, around or between v2 parts. Compose parts with `Section`, `Group` or `Inline`.
+The library owns lines that separate something, room around content and dialog edges, full-height columns and equal side margins.
+
+```tsx
+// wrong
+<div style={{ padding: "12px" }}><Facts items={facts} /></div>
+// right
+<Section title="Delivery"><Facts items={facts} /></Section>
+```
+
+Remove spacing wrappers: [mistakes](references/mistakes.md#app-wrapper-without-box-div-breaks-a-v2-spacing-selector-layout-and-browser-outline). Run the [public checks](references/seeing.md#in-your-apps-tests).
 
 ## How a screen comes about
 
@@ -98,11 +109,7 @@ or rebuilt screen does not go ready from it. A draft starts from primitives:
 5. No primitive for it? No CSS or wrapper: use the nearest primitive, write
    `// k2b-ui gap: <what is missing>` there, and name the gap in your report.
 
-v2 primitives own spacing, hairlines, heights and type. A screen only
-chooses **which** primitive stands **where** and fills it with data; there
-is no `class`, `style`, `size` or `gap`, and no app CSS outside `Canvas`.
-Two agents building the same screen get the same result. Every prop and
-place: [primitives](references/primitives.md).
+Every prop and place: [primitives](references/primitives.md).
 
 ## Set up
 
@@ -238,22 +245,15 @@ by hand): [list queries](references/list-queries.md).
 
 ## See what you built
 
-Cheapest first; stop at the first step that finds something, fix, repeat.
+Cheapest first; fix each finding before the next step ([seeing](references/seeing.md)):
 
-1. **Types** reject wrong props (a `Button` with only an icon and no
-   `label`, a `Chip` with two kinds).
-2. **The layout rule:** no `class`, `style`, spread or stylesheet outside
-   `Canvas` (Cloud's repository checks it; elsewhere review the diff).
-3. **The outline** from `describeV2` lists every part with its text and
-   count, and ends with `Problems` when something is off. About 30 lines,
-   no picture.
-4. **The layout measurement** (`measureV2Layout`) checks edges, double
-   lines, type roles, grips and off-pixel boxes at 1440 and 390 px.
-5. **A screenshot** only when the outline leaves a doubt. A ported screen
-   ends with its side-by-side against the mockup at 390, 1024 and 1440 px;
-   the measurement skips the inside of a `Canvas`, so axe and the
-   side-by-side judge the port.
+1. **Types** reject wrong or missing props.
+2. **The layout rule:** Cloud checks the source; elsewhere run `checkV2Css`
+   on app CSS and review JSX attributes outside `Canvas`.
+3. **The outline** from `describeV2Page` lists parts, texts and structural problems.
+4. **The layout assertion** (`assertV2Layout`) checks measured problems,
+   including wrappers, at 1440 and 390 px.
+5. **A screenshot** when in doubt. A port ends with its side-by-side at
+   390, 1024 and 1440 px; measurement skips inside `Canvas`, so axe and the images judge it.
 
-In the app's Playwright tests, `describeV2Page` and `measureV2Layout` from
-`@k2b/ui/v2/testing` run steps 3 and 4: [seeing](references/seeing.md). A
-check names a finding; [mistakes](references/mistakes.md) gives its fix.
+The helpers ship in `@k2b/ui/v2/testing`. A finding names the fix; [mistakes](references/mistakes.md) explains it.
