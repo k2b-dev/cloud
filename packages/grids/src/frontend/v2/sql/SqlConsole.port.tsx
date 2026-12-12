@@ -11,7 +11,6 @@ import {
   Menu,
   type MenuEntry,
   Notice,
-  Row,
   SplitButton,
   Tabs,
   useLocale,
@@ -636,18 +635,16 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                 <Show when={isOpen()}>
                   <For each={fields()}>
                     {(field) => (
-                      <Row
-                        level={1}
-                        lines={[<span class="mono">{field.name}</span>]}
-                        time={typeOf(field)}
-                        onOpen={() => insertName(field.name)}
-                      />
+                      <button type="button" class="fl" classList={{ pk: field.kind === "id" }} onClick={() => insertName(field.name)}>
+                        <span class="mono">{field.name}</span>
+                        <span class="ty">{typeOf(field)}</span>
+                      </button>
                     )}
                   </For>
                   <Show when={rest() > 0}>
-                    <Button variant="ghost" icon="chevron-down" onClick={() => setWhole((all) => new Set([...all, table.name]))}>
+                    <button type="button" class="fl quiet" onClick={() => setWhole((all) => new Set([...all, table.name]))}>
                       {t().more({ count: rest() })}
-                    </Button>
+                    </button>
                   </Show>
                 </Show>
               </div>
@@ -679,25 +676,29 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             <Show
               when={renaming() === item.id}
               fallback={
-                <Row
-                  current={item.id === openId()}
-                  lines={[
-                    item.name,
-                    t().savedMeta({
-                      when:
-                        item.id === fresh()
-                          ? t().justSaved
-                          : whenText(item.updatedAt, props.data.now, props.data.timeZone, locale(), yesterday()),
-                      rows: item.rows,
-                    }),
-                  ]}
-                  onOpen={() => void load(item.sql, item.id)}
-                  end={<Menu label={t().moreFor({ name: item.name })} items={savedMenu(item)} />}
-                />
+                <div class="h sv" classList={{ on: item.id === openId(), fresh: item.id === fresh() }}>
+                  <button type="button" class="sv-open" onClick={() => void load(item.sql, item.id)}>
+                    <span class="q nm" title={item.name.length > 60 ? item.name : undefined}>
+                      {item.name}
+                    </span>
+                    <span class="w">
+                      {t().savedMeta({
+                        when:
+                          item.id === fresh()
+                            ? t().justSaved
+                            : whenText(item.updatedAt, props.data.now, props.data.timeZone, locale(), yesterday()),
+                        rows: item.rows,
+                      })}
+                    </span>
+                  </button>
+                  <span class="hm">
+                    <Menu label={t().moreFor({ name: item.name })} items={savedMenu(item)} />
+                  </span>
+                </div>
               }
             >
               <form
-                class="edit"
+                class="h sv edit"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void rename(item, renamed());
@@ -737,17 +738,15 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       <Show when={runs().length > 0} fallback={<p class="sq-none">{t().historyEmpty}</p>}>
         <For each={runs()}>
           {(item) => (
-            <Row
-              current={item.sql === text()}
-              lines={[
-                <span class="mono">{firstLine(item.sql)}</span>,
-                item.summary.outcome === "rows"
+            <button type="button" class="h" classList={{ on: item.sql === text() }} onClick={() => void load(item.sql, null)}>
+              <span class="q">{firstLine(item.sql)}</span>
+              <span class="w at">{whenText(item.at, props.data.now, props.data.timeZone, locale(), yesterday())}</span>
+              <span class="w" classList={{ bad: item.summary.outcome === "error" }}>
+                {item.summary.outcome === "rows"
                   ? t().runRows({ rows: item.summary.rows, ms: item.summary.ms, cut: item.summary.truncated })
-                  : t().runError({ line: item.summary.line }),
-              ]}
-              time={whenText(item.at, props.data.now, props.data.timeZone, locale(), yesterday())}
-              onOpen={() => void load(item.sql, null)}
-            />
+                  : t().runError({ line: item.summary.line })}
+              </span>
+            </button>
           )}
         </For>
         <Show when={runsNext() !== null}>
