@@ -124,14 +124,14 @@ export const isAiMemoryBm25CapabilityError = (error: unknown): boolean => {
   return BM25_CAPABILITY_ERROR_CODES.has(String(error.code));
 };
 
-const listActive = async (userId: string, limit: number): Promise<AiMemory[]> => {
+const listActive = async (userId: string, limit: number, offset = 0): Promise<AiMemory[]> => {
   const rows = await sql<MemoryRow[]>`
     SELECT id, short_id, user_id, kind, content, priority, source, source_conversation_id, source_message_id,
            resource_type, resource_id, created_at, updated_at
     FROM ai.memories
     WHERE user_id = ${userId}::uuid AND deleted_at IS NULL AND superseded_by_id IS NULL
     ORDER BY (priority = 'pinned') DESC, updated_at DESC, id ASC
-    LIMIT ${limit}
+    LIMIT ${limit} OFFSET ${offset}
   `;
   return rows.map(toMemory);
 };
@@ -179,9 +179,15 @@ const selectRelevant = async (input: { userId: string; text: string; total: numb
   return rows.map(toMemory);
 };
 
-const searchRows = async (input: { userId: string; query: string; limit: number; backend: SearchBackend }): Promise<AiMemory[]> => {
+const searchRows = async (input: {
+  userId: string;
+  query: string;
+  limit: number;
+  offset: number;
+  backend: SearchBackend;
+}): Promise<AiMemory[]> => {
   const query = input.query.trim();
-  if (!query) return listActive(input.userId, input.limit);
+  if (!query) return listActive(input.userId, input.limit, input.offset);
 
   const rows =
     input.backend === "bm25"
@@ -197,7 +203,7 @@ const searchRows = async (input: { userId: string; query: string; limit: number;
             content <@> to_bm25query(${query}, ${BM25_INDEX}),
             updated_at DESC,
             id ASC
-          LIMIT ${input.limit}
+          LIMIT ${input.limit} OFFSET ${input.offset}
         `
       : await sql<MemoryRow[]>`
           SELECT id, short_id, user_id, kind, content, priority, source, source_conversation_id, source_message_id,
@@ -211,24 +217,27 @@ const searchRows = async (input: { userId: string; query: string; limit: number;
             ts_rank_cd(search_document, websearch_to_tsquery('simple', ${query})) DESC,
             updated_at DESC,
             id ASC
-          LIMIT ${input.limit}
+          LIMIT ${input.limit} OFFSET ${input.offset}
         `;
   return rows.map(toMemory);
 };
 
-const search = async (input: { userId: string; query?: string; limit?: number }): Promise<AiMemory[]> => {
+const search = async (input: { userId: string; query?: string; limit?: number; offset?: number }): Promise<AiMemory[]> => {
   const query = input.query?.trim() ?? "";
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
+  const offset = input.offset ?? 0;
+  // HTTP validates the offset; a direct caller gets the same rule before any backend is chosen or SQL runs.
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError("Memory offset must be a nonnegative integer.");
   const backend = query ? await getAiMemorySearchBackend() : "native";
   try {
-    return await searchRows({ userId: input.userId, query, limit, backend });
+    return await searchRows({ userId: input.userId, query, limit, offset, backend });
   } catch (error) {
     if (backend !== "bm25" || !isAiMemoryBm25CapabilityError(error)) throw error;
     log.warn("Memory BM25 query failed; falling back to native PostgreSQL FTS", {
       error: error instanceof Error ? error.message : String(error),
     });
     backendPromise = Promise.resolve("native");
-    return searchRows({ userId: input.userId, query, limit, backend: "native" });
+    return searchRows({ userId: input.userId, query, limit, offset, backend: "native" });
   }
 };
 

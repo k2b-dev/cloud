@@ -275,6 +275,7 @@ type Scene = {
   archived?: boolean;
   /** The chats at places could not be listed (null), until the test lets them come back. */
   placesFailed?: boolean;
+  prefsFailed?: boolean;
   /** The page's clock, when the scene's data has its own day (My apps & automations). */
   now?: string;
   /** The open chat delivered a result and holds files, so its context stands beside the timeline. */
@@ -612,7 +613,7 @@ const propsOf = (scene: Scene, url: URL) => {
     initialProjectSettings: url.searchParams.get("settings") === "1",
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
     initialPrefs:
-      url.searchParams.get("prefs") || url.searchParams.get("skill")
+      !scene.prefsFailed && (url.searchParams.get("prefs") || url.searchParams.get("skill"))
         ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } }
         : null,
     initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
@@ -1080,6 +1081,26 @@ const layoutProblems = async (page: Page): Promise<string[]> => {
 };
 
 /** Waits for something the test's routes saw; the test's own timeout bounds it. */
+/** The memory switches' rows: where each switch and its row's "…" stand against the row and the switch's name. */
+const memorySwitchRows = (page: Page) =>
+  page.locator(".gs-switches > .gs-r").evaluateAll((rows) =>
+    rows.map((row) => {
+      const field = row.querySelector(".k2-field")!;
+      const label = field.querySelector(".k2-field-label")!.getBoundingClientRect();
+      const toggle = field.querySelector('[data-k2-part="Check"]')!.getBoundingClientRect();
+      const menu = [...row.querySelectorAll("button")].find((button) => !field.contains(button))?.getBoundingClientRect();
+      const middle = (box: DOMRect) => Math.round(box.top + box.height / 2);
+      return {
+        rowRight: Math.round(row.getBoundingClientRect().right),
+        switchRight: Math.round(toggle.right),
+        switchMiddle: middle(toggle),
+        labelMiddle: middle(label),
+        menuLeft: menu ? Math.round(menu.left) : null,
+        menuMiddle: menu ? middle(menu) : null,
+      };
+    }),
+  );
+
 const until = async (seen: () => boolean) => {
   while (!seen()) await Bun.sleep(100);
 };
@@ -3457,6 +3478,53 @@ describe("Assistant on v2", () => {
 
   // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
   // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
+  test("API access retries an unreadable status and replaces the address when disabled", async () => {
+    const { page, context } = await open(wide, "/app/assistant?prefs=api-access", { open: false, prefsFailed: true });
+    try {
+      let available = false;
+      await page.route("**/api/ai/status", (route) =>
+        available ? route.fulfill({ json: { openaiApi: { enabled: false }, options: [] } }) : route.fulfill({ status: 503, json: {} }),
+      );
+      await page.reload();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(new URL(page.url()).search).toBe("?prefs=api-access");
+      const length = await page.evaluate(() => history.length);
+      available = true;
+      await retry.click();
+      await page.waitForURL(/prefs=personalization$/);
+      await page.getByRole("heading", { name: "Über dich" }).waitFor();
+      expect(await page.evaluate(() => history.length)).toBe(length);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+  test("chat index retry reads status without requesting a new run", async () => {
+    const { page, context } = await open(wide, "/app/assistant");
+    try {
+      let reads = 0;
+      let writes = 0;
+      await page.route("**/enrichment", (route) =>
+        ++reads === 1
+          ? route.fulfill({ status: 503, json: {} })
+          : route.fulfill({ json: { status: { enrichedAt: FIXTURE_NOW, dirty: false, keywords: ["Montage"] }, runs: [] } }),
+      );
+      await page.route("**/reindex", (route) => {
+        writes++;
+        return route.fulfill({ json: {} });
+      });
+      await openChatMenu(page);
+      await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Status erneut laden" }).click();
+      await dialog.getByText("Montage", { exact: true }).waitFor();
+      expect(reads).toBe(2);
+      expect(writes).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
   test("a chat is renamed in its v2 settings from its row's menu, a failed save stays with its reason", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
@@ -3823,9 +3891,9 @@ describe("Assistant on v2", () => {
         expect(new URL(page.url()).search).toBe("?prefs=personalization");
         await settled(page);
         await shoot(page, `${view.name}-prefs`);
-        // Counts only where the mockup has one (Skills); three memories need no search, and the learning activity waits
+        // Three memories need no search, and the learning activity waits
         // behind the learning switch's ⋯.
-        await pane.getByRole("link", { name: "Skills 4" }).waitFor();
+        await pane.getByRole("link", { name: "Skills", exact: true }).waitFor();
         expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
         expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
         // Mockup screen 4 leads with "Über dich": a changed name brings Cloud's bar, and Speichern sends the field alone.
@@ -3846,18 +3914,25 @@ describe("Assistant on v2", () => {
         expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).textContent()).toContain("Kurz und direkt");
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
-        expect(await use.getAttribute("aria-checked")).toBe("true");
-        await use.click();
+        expect(await use.isChecked()).toBe(true);
+        // Both switches stand in one line in v2's Setting layout, also when only the learning row has its "…" after it.
+        const [useRow, learnRow] = await memorySwitchRows(page);
+        expect(useRow!.switchRight).toBe(learnRow!.switchRight);
+        expect(learnRow!.menuLeft! - learnRow!.switchRight).toBeGreaterThanOrEqual(0);
+        await pane
+          .locator('[data-k2-part="Check"]')
+          .filter({ has: page.getByRole("switch", { name: "In Gustav-Chats verwenden" }) })
+          .click();
         const bar = pane.locator('[data-k2-part="UnsavedBar"]');
         await bar.waitFor();
         await shoot(page, `${view.name}-prefs-unsaved`);
         await bar.getByRole("button", { name: "Verwerfen" }).click();
         await bar.waitFor({ state: "detached" });
-        expect(await use.getAttribute("aria-checked")).toBe("true");
+        expect(await use.isChecked()).toBe(true);
         await pane.getByRole("link", { name: "Chat" }).click();
         await until(() => page.url().includes("?prefs=chat"));
         expect(new URL(page.url()).search).toBe("?prefs=chat");
-        await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
+        await pane.getByRole("switch", { name: "Nächste Nachricht vorschlagen" }).waitFor();
         // Every tab draws its parts on the page, none of them only a dialog could hold.
         for (const tab of ["Skills", "System-Prompt", "Freigaben", "API-Zugang", "Personalisierung"]) {
           await pane.getByRole("link", { name: tab }).click();
@@ -3909,6 +3984,49 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: in dark, Gustav's settings keep the platform's colours for their switches and marks`, async () => {
+      for (const [name, address, heading] of [
+        ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
+        ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
+      ] as const) {
+        const { context, page, errors, unanswered } = await open(view, address, { open: false, theme: "dark" });
+        try {
+          await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-${name}-dark`);
+          const seen = await page.evaluate(() => {
+            const roots = [...document.querySelectorAll<HTMLElement>(".gs")];
+            // the platform's blue where the settings stand, read outside any settings root
+            const probe = document.createElement("i");
+            probe.style.background = "var(--k2-blue)";
+            roots[0]?.parentElement?.append(probe);
+            const platform = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return {
+              // no settings root re-points the platform's blue (the colour of every other mark and focus ring)
+              blue: roots.every(
+                (root) =>
+                  getComputedStyle(root).getPropertyValue("--k2-blue") ===
+                  getComputedStyle(root.parentElement!).getPropertyValue("--k2-blue"),
+              ),
+              platform,
+              fills: [...document.querySelectorAll<HTMLElement>(".gs .k2-switch[data-checked]")].map(
+                (mark) => getComputedStyle(mark).backgroundColor,
+              ),
+            };
+          });
+          expect(seen.blue).toBe(true);
+          // the memories' switch is on, and filled as every v2 switch is
+          if (name === "prefs") expect(seen.fills.length).toBeGreaterThan(0);
+          expect(seen.fills.every((fill) => fill === seen.platform)).toBe(true);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
   test("changing project views respects dirty settings and New chat focuses the mounted field", async () => {
     const { page, context } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
     try {

@@ -485,9 +485,9 @@ export const assistantApi = {
     return response.json();
   },
 
-  listMemories: async (input: { q?: string; limit?: number; signal?: AbortSignal } = {}): Promise<AiMemory[]> => {
+  listMemories: async (input: { q?: string; limit?: number; offset?: number; signal?: AbortSignal } = {}): Promise<AiMemory[]> => {
     const response = await client.memories.$get(
-      { query: { q: input.q, limit: input.limit ? String(input.limit) : undefined } },
+      { query: { q: input.q, offset: input.offset?.toString(), limit: input.limit ? String(input.limit) : undefined } },
       { init: { signal: input.signal } },
     );
     if (!response.ok) throw new Error(await readError(response, "Failed to load memories"));

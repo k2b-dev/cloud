@@ -101,7 +101,6 @@ export const assistantV2Messages = i18n.define({
       allPrivate: "private",
       allCount: ({ count }: { count: number }) => (count === 1 ? "1 chat" : `${count.toLocaleString("en")} chats`),
       prefsTitle: "Gustav settings",
-      prefsMeta: "For you · applies in all your chats",
       prefsMemories: "Memories",
       prefsMemoriesHint: "What Gustav remembers from chats. You see every memory and can delete it.",
       prefsUse: "Use in Gustav chats",
@@ -133,7 +132,6 @@ export const assistantV2Messages = i18n.define({
       prefsModel: "Model",
       prefsModelDefault: "Default",
       prefsModelOwn: "Own choice",
-      prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("en")} own`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Today", yesterday: "Yesterday", week: "This week", earlier: "Earlier" })[group],
       markedDone: "Marked done",
@@ -240,7 +238,6 @@ export const assistantV2Messages = i18n.define({
       allPrivate: "privat",
       allCount: ({ count }: { count: number }) => (count === 1 ? "1 Chat" : `${count.toLocaleString("de")} Chats`),
       prefsTitle: "Gustav-Einstellungen",
-      prefsMeta: "Für dich · gilt in allen deinen Chats",
       prefsMemories: "Erinnerungen",
       prefsMemoriesHint: "Was Gustav sich aus Chats merkt. Du siehst jede Erinnerung und kannst sie löschen.",
       prefsUse: "In Gustav-Chats verwenden",
@@ -272,7 +269,6 @@ export const assistantV2Messages = i18n.define({
       prefsModel: "Modell",
       prefsModelDefault: "Standard",
       prefsModelOwn: "Eigene Wahl",
-      prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("de")} eigene`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Heute", yesterday: "Gestern", week: "Diese Woche", earlier: "Früher" })[group],
       markedDone: "Als fertig markiert",
