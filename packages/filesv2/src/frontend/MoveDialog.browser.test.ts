@@ -103,7 +103,7 @@ test("a failed page keeps destination choices and retries the same cursor", asyn
   try {
     await tab.getByRole("button", { name: "Show more" }).click();
     await tab.getByRole("button", { name: "Try again" }).waitFor();
-    expect(await tab.getByText("Folder 01").isVisible()).toBeTrue();
+    await tab.getByText("Folder 01").waitFor({ state: "visible" });
     await tab.getByRole("button", { name: "Try again" }).click();
     await tab.getByText("Folder 02").waitFor();
     expect(requests).toEqual([null, "cursor", "cursor"]);
