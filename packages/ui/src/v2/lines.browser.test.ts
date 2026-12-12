@@ -67,7 +67,9 @@ const lines = (page: Page) =>
     return {
       // a row away from a marked one; marked rows part by tint alone (row-separators.browser.test.ts)
       row: line(".k2-list > .k2-row:not([data-current], [data-selected]):not(:has(+ .k2-row:is([data-current], [data-selected])))"),
-      cell: line('table[aria-label="Positionen"] tbody tr:not([aria-current], [data-selected]):not(:has(+ tr:is([aria-current], [data-selected]))) > td'),
+      cell: line(
+        'table[aria-label="Positionen"] tbody tr:not([aria-current], [data-selected]):not(:has(+ tr:is([aria-current], [data-selected]))) > td',
+      ),
       columnHead: line('table[aria-label="Positionen"] thead th'),
       head: line(".k2-pane[data-detail] .k2-bar"),
       section: line(".k2-sec"),
@@ -123,7 +125,9 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
       ])
         expect([selector, await under(selector)]).toEqual([selector, `1px ${await resolved(page, "transparent")}`]);
       // a row away from the open one keeps its quiet line
-      expect(await under(".k2-list > .k2-row:not([data-current], [data-selected]):not(:has(+ .k2-row:is([data-current], [data-selected])))")).toBe(`1px ${await resolved(page, "var(--k2-line-subtle)")}`);
+      expect(
+        await under(".k2-list > .k2-row:not([data-current], [data-selected]):not(:has(+ .k2-row:is([data-current], [data-selected])))"),
+      ).toBe(`1px ${await resolved(page, "var(--k2-line-subtle)")}`);
     } finally {
       await page.close();
     }
