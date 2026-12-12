@@ -5,7 +5,7 @@ section: Identity and access
 order: 357
 description: How Cloud records, decides, and uses one approval for exactly the Action a person saw.
 tags: [identity, approvals, capabilities, audit]
-updated: 2026-11-08
+updated: 2026-12-12
 ---
 
 # Action approvals
@@ -387,8 +387,9 @@ Call this loader in your authenticated SSR handler.
 Pass its result to your island:
 
 ```tsx
-import { Approvals } from "@k2b/cloud/approvals/ui";
-import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
+import { Approvals, type ApprovalsProps } from "@k2b/cloud/approvals/ui";
+
+type ApprovalPage = NonNullable<ApprovalsProps["initial"]>;
 
 export const InventoryApprovals = (props: { initial: ApprovalPage }) =>
   <Approvals app="inventory" initial={props.initial} />;

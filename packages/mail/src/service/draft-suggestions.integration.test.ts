@@ -13,6 +13,7 @@ import { mailCapabilities } from "../capabilities";
 import { type DraftEditableContent, draftSchema, type MailDraft } from "../contracts";
 import { createDraftRevisionUpdate } from "../lib/draft-document";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { grantMailboxAccess } from "./access";
 import * as integrations from "./app-integrations";
 import type { MailRequestContext } from "./auth";
@@ -128,15 +129,16 @@ suite("Mail service-account suggestions", () => {
       byteLength: 4,
       stream: Readable.from(Buffer.from("note")),
     });
-  const capability = (context: MailRequestContext): CapabilityExecutionContext => ({
-    ...context,
-    user: context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser,
-    requestId: "draft-suggestions-test",
-    origin: "assistant",
-    target: { type: "mail.mailbox", id: mailboxShortId },
-    locale: "en",
-    signal: new AbortController().signal,
-  });
+  const capability = (context: MailRequestContext): CapabilityExecutionContext =>
+    withAuthority({
+      ...context,
+      user: context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser,
+      requestId: "draft-suggestions-test",
+      origin: "assistant",
+      target: { type: "mail.mailbox", id: mailboxShortId },
+      locale: "en",
+      signal: new AbortController().signal,
+    });
   const publicDraftId = async (id: string) => {
     const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.drafts WHERE id = ${id}::uuid`;
     return row!.short_id;

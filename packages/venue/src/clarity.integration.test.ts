@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { resolvePermissionSet } from "@k2b/cloud/server";
 import { coreSettings, settings } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { dates } from "@k2b/stdlib";
@@ -10,6 +9,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../scripts/fixtures/test-short-id";
+import { venueTestPermissions } from "./permissions.test-fixture";
 import "../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import type { PublicSection, PublicStatus, ShiftAssignment, ShiftTemplate, VenueDashboard } from "./contracts";
@@ -151,10 +151,7 @@ suite("Venue sections and feedback say what they do", () => {
     });
 
     // Capabilities read shifts through the summary, which builds the same window.
-    const permissions = await resolvePermissionSet(
-      { accessSubject: { type: "user", userId: admin.id } },
-      { venue: sql`SELECT access_id FROM venue.venue_access WHERE venue_id=${row!.venue_id}::uuid` },
-    );
+    const permissions = venueTestPermissions(admin.id);
     const venue = await venueService.venues.read({ id: row!.venue_id, permissions });
     if (!venue.ok) throw new Error(venue.error.message);
     const result = await venueService.shifts.listSummary(venue.data, permissions, { startDate: "2025-10-13", days: 14 });

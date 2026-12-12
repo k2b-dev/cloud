@@ -8,8 +8,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
-import { resolveConversation } from "../conversation-entry";
-import { type ChatContext, readConversation } from "../service/access";
+import { type ChatContext, conversationPermissions, readConversation } from "../service/access";
 import "../../../../scripts/fixtures/authorization-preload";
 import { migrate } from "../migrate";
 import type { ChatRequestContext } from "../request-context";
@@ -19,11 +18,10 @@ import chatApi from ".";
 export type Person = { id: string; name: string; headers: Record<string, string>; context: ChatRequestContext };
 /** Fixtures that append domain rows use the same admission as a real entry. */
 export const authorizedConversation = async (
-  input: ChatContext & { conversationId: string; required: PermissionLevel },
+  input: ChatContext & { conversationId: string; required: Exclude<PermissionLevel, "none"> },
   db: typeof sql = sql,
 ) => {
-  const admission = await resolveConversation(input);
-  return admission.ok ? readConversation({ ...admission.data, required: input.required }, db) : admission;
+  return readConversation({ ...input, permissions: conversationPermissions(input, db) }, db);
 };
 export const messageFixtures = () => {
   const server = new Hono<AuthContext>().route("/api/chat", chatApi);
@@ -56,6 +54,12 @@ export const messageFixtures = () => {
       headers: { cookie },
       context: {
         caller: { cookie },
+        authority: {
+          actor: { kind: "user", user },
+          accessSubject: { type: "user", userId: row.id },
+          credentialKind: "session",
+          scopes: [],
+        },
         credentialPrincipal: `user:${row.id}`,
         actor: { kind: "user", user },
         accessSubject: { type: "user", userId: row.id },

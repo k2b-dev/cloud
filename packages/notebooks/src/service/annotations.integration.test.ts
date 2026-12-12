@@ -7,6 +7,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { SQL } from "bun";
 import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { withAuthority } from "../permissions.test-fixture";
 
 if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
   testFor("database", "nats")(
@@ -42,7 +43,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
   const notebookShortId = testShortId();
   const identity = (name: string): CapabilityExecutionContext => {
     const id = crypto.randomUUID();
-    return {
+    return withAuthority({
       actor: {
         kind: "service_account",
         serviceAccount: {
@@ -66,7 +67,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
       locale: "en",
       requestId: "annotation-test",
       signal: new AbortController().signal,
-    };
+    });
   };
   const writer = identity("Review agent");
   const reader = identity("Reader agent");
@@ -91,7 +92,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
     manages: [],
     managesGroupIds: [],
   } satisfies import("@k2b/cloud/contracts").User;
-  const personContext: CapabilityExecutionContext = {
+  const personContext: CapabilityExecutionContext = withAuthority({
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId: user.id },
     user,
@@ -99,7 +100,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
     locale: "en",
     requestId: "person-review",
     signal: new AbortController().signal,
-  };
+  });
   const contexts = { writer, reader, other, person: personContext };
   const connection = await connectTestNats();
   const namespace = testSyncNamespace("notebooks-annotations");
@@ -137,6 +138,8 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
         const selected = key === "reader" ? reader : key === "other" ? other : key === "person" ? personContext : writer;
         c.set("actor", selected.actor);
         c.set("accessSubject", selected.accessSubject);
+        c.set("credentialKind", "invocation");
+        c.set("credentialScopes", selected.authority!.scopes);
         await next();
       }),
     );

@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
+import { withAuthority } from "./permissions.test-fixture";
 import "../../../scripts/fixtures/authorization-preload";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import apiRoutes from "./api";
@@ -105,7 +106,7 @@ const capabilityContext = (person: Person): CapabilityExecutionContext => {
     managesGroupIds: [],
     ipa: null,
   };
-  return {
+  return withAuthority({
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId: person.id },
     user,
@@ -113,7 +114,7 @@ const capabilityContext = (person: Person): CapabilityExecutionContext => {
     requestId: "req-venue-notices",
     origin: "app",
     signal: new AbortController().signal,
-  };
+  });
 };
 
 type EventRow = { title: string; target_href: string | null; idempotency_key: string; id: string };

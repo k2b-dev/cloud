@@ -8,6 +8,7 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../capabilities";
 import { MailboxListInputSchema } from "../capability-contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import { getMailboxAccess, grantMailboxAccess, updateMailboxAccess } from "../service/access";
 import type { MailRequestContext } from "../service/auth";
 import { loadAssignmentReviewChange } from "../service/capability-review-readers";
@@ -87,7 +88,7 @@ suite("Mail REST access for service-account credentials", () => {
   const capabilityMailboxes = async (token: string, minimumPermission: "read" | "write") => {
     const authenticated = await serviceAccountCredentials.authenticateApiToken(token);
     if (!authenticated) throw new Error("Test token did not authenticate");
-    const context: CapabilityExecutionContext = {
+    const context: CapabilityExecutionContext = withAuthority({
       actor: {
         kind: "service_account",
         serviceAccount: authenticated.serviceAccount,
@@ -102,7 +103,7 @@ suite("Mail REST access for service-account credentials", () => {
       requestId: `mail-agent-capability-${suffix}`,
       origin: "assistant",
       signal: new AbortController().signal,
-    };
+    });
     const list = mailCapabilities.queries?.["mailbox.list"];
     if (!list) throw new Error("mailbox.list is not defined");
     const result = await list.run(MailboxListInputSchema.parse({ minimumPermission }), context);
@@ -432,7 +433,7 @@ suite("Mail REST access for service-account credentials", () => {
       expect((await call(token, `${base}/conversations?view=mine`)).status).toBe(200);
       const authenticated = await serviceAccountCredentials.authenticateApiToken(token);
       if (!authenticated) throw new Error("Assignment token did not authenticate");
-      const context: CapabilityExecutionContext = {
+      const context: CapabilityExecutionContext = withAuthority({
         actor: {
           kind: "service_account",
           serviceAccount: authenticated.serviceAccount,
@@ -447,7 +448,7 @@ suite("Mail REST access for service-account credentials", () => {
         requestId: `mail-assignee-${kind}`,
         origin: "assistant",
         signal: new AbortController().signal,
-      };
+      });
       const read = mailCapabilities.queries["conversation.read"];
       const readResult = await read.run({ id: assigned.shortId }, context);
       expect(readResult.ok).toBe(true);

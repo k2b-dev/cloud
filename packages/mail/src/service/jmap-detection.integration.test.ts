@@ -9,11 +9,14 @@ import {
   type ProviderConnectionInput,
   unavailableProviderLimitSnapshot,
 } from "../contracts";
+import { withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
+import { attachProviderBinding } from "./bindings";
 import { imapSmtpConnector } from "./connectors";
 import * as jmapClient from "./connectors/jmap-client";
 import { createMailbox } from "./mailboxes";
 import { createProviderConnection, refreshProviderConnectionLimits, replaceProviderConnection } from "./provider-connections";
+import * as barriers from "./provider-operation-lock";
 
 const suite = suiteFor("database", "nats", "valkey");
 
@@ -114,6 +117,49 @@ suite("explicit provider actions persist JMAP observations", () => {
     expect(row.capabilities).not.toHaveProperty("jmap");
     return row.jmap_detected;
   };
+
+  test("a grant lost while acquiring the mailbox barrier prevents provider work", async () => {
+    const verify = spyOn(imapSmtpConnector, "verify").mockResolvedValue(verification);
+    const folders = spyOn(imapSmtpConnector, "discoverFolders").mockResolvedValue([]);
+    const limitsSpy = spyOn(imapSmtpConnector, "discoverLimits").mockResolvedValue(limits);
+    const probe = spyOn(jmapClient, "probeJmap").mockResolvedValue("absent");
+    try {
+      const { mailboxId, connectionId } = await connected("lost permission");
+      verify.mockClear();
+      const access = async (permission: "read" | "admin") => {
+        await sql`UPDATE auth.access SET permission=${permission} WHERE id IN
+          (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id=${mailboxId}::uuid)`;
+      };
+      const barrier = barriers.withMailboxProviderOperationBarrier;
+      const wait = spyOn(barriers, "withMailboxProviderOperationBarrier").mockImplementation(async (id, resources, work) =>
+        barrier(id, resources, async (active) => {
+          await access("read");
+          return work(active);
+        }),
+      );
+      try {
+        for (const run of [createProviderConnection, replaceProviderConnection, attachProviderBinding, refreshProviderConnectionLimits]) {
+          await access("admin");
+          expect(await run({ context: withOneAccessRead(context), mailboxId, connectionId, input })).toMatchObject({
+            ok: false,
+            error: { status: 403 },
+          });
+        }
+        expect(wait).toHaveBeenCalledTimes(4);
+        expect(verify).not.toHaveBeenCalled();
+        expect(folders).not.toHaveBeenCalled();
+        expect(limitsSpy).not.toHaveBeenCalled();
+      } finally {
+        wait.mockRestore();
+        await access("admin");
+      }
+    } finally {
+      probe.mockRestore();
+      limitsSpy.mockRestore();
+      folders.mockRestore();
+      verify.mockRestore();
+    }
+  });
 
   test("create/replace retain completed observations and preserve unknown only for the same host", async () => {
     const verify = spyOn(imapSmtpConnector, "verify").mockResolvedValue(verification);

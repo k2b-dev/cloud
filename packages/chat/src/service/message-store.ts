@@ -285,9 +285,10 @@ export const appendMessage = async (
   if (message.kind === "text" && (message.mentions?.length || message.replyToSeq !== undefined))
     await publishForYou(db, context, row.short_id, conversation.short_id);
   if (message.kind === "text") {
-    await db`UPDATE chat.messages SET notification_done = false WHERE short_id = ${row.short_id}`;
-    await db`INSERT INTO chat.notification_outbox (message_id, conversation_id, ordering_key)
-      SELECT id, conversation_id, conversation_id::text FROM chat.messages WHERE short_id = ${row.short_id}`;
+    await db`WITH pending AS (
+      UPDATE chat.messages SET notification_done = false WHERE short_id = ${row.short_id} RETURNING id, conversation_id
+    ) INSERT INTO chat.notification_outbox (message_id, conversation_id, ordering_key)
+      SELECT id, conversation_id, conversation_id::text FROM pending`;
   }
   return row;
 };

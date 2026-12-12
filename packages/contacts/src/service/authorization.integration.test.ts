@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { LIVE_LIMITS, type LiveViewer } from "@k2b/cloud/events";
-import { type PermissionSet, resolvePermissionSet } from "@k2b/cloud/server";
 import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { resolveBookPermissions } from "../permissions";
-import { credentialPermission, fixedBookPermission } from "./access";
+import { type ContactPermissions, contactBook } from "../permissions";
+import { createBookContext } from "../permissions.test-fixture";
 import "../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
 import { type BookCaller, contactsService } from ".";
@@ -78,21 +77,12 @@ type Fixture = {
 type Operation = {
   name: string;
   level: "read" | "write" | "admin";
-  run: (caller: BookCaller & { permissions: PermissionSet<"book" | "target" | "members"> }, fixture: Fixture) => Promise<Result<unknown>>;
+  run: (caller: BookCaller & { permissions: ContactPermissions }, fixture: Fixture) => Promise<Result<unknown>>;
 };
-const entry = async (caller: BookCaller, f: Pick<Fixture, "bookId" | "targetBookId">) => {
-  const grants = (id: string, members = false) =>
-    fixedBookPermission(caller.actor, id) === "none"
-      ? sql`SELECT NULL::uuid WHERE false`
-      : sql`SELECT ba.access_id FROM contacts.book_access ba JOIN auth.access a ON a.id = ba.access_id WHERE ba.book_id = ${id}::uuid AND (${!members} OR a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL OR a.authenticated_only)`;
-  return {
-    ...caller,
-    permissions: await resolvePermissionSet(
-      { accessSubject: caller.accessSubject, ceiling: credentialPermission(caller.actor) },
-      { book: grants(f.bookId), target: grants(f.targetBookId), members: grants(f.bookId, true) },
-    ),
-  };
-};
+const entry = async (caller: BookCaller, _fixture: Pick<Fixture, "bookId" | "targetBookId">) => ({
+  ...caller,
+  permissions: createBookContext(caller),
+});
 const operations: Operation[] = [
   { name: "book.get", level: "read", run: (caller, f) => contactsService.book.get({ ...caller, id: f.bookId }) },
   {
@@ -446,43 +436,41 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     if (userIds.length) await sql`DELETE FROM auth.users WHERE id IN ${sql(userIds)}`;
   });
 
-  test("every resource service rejects denied, empty and unrelated snapshots without SQL", async () => {
-    const subject = { accessSubject: stranger.accessSubject };
-    const deniedSet = await resolvePermissionSet(subject, { book: [], target: [], members: [] });
-    const empty = await resolvePermissionSet(subject, {});
-    const unrelated = await resolvePermissionSet(subject, { other: [] });
+  test("denials are shared across services and cannot authorize a different requested book", async () => {
     const meter = await meterSql();
+    const permissions = createBookContext(stranger);
     try {
-      const statements = await meter.during(async () => {
-        for (const operation of [...operations, ...denialOnly]) {
-          denied(await operation.run({ ...stranger, permissions: deniedSet }, fixture), "FORBIDDEN");
-          // @ts-expect-error An empty key set cannot authorize a book service.
-          denied(await operation.run({ ...stranger, permissions: empty }, fixture), "FORBIDDEN");
-          // @ts-expect-error A different resource key cannot authorize a book service.
-          denied(await operation.run({ ...stranger, permissions: unrelated }, fixture), "FORBIDDEN");
-        }
-      });
-      expect(statements).toEqual([]);
+      expect(
+        await meter.during(async () => {
+          for (const operation of [...operations, ...denialOnly])
+            denied(await operation.run({ ...stranger, permissions }, fixture), "FORBIDDEN");
+        }),
+      ).toHaveLength(2);
+      expect(
+        await meter.during(async () => {
+          denied(await contactsService.book.get({ ...stranger, permissions, id: fixture.bookId }), "FORBIDDEN");
+        }),
+      ).toHaveLength(0);
     } finally {
       await meter.close();
     }
   });
 
-  test("entry snapshots batch all keys in one statement and services reuse them", async () => {
+  test("contexts resolve lazily and services reuse their decisions", async () => {
     const meter = await meterSql();
     try {
       for (const resolve of [
-        () => resolveBookPermissions({ ...reader, bookId: fixture.bookId }),
-        () => resolveBookPermissions({ ...reader, bookId: fixture.bookId, targetBookId: fixture.targetBookId }),
-        () => resolveBookPermissions({ ...reader, bookId: fixture.bookId, members: true }),
+        () => createBookContext({ ...reader, bookId: fixture.bookId }),
+        () => createBookContext({ ...reader, bookId: fixture.bookId, targetBookId: fixture.targetBookId }),
+        () => createBookContext({ ...reader, bookId: fixture.bookId, members: true }),
       ])
-        expect(await meter.during(resolve)).toHaveLength(1);
-      const permissions = await resolveBookPermissions({ ...reader, bookId: fixture.bookId });
+        expect(await meter.during(async () => resolve())).toHaveLength(0);
+      const permissions = await createBookContext({ ...reader, bookId: fixture.bookId });
       expect(
         await meter.during(async () => {
           expect((await contactsService.book.get({ ...reader, permissions, id: fixture.bookId })).ok).toBeTrue();
         }),
-      ).toHaveLength(1);
+      ).toHaveLength(2);
       expect(
         await meter.during(async () => {
           expect((await contactsService.book.list(reader)).ok).toBeTrue();
@@ -655,14 +643,14 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
   }
 
   test("authorized child reads stay inside the snapshot book and selected contact", async () => {
-    const permissions = await resolveBookPermissions({ ...reader, bookId: fixture.targetBookId });
+    const permissions = await createBookContext({ ...reader, bookId: fixture.targetBookId });
     const caller = { ...reader, permissions, bookId: fixture.targetBookId };
     expect(await contactsService.tag.get({ ...caller, id: fixture.tagId })).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
     expect(await contactsService.contact.notes.get({ ...caller, contactId: fixture.contactId, id: fixture.noteId })).toMatchObject({
       ok: false,
       error: { code: "NOT_FOUND" },
     });
-    const source = await resolveBookPermissions({ ...reader, bookId: fixture.bookId });
+    const source = await createBookContext({ ...reader, bookId: fixture.bookId });
     expect(
       await contactsService.contact.notes.get({
         ...reader,
@@ -680,15 +668,16 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
       VALUES (${fresh.contactId}::uuid, 'Foreign address', '10115', 'Berlin', 'DE')`;
     await sql`INSERT INTO contacts.contact_bank_accounts (contact_id, account_holder_name, iban)
       VALUES (${fresh.contactId}::uuid, 'Foreign account', 'DE89370400440532013000')`;
-    const source = { ...reader, permissions: await resolveBookPermissions({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
+    const source = { ...reader, permissions: await createBookContext({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
     const control = unwrap(await contactsService.contact.get({ ...source, id: fresh.contactId }));
     expect(control?.addresses).toHaveLength(1);
     expect(control?.bankAccounts).toHaveLength(1);
     const target = {
       ...reader,
-      permissions: await resolveBookPermissions({ ...reader, bookId: fresh.targetBookId }),
+      permissions: await createBookContext({ ...reader, bookId: fresh.targetBookId }),
       bookId: fresh.targetBookId,
     };
+    await target.permissions.require(contactBook, fresh.targetBookId, "read");
     const meter = await meterSql();
     try {
       const missing = async (caller: typeof source, id: string) => {
@@ -728,7 +717,7 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
         VALUES (${fresh.contactId}::uuid, 'Address', '10115', 'Berlin', 'DE')`;
       await sql`INSERT INTO contacts.contact_bank_accounts (contact_id, account_holder_name, iban)
         VALUES (${fresh.contactId}::uuid, 'Account', 'DE89370400440532013000')`;
-      const caller = { ...reader, permissions: await resolveBookPermissions({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
+      const caller = { ...reader, permissions: await createBookContext({ ...reader, bookId: fresh.bookId }), bookId: fresh.bookId };
       const read = async () =>
         mode === "single"
           ? unwrap(await contactsService.contact.get({ ...caller, id: fresh.contactId }))

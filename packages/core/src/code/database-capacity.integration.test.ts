@@ -13,7 +13,7 @@ import { readCodeDatabaseUsage, readCodeDetails } from "./database";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
 import type { CodeDatabaseClient } from "./database-client";
 import { exportCodeDatabase } from "./database-export";
-import { resolveCodePermissions } from "./permissions";
+import { createCodeResourceContext } from "./permissions";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 
 const fixed = new Date("2026-11-11T12:00:00.000Z");
@@ -179,20 +179,20 @@ databaseSuite()("Code database owner capacity and export", () => {
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${readerId}::uuid,'read') RETURNING id`;
     await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant!.id}::uuid)`;
     for (const caller of [ownerId, adminId]) {
-      const response = await exportCodeDatabase(id, await resolveCodePermissions(id, context(caller), "read"), () => client);
+      const response = await exportCodeDatabase(id, createCodeResourceContext(context(caller)), () => client);
       expect(response.headers.get("content-disposition")).toBe(`attachment; filename="${id}.sqlite"`);
       expect((await response.arrayBuffer()).byteLength).toBe(4096);
     }
-    await expect(
-      (async () => exportCodeDatabase(id, await resolveCodePermissions(id, context(readerId), "read"), () => client))(),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect((async () => exportCodeDatabase(id, createCodeResourceContext(context(readerId)), () => client))()).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
     expect(exported).toEqual([`code_${id}`, `code_${id}`]);
-    const reader = await readCodeDetails(id, await resolveCodePermissions(id, context(readerId), "read"));
+    const reader = await readCodeDetails(id, createCodeResourceContext(context(readerId)));
     expect(reader.code.database.owner).toBeUndefined();
     expect(reader.code.database.canExport).toBe(false);
     const empty = await code();
     await expect(
-      (async () => exportCodeDatabase(empty, await resolveCodePermissions(empty, context(ownerId), "read"), () => client))(),
+      (async () => exportCodeDatabase(empty, createCodeResourceContext(context(ownerId)), () => client))(),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await sql`SELECT code_id FROM code.databases WHERE code_id=${empty}`).toHaveLength(0);
   });
@@ -221,7 +221,7 @@ databaseSuite()("Code database owner capacity and export", () => {
       await call(id, "0.5", "1 day");
       await call(other, "0.5");
       for (const caller of [ownerId, readerId])
-        expect((await readCodeDetails(id, await resolveCodePermissions(id, context(caller), "read"))).code.ai).toEqual({
+        expect((await readCodeDetails(id, createCodeResourceContext(context(caller)))).code.ai).toEqual({
           spentUsd: 0.12,
           limitUsd,
         });
@@ -239,7 +239,7 @@ databaseSuite()("Code database owner capacity and export", () => {
       expect(index?.indexdef).toContain("(code_id, started_at) WHERE (code_id IS NOT NULL)");
       // A priced call without a known cost: admission refuses the Code's chat runs, so no number is shown.
       await call(id, null);
-      expect((await readCodeDetails(id, await resolveCodePermissions(id, context(ownerId), "read"))).code.ai).toEqual({
+      expect((await readCodeDetails(id, createCodeResourceContext(context(ownerId)))).code.ai).toEqual({
         spentUsd: null,
         limitUsd,
       });

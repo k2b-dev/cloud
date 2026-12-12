@@ -4,11 +4,11 @@ import { appAccessAuthority } from "@k2b/cloud/services";
 import { PanelLayout } from "@k2b/cloud/ssr";
 import { Empty } from "@k2b/ui/v2";
 import { ssr } from "../../../../../config";
+import { requestContext } from "../../../../../request-context";
 import {
   calendarInvitations,
   composeTemplates,
   drafts,
-  type MailRequestContext,
   mailboxAccess,
   mailboxes,
   scheduledSends,
@@ -42,12 +42,7 @@ export default ssr<AuthContext>(async (c) => {
   if (!mailboxId) return failure(404);
   const draftId = await resolveSsrMailboxResourceId("drafts", mailboxId, draftShortId);
   if (!draftId) return failure(404);
-  const context: MailRequestContext = {
-    actor: c.get("actor"),
-    accessSubject: c.get("accessSubject"),
-    requestId: c.req.header("x-request-id") ?? null,
-    locale: getLocale(c),
-  };
+  const context = requestContext(c);
   const [draft, access, mailbox] = await Promise.all([
     drafts.getDraft(context, mailboxId, draftId),
     mailboxAccess.requireMailboxAccess(context, mailboxId, "write"),

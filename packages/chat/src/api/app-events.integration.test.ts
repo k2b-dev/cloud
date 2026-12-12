@@ -25,6 +25,7 @@ suiteFor(
     }
   });
   const context = (person: Person, key = "event-reader"): CapabilityExecutionContext => ({
+    authority: person.context.authority,
     actor: person.context.actor,
     accessSubject: person.context.accessSubject,
     user: null,
@@ -102,11 +103,13 @@ suiteFor(
       createdBy: null,
       createdAt: "2026-11-07T10:00:00Z",
     });
-    const execution: CapabilityExecutionContext = {
-      ...context(owner, "account-post"),
-      actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["read", "write"] },
-      accessSubject: { type: "service_account", serviceAccountId: row.id },
+    const authority = {
+      credentialKind: "invocation" as const,
+      scopes: ["read", "write"],
+      actor: { kind: "service_account" as const, serviceAccount: account, delegatedUser: null, scopes: ["read", "write"] },
+      accessSubject: { type: "service_account" as const, serviceAccountId: row.id },
     };
+    const execution: CapabilityExecutionContext = { ...context(owner, "account-post"), ...authority, authority };
     const result = await chatCapabilities.actions["message.post"].run({ conversation: chat.shortId, body: "Automated result" }, execution);
     expect(result.ok).toBeTrue();
     const [event] = await outbox(chat.shortId);
@@ -114,7 +117,8 @@ suiteFor(
     expect(event?.cause).toEqual({ requestId: "account-post" });
     // The documented handler predicate stops before any second post or content read.
     expect(event?.data.author.type === "service_account" && event.data.author.id === row.id).toBeTrue();
-    const scoped = { ...execution, actor: { ...execution.actor, scopes: [] } };
+    const actor = { ...authority.actor, scopes: [] };
+    const scoped = { ...execution, actor, authority: { ...authority, actor, scopes: [] } };
     expect((await chatCapabilities.queries["conversation.read"].run({ id: chat.shortId }, scoped)).ok).toBeFalse();
     if (result.ok) expect((await chatCapabilities.queries["message.read"].run({ id: result.data.data.id }, scoped)).ok).toBeFalse();
   });
