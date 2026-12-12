@@ -18,7 +18,10 @@ export const recipeFixtures: RecipeFixture[] = [
   { page: "platform/calendar-sources.md", fixtures: ["platform-calendar-sources.ts"] },
   { page: "platform/outgoing-mail.md", fixtures: ["platform-outgoing-mail.ts"] },
   { page: "data/migrations-and-transactions.md", fixtures: ["data.ts"] },
-  { page: "data/shared-text-documents.md", fixtures: ["data-shared-text.ts"] },
+  ...["data/shared-text-documents.md", "data/shared-text-table-actions.md"].map((page) => ({
+    page,
+    fixtures: ["data-shared-text.ts"],
+  })),
   {
     page: "identity/authentication.md",
     fixtures: ["identity-access.ts"],
@@ -47,10 +50,15 @@ export const recipeFixtures: RecipeFixture[] = [
     page: "platform/notifications.md",
     fixtures: ["platform-services.ts", "platform-notifications.ts"],
   },
-  {
-    page: "platform/capabilities.md",
+  ...[
+    "platform/capabilities.md",
+    "platform/capability-presentation.md",
+    "platform/capability-contracts.md",
+    "platform/capability-invocation.md",
+  ].map((page) => ({
+    page,
     fixtures: ["platform-capabilities.ts", "platform-capabilities-app.ts", "platform-app-caller.ts", "browser-navigation.ts"],
-  },
+  })),
   {
     page: "platform/cli-modules.md",
     fixtures: ["platform-cli-modules.ts"],
@@ -67,14 +75,14 @@ export const recipeFixtures: RecipeFixture[] = [
     page: "automation/author-and-publish-workflows.md",
     fixtures: ["automation.ts"],
   },
-  {
-    page: "ai/chat-interface.md",
+  ...["ai/chat-interface.md", "ai/chat-interface-states.md"].map((page) => ({
+    page,
     fixtures: ["ai-ui.tsx", "ai-model-field-v2.tsx"],
-  },
-  {
-    page: "ai/chat-runtime-and-streaming.md",
+  })),
+  ...["ai/chat-runtime-and-streaming.md", "ai/chat-turns-and-recovery.md"].map((page) => ({
+    page,
     fixtures: ["ai.ts", "ai-live.ts"],
-  },
+  })),
   {
     page: "frontend/ssr-pages-and-routing.md",
     fixtures: ["frontend-server.tsx"],
