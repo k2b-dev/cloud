@@ -351,6 +351,14 @@ describe("inline comments", () => {
       const sheet = page.locator('[data-k2-part="Dialog"]');
       expect(await sheet.textContent()).toContain("Kommentar zu „regelmäßiges Training“");
       expect(await sheet.locator("textarea").evaluate((element) => element === document.activeElement)).toBe(true);
+      await sheet.locator("textarea").fill("Keep my draft");
+      await sheet.getByRole("button", { name: "Schließen" }).first().click();
+      await sheet.waitFor({ state: "detached" });
+      await select(page, "eingetragen");
+      await page.locator(".k2b-selection-toolbar").getByRole("button", { name: "Kommentieren" }).click();
+      await sheet.locator("textarea").waitFor();
+      expect(await sheet.locator("textarea").inputValue()).toBe("Keep my draft");
+      expect(await sheet.textContent()).toContain("regelmäßiges Training");
       await sheet.getByRole("button", { name: "Abbrechen" }).click();
       await settle(page);
       await settle(page);

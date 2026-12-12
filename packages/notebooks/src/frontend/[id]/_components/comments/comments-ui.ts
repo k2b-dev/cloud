@@ -42,7 +42,18 @@ export const createCommentsUi = (options: {
   const [hover, setHover] = createSignal<string | null>(null);
   /** The suggestion previewed in the text: a thread's own, or one a reply carries. */
   const [preview, setPreview] = createSignal<{ id: string; replyId?: string } | null>(null);
-  const [draft, setDraft] = createSignal<CommentDraft | null>(null);
+  const [pending, setDraft] = createSignal<CommentDraft | null>(null);
+  const [hidden, setHidden] = createSignal(false);
+  const draft = () => (hidden() ? null : pending());
+  const resumeDraft = () => {
+    const current = pending();
+    if (!current || (!current.body && current.suggestion === null && !current.saving)) return false;
+    batch(() => {
+      setActive(null);
+      setHidden(false);
+    });
+    return true;
+  };
   const [showResolved, setShowResolved] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
@@ -81,7 +92,9 @@ export const createCommentsUi = (options: {
 
   const startDraft = (from: number, to: number) => {
     if (!options.canWrite() || to <= from) return false;
+    if (resumeDraft()) return true;
     const text = options.text();
+    setHidden(false);
     batch(() => {
       setActive(null);
       setEditing(null);
@@ -110,13 +123,16 @@ export const createCommentsUi = (options: {
     try {
       const created = await store.create({ ...current, suggestion }, current.from);
       await store.reload();
+      if (pending()?.idempotencyKey !== current.idempotencyKey) return;
       batch(() => {
         setDraft(null);
-        setActive(created.id);
+        if (!hidden()) setActive(created.id);
       });
     } catch {
       // The text stays in the composer; the button now says "Try again" with the same key.
-      setDraft((latest) => latest && { ...latest, saving: false, failed: true });
+      if (pending()?.idempotencyKey !== current.idempotencyKey) return;
+      setDraft({ ...current, saving: false, failed: true });
+      if (hidden()) toast(options.t().actionFailed, { status: "bad" });
     }
   };
 
@@ -255,7 +271,7 @@ export const createCommentsUi = (options: {
     const current = active();
     const index = current ? ids.indexOf(current) : -1;
     batch(() => {
-      setDraft(null);
+      setHidden(true);
       setActive(ids[(index + 1) % ids.length] ?? null);
     });
   };
@@ -274,6 +290,7 @@ export const createCommentsUi = (options: {
     setPreview,
     draft,
     setDraft,
+    hideDraft: () => setHidden(true),
     showResolved,
     setShowResolved,
     editing,
@@ -300,6 +317,8 @@ export const createCommentsUi = (options: {
     copyLink,
     activateFrom,
     listRequest,
-    requestList: () => setListRequest((value) => value + 1),
+    requestList: () => {
+      if (!resumeDraft()) setListRequest((value) => value + 1);
+    },
   };
 };

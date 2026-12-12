@@ -701,8 +701,8 @@ describe("the note details on v2: recovery and pagination", () => {
       const row = dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="attachments"]')!;
       expect(row.querySelector(".nb-ct")?.textContent).toBe("3");
       row.click();
-      await until(() => Boolean(section("Anhänge")));
-      const rows = [...section("Anhänge")!.querySelectorAll('[data-k2-part="Row"]')];
+      await until(() => Boolean(dom.root.querySelector('[data-k2-part="List"][aria-label="Anhänge"]')));
+      const rows = [...dom.root.querySelector('[data-k2-part="List"][aria-label="Anhänge"]')!.querySelectorAll('[data-k2-part="Row"]')];
       expect(rows.map((item) => item.querySelector(".k2-row-title")?.textContent)).toEqual([
         "Lieferschein.pdf",
         "Bestand.xlsx",

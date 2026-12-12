@@ -819,7 +819,7 @@ test("390: the details are a map for the phone: comments as a row of the index, 
     expect((await box(page, '.nb-ix button[data-view="linkedBy"]')).height).toBe(44);
     // the row opens the whole discussion in the panel
     await comments.click();
-    await page.locator(section("Kommentare")).locator('[data-k2-part="Band"]').first().waitFor();
+    await page.locator("[data-discussion]").locator('[data-k2-part="Band"]').first().waitFor();
     await page.locator('.nb-dhead button[aria-label="Zurück"]').click();
     // a tap on a heading closes the details and the note goes there
     await page.evaluate(() => {
@@ -995,7 +995,7 @@ test("an own comment is edited and deleted from its menu, and the list shows eac
     });
     // the whole discussion opens in the panel from the short list's "Alle anzeigen"
     await openList(page, "comments");
-    const comments = page.locator(section("Kommentare"));
+    const comments = page.locator("[data-discussion]");
     const own = comments.locator('[data-k2-part="Band"]', { hasText: "Ist fett gesetzt." });
 
     await own.getByRole("button", { name: "Aktionen zum Kommentar" }).click();

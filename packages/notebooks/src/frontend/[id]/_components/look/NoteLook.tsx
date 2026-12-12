@@ -1,3 +1,4 @@
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { useLocale } from "@k2b/ui";
 import { type Component, createEffect, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { parseNoteIcon } from "../../../../lib/note-appearance";
@@ -43,6 +44,7 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
   const symbol = () => parseNoteIcon(props.store.look().icon);
   const cover = () => props.store.look().cover;
   const [Pickers, setPickers] = createSignal<Component<LookPickersProps>>();
+  const id = createUniqueId();
   let root: HTMLDivElement | undefined;
   let opener: HTMLElement | null = null;
 
@@ -64,13 +66,21 @@ export default function NoteLookHead(props: { store: NoteLookStore; canEdit: boo
     });
   };
   createEffect(() => {
-    if (props.store.picker() && !Pickers()) void import("./NoteLookPickers").then((module) => setPickers(() => module.default));
+    if (!props.store.picker() || !props.store.owns(id) || Pickers()) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    void importOnDemand(() => import("./NoteLookPickers")).then((module) => {
+      if (!active) return;
+      if (module) setPickers(() => module.default);
+      else close();
+    });
   });
   // a picker opened from the phone's sheet starts from the note's place, not from an offer
   createEffect(() => {
     if (props.store.picker() && !opener) opener = (document.activeElement as HTMLElement | null) ?? null;
   });
-  const id = createUniqueId();
   onMount(() => onCleanup(props.store.claim(id)));
 
   return (

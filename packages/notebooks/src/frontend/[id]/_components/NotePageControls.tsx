@@ -13,7 +13,7 @@ import { noteLookMessages } from "./look/messages";
 import { NoteSymbolGlyph } from "./look/NoteLook";
 import { type LookPicker, NOTE_LOOK_OPEN_EVENT } from "./look/note-look";
 import { PageFaces } from "./NotePageFaces";
-import NoteViewMenu from "./NoteViewMenu";
+import NoteViewMenu, { useTextView } from "./NoteViewMenu";
 
 export type NotePageProps = {
   notebookId: string;
@@ -138,6 +138,7 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   const views = useViews(props);
   const t = views.t;
   const locale = useLocale();
+  const textView = useTextView(props.initialRich);
   const look = () => noteLookMessages.resolve([locale()]).t;
   let button: HTMLButtonElement | undefined;
   // the sheet closes first; the picker then opens over the note, and the focus comes back to this button
@@ -156,6 +157,21 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
       })),
     },
     ...(props.writing?.() ?? []),
+    ...(props.mode === "edit" && props.writing
+      ? [
+          {
+            layout: "row" as const,
+            sectionLabel: textView().title,
+            items: textView().items.map((item) => ({
+              choice: "radio" as const,
+              label: item.label,
+              icon: `ti ti-${item.icon}`,
+              checked: textView().choice === item.value,
+              action: () => textView().onChoose(item.value),
+            })),
+          },
+        ]
+      : []),
     {
       items: [
         // the phone has no pointer over the title: the sheet offers the note's symbol and cover (cloud-dev/notebooks-editor-pill v4, 5g)

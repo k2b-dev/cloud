@@ -1276,8 +1276,20 @@ test("the phone's sheet offers the note's symbol and cover, and a row opens the 
     const symbol = page.getByRole("menuitem", { name: /^Symbol/ }).locator("visible=true");
     const cover = page.getByRole("menuitem", { name: /^Titelbild/ }).locator("visible=true");
     await symbol.waitFor();
+    const markdown = page.getByRole("menuitemradio", { name: "Markdown" }).locator("visible=true");
+    expect(await markdown.getAttribute("aria-checked")).toBe("false");
     expect(await symbol.textContent()).toContain("📦");
     expect(await cover.textContent()).toContain("Bild");
+    await page.evaluate(() => {
+      window.addEventListener(
+        "notebooks.editor.toggleRich",
+        () => window.dispatchEvent(new CustomEvent("notebooks.editor.richModeChanged", { detail: { isRich: false } })),
+        { once: true },
+      );
+    });
+    await markdown.tap();
+    await page.locator(".nb-fab-btn").tap();
+    expect(await markdown.getAttribute("aria-checked")).toBe("true");
     await cover.tap();
     await page.waitForFunction(() => (window as unknown as { lookOpened: string[] }).lookOpened.length === 1);
     expect(await page.evaluate(() => (window as unknown as { lookOpened: string[] }).lookOpened)).toEqual(["cover"]);
