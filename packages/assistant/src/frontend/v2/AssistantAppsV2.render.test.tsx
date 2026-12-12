@@ -69,8 +69,8 @@ describe("Code list on v2", () => {
     const text = visible(html);
     // "Code" and the number of all Code in the list: the person's own and that of places they manage.
     expect(text).toContain("Code 7");
-    // Gustav's own deed is the list's primary; the page's ai scope makes it plum (the browser test reads its colour).
-    expect(html).toMatch(/data-variant="primary"[^>]*>[\s\S]*?>Anlegen</);
+    // The AI action carries the same meaning on desktop and phone: plum with its sparkle, the verb alone.
+    expect(html).toMatch(/data-variant="ai"[^>]*>[\s\S]*?ti-sparkles[\s\S]*?>Anlegen</);
     // The table's columns as the mockup names them, and the group "Dein Code" with its count.
     for (const head of ["Info", "Zustand", "Letzter Lauf", "Läufe, 30 Tage", "Seiten"]) expect(html).toContain(`>${head}</th>`);
     expect(text).toContain("Dein Code 4");
@@ -269,9 +269,6 @@ describe("Code list on v2", () => {
     const failed = visible(list("fehler", "en"));
     expect(failed).toContain("Your automations could not be loaded.");
     expect(failed).toContain("Loading does not change them.");
-    expect(visible(list("laedt", "en"))).toContain("Loading Code …");
-    // The loading line says so to assistive technology, as Waiting's loading rows do.
-    expect(list("laedt")).toMatch(/<p[^>]*role="status"[^>]*>Code wird geladen …<\/p>/);
   });
 
   test("further pages: the count says there are more and the list's end stands in a Code's shape, without a button", () => {
@@ -294,8 +291,10 @@ describe("Code list on v2", () => {
 
   test("loading names no number that is not true yet", () => {
     const html = list("laedt");
-    const text = visible(html);
-    expect(text).toContain("Code wird geladen");
+    expect(html).toContain('class="cp-t cp-clist"');
+    expect(count(html, '<tr class="cp-loading"')).toBe(3);
+    expect(count(html, 'role="status"')).toBe(1);
+    expect(count(list("laedt", "en"), 'role="status"')).toBe(1);
     expect(html).not.toContain('class="cp-c"');
   });
 

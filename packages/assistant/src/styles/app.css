@@ -1083,6 +1083,11 @@
   background: var(--k2b-surface-muted);
   font-size: 0.8125rem;
 }
+.cp-clist .cp-ph.cp-pages a {
+  color: var(--k2b-ai-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .assistant-code-block[data-state="error"] {
   background: var(--k2b-danger-surface);
 }
