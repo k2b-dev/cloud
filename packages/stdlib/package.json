@@ -19,7 +19,7 @@
   ],
   "scripts": {
     "test": "bun test --isolate",
-    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false && tsc -p tsconfig.scripts.json --noEmit --pretty false && tsc -p test/error-catalog --noEmit --pretty false",
+    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false && tsc -p tsconfig.scripts.json --noEmit --pretty false && tsc -p test/error-catalog --noEmit --pretty false && bun test/error-catalog-scale/check.ts",
     "test:finance-conformance": "bun scripts/finance-conformance.ts",
     "datev:fixtures": "bun scripts/datev-xml-fixtures.ts",
     "test:einvoice-external": "bun scripts/einvoice-external.ts",
