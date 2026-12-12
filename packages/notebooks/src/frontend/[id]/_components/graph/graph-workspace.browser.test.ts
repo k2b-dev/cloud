@@ -338,6 +338,8 @@ test("the search counts its matches and Enter moves into the graph", async () =>
   try {
     await page.locator('[data-k2-part="Canvas"] .notebook-graph').waitFor();
     const search = page.getByRole("searchbox", { name: "Find a note in the graph" });
+    await search.fill("no-such-note");
+    await page.getByText("0 matches", { exact: true }).waitFor();
     await search.fill("Kühl");
     await page
       .getByText(/\d+ match/)

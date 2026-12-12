@@ -193,7 +193,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                       jump();
                     }}
                     end={
-                      <Show when={g.query().trim() && !g.state().list && g.hits().length > 0}>
+                      <Show when={g.query().trim() && !g.state().list}>
                         <Text type="meta">{t().graphHits({ count: g.hits().length })}</Text>
                       </Show>
                     }

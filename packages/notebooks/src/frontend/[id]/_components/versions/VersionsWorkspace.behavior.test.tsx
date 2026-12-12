@@ -205,7 +205,7 @@ describe("version history restore", () => {
   });
 
   /** The version history, with Version01 open as the address says (`?version=Version01`), or none open. */
-  const mount = (isLocked = false, open: string | null = "Version01") => {
+  const mount = (isLocked = false, open: string | null = "Version01", initialComparison?: string) => {
     dispose = render(
       () =>
         createComponent(VersionsWorkspace, {
@@ -218,6 +218,7 @@ describe("version history restore", () => {
           initialVersions: [{ id: "Version01", noteId: "Note01", createdBy: null, createdAt: "2026-08-11T10:00:00.000Z" }],
           initialTotal: 1,
           initialVersionId: open,
+          initialComparison,
         }),
       dom.root,
     );
@@ -329,6 +330,7 @@ describe("version history restore", () => {
       });
     const content = (url: URL) =>
       Response.json({
+        createdAt: url.pathname.includes("/Older01/") ? "2026-07-01T10:00:00.000Z" : "2026-08-11T10:00:00.000Z",
         contentMd: url.pathname.includes("/Older01/") ? "Old line" : "Saved content",
         yjsSnapshot: "",
       });
@@ -345,6 +347,25 @@ describe("version history restore", () => {
       return live.closest<HTMLElement>('[role="menu"]')!;
     };
     const radios = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+
+    test("a comparison from the address stays oldest first while the newest 100 load and omit both versions", async () => {
+      const list = Promise.withResolvers<Response>();
+      respond = async (request) => {
+        const url = new URL(request.url);
+        return url.pathname.endsWith("/versions") ? list.promise : content(url);
+      };
+      mount(false, "Saved02", "Older01");
+      await waitFor(() => !!dom.root.querySelector('[data-diff="removed"]'));
+      const checkOrder = () => {
+        expect(dom.root.querySelector('[data-diff="removed"]')?.textContent).toContain("Old line");
+        expect(dom.root.querySelector('[data-diff="added"]')?.textContent).toContain("Saved content");
+        expect(dom.root.textContent).not.toContain("Unknown version");
+      };
+      checkOrder();
+      list.resolve(Response.json({ data: [] }));
+      await flush();
+      checkOrder();
+    });
 
     test("reaches a version of the newest 100 that the list has not loaded, and compares with it", async () => {
       respond = async (request) => {

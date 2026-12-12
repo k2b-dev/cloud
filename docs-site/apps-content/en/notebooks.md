@@ -97,6 +97,8 @@ for the shared event contract.
 - Open **Version history**, select a saved version and choose **Changes**
   to compare it with the current note or another saved version. Closing
   **Links** returns you to the version and comparison you selected.
+  Changes run from the older version to the newer one, even when neither
+  appears in the first page of history.
 
 Use a separate notebook when content needs its own access rules, settings, or
 export boundary.

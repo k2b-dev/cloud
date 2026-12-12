@@ -51,9 +51,8 @@ export type NoteVersion = {
 
 type PaginationInfo = { page: number; per_page: number; total: number; total_pages: number; has_next: boolean };
 type VersionPage = { data: NoteVersion[]; pagination: PaginationInfo };
-type VersionData = { contentMd: string | null; yjsSnapshot: string };
+type VersionData = { createdAt: string | null; contentMd: string | null; yjsSnapshot: string };
 type LoadedVersionData = { source: string; data: VersionData };
-type ComparisonTarget = { id: string; label: string; createdAt: string | null };
 type PreviewMode = "content" | "changes";
 
 export type VersionsWorkspaceProps = {
@@ -158,7 +157,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const pagination = createMemo(() => versionPages.pages().at(-1)?.pagination ?? null);
 
   const loadVersionData = async (source: string, abortSignal: AbortSignal): Promise<LoadedVersionData> => {
-    if (source === CURRENT_ID) return { source, data: { contentMd: props.currentContentMd, yjsSnapshot: "" } };
+    if (source === CURRENT_ID) return { source, data: { createdAt: null, contentMd: props.currentContentMd, yjsSnapshot: "" } };
     const response = await apiClient[":id"].notes[":noteId"].versions[":versionId"].content.$get(
       { param: { id: notebookId(), noteId: props.noteId, versionId: source } },
       { init: { signal: abortSignal } },
@@ -234,35 +233,32 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
       .filter((version) => version.id !== selectedVersionId())
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   });
-  const comparisonTarget = (): ComparisonTarget => {
-    const id = comparisonId();
-    const version = comparisonCandidates().find((entry) => entry.id === id);
-    return {
-      id,
-      label: id === CURRENT_ID ? t().currentNote : version ? formatDate(version.createdAt) : t().unknownVersion,
-      createdAt: version?.createdAt ?? null,
-    };
-  };
-
-  /** Versions in time order, with a comparison target from further back that the list has not loaded. */
-  const orderVersions = () => {
-    const target = comparisonTarget();
-    return target.createdAt && !versions().some((version) => version.id === target.id)
-      ? [...versions(), { id: target.id, createdAt: target.createdAt }]
-      : versions();
-  };
+  // A shared address can name two versions outside both lists. Their content carries the save times too.
   const comparison = createMemo(() => {
     const selectedId = selectedVersionId();
-    if (!selectedId) return null;
-    const target = comparisonTarget();
-    const { fromId, toId } = orderComparison(selectedId, target.id, orderVersions(), CURRENT_ID);
-    const labelFor = (id: string) => {
-      if (id === CURRENT_ID) return t().currentNote;
-      if (id === target.id) return target.label;
-      const version = versions().find((entry) => entry.id === id);
-      return version ? formatDate(version.createdAt) : t().unknownVersion;
+    const target = comparisonId();
+    const selectedAt = selectedVersionMeta()?.createdAt ?? selectedVersionData()?.createdAt;
+    if (!selectedId || !selectedAt) return null;
+    const selectedLabel = formatDate(selectedAt);
+    if (target === CURRENT_ID) return { from: selectedLabel, fromId: selectedId, to: t().currentNote, toId: target };
+    const targetAt = comparisonCandidates().find((version) => version.id === target)?.createdAt ?? comparisonVersionData()?.createdAt;
+    if (!targetAt) return null;
+    const { fromId, toId } = orderComparison(
+      selectedId,
+      target,
+      [
+        { id: selectedId, createdAt: selectedAt },
+        { id: target, createdAt: targetAt },
+      ],
+      CURRENT_ID,
+    );
+    const targetLabel = formatDate(targetAt);
+    return {
+      from: fromId === selectedId ? selectedLabel : targetLabel,
+      fromId,
+      to: toId === selectedId ? selectedLabel : targetLabel,
+      toId,
     };
-    return { from: labelFor(fromId), fromId, to: labelFor(toId), toId };
   });
   const diffRows = createMemo<DiffRow[]>(() => {
     const selectedData = selectedVersionData();

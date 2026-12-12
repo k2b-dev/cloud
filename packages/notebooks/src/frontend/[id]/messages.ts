@@ -544,7 +544,6 @@ export const notebookWorkspaceMessages = i18n.define({
       liveContent: "Live content",
       savedVersion: "Saved version",
       restoreFailed: "Failed to restore content",
-      unknownVersion: "Unknown version",
       backToEditor: "Back to editor",
       versionPreview: "Version preview",
       content: "Content",
@@ -562,15 +561,8 @@ export const notebookWorkspaceMessages = i18n.define({
       reloadPage: "Reload this page to try again.",
       noVersions: "No versions yet",
       savedVersions: "Saved versions",
-      savedVersionsCount: ({ count }: { count: number }) =>
-        i18n.plural(count, "en", { one: "1 saved version", other: `${count.toLocaleString("en")} saved versions` }),
       contributors: ({ names }: { names: string }) => `Contributors: ${names}`,
       noteViews: "Views of the note",
-      versionsMeta: ({ notebook, date }: { notebook: string; date: string }) => `Versions · ${notebook} · created ${date}`,
-      byPeople: ({ count }: { count: number }) =>
-        i18n.plural(count, "en", { one: "by 1 person", other: `by ${count.toLocaleString("en")} people` }),
-      versionsBy: "By",
-      versionsLast: "Last",
       unchangedLines: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "1 unchanged line", other: `${count.toLocaleString("en")} unchanged lines` }),
       loadingMore: "Loading more",
@@ -1143,7 +1135,6 @@ export const notebookWorkspaceMessages = i18n.define({
       liveContent: "Aktueller Inhalt",
       savedVersion: "Gespeicherte Version",
       restoreFailed: "Der Inhalt konnte nicht wiederhergestellt werden",
-      unknownVersion: "Unbekannte Version",
       backToEditor: "Zurück zum Editor",
       versionPreview: "Versionsvorschau",
       content: "Inhalt",
@@ -1161,14 +1152,8 @@ export const notebookWorkspaceMessages = i18n.define({
       reloadPage: "Lade die Seite neu, um es erneut zu versuchen.",
       noVersions: "Noch keine Versionen",
       savedVersions: "Gespeicherte Versionen",
-      savedVersionsCount: ({ count }) =>
-        i18n.plural(count, "de", { one: "1 gespeicherte Version", other: `${count.toLocaleString("de")} gespeicherte Versionen` }),
       contributors: ({ names }) => `Mitwirkende: ${names}`,
       noteViews: "Ansichten der Notiz",
-      versionsMeta: ({ notebook, date }) => `Versionen · ${notebook} · angelegt ${date}`,
-      byPeople: ({ count }) => i18n.plural(count, "de", { one: "von 1 Person", other: `von ${count.toLocaleString("de")} Personen` }),
-      versionsBy: "Von",
-      versionsLast: "Zuletzt",
       unchangedLines: ({ count }) =>
         i18n.plural(count, "de", { one: "1 Zeile ohne Änderung", other: `${count.toLocaleString("de")} Zeilen ohne Änderung` }),
       loadingMore: "Weitere werden geladen",
