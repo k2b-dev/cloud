@@ -188,7 +188,7 @@ export default function AssistantCodeBlock(props: {
   const actions = (label: string) => (
     <>
       <div class="assistant-code-block__actions">
-        <ActionButton variant="ai" disabled={props.disabled} onClick={() => void edit()}>
+        <ActionButton variant="ai" icon="sparkles" disabled={props.disabled} onClick={() => void edit()}>
           {label}
         </ActionButton>
         <Show when={place().href}>

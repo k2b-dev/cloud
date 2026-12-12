@@ -191,7 +191,7 @@ export default function AssistantAppsV2(
     loadMore: () => (o.page()?.nextCursor ? o.loadMore() : readManaged(managedLast()?.nextCursor ?? undefined)),
   };
   const createWords = () => (
-    <Button variant="ai" onClick={() => props.onCreateInChat()}>
+    <Button variant="ai" icon="sparkles" onClick={() => props.onCreateInChat()}>
       {t().codeCreate}
     </Button>
   );

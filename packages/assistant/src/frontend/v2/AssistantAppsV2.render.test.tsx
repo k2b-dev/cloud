@@ -69,8 +69,8 @@ describe("Code list on v2", () => {
     const text = visible(html);
     // "Code" and the number of all Code in the list: the person's own and that of places they manage.
     expect(text).toContain("Code 7");
-    // The AI action carries the same meaning on desktop and phone.
-    expect(html).toMatch(/data-variant="ai"[^>]*>[\s\S]*?>Anlegen</);
+    // The AI action carries the same meaning on desktop and phone: plum with its sparkle, the verb alone.
+    expect(html).toMatch(/data-variant="ai"[^>]*>[\s\S]*?ti-sparkles[\s\S]*?>Anlegen</);
     // The table's columns as the mockup names them, and the group "Dein Code" with its count.
     for (const head of ["Info", "Zustand", "Letzter Lauf", "Läufe, 30 Tage", "Seiten"]) expect(html).toContain(`>${head}</th>`);
     expect(text).toContain("Dein Code 4");
