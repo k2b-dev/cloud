@@ -3,6 +3,32 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.93.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.92.0...cloud-v0.93.0) (2026-12-12)
+
+
+### Features
+
+* **assistant:** simplify pending tasks and show complete chat suggestions ([#6306](https://github.com/k2b-dev/cloud/issues/6306)) ([f3e79f0](https://github.com/k2b-dev/cloud/commit/f3e79f0790671a13feaa5a939956f92b89307f79))
+
+
+### Bug Fixes
+
+* **assistant:** keep Code pages reachable on phones ([#6302](https://github.com/k2b-dev/cloud/issues/6302)) ([b7d2e5e](https://github.com/k2b-dev/cloud/commit/b7d2e5ec8953e9542262d28d0851167e28093a0d))
+* **assistant:** protect project edits and keep Back in sync ([#6301](https://github.com/k2b-dev/cloud/issues/6301)) ([c8adbb8](https://github.com/k2b-dev/cloud/commit/c8adbb860a2515ba515487baa6e6c8c14735094f))
+* **assistant:** show chat history focus and make file actions clear ([#6303](https://github.com/k2b-dev/cloud/issues/6303)) ([bfb4e2c](https://github.com/k2b-dev/cloud/commit/bfb4e2cb1742be505a731dd83185240c7696955a))
+* **spaces:** keep the phone calendar on the day it shows when the view menu opens ([#6343](https://github.com/k2b-dev/cloud/issues/6343)) ([929e0f8](https://github.com/k2b-dev/cloud/commit/929e0f88d9b0100fd7963eb619ec18a8bb1b373b))
+* **ui:** prevent navigation through disabled segment links ([#6296](https://github.com/k2b-dev/cloud/issues/6296)) ([c5a1bcc](https://github.com/k2b-dev/cloud/commit/c5a1bccb2b53c301e979274495b4dcdf9b8e5574))
+* **ui:** remove extra lines below table groups and final rows ([#6298](https://github.com/k2b-dev/cloud/issues/6298)) ([5ce4448](https://github.com/k2b-dev/cloud/commit/5ce44480934ab1d1e1fc8efc4e1ba7f06b048d70))
+* **ui:** share one line between a filter bar and its table ([#6299](https://github.com/k2b-dev/cloud/issues/6299)) ([424d1d3](https://github.com/k2b-dev/cloud/commit/424d1d3b7c6e60ee23476db31467faddf5f909e2))
+* **ui:** show the full keyboard focus ring on table links ([#6297](https://github.com/k2b-dev/cloud/issues/6297)) ([cf40e2f](https://github.com/k2b-dev/cloud/commit/cf40e2fdbac2cf4a13e9a8914981a24ac75af256))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/ui bumped to 0.72.1
+
 ## [0.92.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.91.0...cloud-v0.92.0) (2026-12-12)
 
 
