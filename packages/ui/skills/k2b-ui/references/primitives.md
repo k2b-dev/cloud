@@ -2137,7 +2137,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   middle, in the shape of `UnsavedBar` (across the pane on the phone, where
   the floating main action gives way). Put it last in the `Pane` of the list, also while
   nothing is chosen: its room stays at the end of the list, so nothing
-  moves when it comes. Below 600 px of the pane the actions keep their
+  moves when it comes. In a `Dialog` put it last in the dialog's content:
+  it measures the dialog and stands at the end of its content above the
+  foot, over the rows of a long list. Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
   deed that destroys stands only in `more`, `danger`, and asks first. While
   entries are chosen the views and filters of the list rest in place. While
