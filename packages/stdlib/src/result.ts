@@ -121,6 +121,12 @@ type CatalogMessage<K> = K extends keyof ErrorCatalog
 type KeyedMessage<K extends string, P> = { message?: string } & (keyof ErrorCatalog extends never
   ? { key: K; params?: P }
   : NoInfer<CatalogMessage<K>>);
+// The result distributes over the known key, not over a NoInfer of the distributed union: TypeScript fails to assign
+// the latter to the known error contract once a catalog is large. NoInfer<K> still keeps a contextual type from
+// inferring K, and a correlated union still narrows by key.
+type KeyedResult<K extends string, P> = { message?: string } & (keyof ErrorCatalog extends never
+  ? { key: NoInfer<K>; params?: P }
+  : CatalogMessage<NoInfer<K>>);
 
 function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status"], D extends string | undefined = undefined>(
   code: C,
@@ -131,7 +137,7 @@ function errorFactory<C extends ServiceErrorCode, S extends ServiceError["status
   // CatalogMessage over the entire catalog before the literal key is known.
   function create<const K extends string, const P extends ServiceError["params"] = undefined>(
     input: { key: K } & ValidKey<K> & KeyedMessage<K, P>,
-  ): { code: C; message: string; status: S } & KeyedMessage<K, P>;
+  ): { code: C; message: string; status: S } & KeyedResult<K, P>;
   // Keep the string result anonymous. A shared alias breaks inference across unions of failed Results.
   function create(...args: D extends string ? [message?: string] : [message: string]): { code: C; message: string; status: S };
   function create(input: string | { key: string; params?: ServiceError["params"]; message?: string } | undefined = defaultMessage) {
