@@ -2,7 +2,8 @@
 
 Thanks for helping. This page covers the mechanics; the design rules for
 applications live in the [`cloud-dev`](docs-site/agent-skills/cloud-dev/SKILL.md)
-skill and the maintainer rules in [`AGENTS.md`](AGENTS.md).
+and [`cloud-ui`](docs-site/agent-skills/cloud-ui/SKILL.md) skills and the
+maintainer rules in [`AGENTS.md`](AGENTS.md).
 
 ## Set up
 

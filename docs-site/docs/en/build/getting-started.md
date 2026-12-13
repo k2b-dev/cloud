@@ -35,15 +35,17 @@ and route discovery agree.
 
 ## Work with a coding agent
 
-Install the `cloud-dev` Agent Skill from your project directory with Bun:
+Install the `cloud-dev` and `cloud-ui` Agent Skills from your project directory
+with Bun:
 
 ```bash
-bunx skills add k2b-dev/cloud --full-depth --skill cloud-dev
+bunx skills add k2b-dev/cloud --full-depth --skill cloud-dev --skill cloud-ui
 ```
 
-`--full-depth` finds the skill in the repository's documentation directory;
-`--skill cloud-dev` selects only the development skill, not `cloud-cli`.
-Add `--global` to install it for your user instead of the current project.
+`--full-depth` finds the skills in the repository's documentation directory;
+the `--skill` options select only the development skills, not `cloud-cli`.
+`cloud-dev` holds the server contract, `cloud-ui` the page and browser contract.
+Add `--global` to install them for your user instead of the current project.
 The **Agents** dialog in the documentation footer provides another installation
 option.
 

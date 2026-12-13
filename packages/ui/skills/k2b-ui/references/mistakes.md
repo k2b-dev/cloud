@@ -86,9 +86,9 @@ selectors see through it. Remove it, or use the v2 part for the group.
 
 ```tsx
 // wrong: the div interrupts the Section’s rules for its rows
-<Section title="Contacts"><Row title="First" /><div><Row title="Second" /></div></Section>
+<Section title="Contacts"><Row lines={["First"]} /><div><Row lines={["Second"]} /></div></Section>
 // right
-<Section title="Contacts"><Row title="First" /><Row title="Second" /></Section>
+<Section title="Contacts"><Row lines={["First"]} /><Row lines={["Second"]} /></Section>
 ```
 
 `measureV2Layout` and `describeV2Page` name the wrapper and affected parts

@@ -11,11 +11,12 @@ working on Cloud itself.
 
 ## Work as a Cloud maintainer
 
-Always read the `cloud-dev` skill. It is the portable, public guide for people
-building applications on Cloud, so its contracts apply to built-in apps too.
+Always read the `cloud-dev` skill, and the `cloud-ui` skill for pages and
+browser code. They are the portable, public guide for people building
+applications on Cloud, so their contracts apply to built-in apps too.
 Inside this monorepo, also use the current checkout and the maintainer rules
 below. Repository internals, local Fibel setup, and workspace commands belong
-here or in maintainer documentation, not in the public skill.
+here or in maintainer documentation, not in the public skills.
 
 Use `cloud-cli` instead when the task only operates an existing Cloud
 installation and does not change its code.
@@ -229,8 +230,13 @@ Before calling a change complete, decide which of these apply:
 - `docs-site/docs/en` — canonical developer and operations documentation;
 - `docs-site/src/ui/context` and `docs-site/src/ui/demo-sections` — canonical
   UI guidance and representative live states;
-- `docs-site/agent-skills/cloud-dev` — portable Cloud development workflow and
-  stable cross-cutting invariants;
+- `docs-site/agent-skills/cloud-dev` — portable server contract for Cloud
+  applications, with the shared terms and documentation sources;
+- `docs-site/agent-skills/cloud-ui` — the one UI skill for Cloud
+  applications: screens, pages, and browser code;
+- `packages/ui/skills/k2b-ui` — UI references, recipes, pictures, and the
+  mockup and port tools that ship in `@k2b/ui`, with a short entry for
+  SolidJS projects without Cloud;
 - `skills/cloud-cli` — operating an installed Cloud through `cld`;
 - `skills/ssr` — building applications with `@k2b/ssr`;
 - `skills/stdlib` — using `@k2b/stdlib`;
@@ -298,8 +304,8 @@ routes, configuration, deployment, or shared component contracts. Internal
 refactors with unchanged behavior need no public prose.
 
 Keep detailed API knowledge in canonical documentation. Change `cloud-dev`
-only when the stable development workflow or a cross-cutting platform
-invariant changes. Read
+or `cloud-ui` only when the stable development workflow or a cross-cutting
+platform invariant changes. Read
 [Document Cloud core changes](docs-site/docs/en/contributing/document-cloud-core-changes.md)
 for exact ownership and documentation checks.
 

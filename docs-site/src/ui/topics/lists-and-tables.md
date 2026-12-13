@@ -109,35 +109,62 @@ For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the
 
 ```tsx
 import { query } from "@k2b/stdlib/solid";
-import { createMemo } from "solid-js";
+import { createMemo, Show } from "solid-js";
 
 const q = query.createInfinite({
   source: () => props.filter,
   // each page says which filter it answers, so the list is named by what it shows
   initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
   loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readInvoices({ filter, cursor, signal: abortSignal })), filter }),
-  getNextCursor: (page) => page.nextCursor,
+  getNextCursor: (page: { nextCursor?: string }) => page.nextCursor, // typed page: TypeScript infers the cursor from here
 });
-const rows = createMemo(() => q.pages().flatMap((page) => page.items));
-const shown = () => q.pages()[0]?.filter ?? props.filter;
+// After a source change the query keeps the pages and the cursor of the old source until the first page of the new
+// one arrived, and for good when that page fails. The paged table therefore mounts only for a result of the
+// requested filter: a retry of the old continuation would ask the new filter with the old cursor.
+const shown = () => q.pages()[0]?.filter;
+const current = () => shown() === props.filter;
+const rows = createMemo(() => {
+  const seen = new Set<string>();
+  return current() ? q.pages().flatMap((page) => page.items).filter((row) => !seen.has(row.id) && seen.add(row.id)) : [];
+});
+// The wait draws three placeholder rows, whatever the old result held. An empty old result keeps its empty state.
+const wasEmpty = () => q.pages().every((page) => page.items.length === 0);
 
-<Table
-  label="Invoices"
-  rows={rows()}
-  rowKey={(invoice) => invoice.id}
-  columns={columns}
-  virtual={{ restoreKey: `invoices:${shown()}` }}
-  paging={q}
-/>
-// A list uses the same query:
-<VirtualList
-  label="Invoices"
-  items={rows()}
-  rowKey={(invoice) => invoice.id}
-  restoreKey={`invoices:${shown()}`}
-  paging={q}
-  row={(invoice) => <Row lines={[invoice().name]} href={`/invoices/${invoice().id}`} />}
-/>
+const fallback = () => (
+  <Show
+    when={q.error() && !q.refreshing()}
+    fallback={<Table label="Invoices" rows={[]} columns={columns} loading={!wasEmpty()} empty={empty} />}
+  >
+    <Failed text={t().failed} onRetry={() => void q.refresh()} />
+  </Show>
+);
+
+<Show when={current()} fallback={fallback()}>
+  <Table
+    label="Invoices"
+    rows={rows()}
+    rowKey={(invoice) => invoice.id}
+    columns={columns}
+    empty={empty}
+    virtual={{ restoreKey: `invoices:${shown()}` }}
+    paging={q}
+  />
+</Show>
+```
+
+A list uses the same query inside the same `Show`:
+
+```tsx
+<Show when={current()} fallback={fallback()}>
+  <VirtualList
+    label="Invoices"
+    items={rows()}
+    rowKey={(invoice) => invoice.id}
+    restoreKey={`invoices:${shown()}`}
+    paging={q}
+    row={(invoice) => <Row lines={[invoice().name]} href={`/invoices/${invoice().id}`} />}
+  />
+</Show>
 ```
 
 `paging` is `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">` from `@k2b/stdlib/solid`. The app flattens `q.pages()` into `rows` or `items`, owns deduplication and can update any loaded row. The UI neither stores pages nor owns a cursor. Use `query.createInfinite` for SSR `initial.pages`, cancellation, source changes, coalesced requests and atomic rebuilding on invalidation.
@@ -146,7 +173,7 @@ Loading starts 600 px before the end and is checked again after every page, incl
 
 Before it knows its view, the list draws the rows of a first view: those that start within 1,600 px by their heights, taller than the visible area of almost every screen, and one spacer for the rest of the loaded rows, so the scroll height is whole. The server and the first client render draw the same, and the same placeholders. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
 
-Reload and back store the scroll offset and loaded row count in session storage under `restoreKey`, and only under it: the key names what the list shows, so derive it from everything that changes the rows, such as the route, a folder's ID and the filter. Take it from the pages the list shows, not from what the app asked for: while a new filter's first page loads, the query still shows the old pages, and the list keeps their name and their place until the new rows come (as in the example, where each page carries its filter). Two lists, or two states of one list, with the same key share one place; the address does not separate them. When the key changes to another value while the list stands, the list keeps its last look under the old key and comes back to the place stored under the new one; a key read again with the same value changes nothing. A list that goes, after Back or a page swap that is still loading, keeps its place under its own key, whatever address is shown by then. They re-request pages sequentially up to the stored count, reserve the needed scroll space, and restore the offset. While the place still waits for its rows, scrolling the list gives it up and the rows still load: the wheel, a touch, the scrollbar, or the row keys (arrows, Page Up and Down, Home, End) on the list's rows. Typing in a field, Space on a button, a menu's keys and an open overlay leave the place. `VirtualList`, and `VirtualTableBody` with a string or number `rowKey`, also store the key of the row at the top of the view and how far into it the view stood; they stand at that row again, whatever heights the rows above it get once drawn. A `Table` with `virtual` knows its rows by their objects and restores the offset only. Keep `rowKey` free of secrets: apart from it, no row data or credentials are stored. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Session storage keeps the latest 50 places, as far back as a browser's Back history reaches. Omit `restoreKey` for lists whose rows exist only in the browser, such as the files a visitor added on this page: a reload starts them anew, so a stored place would belong to other rows. Without it the list neither stores nor restores a place.
+Reload and back store the scroll offset and loaded row count in session storage under `restoreKey`, and only under it: the key names what the list shows, so derive it from everything that changes the rows, such as the route, a folder's ID and the filter. Take it from the pages the list shows, not from what the app asked for: while a new filter's first page loads, the query still shows the old pages, and the list keeps their name and their place until the new rows come (as in the example, where each page carries its filter). Two lists, or two states of one list, with the same key share one place; the address does not separate them. When the key changes to another value while the list stands, the list keeps its last look under the old key and comes back to the place stored under the new one; a key read again with the same value changes nothing. A list that goes, after Back or a page swap that is still loading, keeps its place under its own key, whatever address is shown by then. They re-request pages sequentially up to the stored count, reserve the needed scroll space, and restore the offset. While the place still waits for its rows, scrolling the list gives it up and the rows still load: the wheel, a touch, the scrollbar, or the row keys (arrows, Page Up and Down, Home, End) on the list's rows. Typing in a field, Space on a button, a menu's keys and an open overlay leave the place. `VirtualList`, a `Table` with `virtual`, and `VirtualTableBody` with their string `rowKey` (stringify numeric IDs), also store the key of the row at the top of the view and how far into it the view stood; they stand at that row again, whatever heights the rows above it get once drawn. Keep `rowKey` free of secrets: apart from it, no row data or credentials are stored. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Session storage keeps the latest 50 places, as far back as a browser's Back history reaches. Omit `restoreKey` for lists whose rows exist only in the browser, such as the files a visitor added on this page: a reload starts them anew, so a stored place would belong to other rows. Without it the list neither stores nor restores a place.
 
 When the app moves to a row itself, such as a shortcut to the next entry or the focus coming back from an open entry, it asks the list through `ref`, never through the DOM: a row outside the window has no element. `ref={(rows) => (list = rows)}` gives a `RowsHandle`, and `list.reveal(rowKey)` brings the loaded row into view by the least scroll that shows it whole, below a sticky group head, and puts the focus on it: its chevron, link or button, else the row itself. It returns `false` and changes nothing for a key of no loaded row, also one that a later page would bring: it never loads. A reveal that scrolls to a row outside the window gives up a stored place that still waits for its rows, as a scroll of the person does. Call it when the row is in the list's items, also in the same batch or effect that brings the row; the list draws the row and focuses it once the update is done, else in the next frame. A reveal while the list is hidden, such as a phone's list behind an open entry, waits until the list shows; it then takes the focus only if the focus has not gone to a control in view meanwhile. A `Table`, with `virtual` or without, has the same `ref` by its `rowKey`, on the desktop and on the phone.
 
@@ -159,7 +186,7 @@ let list: RowsHandle | undefined;
 const next = (current: string) => list?.reveal(nextKey(current));
 ```
 
-Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row.
+Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. `VirtualList` requires fixed row slots: no content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row. `Table virtual` and `VirtualTableBody` measure their drawn rows, so a cell may wrap and a `Table` row may expand.
 
 The browser gate scrolls 10,000 rows through 2,000 controlled frames at five rows per frame. In an 800 px viewport with 40 px rows the hard bound is 31 mounted rows, including overscan, a partial row, focus and a sticky head. Each update creates at most five row renderers and keeps the viewport covered by contiguous indices. Traversal must reach index 9,990 and create at least 9,900 new row renderers. Returning to the start may add at most two DOM elements, 64 total DOM nodes (including Solid markers), and 2 MiB of retained JavaScript heap after collection in Chromium; WebKit pins the DOM count because it exposes no comparable heap API. Page arrival preserves visible boxes in both engines and adds zero CLS in Chromium.
 
@@ -229,7 +256,7 @@ In a grid or a table with column widths, a long row link in a single-line cell k
 
 A cell with `{ lines: [first, second] }` makes data rows 52 px high, including tables with `select`. Text starts at the top with 8 px above it; the selection checkbox stays vertically centred.
 
-In a small table, a group's head stands as a `ListGroup` does: the clear line and 16 px of air above it, 6 px under its words, the row's type in 600, and no line under it; the first group has 12 px and no line, because the column heads already part it. The phone form of the table draws its group heads the same way. A large table (with `select` or `sticky`) keeps its tinted 36 px band, and a virtual table keeps a fixed 36 px head, because its window counts that height. Neither draws a line between a group heading and its first row, including on the phone.
+In a small table, a group's head stands as a `ListGroup` does: the clear line and 16 px of air above it, 6 px under its words, the row's type in 600, and no line under it; the first group has 12 px and no line, because the column heads already part it. The phone form of the table draws its group heads the same way. A large table (with `select` or `sticky`) keeps its 36 px group row on the surface, and a virtual table keeps a fixed 36 px head, because its window counts that height. Neither draws a line between a group heading and its first row, including on the phone.
 
 `group(row)` can return an `action` alongside `key`, `head`, `meta` and `count`. It appears as one quiet text action after the group name and figures, with the same small control size on the table and phone list. Give it a meaningful `label` and an `href` or `onClick`.
 

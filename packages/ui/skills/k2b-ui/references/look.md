@@ -238,8 +238,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` does this: it breaks between words, never cuts, and the row
-grows with the name.
+A `Table` column with `wrap` does this: it breaks between words, never
+cuts, and the row grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -381,14 +381,11 @@ The primitives draw two lines. Do not add your own.
   draws no line: the head's line parts the head, the rows and column heads
   after it draw theirs. Only a bar of tabs keeps the line under its tabs.
   `describeV2` reports such a line.
-- Tabs stand on their line: in every bar of tabs (a head `Bar`, `Pane head`
-  tabs, `RecordHead tabs`) a tab's words stand at the bottom, 9 px over the
-  open tab's 2 px mark, never in the middle of a tall bar. Name and count
-  share one baseline; a symbol centres on the words' line. One baseline per
-  row: everything else in a head row with tabs stands on the tabs' words
-  too, a name or symbol beside them (direct or in an `Inline`), the end's
-  deeds, the main action, a quiet `FilterBar` in the row with its count and
-  a selection that takes its place.
+- Standalone tabs (`Pane head` tabs, `RecordHead tabs`) sit 9 px above the
+  active tab's 2 px mark. In a head `Bar`, centre tabs and controls together,
+  including the main action, a quiet `FilterBar` or the selection that takes
+  its place. In both layouts the active mark sits on the line, name and
+  count share one baseline, and a symbol centres on the words' line.
 - A row of filters has as much room above its first control as at its start:
   a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
   the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under
@@ -525,7 +522,7 @@ Port with `NavItem hint`, also on a folding entry. Group-level description
 lines and worded group actions stay forbidden.
 
 A fold starts open while one of its descendants is current, at any depth,
-including in server markup. Show that in a mockup with the active child
+or with `open` on the folding `NavItem`, including in server markup. Show that in a mockup with the active child
 visible and `aria-expanded="true"`. A person can close it; that choice lasts
 through model refreshes until navigation makes another descendant current.
 Unrelated folds keep their visit state, with no persisted state between
@@ -636,7 +633,7 @@ shows each client with its letter mark, its kind as a quiet badge, who may
 use it, a stack of the people connected, the count and the last use. The
 open client, Belegablage, has its row in the tint and a tinted head: its
 sign, "Belegablage", "Belege der Buchhaltung · vertraulich" and three
-facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt 02.10.2026". On
+facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt vor 2 Monaten". On
 a large screen the detail shows people per day, access and technical facts
 on the left, the connected people and the history on the right.
 

@@ -1,6 +1,6 @@
 # See what you built
 
-You cannot see the screen. Four kinds of feedback replace the look, from the
+You cannot see the screen. Five kinds of feedback replace the look, from the
 cheapest to the most expensive. Run them in this order after every change
 and fix what the cheaper one finds before you pay for the next.
 
@@ -28,10 +28,10 @@ Workspace (sidebar, head) primary "Neue Quelle"
     Pane "Quellen" width 320px–400px
       status: StatusRow "3 Quellen" · 1 gestört
       List "Quellen": 3 entries
-        Row "Lackfabrik Nordhaus" / "Webhook" · 09:42 opens link
+        Row "Quelle Nord" / "Webhook" · 09:42 opens link
         …
-    Pane "Holzwerk Brandt" detail
-      head: Bar: "Holzwerk Brandt" lead | ["Bearbeiten"] ["Schließen" ghost link]
+    Pane "Quelle Süd" detail
+      head: Bar: "Quelle Süd" lead | ["Bearbeiten"] ["Schließen" ghost link]
       Notice bad "Antwortet nicht": "Seit gestern, 17:20 …" ["Erneut prüfen" text]
 
 Problems (1):
@@ -45,8 +45,8 @@ columns dropped.
 
 ## In your app's tests
 
-`@k2b/ui/v2/testing` brings the checks to a Playwright test of your app (port
-phase: `@k2b/ui` 0.67.0 or later) (Playwright is an optional peer dependency of `@k2b/ui`):
+`@k2b/ui/v2/testing` brings the checks to a Playwright test of your app
+(Playwright is an optional peer dependency of `@k2b/ui`):
 
 ```ts
 import { expect, test } from "@playwright/test";

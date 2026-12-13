@@ -56,7 +56,6 @@ export default function IntakeGuide(props: Props) {
               />
             </Section>
             <Section title="Anhänge" count={3}>
-              {/* k2b-ui gap: no image or video viewer in v2; media are tiles that open the file. */}
               <Tiles
                 label="Anhänge"
                 items={[

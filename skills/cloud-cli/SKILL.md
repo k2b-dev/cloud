@@ -1,110 +1,94 @@
 ---
 name: cloud-cli
-description: Use the Cloud CLI (`cld`) to work with a user's Cloud content from a terminal. Use this skill whenever an agent needs to use installed Cloud app commands, sign in or select a Cloud profile, choose safe CLI input/output, inspect Cloud API documentation, or complete Assistant, Contacts, Files, Grids, Mail, Notebooks, Pulse, Spaces, or Tools workflows for the user.
+description: Use the Cloud CLI (`cld`) to work with the content of a Cloud user from a terminal. Use this skill whenever an agent needs to use installed Cloud application commands, sign in or select a Cloud profile, choose safe CLI input/output, inspect Cloud API documentation, or complete Assistant, Contacts, Files, Grids, Mail, Notebooks, Pulse, Spaces, or Tools workflows.
 ---
 
 # Cloud CLI
 
-Cloud is a remote workspace platform, or Cloud OS, made of focused apps for work and daily operations. Each Cloud instance can publish a different set of apps to each user.
+MUST, MUST NOT, SHOULD, and MAY have the meaning of RFC 2119. A sentence without one of these words states a fact.
 
-Use `cld` to work with the user's Cloud content from a terminal. It handles sign-in, the selected Cloud instance, command discovery, and structured output.
+## 1. Scope
 
-## Start
+- This skill owns the use of `cld` on an installed Cloud: sign-in, profiles, plugins, the command shape, and administration commands.
+- The `cloud-dev` skill owns the contract for code that adds commands to `cld`.
 
-1. Install the app modules first: `cld plugins install --all`, or `cld plugins install apps <module>` for the one the task needs, with `apps` for step 3. Until then `cld` has no app commands and the [Installed modules](#installed-modules) table below is empty. `cld plugins list` shows what the Cloud serves and what needs an update.
-2. If that reports no configured server or no sign-in, sign in with `cld login --server <Cloud URL>`. On a machine without a browser, such as a server reached over SSH, add `--user <username or email>` when the user has paired Cloud Login, otherwise `--device`, then install. Inspect or switch profiles with `cld profile list` and `cld profile use <name>`. Read [Sign-in and profiles](references/sign-in.md) for details.
-3. Run `cld apps list --json` before choosing an app command. It shows the live Cloud apps available to the current user; use `--search <text>` to narrow the list.
-4. Run `cld <app> reference`, then `cld <app> help` or `cld <app> <command> --help` for an unfamiliar operation. Help never runs a command, so `cld logout --help` or `cld profile set --help` is safe too. Every installed module carries references, whether served by a Cloud or installed as a package; a missing one says `run cld plugins install <name>`.
-5. Use the default profile unless the task names another instance; pass `--profile <name>` only when needed.
+## 2. Terms
 
-## How every `cld` module is organized
+- **Cloud user**: an end user of a running Cloud. The agent acts for the Cloud user of the selected profile. **administrator**: a Cloud user with the administrator role.
+- **profile**: a named configuration for one Cloud, with or without stored credentials.
+- **module**: the commands of one application, `cld <module> …`. `<app>` in a command names the module of that application.
+- **plugin**: the installable bundle that carries one module and its reference.
+- **reference**: the Markdown documentation of one module, printed by `cld <module> reference`.
 
-Modules share one command shape, so you can guess the basics before reading a reference; `cld <app> help` confirms it.
+## 3. Command shape
 
-- **Verbs:** `ls` lists, `show` or `stat` shows metadata, `cat` prints content, `add` or `write` creates, `set` or `edit` changes, `mv` moves or renames, `cp` copies, `rm` deletes. Secondary resources sit in a plural group with `list`, `add`, `update`, and `delete`, such as `comments list`.
-- **Addresses:** a resource argument takes its ID, `<container>:<path>` (container by ID or exact name), or, where the module keeps a local copy, a file path inside it. An ambiguous name fails with every candidate as `path (id)`; retry with one of the IDs. Nothing is guessed.
-- **Flags:** `--json` on every command, `--yes` for destructive or irreversible actions, `--from <file|->` for content, `--out <path>` for downloads. A command exits `0` only when it did everything; ordinary errors exit `1`. Gateway maintenance and app-unavailable responses exit `75` (`EX_TEMPFAIL`), so scripts can wait and retry. A peer close (`upstream_connection_closed`), gateway timeout (`upstream_timeout`; headers have 240 seconds after upload completion, and Code uploads have a separate 240-second limit) or local gateway exhaustion (`gateway_resource_exhausted`) remains an ordinary error, not a maintenance retry signal. Check the outcome before repeating a change after a lost response.
+All modules share one shape. The reference of a module is authoritative for its commands, JSON shapes, and content syntax.
 
-Each module's reference (`cld <app> reference`) remains authoritative for its exact commands, JSON shapes, and the content syntax the app accepts.
+- **Verbs**: `ls` lists. `show` or `stat` shows metadata. `cat` prints content. `add` or `write` creates. `set` or `edit` changes. `mv` moves or renames. `cp` copies. `rm` deletes.
+- **Secondary resources**: a plural group with `list`, `add`, `update`, and `delete`, such as `comments list`.
+- **Addresses**: an ID, `<container>:<path>` (container by ID or exact name), or a file path inside a local copy where the module keeps one.
+- **Ambiguous name**: the command fails and lists every candidate as `path (id)`. `cld` guesses nothing.
+- **Flags**: `--json` on every command. `--yes` for destructive or irreversible actions. `--from <file|->` for content. `--out <path>` for downloads.
+- **Exit code `0`**: the command did everything.
+- **Exit code `1`**: an error or a partial result, including `upstream_connection_closed`, `upstream_timeout`, and `gateway_resource_exhausted`.
+- **Exit code `75`**: the gateway answered one request with maintenance or with an unavailable application.
+- **Help**: `cld <app> help` and `cld <app> <command> --help` never run a command.
 
-## Common tasks
+## 4. Start
 
-Start with the reference named here; it holds the exact syntax and the safe workflow.
+- The agent MUST check the selected profile with `cld auth status` before the first command of a task.
+- If `cld` reports no server or no sign-in, the agent MUST run `cld login --server <Cloud URL>` in the form that [Sign-in and profiles](references/sign-in.md) names for the machine.
+- The agent MUST read `cld plugins list` and MUST install only a missing module that the task needs: `cld plugins install <module>`.
+- `cld apps list --json` lists the applications that the Cloud user can use. `--search <text>` narrows the list.
 
-| Task | Start with |
+## 5. Rules for agents
+
+- The agent MUST stay on the selected profile. It MAY pass `--profile <name>` only when the Cloud user names another Cloud or account, or for an approved elevated profile.
+- The agent MUST read content before it changes content.
+- The agent MUST use the IDs that list or get commands return when a name is not unique. After an ambiguous name, it MUST choose a listed ID from evidence in the task. Without such evidence, it MUST ask the Cloud user before a write.
+- The agent MUST use `--json` when the next action depends on one complete response. It SHOULD use `--jsonl` on a list command to process items as a stream.
+- The agent MUST share the `permalink` that resource objects carry. It MUST NOT build a Cloud URL.
+- Before an unfamiliar operation and before a write into an application, the agent MUST read `cld <app> reference` and `cld <app> help`. It MUST use only the syntax, commands, and flags that they list.
+- The agent MUST pass structured or multiline content through the file or stdin option of the command. A shell keeps `\n` inside quotes as two characters.
+- Uploads such as `cld filesv2 put` and `cld notebooks attach` store bytes unchanged. The agent MUST create the file in its final format locally.
+- The agent MUST ask the Cloud user for content that it does not have, such as names, figures, or dates. It MUST NOT invent data.
+- The agent MUST NOT delete content, revoke access, or run another destructive action without an explicit request from the Cloud user.
+- The agent MUST NOT ask for a password, a session cookie, or a token. It MUST relay what `cld login` prints: the URL and the code with `--device`, the comparison code with `--user`. It SHOULD pass a `--ttl` that fits the task.
+- After exit code `1`, the agent MUST check the outcome before it repeats a change. Exit code `75` does not state which writes of a command ran. The agent MUST wait, MUST read the state before it repeats a write, and MUST stop at a retry limit that fits the task.
+- A profile that `cld admin agents create` wrote acts as that agent account. The agent MUST ask the Cloud user to grant missing access. It MUST NOT switch to another profile to get that access.
+- The agent MUST install or remove a package plugin (a path, a `.tgz`, or `npm:`) only when the Cloud user asks for that exact package or path.
+
+## 6. Common tasks
+
+| Task | Read first |
 | --- | --- |
-| Develop Code in local files, check permissions, test or submit a version | `cld code reference`, then `cld code help`; start resource Code with `cld code init <app>/<owner>` where supported, resolve ambiguous names with a listed ID command or explicit owner flags, pull into a new directory when updating, preserve `baseVersionId`, and use CI credentials only for checks/tests/pushes |
-| Write a note with callouts, tasks, tables, formulas, charts, or data | `cld notebooks reference markdown.md`, then `cld notebooks write "<notebook>:<path>" --from note.md` |
-| Change part of an existing note | `cld notebooks reference`, then `cld notebooks cat <note> --json` and `cld notebooks edit` |
-| Review comments on a note's text, reply with suggestions, or accept them | `cld notebooks reference comments.md`, then `cld notebooks comments list <note> --state open`; the page discussion is `cld notebooks discussion` |
-| Upload a local file, create folders, or replace a file in Files | `cld filesv2 reference`, then `cld filesv2 put <local> <area>:/<folder>/ --parents` |
-| Find a file when you do not know its area | `cld filesv2 reference`, section "Find a file in every area" |
-| Put a spreadsheet or document (`.ods`, `.xlsx`, `.odt`, `.docx`) with content into Files | Build it locally first with LibreOffice; without it, build `.xlsx` and `.docx` with Python. `cld filesv2 reference` shows both. Then `cld filesv2 put` |
+| Write a note with callouts, tasks, tables, formulas, charts, or data | `cld notebooks reference markdown.md` |
+| Review, answer, or accept comments on the text of a note | `cld notebooks reference comments.md` |
 | Write or send mail | `cld mail reference compose.md` |
-| Read or change table records, or change who may open a base | `cld grids reference` |
-| Import rows from a CSV file into a table | There is no import command: turn each row into a JSON object keyed by field name and write it with `cld grids records create` (see `cld grids reference`) |
-| Plan tasks in Spaces, write task descriptions and comments, or link a note or file to a task | `cld spaces reference` |
-| Import or export contacts | `cld contacts reference` |
-| Query Pulse measurements or save SQL | `cld pulse reference sql.md`; `cld pulse sql --base <id> --file <path>` and `cld pulse queries --help`; one base per query |
-| Configure Pulse SQL alerts and source expectations | `cld pulse reference alerts.md`; `cld pulse alerts --help`; SQL alert writes need approval |
-| Set up Pulse sources, ingest batches, or inspect collection status | `cld pulse reference`, then `cld pulse reference ingest.md` |
-| Set up the Assistant for someone: Projects, knowledge, references, Skills, or memories | `cld assistant reference how-it-works.md` first: whose permissions it uses, what is live or a copy, and what needs approval. Then `cld assistant reference` |
+| Import rows from a CSV file into a table | `cld grids reference`. No import command exists. `cld grids records create` writes one row. |
+| Query Pulse measurements, configure alerts, or set up sources | `cld pulse reference`, then `cld pulse reference sql.md`, `cld pulse reference alerts.md`, or `cld pulse reference ingest.md` |
+| Set up the Assistant: Projects, knowledge, references, Skills, or memories | `cld assistant reference how-it-works.md`, then `cld assistant reference` |
 
-## Agent workflow
+## 7. References
 
-- Stay on the user's selected profile unless they name another Cloud instance.
-- When you operate a headless box (SSH, container, CI runner) and `cld` is not signed in, run `cld login --server <Cloud URL> --user <the user's username or email>` when the user has paired Cloud Login, otherwise `--device`, and relay the printed code (and URL) to the user; they approve it on their own phone or in their own browser, and only if it matches. Pass a `--ttl` that fits the task. Never ask the user for a password or token instead. See [Sign-in and profiles](references/sign-in.md).
-- When a profile was written by `cld admin agents create`, you act as that agent account, not as the user: `cld auth status` shows `client-credentials`. You see only what the agent was granted; ask the user to grant access instead of switching to their profile.
-- Read before changing content. Use IDs returned by list or get commands when a name is not unique.
-- Use `--json` whenever the next action depends on one complete response. Use `--jsonl` for supported list commands when processing items as a stream. Keep normal output for simple inspection.
-- Resource objects in JSON/JSONL output carry `permalink`, an absolute Cloud link to share with the person; never build Cloud URLs yourself.
-- Before writing content into an app, such as a note, a message, a record, or a file, read that module's reference. Use only the syntax, commands, and flags it lists, and check flags with `cld <app> <command> --help`; what is not listed does not exist.
-- Pass structured or multiline content through a command's file or stdin option instead of trying to escape it in a shell argument; a shell keeps `\n` inside quotes as two characters, so it never becomes a line break.
-- File uploads such as `cld filesv2 put` and `cld notebooks attach` store the bytes as they are and convert nothing. Create a file in its final format locally with a tool available on the machine, then upload it.
-- Ask the user for content you do not have, such as names, figures, or dates. Do not fill a note or file with invented data.
-- Do not delete content, revoke access, or perform another destructive action without an explicit user request. Check command help for any required confirmation first.
-- A plugin the user's Cloud serves may be installed with `cld plugins install <name>` when the task needs it. Install or remove a package plugin (path, `.tgz`, `npm:`) only when the user asks for that exact package or path; it runs unsandboxed with the user's Cloud credentials, so confirm the package, version, source, and reference count shown by `cld plugins install` before you pass `--yes`.
+- Every plugin ships the reference of its module. `cld <module> reference <file>` prints a linked file. The agent SHOULD read a linked file only when the operation needs it.
+- A missing module answers `run cld plugins install <name>`.
+- [Sign-in and profiles](references/sign-in.md) covers the sign-in forms, the lifetime, profiles, and agent profiles.
+- [CLI plugins](references/plugins.md) covers plugin states, updates, permalinks, and skill targets.
+- [Administrator operations](references/administration.md) covers maintenance, agent accounts, settings, AI models, and the elevated profile. The agent MUST read it before an administration command.
+- Every Cloud serves the modules `apps` and `account`. `capabilities` covers generic typed Queries and Actions. `api-docs` covers the live HTTP APIs. `admin`, `accounts`, `oauth`, and `ipa-hosts` cover administration.
 
-## References
+## 8. Application access
 
-Every module ships its own reference with the plugin. Run `cld <module> reference` for the module of the current task and read it before the first command; it links further files, which `cld <module> reference <file>` prints. Follow those links only when the operation needs the deeper API; do not preload every file.
+- An application with configurable access offers `cld <app> access list|grant|set|revoke`.
+- The commands manage who can use the application. They take no resource argument, accept `--permission use|manage`, and require a management grant.
+- After an uncertain write, the agent MUST read `access list` before it retries.
+- An application with a fixed rule has no editable list.
 
-- Read [Sign-in and profiles](references/sign-in.md) to sign in with a browser, a device code, or Cloud Login, limit a login with `--ttl`, keep several Cloud instances in profiles or remove one, store refresh tokens in fd0, and run as an agent account whose profile holds OAuth client credentials.
-- Read [CLI plugins](references/plugins.md) to list, install, update, or remove `cld` plugins and to print their references.
-- Run `cld apps reference` and `cld account reference` for the two modules every Cloud serves, `cld capabilities reference` for generic typed Queries and Actions, and `cld api-docs reference` for the live HTTP APIs.
-- Administrators run `cld admin reference`, `cld accounts reference`, `cld oauth reference`, and `cld ipa-hosts reference` for the matching task.
+## 9. Installed modules
 
-For an app that ships configurable app-access commands, read `cld <app> reference`
-and `cld <app> access --help` before using `access list|grant|set|revoke`.
-These commands manage who may use the app; they take no resource argument and
-accept `--permission use|manage`. They require a management grant, respect the
-app's additional restriction, and never select administrator repair. After an
-uncertain write, read `access list` before retrying. Fixed-rule apps have no
-editable list; all built-ins keep fixed rules in the first rollout.
-
-## Admin diagnostics and configuration
-
-An agent using an administrator person's normal `cld login` profile can read admin diagnostics and configure routine admin settings with the default `read write` scopes. The person must still be an administrator on every request; a standalone client's scopes do not supply that role. Use `cld admin agents keys create|list|revoke` to manage an agent's API keys; creation prints the token once. New full keys act as their account, while older keys keep their limits. Start with `cld admin reference`. Read [Administrator operations](references/administration.md) for setting discovery, protected secret input, app-owned commands and short-lived approval for dangerous actions.
-
-## Installed modules
-
-`cld` keeps this table current after every plugin install, update, and removal. The columns are Profile (`*` for package plugins), Module, Version, Summary, and Start. Open the Start file for the module and profile you operate. Package plugins carry references too; `cld <module> reference [file]` prints the same files for every installed module.
+`cld` rewrites this table after every plugin change. Profile `*` marks a package plugin. The Start file is the entry of the reference for that module and profile.
 
 <!-- cld:modules -->
 No module is installed for any profile yet. `cld plugins install --all` installs the modules of the current profile's Cloud and fills this table.
 <!-- /cld:modules -->
-
-## Configure AI models
-
-Use `cld admin ai providers list|show|add|update|delete|test|key|models`,
-`cld admin ai models list|show|add|update|delete`,
-`cld admin ai variants add|update|delete` and
-`cld admin ai classes show|set <slot> <variant-id|none>`.
-Slots are fast, balanced, thorough, maximum, vision and audio. Mutations require
-`--yes`. Pass JSON through `--input-file` or stdin, keys through `--key-file`.
-Read current revisions before changes; HTTP 409 requires reconciling the current
-object. Delete JSON must include revision, assignment replacements, retarget
-and retargetTo. Preserve data boundaries and inspect usage first. Assistant
-project `--model` accepts a class or variant ID. The old model pricing/settings
-commands are removed. Read the model-class upgrade guide before upgrading an
-installation with profile configuration.

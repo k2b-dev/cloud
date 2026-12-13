@@ -131,10 +131,12 @@ place returns the focus to the row that opened it.
 ### Agent skill
 
 The package ships the `k2b-ui` agent skill in `skills/k2b-ui`, in the same
-version as the primitives: which primitive to use for what, the rules,
-recipes with code and pictures, the check messages with their fixes, and
-`describeV2`, a short text outline of a rendered screen. Link it into the
-skill folder of your agent, for example:
+version as the primitives: a short entry, and references for which
+primitive to use for what, the rules, the mockup and port workflow,
+recipes with code and pictures, and the check messages with their fixes.
+The recipes compile from 0.71.0. A Cloud application uses the `cloud-ui`
+skill of Cloud instead and links nothing from here. A project without
+Cloud links `k2b-ui` into the skill folder of its agent, for example:
 
 ```bash
 ln -s ../../node_modules/@k2b/ui/skills/k2b-ui .claude/skills/k2b-ui
