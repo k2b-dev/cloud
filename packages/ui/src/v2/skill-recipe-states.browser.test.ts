@@ -491,7 +491,7 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
           try {
             const where = `${name} ${state} at ${width} px`;
             if (name === "code-field.tsx" && state === "suggestions") {
-              expect(await page.getByRole("option", { name: /projekte/ }).isVisible()).toBe(true);
+              await page.getByRole("option", { name: /projekte/ }).waitFor({ state: "visible" });
             }
             for (const step of listed[name]?.[state] ?? [])
               await press(page, step).catch((error: unknown) => {
