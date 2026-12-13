@@ -35,12 +35,12 @@ export default function IncomingGoods(props: Props) {
   const rows = () => (props.rows ?? deliveries).filter((row) => !props.filtered || row.place.startsWith("Tor 2"));
   return (
     <Workspace
-      primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+      primary={{ label: "Lieferung erfassen", icon: "plus", href: "#neu" }}
       sidebar={
         <Nav
           title="Lager"
           icon="building-warehouse"
-          primary={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+          primary={{ label: "Lieferung erfassen", icon: "plus", href: "#neu" }}
           groups={[
             {
               items: [
@@ -100,7 +100,7 @@ export default function IncomingGoods(props: Props) {
             title="Waage an Tor 2 antwortet nicht"
             actions={[{ label: "Schlüssel prüfen", forward: true, href: "#waage" }]}
           >
-            Seit 10:20 kommen keine Gewichte an. Einlieferungen an Tor 2 brauchen bis dahin ein Gewicht von Hand.
+            Seit 10:20 kommen keine Gewichte an. Lieferungen an Tor 2 brauchen bis dahin ein Gewicht von Hand.
           </Notice>
         )}
         {props.notice && (
@@ -110,24 +110,24 @@ export default function IncomingGoods(props: Props) {
         )}
         {props.done ? (
           // nothing left to check: the check alone, in the middle of the free place; the last check led straight here
-          <Done label="Alle Einlieferungen sind geprüft." />
+          <Done label="Alle Lieferungen sind geprüft." />
         ) : props.failed ? (
           <Failed
-            text="Die Einlieferungen von heute konnten nicht geladen werden. Erfasste Einlieferungen bleiben gespeichert."
+            text="Die Lieferungen von heute konnten nicht geladen werden. Erfasste Lieferungen bleiben gespeichert."
             onRetry={() => location.reload()}
           />
         ) : rows().length === 0 ? (
           props.filtered ? (
-            <Empty icon="filter-off" text="Keine Einlieferung an Tor 2." action={{ label: "Filter zurücksetzen", href: "#heute" }} />
+            <Empty icon="filter-off" text="Keine Lieferung an Tor 2." action={{ label: "Filter zurücksetzen", href: "#heute" }} />
           ) : (
             <Empty
               icon="truck"
               text="Heute ist noch nichts angekommen."
-              action={{ label: "Einlieferung erfassen", icon: "plus", href: "#neu" }}
+              action={{ label: "Lieferung erfassen", icon: "plus", href: "#neu" }}
             />
           )
         ) : (
-          <List label="Einlieferungen von heute">
+          <List label="Lieferungen von heute">
             {rows().map((row) => (
               <Row
                 icon="truck"

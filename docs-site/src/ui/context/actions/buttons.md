@@ -124,9 +124,9 @@ does not take `align`.
 
 ```tsx
 <Button variant="ghost" align="start" class="w-full" onClick={select}>
-  <Avatar name="Maria Kolb" size="sm" />
+  <Avatar name="Maria Kern" size="sm" />
   <span class="min-w-0 flex-1">
-    <span class="block truncate">Maria Kolb</span>
+    <span class="block truncate">Maria Kern</span>
     <span class="block truncate text-xs">maria@example.com</span>
   </span>
   <i class="ti ti-plus" aria-hidden="true" />

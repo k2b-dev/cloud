@@ -210,10 +210,10 @@ const entries: CommandItem[] = [
   { group: "Art", label: "Telefonat", description: "Anruf festhalten", icon: "ti ti-phone", keywords: ["anruf"], onSelect: () => setKind("call") },
   { group: "Vorlagen", label: "Fotos erbeten", description: "Bittet um Fotos der Rückseite", icon: "ti ti-photo", text: "Könnten Sie uns noch zwei Fotos schicken?" },
   {
-    group: "Marktplätze",
-    label: "Marktpreis prüfen",
+    group: "Kataloge",
+    label: "Katalogpreis prüfen",
     description: "Preis zur Artikelnummer im Text",
-    image: "/logos/troedelplatz.svg",
+    icon: "ti ti-book",
     onSelect: async ({ text, insert, signal }) => {
       const article = /Art\.\s*(\d+)/.exec(text)?.[1];
       if (!article) throw new Error("Keine Artikelnummer im Text");
@@ -247,10 +247,10 @@ const entries: CommandItem[] = [
   },
 ];
 
-// Templates only where the slash starts the text; markets first while the text names an article.
+// Templates only where the slash starts the text; catalogs first while the text names an article.
 const commands = ({ atStart, text }: CommandContext) => {
   const shown = entries.filter((entry) => atStart || entry.group !== "Vorlagen");
-  return /Art\.\s*\d+/.test(text) ? shown.toSorted((a, b) => Number(b.group === "Marktplätze") - Number(a.group === "Marktplätze")) : shown;
+  return /Art\.\s*\d+/.test(text) ? shown.toSorted((a, b) => Number(b.group === "Kataloge") - Number(a.group === "Kataloge")) : shown;
 };
 
 const [textarea, setTextarea] = createSignal<HTMLTextAreaElement>();

@@ -48,7 +48,7 @@ const RecordFrame = (props: { tab: "overview" | "deliveries"; children: JSX.Elem
               { label: "Favoriten", icon: "star" },
               { label: "Posteingang", icon: "inbox", count: 2 },
               { label: "Todos", icon: "checkbox" },
-              { label: "Empfangs-iPads", icon: "device-tablet" },
+              { label: "Supportteams", icon: "device-tablet" },
             ],
           },
         ]}
@@ -59,11 +59,11 @@ const RecordFrame = (props: { tab: "overview" | "deliveries"; children: JSX.Elem
       <Bar
         start={
           <RecordHead
-            name="Ottilie Brandner"
-            avatar={{ name: "Ottilie Brandner", color: "#1d4ed8" }}
-            kinds={["Einlieferung", "Privat"]}
+            name="Leonie Sommer"
+            avatar={{ name: "Leonie Sommer", color: "#1d4ed8" }}
+            kinds={["Serviceanfrage", "Business"]}
             ids={[
-              { label: "Kunde", value: "7K4QX", copy: true },
+              { label: "Kunde", value: "C1042", copy: true },
               { icon: "phone", value: "+49 30 5550 142" },
             ]}
           />
@@ -89,15 +89,15 @@ const RecordFrame = (props: { tab: "overview" | "deliveries"; children: JSX.Elem
           label="Bereiche der Akte"
           items={[
             { label: "Überblick", icon: "layout-grid", current: props.tab === "overview", href: "/en/ui/v2/screen/record" },
-            { label: "Geld", icon: "currency-euro", count: 12 },
+            { label: "Rechnungen", icon: "currency-euro", count: 12 },
             {
-              label: "Einlieferungen",
+              label: "Serviceanfragen",
               icon: "package",
               count: 4,
               current: props.tab === "deliveries",
               href: "/en/ui/v2/screen/deliveries",
             },
-            { label: "Verträge und Quittungen", icon: "file-text", count: 6 },
+            { label: "Verträge und Freigaben", icon: "file-text", count: 6 },
             { label: "Kontakt", icon: "messages", count: 14 },
             { label: "Angaben", icon: "id" },
             { label: "Verlauf", icon: "history" },
@@ -122,25 +122,25 @@ export const RecordScreen = () => (
         { label: "Alle 3 Notizen", forward: true },
       ]}
     >
-      Ruft am liebsten nachmittags an. Ihr Sohn Corvin Maibach holt ab, er ist als Bote hinterlegt. Bitte keine Briefe, sie liest alles im
-      Portal.
+      Für Wartungsarbeiten am besten nachmittags anrufen. Vor einem Update der Rechner bitte das Team vor Ort über den Termin im Portal
+      informieren.
     </Notice>
     <Cells>
       <Cells.Cell
         icon="currency-euro"
         color="#8e1b6f"
-        label="Geld · wir zahlen heute"
+        label="Heute fällig"
         href="#geld"
-        value={<Chip amount="out">532,30 €</Chip>}
+        value={<Chip amount="in">532,30 €</Chip>}
         meta="alle 4 offenen Belege zusammen · 1 überfällig seit 15. Okt."
       />
       <Cells.Cell
         icon="package"
         color={deliveries}
-        label="Einlieferungen"
-        href="#einlieferungen"
-        value="8 Artikel laufen bis morgen"
-        meta="Nächste Abrechnung am 15. Dez. · 38 von 53 verkauft"
+        label="Serviceanfragen"
+        href="#serviceanfragen"
+        value="8 Geräte bis morgen einrichten"
+        meta="Nächste Abrechnung am 15. Dez. · 38 von 53 installiert"
       />
       <Cells.Cell
         icon="file-text"
@@ -152,7 +152,7 @@ export const RecordScreen = () => (
             <Icon name="check" tone="ok" /> Gültig
           </>
         }
-        meta="Einlieferungsvertrag VT-2610-00031 · Standard"
+        meta="Servicevertrag VT-2610-00031 · Standard"
       />
     </Cells>
     <Pane.Split>
@@ -162,17 +162,17 @@ export const RecordScreen = () => (
             yours
             strong
             icon="signature"
-            lines={["Quittung wartet auf Unterschrift", "Q-2611-00021 · Einlieferung EL-2611-00021 · seit 18. Nov."]}
-            action={{ label: "Zur Quittung" }}
+            lines={["Unterschrift ausstehend", "SR-2611-00021 · seit 18. Nov."]}
+            action={{ label: "Zur Freigabe" }}
           />
           <Row
             strong
             icon="packages"
-            lines={["3 nicht verkaufte Artikel sind abholbereit", "aus EL-2609-00017 · bis 12. Dez. 2026"]}
-            action={{ label: "Herausgabe vorbereiten" }}
+            lines={["3 Geräte brauchen ein Update", "aus SR-2609-00017 · bis 12. Dez. 2026"]}
+            action={{ label: "Update planen" }}
           />
         </Section>
-        <Section title="Vorgänge" more={{ label: "Alle Einlieferungen", forward: true }}>
+        <Section title="Vorgänge" more={{ label: "Alle Serviceanfragen", forward: true }}>
           <Digest
             label="Vorgänge"
             items={[
@@ -180,20 +180,20 @@ export const RecordScreen = () => (
                 icon: "package",
                 color: deliveries,
                 date: "17. Nov.",
-                title: "EL-2611-00021",
-                state: { icon: "signature", label: "Quittung offen" },
-                text: "Angekommen am 17. Nov. per Post. Noch nichts eingestellt.",
+                title: "SR-2611-00021",
+                state: { icon: "signature", label: "Freigabe offen" },
+                text: "Anfrage vom 17. Nov. Der Starttermin ist noch offen.",
               },
               {
                 icon: "package",
                 color: deliveries,
                 date: "3. Nov.",
-                title: "EL-2611-00009",
-                state: { icon: "gavel", label: "Läuft" },
+                title: "SR-2611-00009",
+                state: { icon: "settings", label: "Läuft" },
                 text: (
                   <>
-                    8 Artikel laufen, die Auktion endet <Text weight="strong">morgen</Text>. 10 sind am 15. Nov. ausgelaufen: Abrechnung am{" "}
-                    <Text weight="strong">15. Dez.</Text>, ca. 180,00 €.
+                    8 Geräte fehlen noch. Der Einsatz endet <Text weight="strong">morgen</Text>. 10 sind seit dem 15. Nov. eingerichtet.
+                    Kosten bis zum <Text weight="strong">15. Dez.</Text>, ca. 180,00 €.
                   </>
                 ),
               },
@@ -201,12 +201,12 @@ export const RecordScreen = () => (
                 icon: "package",
                 color: deliveries,
                 date: "6. Okt.",
-                title: "EL-2610-00004",
+                title: "SR-2610-00004",
                 state: { icon: "file-dollar", label: "Teilweise abgerechnet" },
                 text: (
                   <>
-                    Abgerechnet am 17. Nov. Aus dieser Einlieferung zahlen wir <Text tone="ai">512,30 €</Text>, fällig ab{" "}
-                    <Text weight="strong">heute</Text>. 2 Artikel sind wieder eingestellt.
+                    Abgerechnet am 17. Nov. Der Service kostet <Text tone="ai">512,30 €</Text>, fällig ab <Text weight="strong">heute</Text>
+                    . 2 Geräte erhalten ein Update.
                   </>
                 ),
               },
@@ -214,11 +214,11 @@ export const RecordScreen = () => (
                 icon: "package",
                 color: deliveries,
                 date: "9. Sept.",
-                title: "EL-2609-00017",
-                state: { icon: "circle-check", label: "Ausgezahlt", tone: "ok" },
+                title: "SR-2609-00017",
+                state: { icon: "circle-check", label: "Bezahlt", tone: "ok" },
                 text: (
                   <>
-                    Fertig: <Text weight="strong">1.028,30 €</Text> ausgezahlt, zuletzt am 12. Nov.
+                    Fertig: <Text weight="strong">1.028,30 €</Text> bezahlt, zuletzt am 12. Nov.
                   </>
                 ),
               },
@@ -233,7 +233,7 @@ export const RecordScreen = () => (
             <Row
               strong
               icon="phone"
-              lines={["Rückruf wegen Abholung", "Corvin holt die drei Artikel am Freitag ab."]}
+              lines={["Rückruf wegen Wartung", "Das Team installiert die Updates am Freitag."]}
               meta="Jule Amsel · 18. Nov."
             />
           </Digest>
@@ -246,12 +246,12 @@ export const RecordScreen = () => (
         <Section
           title="Kontakt"
           actions={[{ label: "Ändern", icon: "pencil" }]}
-          more={{ label: "Alle Angaben", meta: "Bank, Person, Ausweis, Boten, Portal" }}
+          more={{ label: "Alle Angaben", meta: "Standort, Team, Support, Portal" }}
         >
           <Facts
             items={[
               { label: "Telefon", value: "+49 30 5550 142", hint: "Standard", copy: "+49 30 5550 142" },
-              { label: "E-Mail", value: "o.brandner@example.test", hint: "Standard", copy: "o.brandner@example.test" },
+              { label: "E-Mail", value: "l.sommer@example.test", hint: "Standard", copy: "l.sommer@example.test" },
               {
                 label: "Anschrift",
                 value: (
@@ -266,8 +266,8 @@ export const RecordScreen = () => (
               },
               { label: "Sprache", value: "Deutsch" },
               // the kinds of the head stand here too: on the phone they give way to the name
-              { label: "Kundentyp", value: "Privat" },
-              { label: "Art", value: "Einlieferung" },
+              { label: "Kundentyp", value: "Business" },
+              { label: "Art", value: "Serviceanfrage" },
             ]}
           />
         </Section>
@@ -276,46 +276,46 @@ export const RecordScreen = () => (
   </RecordFrame>
 );
 
-// The tab "Einlieferungen" (akte-einlieferungen.html): every delivery in its own framed group, the latest two open.
+// The tab "Serviceanfragen" (service requests): every delivery in its own framed group, the latest two open.
 export const DeliveriesScreen = () => (
   <RecordFrame tab="deliveries">
     <Section
-      title="Einlieferungen"
+      title="Serviceanfragen"
       count={4}
       actions={[
-        { label: "Herausgabe erfassen", icon: "packages" },
-        { label: "Einlieferung erfassen", icon: "plus" },
+        { label: "Termin anlegen", icon: "packages" },
+        { label: "Serviceanfrage erfassen", icon: "plus" },
       ]}
       summary={
         <>
-          <Text weight="strong">8 Artikel</Text> laufen bis morgen. <Text weight="strong">38</Text> von 53 Artikeln sind verkauft. Nächste
-          Abrechnung am <Text weight="strong">15. Dez.</Text>
+          <Text weight="strong">8 Geräte</Text> sind morgen bereit. <Text weight="strong">38</Text> von 53 Geräten sind eingerichtet.
+          Nächste Abrechnung am <Text weight="strong">15. Dez.</Text>
         </>
       }
     >
       <Group
         icon="package"
-        title="EL-2611-00021"
-        meta="angekommen am 17. Nov. 2026 · per Post · 2 Pakete"
+        title="SR-2611-00021"
+        meta="erstellt am 17. Nov. 2026 · im Portal · 2 Standorte"
         state={
           <Text weight="medium">
-            <Icon name="signature" /> Quittung offen
+            <Icon name="signature" /> Freigabe offen
           </Text>
         }
         menu={{ label: "Weitere Aktionen" }}
-        actions={[{ label: "Zur Einlieferung", forward: true }]}
+        actions={[{ label: "Zur Serviceanfrage", forward: true }]}
       >
         <Text type="body" weight="strong">
-          Angekommen am 17. Nov. Die Quittung wartet auf Unterschrift, noch ist nichts eingestellt.
+          Die Anfrage vom 17. Nov. wartet auf die Freigabe für die Installation der neuen Geräte.
         </Text>
         <Steps
-          label="Weg der Einlieferung"
+          label="Weg der Serviceanfrage"
           items={[
-            { label: "Angekommen", meta: "17. Nov.", state: "done" },
-            { label: "Eingestellt", meta: "noch nichts", state: "now" },
-            { label: "Ausgelaufen", state: "next" },
+            { label: "Erfasst", meta: "17. Nov.", state: "done" },
+            { label: "Geplant", meta: "noch nichts", state: "now" },
+            { label: "Installiert", state: "next" },
             { label: "Abgerechnet", state: "next" },
-            { label: "Ausgezahlt", state: "next" },
+            { label: "Bezahlt", state: "next" },
           ]}
         />
         <Row
@@ -323,48 +323,48 @@ export const DeliveriesScreen = () => (
           strong
           lines={[
             <>
-              Quittung <Text href="#quittung">Q-2611-00021</Text> wartet auf Unterschrift
+              Freigabe <Text href="#freigabe">FR-2611-00021</Text> wartet auf Unterschrift
             </>,
-            "per Post gesendet am 18. Nov.",
+            "im Portal geteilt am 18. Nov.",
           ]}
           end={
             <Button variant="text" forward>
-              Zur Quittung
+              Zur Freigabe
             </Button>
           }
         />
       </Group>
       <Group
         icon="package"
-        title="EL-2611-00009"
-        meta="angekommen am 3. Nov. 2026 · Abholung · 18 Artikel"
+        title="SR-2611-00009"
+        meta="erstellt am 3. Nov. 2026 · vor Ort · 18 Geräte"
         state={
           <Text weight="medium">
-            <Icon name="gavel" /> Läuft
+            <Icon name="settings" /> Läuft
           </Text>
         }
         menu={{ label: "Weitere Aktionen" }}
-        actions={[{ label: "Zur Einlieferung", forward: true }]}
+        actions={[{ label: "Zur Serviceanfrage", forward: true }]}
       >
         <Text type="body" weight="strong">
-          10 Artikel sind ausgelaufen, 8 laufen bis morgen. Die erste Abrechnung kommt am 15. Dez.
+          10 Geräte sind eingerichtet, 8 folgen morgen. Die erste Abrechnung kommt am 15. Dez.
         </Text>
         <Steps
-          label="Weg der Einlieferung"
+          label="Weg der Serviceanfrage"
           items={[
-            { label: "Angekommen", meta: "3. Nov.", state: "done" },
-            { label: "Eingestellt", meta: "18 von 18 · seit 8. Nov.", state: "done" },
-            { label: "Ausgelaufen", meta: "10 von 18 · letzter Tag morgen", state: "now" },
+            { label: "Erfasst", meta: "3. Nov.", state: "done" },
+            { label: "Geplant", meta: "18 von 18 · seit 8. Nov.", state: "done" },
+            { label: "Installiert", meta: "10 von 18 · letzter Tag morgen", state: "now" },
             { label: "Abgerechnet", meta: "15. Dez. und 22. Dez.", state: "next" },
-            { label: "Ausgezahlt", meta: "nach der Abrechnung", state: "next" },
+            { label: "Bezahlt", meta: "nach der Abrechnung", state: "next" },
           ]}
         />
         <Table
-          label="Auslauftage"
+          label="Einsatztage"
           rows={[
             {
               day: "So., 15. Nov.",
-              items: "10 Artikel · 8 verkauft, 2 nicht verkauft",
+              items: "10 Geräte · 2 Updates offen",
               when: "Abrechnung am 15. Dez.",
               progress: <Progress value={5} of={22} label="Arbeitstag 5 von 22" />,
               amount: (
@@ -376,33 +376,33 @@ export const DeliveriesScreen = () => (
             },
             {
               day: "So., 22. Nov.",
-              items: "8 Artikel laufen · endet morgen",
+              items: "8 Geräte · morgen geplant",
               when: "Abrechnung am 22. Dez.",
               progress: "Information bis Mo., 23. Nov.",
               amount: undefined,
-              note: "steht nach der Auktion fest",
+              note: "nach dem Einsatz bekannt",
             },
           ]}
           columns={[
-            { title: "Auslauftag", cell: (row) => ({ lines: [<Text weight="strong">{row.day}</Text>, row.items] }) },
+            { title: "Einsatztag", cell: (row) => ({ lines: [<Text weight="strong">{row.day}</Text>, row.items] }) },
             { title: "Abrechnung", cell: (row) => ({ lines: [<Text weight="strong">{row.when}</Text>, row.progress] }) },
-            { title: "Auszahlung", align: "end", cell: (row) => ({ lines: [row.amount ?? "", row.note] }) },
+            { title: "Kosten", align: "end", cell: (row) => ({ lines: [row.amount ?? "", row.note] }) },
           ]}
         />
         <Row
           icon="arrow-back-up"
           strong
-          lines={["2 Artikel liegen bei uns und gehen zurück", "nicht verkauft am 15. Nov."]}
+          lines={["2 Geräte brauchen ein Update", "beim Einsatz vom 15. Nov."]}
           end={
             <Button variant="text" forward>
-              Zu den Retouren
+              Zu den Updates
             </Button>
           }
         />
         <Facts
           inline
           items={[
-            { label: "Quittung", value: <Text href="#quittung">Q-2611-00009</Text> },
+            { label: "Freigabe", value: <Text href="#freigabe">FR-2611-00009</Text> },
             { label: "Vertrag", value: <Text href="#vertrag">VT-2610-00031</Text> },
           ]}
           end={<Button variant="ghost" icon="printer" label="Drucken" />}
@@ -410,8 +410,8 @@ export const DeliveriesScreen = () => (
       </Group>
       <Group
         icon="package"
-        title="EL-2610-00004"
-        meta="angekommen am 6. Okt. 2026 · 12 Artikel · abgerechnet am 17. Nov."
+        title="SR-2610-00004"
+        meta="erstellt am 6. Okt. 2026 · 12 Geräte · abgerechnet am 17. Nov."
         folded
         state={
           <>
@@ -426,13 +426,13 @@ export const DeliveriesScreen = () => (
       />
       <Group
         icon="package"
-        title="EL-2609-00017"
-        meta="angekommen am 9. Sept. 2026 · 23 Artikel · ausgezahlt am 12. Nov."
+        title="SR-2609-00017"
+        meta="erstellt am 9. Sept. 2026 · 23 Geräte · bezahlt am 12. Nov."
         folded
         state={
           <>
             <Text weight="medium" tone="ok">
-              <Icon name="circle-check" /> Ausgezahlt
+              <Icon name="circle-check" /> Bezahlt
             </Text>
             <Text weight="medium">1.028,30 €</Text>
           </>

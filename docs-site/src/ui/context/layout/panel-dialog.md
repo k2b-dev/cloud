@@ -172,7 +172,7 @@ Toasts and `prompts.success` take the same option.
 
 ```tsx
 <PanelDialog tone="success" celebrate>
-  <PanelDialog.Header title="Invoice RE-2026-0142 created" subtitle="Mueller Antik GmbH" close={() => close()} />
+  <PanelDialog.Header title="Invoice RE-2026-0142 created" subtitle="Atlas Studio GmbH" close={() => close()} />
   <PanelDialog.Body>…</PanelDialog.Body>
   <PanelDialog.Footer>
     <Button variant="secondary" onClick={print}>Print</Button>

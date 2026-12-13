@@ -161,7 +161,7 @@ const search = async (query: string, signal: AbortSignal, group: string | null) 
   description="Enter a code or search by label."
   value={category}
   onValueChange={setCategory}
-  selectedOption={{ value: "551", label: "Paintings" }}
+  selectedOption={{ value: "551", label: "Laptops" }}
   search={search}
   formatValue={(option) => `${option.value} — ${option.label}`}
   noMatchText="No matching category found"

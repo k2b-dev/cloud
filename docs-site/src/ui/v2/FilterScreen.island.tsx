@@ -103,17 +103,17 @@ const Frame = (props: {
 // ── Artikel ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const STATUS = [
-  { value: "consigned", label: "Eingeliefert" },
-  { value: "photographed", label: "Fotografiert" },
+  { value: "received", label: "Eingegangen" },
+  { value: "verified", label: "Geprüft" },
   { value: "online", label: "Online" },
   { value: "reserved", label: "Reserviert" },
   { value: "sold", label: "Verkauft" },
 ] as const;
 const CATEGORIES = [
-  { value: "furniture", label: "Möbel" },
-  { value: "clocks", label: "Uhren" },
-  { value: "paintings", label: "Gemälde" },
-  { value: "porcelain", label: "Porzellan" },
+  { value: "computers", label: "Rechner" },
+  { value: "displays", label: "Monitore" },
+  { value: "network", label: "Netzwerk" },
+  { value: "audio", label: "Audio" },
 ] as const;
 const LOCATIONS = [
   { value: "hall-a", label: "Halle A" },
@@ -121,13 +121,13 @@ const LOCATIONS = [
   { value: "shop", label: "Laden" },
   { value: "workshop", label: "Werkstatt" },
 ] as const;
-const CONSIGNORS: readonly LookupItem[] = [
+const SUPPLIERS: readonly LookupItem[] = [
   { value: "c-1001", label: "Haus Bergmann", meta: "Freiburg" },
   { value: "c-1002", label: "Bergmann & Söhne", meta: "Offenburg" },
   { value: "c-1003", label: "Haus am Bergsee", meta: "Titisee" },
-  { value: "c-1004", label: "Antik Weber KG", meta: "Kehl" },
-  { value: "c-1005", label: "Nachlass Kessler", meta: "Waldkirch" },
-  { value: "c-1006", label: "Gräfin von Thal", meta: "Lahr" },
+  { value: "c-1004", label: "Nordlicht Systeme", meta: "Kehl" },
+  { value: "c-1005", label: "Orbit Technik", meta: "Waldkirch" },
+  { value: "c-1006", label: "Studio Atlas", meta: "Lahr" },
   { value: "c-1007", label: "Peter Brandt", meta: "Emmendingen" },
 ];
 
@@ -138,7 +138,7 @@ const articleQuery = defineListQuery({
     category: field.choice({ label: "Kategorie", options: CATEGORIES, common: true }),
     location: field.choice({ label: "Lagerort", options: LOCATIONS, common: true }),
     price: field.numberRange({ label: "Preis", unit: "€", common: true, presets: [{ max: 500 }, { min: 500, max: 2000 }, { min: 2000 }] }),
-    consignor: field.lookup({ label: "Einlieferer", common: true, limit: 6, load: search(CONSIGNORS), resolve: names(CONSIGNORS) }),
+    supplier: field.lookup({ label: "Lieferant", common: true, limit: 6, load: search(SUPPLIERS), resolve: names(SUPPLIERS) }),
     received: field.dateRange({
       label: "Eingang",
       presets: [
@@ -159,30 +159,30 @@ type Article = {
   nr: string;
   title: string;
   category: string;
-  consignor: string;
+  supplier: string;
   location: string;
   status: string;
   received: string;
   price: number;
 };
 const articles: Article[] = [
-  ["A-26-0608", "Spiegel mit Goldrahmen", "furniture", "c-1004", "hall-a", "photographed", "2026-10-24", 1970],
-  ["A-26-0664", "Sitzbank, Kirschbaum", "furniture", "c-1004", "hall-b", "photographed", "2026-09-15", 3050],
-  ["A-26-0489", "Kaminuhr, Bronze vergoldet", "clocks", "c-1002", "hall-b", "consigned", "2026-10-20", 1800],
-  ["A-26-0447", "Jugendstil-Vitrine", "furniture", "c-1007", "shop", "photographed", "2026-11-22", 1720],
-  ["A-26-0475", "Kleiderschrank, zweitürig", "furniture", "c-1005", "shop", "consigned", "2026-11-01", 1570],
-  ["A-26-0454", "Esstisch, ausziehbar, Eiche", "furniture", "c-1006", "shop", "photographed", "2026-11-03", 810],
-  ["A-26-0671", "Ladenregal, Apotheke", "furniture", "c-1001", "workshop", "consigned", "2026-09-24", 3510],
-  ["A-26-0440", "Schreibsekretär, Mahagoni", "furniture", "c-1006", "workshop", "consigned", "2026-10-03", 3310],
-  ["A-26-0461", "Nierentisch mit Messingfüßen", "furniture", "c-1004", "workshop", "consigned", "2026-10-22", 2590],
-  ["A-26-0566", "Aquarell „Rheinufer“", "paintings", "c-1004", "hall-a", "online", "2026-10-23", 2140],
-  ["A-26-0643", "Sammeltasse mit Untertasse", "porcelain", "c-1003", "shop", "sold", "2026-10-20", 270],
-  ["A-26-0552", "Ölbild „Feldberg im Winter“", "paintings", "c-1005", "hall-b", "online", "2026-09-26", 1200],
-].map(([nr, title, category, consignor, location, status, received, price]) => ({
+  ["A-26-0608", "Entwicklungsrechner S8", "computers", "c-1004", "hall-a", "verified", "2026-10-24", 1970],
+  ["A-26-0664", "Workstation Pro 32", "computers", "c-1004", "hall-b", "verified", "2026-09-15", 3050],
+  ["A-26-0489", "Studio-Monitor 5K", "displays", "c-1002", "hall-b", "received", "2026-10-20", 1800],
+  ["A-26-0447", "Notebook Studio 14", "computers", "c-1007", "shop", "verified", "2026-11-22", 1720],
+  ["A-26-0475", "Notebook Flex 16", "computers", "c-1005", "shop", "received", "2026-11-01", 1570],
+  ["A-26-0454", "Kompakt-PC 8 GB", "computers", "c-1006", "shop", "verified", "2026-11-03", 810],
+  ["A-26-0671", "Renderstation XL", "computers", "c-1001", "workshop", "received", "2026-09-24", 3510],
+  ["A-26-0440", "Workstation Mini", "computers", "c-1006", "workshop", "received", "2026-10-03", 3310],
+  ["A-26-0461", "Notebook 16 Pro", "computers", "c-1004", "workshop", "received", "2026-10-22", 2590],
+  ["A-26-0566", "Switch 48 Port", "network", "c-1004", "hall-a", "online", "2026-10-23", 2140],
+  ["A-26-0643", "USB-Konferenzmikrofon", "audio", "c-1003", "shop", "sold", "2026-10-20", 270],
+  ["A-26-0552", "Router Edge 10G", "network", "c-1005", "hall-b", "online", "2026-09-26", 1200],
+].map(([nr, title, category, supplier, location, status, received, price]) => ({
   nr: String(nr),
   title: String(title),
   category: String(category),
-  consignor: String(consignor),
+  supplier: String(supplier),
   location: String(location),
   status: String(status),
   received: String(received),
@@ -200,7 +200,7 @@ const Articles = (props: { search: string }) => {
         within(filters.status, article.status) &&
         within(filters.category, article.category) &&
         within(filters.location, article.location) &&
-        within(filters.consignor, article.consignor) &&
+        within(filters.supplier, article.supplier) &&
         (filters.price?.min === undefined || article.price >= filters.price.min) &&
         (filters.price?.max === undefined || article.price <= filters.price.max),
     );
@@ -217,16 +217,16 @@ const Articles = (props: { search: string }) => {
       app="Lager"
       icon="building-warehouse"
       nav={[
-        { label: "Artikel", icon: "armchair" },
-        { label: "Einlieferungen", icon: "truck-delivery" },
-        { label: "Einlieferer", icon: "address-book" },
+        { label: "Artikel", icon: "device-laptop" },
+        { label: "Bestellungen", icon: "truck-delivery" },
+        { label: "Lieferanten", icon: "address-book" },
         { label: "Verkäufe", icon: "receipt" },
       ]}
       tabs={[
         { label: "Alle", count: articles.length, current: true, href: "?" },
-        { label: "Zu fotografieren", count: 7, href: "?status=consigned" },
+        { label: "Zu prüfen", count: 5, href: "?status=received" },
         { label: "Online", count: 2, href: "?status=online" },
-        { label: "Teure Möbel", icon: viewIcon("person"), count: 5, href: "?category=furniture&price=2000.." },
+        { label: "Rechner ab 2.000 €", icon: viewIcon("person"), count: 4, href: "?category=computers&price=2000.." },
       ]}
       search="Nummer oder Titel"
       primary="Artikel"
@@ -241,11 +241,11 @@ const Articles = (props: { search: string }) => {
               category: "category",
               location: "building-warehouse",
               price: "currency-euro",
-              consignor: "user",
+              supplier: "user",
               received: "calendar",
             }}
-            counts={{ status: { consigned: 5, photographed: 4, online: 2, reserved: 0, sold: 1 } }}
-            names={{ consignor: CONSIGNORS }}
+            counts={{ status: { received: 5, verified: 4, online: 2, reserved: 0, sold: 1 } }}
+            names={{ supplier: SUPPLIERS }}
             views={{ stores: articleViews }}
             results={`${rows().length} Artikel`}
           />
@@ -284,7 +284,7 @@ const Articles = (props: { search: string }) => {
           { title: "Nummer", width: { min: 100, default: 110 }, cell: (row) => row.nr, drop: true },
           { title: "Artikel", width: { min: 180, default: 250 }, cell: (row) => row.title },
           { title: "Kategorie", width: { min: 90, default: 100 }, cell: (row) => labelOf(CATEGORIES, row.category), drop: true },
-          { title: "Einlieferer", width: { min: 120, default: 160 }, cell: (row) => labelOf(CONSIGNORS, row.consignor), drop: true },
+          { title: "Lieferant", width: { min: 120, default: 160 }, cell: (row) => labelOf(SUPPLIERS, row.supplier), drop: true },
           {
             title: "Lagerort",
             width: { min: 90, default: 110 },

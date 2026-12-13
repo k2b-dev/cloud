@@ -102,17 +102,13 @@ export const AccountRecordScreen = () => (
             more={{ label: "Alle 7 Gruppen" }}
           >
             <List label="Direkte Gruppen">
-              <Row
-                mark={{ icon: "users-group", color: accounts }}
-                lines={["Verkauf"]}
-                meta="Lokal · Ankauf und Verkauf im Laden und online"
-              />
+              <Row mark={{ icon: "users-group", color: accounts }} lines={["Verkauf"]} meta="Lokal · Angebote und Kundenbetreuung" />
               <Row mark={{ icon: "users-group", color: "#0891b2" }} lines={["Büro"]} meta="Lokal" />
               <Row mark={{ icon: "users-group", color: "#d97706" }} lines={["Lager"]} meta="Lokal · Wareneingang, Lagerorte und Versand" />
               <Row
                 mark={{ icon: "users-group", color: "#7c3aed" }}
-                lines={["Auktionen"]}
-                meta="FreeIPA · Einlieferungen, Kataloge und Zuschläge"
+                lines={["Support"]}
+                meta="FreeIPA · Serviceanfragen und Einsatzplanung"
               />
             </List>
           </Section>

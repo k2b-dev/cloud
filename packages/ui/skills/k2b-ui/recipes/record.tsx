@@ -48,10 +48,10 @@ export default function CustomerOverview(props: Props) {
         <Bar
           start={
             <RecordHead
-              name="Ottilie Brandner"
-              avatar={{ name: "Ottilie Brandner", color: "#1d4ed8" }}
-              kinds={["Privat"]}
-              ids={[{ label: "Kunde", value: "7K4QX", copy: true }]}
+              name="Leonie Sommer"
+              avatar={{ name: "Leonie Sommer", color: "#1d4ed8" }}
+              kinds={["Business"]}
+              ids={[{ label: "Kunde", value: "C1042", copy: true }]}
             />
           }
           end={
@@ -71,32 +71,32 @@ export default function CustomerOverview(props: Props) {
             items={[
               { label: "Überblick", icon: "layout-grid", current: true },
               // These targets are linked once by the overview cells below.
-              { label: "Einlieferungen", icon: "package", count: props.empty ? undefined : 4 },
-              { label: "Geld", icon: "currency-euro", count: props.empty ? undefined : 12 },
+              { label: "Serviceanfragen", icon: "package", count: props.empty ? undefined : 4 },
+              { label: "Rechnungen", icon: "currency-euro", count: props.empty ? undefined : 12 },
             ]}
           />
         }
       >
         {/* Note and key statements span both columns; the split below holds the main and the side column. */}
         <Notice tone="note" icon="pin" title="Notiz" meta="Ada Renz, 12. Nov." actions={[{ label: "Bearbeiten" }]}>
-          Ruft lieber an, als Mails zu schreiben. Abholung nur samstags.
+          Für Wartungsarbeiten bitte nachmittags anrufen. Updates am Samstag einplanen.
         </Notice>
         <Cells>
           <Cells.Cell
             icon="currency-euro"
             color={area.money}
-            label="Geld heute"
-            value={props.empty ? "0,00 €" : <Chip amount="out">532,30 €</Chip>}
+            label="Heute fällig"
+            value={props.empty ? "0,00 €" : <Chip amount="in">532,30 €</Chip>}
             meta={props.empty ? "nichts offen" : "1 Rechnung offen"}
             href="#geld"
           />
           <Cells.Cell
             icon="package"
             color={area.deliveries}
-            label="Einlieferungen"
+            label="Serviceanfragen"
             value={props.empty ? "keine" : "2 laufen"}
             meta={props.empty ? undefined : "Abrechnung am 15. Dez."}
-            href="#einlieferungen"
+            href="#serviceanfragen"
           />
           <Cells.Cell
             icon="file-text"
@@ -117,14 +117,14 @@ export default function CustomerOverview(props: Props) {
                     yours
                     strong
                     icon="signature"
-                    lines={["Quittung wartet auf Unterschrift", "Q-2611-00021 · seit 18. Nov."]}
-                    action={{ label: "Zur Quittung" }}
+                    lines={["Unterschrift ausstehend", "FR-2611-00021 · seit 18. Nov."]}
+                    action={{ label: "Zur Freigabe" }}
                   />
                   <Row
                     strong
                     icon="packages"
-                    lines={["3 Artikel sind abholbereit", "bis 12. Dez."]}
-                    action={{ label: "Herausgabe vorbereiten" }}
+                    lines={["3 Geräte brauchen ein Update", "bis 12. Dez."]}
+                    action={{ label: "Update planen" }}
                   />
                 </>
               )}
@@ -142,7 +142,7 @@ export default function CustomerOverview(props: Props) {
               ) : props.loading ? (
                 <Loading rows={2} lines={2} />
               ) : props.empty ? (
-                <Empty icon="package" text="Noch keine Einlieferung." action={{ label: "Einlieferung erfassen", icon: "plus" }} />
+                <Empty icon="package" text="Noch keine Serviceanfrage." action={{ label: "Serviceanfrage erfassen", icon: "plus" }} />
               ) : (
                 <Digest
                   items={[
@@ -150,12 +150,12 @@ export default function CustomerOverview(props: Props) {
                       icon: "package",
                       color: area.deliveries,
                       date: "3. Nov.",
-                      title: "EL-2611-00009",
-                      href: "/deliveries/el-2611-00009",
-                      state: { icon: "gavel", label: "Läuft" },
+                      title: "SR-2611-00009",
+                      href: "/deliveries/sr-2611-00009",
+                      state: { icon: "settings", label: "Läuft" },
                       text: (
                         <>
-                          8 Artikel laufen, die Auktion endet <Text weight="strong">morgen</Text>.
+                          8 Geräte fehlen noch. Der Einsatz endet <Text weight="strong">morgen</Text>.
                         </>
                       ),
                     },
@@ -163,10 +163,10 @@ export default function CustomerOverview(props: Props) {
                       icon: "package",
                       color: area.deliveries,
                       date: "14. Okt.",
-                      title: "EL-2610-00031",
-                      href: "/deliveries/el-2610-00031",
+                      title: "SR-2610-00031",
+                      href: "/deliveries/sr-2610-00031",
                       state: { icon: "check", label: "Abgerechnet", tone: "ok" },
-                      text: "Ausgezahlt am 15. Nov.",
+                      text: "Bezahlt am 15. Nov.",
                     },
                   ]}
                 />
@@ -180,7 +180,7 @@ export default function CustomerOverview(props: Props) {
             <Section
               title="Kontakt"
               actions={[{ label: "Ändern", icon: "pencil" }]}
-              more={{ label: "Alle Angaben", meta: "Bank, Person", href: "/customers/7k4qx/details" }}
+              more={{ label: "Alle Angaben", meta: "Standort, Team", href: "/customers/c1042/details" }}
             >
               <Facts
                 items={[
@@ -192,12 +192,12 @@ export default function CustomerOverview(props: Props) {
                   },
                   {
                     label: "E-Mail",
-                    value: <Text href="mailto:o.brandner@example.de">o.brandner@example.de</Text>,
-                    copy: "o.brandner@example.de",
+                    value: <Text href="mailto:l.sommer@example.de">l.sommer@example.de</Text>,
+                    copy: "l.sommer@example.de",
                   },
                   { label: "Sprache", value: "Deutsch" },
                   // the kind of the head stands here too: on the phone it gives way to the name
-                  { label: "Kundentyp", value: "Privat" },
+                  { label: "Kundentyp", value: "Business" },
                   // a ghost button that starts a value: its words on the text edge of the values above (`flush`)
                   {
                     label: "Vollmacht",

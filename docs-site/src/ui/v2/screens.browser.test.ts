@@ -93,7 +93,7 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
       todo: [".k2-sec .k2-row", "0,568 390x92"],
     },
   },
-  // akte-einlieferungen.html
+  // Customer record · service requests
   deliveries: {
     1440: {
       // the pane's last section draws no line under it (#4887), so it ends 1 px above the mockup's 945
@@ -439,7 +439,7 @@ describe("v2 demo screens keep the mockup", () => {
             if (long)
               await page.evaluate(() => {
                 document.querySelector(".k2-record-name")!.textContent =
-                  "Ottilie Wilhelmine Brandner-Maibach, Antiquitäten und Nachlässe aus Oberschöneweide";
+                  "Elisa Katharina Berger-Nordmann, Netzwerktechnik und IT-Service aus Oberschöneweide";
               });
             const found = await page.evaluate(() => {
               const bar = document.querySelector('.k2-ws-main > [data-slot="head"] > .k2-bar')!;

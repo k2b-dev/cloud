@@ -62,7 +62,7 @@ export const articleQuery = defineListQuery({
   fields: {
     status: field.choice({ label: t("Status"), options: STATUS_OPTIONS, common: true }),
     price: field.numberRange({ label: t("Price"), unit: "€" }),
-    consignor: field.lookup({ label: t("Consignor"), load: searchConsignors, resolve: consignorNames }),
+    supplier: field.lookup({ label: t("Supplier"), load: searchSuppliers, resolve: supplierNames }),
     received: field.dateRange({
       label: t("Received"),
       presets: [{ value: "last-30d", label: t("Last 30 days") }],
@@ -78,7 +78,7 @@ export const articleQuery = defineListQuery({
 });
 
 const { state, issues } = articleQuery.parse(new URL(c.req.url).searchParams);
-// state.filters.status: readonly ("consigned" | "sold" | …)[] | undefined
+// state.filters.status: readonly ("received" | "sold" | …)[] | undefined
 // undefined when the URL cannot hold the follow-up state: show no link then.
 const next = articleQuery.set(state, "price", { min: 500 });
 const href = next && `?${articleQuery.serialize(next)}`;

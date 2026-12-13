@@ -525,7 +525,7 @@ const SuccessCheckDemo = () => {
     dialogCore.open<void>(
       (close) => (
         <PanelDialog tone="success" celebrate>
-          <PanelDialog.Header title="Customer K-1042 created" subtitle="Mueller Antik GmbH" close={() => close()} />
+          <PanelDialog.Header title="Customer K-1042 created" subtitle="Atlas Studio GmbH" close={() => close()} />
           <PanelDialog.Body>The customer can now receive offers and invoices.</PanelDialog.Body>
           <PanelDialog.Footer>
             <Button onClick={() => close()}>Done</Button>
@@ -688,52 +688,52 @@ const TooltipDemo = () => (
 
 const pathStages = [
   { label: "Received", icon: "ti ti-flag" },
-  { label: "Brought to returns", icon: "ti ti-truck" },
-  { label: "Booked in", icon: "ti ti-package-import" },
-  { label: "Owner told", icon: "ti ti-mail" },
-  { label: "Back or gone", icon: "ti ti-circle-check" },
+  { label: "Assigned to IT", icon: "ti ti-truck" },
+  { label: "Configured", icon: "ti ti-package-import" },
+  { label: "Team notified", icon: "ti ti-mail" },
+  { label: "Installed", icon: "ti ti-circle-check" },
 ];
 
-const returnItems = [
+const devices = [
   {
     number: "B7A01",
-    title: "Cherry chest of drawers",
+    title: "Studio workstation",
     days: ["Nov 7", "Nov 9", "Nov 9", "Nov 10"],
-    next: "Dispose · owner agreed on Nov 11.",
-    detail: "You can dispose of the item or pass it on.",
-    place: "R4 › Bin 7",
+    next: "Install the workstation.",
+    detail: "The design team is ready for setup.",
+    place: "Lab 4",
   },
   {
     number: "B7A02",
-    title: "Pewter jug with lid",
+    title: "Conference camera",
     days: ["Nov 7", "Nov 9", "Nov 9"],
-    next: "Tell the owner.",
-    detail: "The item is booked in. Send the owner a note so they can collect it.",
-    place: "R4 › Bin 7",
+    next: "Notify the team.",
+    detail: "The camera is configured. Arrange a time for installation.",
+    place: "Lab 4",
   },
   {
     number: "B7A05",
-    title: "Delft wall plate",
+    title: "Network printer",
     days: ["Nov 12"],
-    next: "Bring it to returns.",
-    detail: "The item still waits at the intake shelf.",
-    place: "Intake shelf",
+    next: "Assign to IT.",
+    detail: "The printer is ready for configuration.",
+    place: "Service desk",
   },
 ];
 
 const placeFacts: Record<string, { detail: string; items: { term: string; description: string }[] }> = {
-  "R4 › Bin 7": {
-    detail: "Return stack 1 of Lea Lorem",
+  "Lab 4": {
+    detail: "Device setup for the design team",
     items: [
-      { term: "From Lea Lorem", description: "22 items, the first since Nov 9" },
-      { term: "At this place", description: "22 items from 1 person" },
+      { term: "Design team", description: "22 devices since Nov 9" },
+      { term: "At this location", description: "22 devices for one team" },
     ],
   },
-  "Intake shelf": {
-    detail: "Not in returns yet",
+  "Service desk": {
+    detail: "Awaiting assignment",
     items: [
-      { term: "From Paul Probe", description: "1 item since Nov 12" },
-      { term: "At this place", description: "4 items from 3 people" },
+      { term: "Operations", description: "1 device since Nov 12" },
+      { term: "At this location", description: "4 devices for 3 teams" },
     ],
   },
 };
@@ -761,7 +761,7 @@ const HoverCardDemo = () => {
       description="Rest the mouse on a small path or a place, or move the keyboard focus there. The path opens large with a word and a day per stage; the place lists what lies there. A tap on a path opens it on a phone as a sheet; a click on a place filters."
       code={`<HoverCard.Trigger
   aria-label="Path of B7A02"
-  title="B7A02 Pewter jug with lid"
+  title="B7A02 Conference camera"
   width="34rem"
   content={<ProgressPath label="Path" steps={steps} />}
 >
@@ -769,21 +769,21 @@ const HoverCardDemo = () => {
 </HoverCard.Trigger>
 
 <HoverCard
-  title="R4 › Bin 7"
-  detail="Return stack 1 of Lea Lorem"
+  title="Lab 4"
+  detail="Device setup for the design team"
   content={<DescriptionList layout="compact" size="sm" items={facts} />}
   hint="A click filters by this place."
 >
-  <Button size="xs" variant="secondary" onClick={() => filterBy("R4 › Bin 7")}>R4 › Bin 7</Button>
+  <Button size="xs" variant="secondary" onClick={() => filterBy("Lab 4")}>Lab 4</Button>
 </HoverCard>`}
     >
-      <div class="ui-hover-card-demo" role="table" aria-label="Returns">
+      <div class="ui-hover-card-demo" role="table" aria-label="Device setup">
         <div role="row" class="ui-hover-card-demo__head">
           <span role="columnheader">Item</span>
           <span role="columnheader">Path</span>
           <span role="columnheader">Place</span>
         </div>
-        <For each={returnItems}>
+        <For each={devices}>
           {(item) => {
             const facts = placeFacts[item.place]!;
             return (

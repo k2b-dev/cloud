@@ -170,15 +170,15 @@ card's block content would end the paragraph.
 ```tsx
 <HoverCard.Trigger
   aria-label="Path of B7A02"
-  title="B7A02 Pewter jug with lid"
+  title="B7A02 Conference camera"
   width="34rem"
   content={
     <ProgressPath
       label="Path of B7A02"
       steps={[
         { label: "Received", detail: "Nov 7", done: true },
-        { label: "Booked in", detail: "Nov 9", done: true },
-        { label: "Owner told", detail: "not yet", icon: "ti ti-mail" },
+        { label: "Configured", detail: "Nov 9", done: true },
+        { label: "Team notified", detail: "not yet", icon: "ti ti-mail" },
       ]}
     />
   }
@@ -187,22 +187,22 @@ card's block content would end the paragraph.
 </HoverCard.Trigger>
 
 <HoverCard
-  title="R4 › Bin 7"
-  detail="Return stack 1 of Lea Lorem"
+  title="Lab 4"
+  detail="Device setup for the design team"
   content={
     <DescriptionList
       layout="compact"
       size="sm"
       items={[
-        { term: "From Lea Lorem", description: "22 items, the first since Nov 9" },
-        { term: "At this place", description: "22 items from 1 person" },
+        { term: "Design team", description: "22 devices since Nov 9" },
+        { term: "At this location", description: "22 devices for one team" },
       ]}
     />
   }
   hint="A click filters by this place."
 >
-  <Button size="xs" variant="secondary" onClick={() => filterBy("R4 › Bin 7")}>
-    R4 › Bin 7
+  <Button size="xs" variant="secondary" onClick={() => filterBy("Lab 4")}>
+    Lab 4
   </Button>
 </HoverCard>
 ```

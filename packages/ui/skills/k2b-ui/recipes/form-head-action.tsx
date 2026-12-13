@@ -36,11 +36,11 @@ export default function ArticleEdit(props: Props) {
       <Pane label="Artikel bearbeiten" foot={actions} footPhoneOnly footFixed>
         <Band>
           <Field name="title" label="Titel" required>
-            <Input value="Biedermeier-Kommode, Kirsche" />
+            <Input value="Workstation Pro 32" />
           </Field>
           <Field.Row>
             <Field name="category" label="Kategorie">
-              <Select options={["Möbel", "Uhren", "Porzellan"]} value="Möbel" />
+              <Select options={["Rechner", "Monitore", "Audio"]} value="Rechner" />
             </Field>
             <Field name="price" label="Preis">
               <Input type="number" value="1450" min={0} align="end" end="€" />

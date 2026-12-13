@@ -10,25 +10,25 @@ import {
 const t = (text: string): string => text;
 
 const STATUS_OPTIONS = [
-  { value: "consigned", label: t("Consigned") },
+  { value: "received", label: t("Received") },
   { value: "sold", label: t("Sold") },
 ] as const;
 
 // The application's own data, read with its own access checks.
-const CONSIGNORS: readonly LookupItem[] = [
+const SUPPLIERS: readonly LookupItem[] = [
   { value: "c-1001", label: "Anna Berg", meta: "Munich" },
   { value: "c-1002", label: "Jonas Berger" },
 ];
 
-const searchConsignors = async (query: string, context: { signal: AbortSignal; limit: number }): Promise<LookupLoadResult> => {
+const searchSuppliers = async (query: string, context: { signal: AbortSignal; limit: number }): Promise<LookupLoadResult> => {
   context.signal.throwIfAborted();
-  const items = CONSIGNORS.filter((item) => item.label.toLowerCase().includes(query.toLowerCase()));
+  const items = SUPPLIERS.filter((item) => item.label.toLowerCase().includes(query.toLowerCase()));
   return { items: items.slice(0, context.limit) };
 };
 
-const consignorNames = async (values: readonly string[], context: { signal: AbortSignal }): Promise<readonly LookupItem[]> => {
+const supplierNames = async (values: readonly string[], context: { signal: AbortSignal }): Promise<readonly LookupItem[]> => {
   context.signal.throwIfAborted();
-  return CONSIGNORS.filter((item) => values.includes(item.value));
+  return SUPPLIERS.filter((item) => values.includes(item.value));
 };
 
 export const articleQuery = defineListQuery({
@@ -36,7 +36,7 @@ export const articleQuery = defineListQuery({
   fields: {
     status: field.choice({ label: t("Status"), options: STATUS_OPTIONS, common: true }),
     price: field.numberRange({ label: t("Price"), unit: "€" }),
-    consignor: field.lookup({ label: t("Consignor"), load: searchConsignors, resolve: consignorNames }),
+    supplier: field.lookup({ label: t("Supplier"), load: searchSuppliers, resolve: supplierNames }),
     received: field.dateRange({
       label: t("Received"),
       presets: [{ value: "last-30d", label: t("Last 30 days") }],
@@ -55,7 +55,7 @@ export type ArticleState = ListQueryStateOf<typeof articleQuery>;
 
 export const readArticleQuery = (requestUrl: string) => {
   const { state, issues } = articleQuery.parse(new URL(requestUrl).searchParams);
-  const status: readonly ("consigned" | "sold")[] | undefined = state.filters.status;
+  const status: readonly ("received" | "sold")[] | undefined = state.filters.status;
   // set returns undefined when the URL cannot hold the follow-up state: the page shows no link then.
   const next = articleQuery.set(state, "price", { min: 500 });
   const href = next && `?${articleQuery.serialize(next)}`;

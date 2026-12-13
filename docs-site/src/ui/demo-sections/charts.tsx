@@ -37,8 +37,8 @@ const examples = {
       kind: "hbar",
       series: ["Q1", "Q2"],
       rows: [
-        { group: "Store", label: "Furniture", values: [35, 46] },
-        { group: "Web", label: "Lighting", values: [49, 34] },
+        { group: "Store", label: "Computers", values: [35, 46] },
+        { group: "Web", label: "Displays", values: [49, 34] },
       ],
     },
   },
@@ -309,8 +309,8 @@ const examples = {
       kind: "treemap",
       groups: ["Products"],
       data: [
-        { label: "Chairs", group: "Products", value: 40 },
-        { label: "Tables", group: "Products", value: 25 },
+        { label: "Workstations", group: "Products", value: 40 },
+        { label: "Desktops", group: "Products", value: 25 },
       ],
     },
   },
@@ -320,8 +320,8 @@ const examples = {
       kind: "pareto",
       labels: ["Current", "Previous"],
       data: [
-        { label: "Chairs", value: 40, prev: 30 },
-        { label: "Tables", value: 25, prev: 28 },
+        { label: "Workstations", value: 40, prev: 30 },
+        { label: "Desktops", value: 25, prev: 28 },
       ],
     },
   },
