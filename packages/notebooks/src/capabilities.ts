@@ -1588,7 +1588,7 @@ export const notebooksCapabilities = defineCapabilities({
       destructive: false,
       openWorld: false,
       idempotency: "required",
-      policy: { silent: "shared" },
+      policy: { silent: "shared", chat: "automatic" },
       review: async (input, context) => {
         const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
         const access = await requireNotebookByShortId(context.target?.id ?? "", context, "write");
@@ -1613,7 +1613,7 @@ export const notebooksCapabilities = defineCapabilities({
               ...(input.position === undefined ? [] : [{ label: t.position, value: String(input.position) }]),
               ...(template ? [{ label: t.pageTemplate, value: template.data.name }] : []),
             ],
-            // The whole filled-in text is part of the view, so a changed template or content asks again.
+            // The saved review includes the complete text, including content from a template.
             markdown: content,
             links: [{ rel: "open" as const, href: notebookHref(access.data.notebook) }],
             scope: notebookApprovalScope(access.data.notebook),

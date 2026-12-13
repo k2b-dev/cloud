@@ -800,8 +800,8 @@ export const createLoadedAiCapabilityTools = (input: {
     review: CapabilityActionReviewData,
     approval: CapabilityActionManifest["approval"],
     entry: AiCapabilityCatalogEntry,
-  ) => void | Promise<void>;
-  execute: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<unknown>;
+  ) => void | Promise<void | "automatic">;
+  execute: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext, actionApproval?: "approved") => Promise<unknown>;
   formConsent?: AiFormCapabilityConsent;
   onRejected?: (callId: string) => void;
 }): AiRuntimeTool[] => {
@@ -828,31 +828,42 @@ export const createLoadedAiCapabilityTools = (input: {
       }).server(async (modelArgs, context) => {
         const args = aiCapabilityArguments(entry.operation, modelArgs);
         try {
+          let actionApproval: "approved" | undefined;
           if (entry.kind === "action" && (entry.operation as CapabilityActionManifest).approval !== "none") {
             const review = (await input.review?.(entry, args, context)) ?? null;
-            if (review && context.callId)
-              await input.onReview?.(context.callId, review, "approval" in entry.operation ? entry.operation.approval : undefined, entry);
-            // Text-only readers such as the CLI read what the card shows: the app's sentence, its review, and the model's reason.
-            const locale = input.locale ?? DEFAULT_LOCALE;
-            const message = capabilityApprovalText({
-              appName: entry.display.appName,
-              subject: capabilityActionSubject(aiCapabilityActionWording(entry, locale), args, { locale, timeZone: context.timeZone }),
-              review: review
-                ? capabilityReviewView(review, {
-                    timeZone: context.timeZone ?? "UTC",
-                  }).message
-                : undefined,
-              reason: offersApprovalReason(entry) ? capabilityApprovalReason(modelArgs) : null,
-              locale,
-            });
-            if (!input.formConsent?.(entry, review, context.callId) && !(await context.requestApproval(message))) {
-              if (input.actor.kind === "user") {
-                await recordRejectedAiCapability({ entry, actor: input.actor, args }).catch(() => undefined);
+            const decision =
+              review && context.callId
+                ? await input.onReview?.(
+                    context.callId,
+                    review,
+                    "approval" in entry.operation ? entry.operation.approval : undefined,
+                    entry,
+                  )
+                : undefined;
+            if (decision !== "automatic") {
+              // Text-only readers such as the CLI read what the card shows: the app's sentence, its review, and the model's reason.
+              const locale = input.locale ?? DEFAULT_LOCALE;
+              const message = capabilityApprovalText({
+                appName: entry.display.appName,
+                subject: capabilityActionSubject(aiCapabilityActionWording(entry, locale), args, { locale, timeZone: context.timeZone }),
+                review: review
+                  ? capabilityReviewView(review, {
+                      timeZone: context.timeZone ?? "UTC",
+                    }).message
+                  : undefined,
+                reason: offersApprovalReason(entry) ? capabilityApprovalReason(modelArgs) : null,
+                locale,
+              });
+              if (!input.formConsent?.(entry, review, context.callId) && !(await context.requestApproval(message))) {
+                if (input.actor.kind === "user") {
+                  await recordRejectedAiCapability({ entry, actor: input.actor, args }).catch(() => undefined);
+                }
+                throw new Error("Capability Action was rejected by the user.");
               }
-              throw new Error("Capability Action was rejected by the user.");
+              actionApproval = "approved";
             }
           }
-          return addCloudResourceHrefs(await input.execute(entry, args, context), input.apps);
+          return addCloudResourceHrefs(await input.execute(entry, args, context, actionApproval), input.apps);
         } catch (error) {
           if (error instanceof AiCapabilityExecutionError && error.code === "PLACE_REJECTED") {
             if (context.callId) input.onRejected?.(context.callId);
@@ -931,7 +942,7 @@ export const createAiToolResolver =
     onCapabilityRegistryError?: (error: unknown) => void;
     locale?: string;
     maxLoadedTools?: number;
-    execute?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<unknown>;
+    execute?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext, actionApproval?: "approved") => Promise<unknown>;
     formConsent?: AiFormCapabilityConsent;
     review?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<CapabilityActionReviewData | null>;
     onReview?: (
@@ -939,7 +950,7 @@ export const createAiToolResolver =
       review: CapabilityActionReviewData,
       approval: CapabilityActionManifest["approval"],
       entry: AiCapabilityCatalogEntry,
-    ) => void | Promise<void>;
+    ) => void | Promise<void | "automatic">;
     onPrepared?: (snapshot: {
       prepared: PreparedAiTools;
       presentations: Map<string, AiToolPresentation>;

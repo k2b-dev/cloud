@@ -1108,10 +1108,18 @@ The reason codes are `sends`, `deletes`, `cannot_undo`, `involves_people`,
 the code; Cloud supplies its English or German text. An unknown language uses
 English frame words while retaining that review's locale for Intl formatting.
 
-In **this release**, `silent` behaves exactly like `approval: "rememberable"`:
-the first call asks, and the person may remember its scope. It does not yet
-mean automatic execution. `ask` behaves like omitted `approval` and asks every
-time. A silent review with `ask` cannot be remembered, even when it has `scope`.
+By default, `silent` asks on the first call and lets the person remember
+approval for its scope. For low-risk, reversible changes such as creating
+a calendar event, use `policy: { silent: "shared", chat: "automatic" }`.
+In a signed-in personal Assistant turn, a live review with a `scope` and
+no `ask` then runs without a prompt. The app still checks access on every
+call. Return `ask: "involves_people"` when the same operation would notify
+an assignee. A review with `ask` always requires a decision, even for a
+remembered scope. Use asking policies for sending and deleting.
+
+Only silent policies on Actions with `idempotency: "required"` accept
+`chat: "automatic"`. The key protects each call if the worker restarts.
+The setting grants no background rights. [Upgrade manifest readers first](/en/docs/operations/deployment-upgrades#upgrade-assistant-action-policies).
 
 Declaration rules apply at `app.start()`:
 

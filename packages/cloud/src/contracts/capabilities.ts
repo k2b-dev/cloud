@@ -769,6 +769,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     const policy = parsed.data;
     const approval = "silent" in policy ? "rememberable" : undefined;
     if (action.approval !== approval || !action.review || ("silent" in policy && (action.destructive || action.openWorld))) return false;
+    if ("silent" in policy && policy.chat === "automatic" && action.idempotency !== "required") return false;
     policies[action.localId] = policy;
     return true;
   });

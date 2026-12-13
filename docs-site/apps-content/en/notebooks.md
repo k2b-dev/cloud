@@ -701,7 +701,9 @@ annotations, discussion edits and deletion do not emit this event.
 
 `comment.create` and `note.create` declare shared silent policies. They keep
 current write checks, required retry keys and notebook-scoped reviews with the
-complete proposed text. In this release, supporting clients ask once and may
-remember that notebook scope; an automation still needs its mandate and grants.
+complete proposed text. In a signed-in personal chat, Assistant can create
+notes directly. For comments and note edits, you can remember approval for
+that action in the same chat and notebook. Automations still need their
+mandates and grants.
 Deletion and moving notes keep their existing approval behavior. See
 [Notebooks automation capabilities](/en/docs/reference/notebooks-automation).

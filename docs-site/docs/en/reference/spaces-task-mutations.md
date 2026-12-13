@@ -78,8 +78,11 @@ uses the invocation's required idempotency key; repeat the same key and input.
 `spaces.item.reference.add`, `spaces.comment.create`, and `spaces.item.tags.set`
 declare an explicit `silent: "shared"` policy.
 Background callers still need current write access to the target Space and an
-authorized mandate. The policy grants no access. Interactive callers can
-remember approval for that Space, or for the item when adding comments.
+authorized mandate. The policy grants no access. In signed-in personal chats,
+`spaces.task.create` and `spaces.event.create` use `chat: "automatic"` for
+plain creation. Assistant checks each call and sends its own idempotency key.
+For other scoped changes, people can remember approval for the Space or,
+when adding comments, for the item.
 
 Plain task and event creation, linking an existing Cloud resource, adding a
 comment, and replacing item tags can run under that policy. Comments keep their

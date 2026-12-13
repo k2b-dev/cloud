@@ -144,6 +144,7 @@ describe("Gustav at a place", () => {
     expect(conversationPlace({ place: { ref: ref("u_marta"), title: "Marta Beispiel" } })?.title).toBe("Marta Beispiel");
     expect(conversationPlace({ place: null })).toBeNull();
     expect(conversationPlace({})).toBeNull();
+    expect(placePolicyText({ silent: "shared", chat: "automatic" })).toEqual({ asks: "automatic", reach: "shared" });
     expect(placePolicyText({ silent: "shared" })).toEqual({ asks: "once", reach: "shared" });
     expect(placePolicyText({ ask: "sends" })).toEqual({ asks: "always", reach: null });
     expect(placePolicyText(null)).toEqual({ asks: null, reach: null });

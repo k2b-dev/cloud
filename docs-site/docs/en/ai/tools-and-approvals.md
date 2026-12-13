@@ -27,9 +27,9 @@ to later turns and forks as well as initial discovery. Action approval and domai
 permissions still apply to every permitted operation.
 
 Applications can declare [Action policies, per-call reviews, and receipts](/en/docs/platform/capabilities#describe-each-call-with-policy-and-typed-slots).
-In this release, silent policies keep the rememberable-approval behavior;
-asking policies ask every time. Upgrade Core, Assistant, and Capabilities
-before apps return the new shapes.
+By default a silent policy offers to remember approval for a scope. An app
+can opt a low-risk Action into automatic execution in a signed-in personal
+turn. An asking policy still requires a decision for each call.
 
 ## Define a server tool
 
@@ -557,8 +557,15 @@ AI Core treats capability operation kinds as the approval boundary:
 | Capability kind | AI Core behavior |
 | --- | --- |
 | Query | Execute without interactive approval |
+| Silent Action with `chat: "automatic"` | Run after a successful scoped review in a chat turn started by the signed-in person, unless the review asks for confirmation |
 | Action without `approval` | Require fresh approval for that call; it cannot be granted to a routine |
 | Action with `approval: "rememberable"` | Offer one-time approval or **Yes, and don't ask again in this chat** for the app-owned review scope |
+
+For automatic execution, Core saves the live review before each call. A
+pending or answered approval stays bound to its original decision process
+on resume. A missing scope or an explicit `ask` requires confirmation.
+Code, wakeups, delegated or restricted requests, and CLI turns gain no
+automatic approval from this setting.
 
 Capability manifests describe objective Action properties such as `openWorld`,
 `destructive`, idempotency, and the optional availability of a review. AI Core

@@ -584,6 +584,13 @@ Spaces rather than being embedded in capability results.
 
 ## Assistant workflows
 
+In a signed-in chat, Assistant can create events and tasks without asking
+for confirmation. You can ask for five events in one message. Spaces checks
+write access for each event. You can let Assistant remember your approval
+for task edits or tag changes in the same chat and Space. Creating an item from a template or assigning it to someone
+requires confirmation, as does changing a task's assignees. Deleting an item
+still requires a separate decision.
+
 Use `space.browse` for a compact, paginated choice of Spaces. Set
 `minimumPermission: "write"` before creating content. `space.read` adds column
 and tag IDs when an action needs them; a second read is not required simply

@@ -147,7 +147,7 @@ const available = (id: string, conversationId: string | null): AssistantPlaceVie
     { id: "reply.set", title: "Antwort setzen", icon: "ti ti-pencil", policy: { silent: "you" } },
     { id: "reply.attach", title: "Beleg anhängen", icon: "ti ti-paperclip", policy: { silent: "you" } },
     { id: "topic.set", title: "Anliegen setzen", icon: "ti ti-tag", policy: { silent: "shared" } },
-    { id: "note.add", title: "Interne Notiz anlegen", icon: "ti ti-note", policy: { silent: "shared" } },
+    { id: "note.add", title: "Interne Notiz anlegen", icon: "ti ti-note", policy: { silent: "shared", chat: "automatic" } },
   ],
   skills: [{ id: "kundenkontakt", title: "Kundenkontakt" }],
   starters: [
@@ -751,7 +751,8 @@ describe("Gustav at a place", () => {
       const what = h.page.getByRole("dialog", { name: "Was Gustav hier zusätzlich kann" });
       await what.waitFor();
       expect(await what.getByText("nur bei dir · fragt beim ersten Mal").count()).toBe(2);
-      expect(await what.getByText("andere sehen es · fragt beim ersten Mal").count()).toBe(2);
+      expect(await what.getByText("andere sehen es · fragt beim ersten Mal").count()).toBe(1);
+      expect(await what.getByText("andere sehen es · meist ohne Rückfrage").count()).toBe(1);
       await what.getByText("Alle anderen Werkzeuge, Skills und Erinnerungen, wie in jedem Gustav-Chat").waitFor();
       await shot(h.page, "03-was-gustav-hier-kann-light-1440");
       await h.page.keyboard.press("Escape");

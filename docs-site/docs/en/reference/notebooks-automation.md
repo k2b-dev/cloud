@@ -17,7 +17,9 @@ post and event commit together; failure rolls both back. Editing or deleting a
 post, including an unchanged edit, emits no creation event. Passage annotations
 use their existing separate contract.
 
-`comment.create` and `note.create` declare `policy: { silent: "shared" }`.
+`comment.create` and `note.create` both declare `silent: "shared"`.
+Only `note.create` adds `chat: "automatic"` so that a signed-in person can
+ask Assistant to create a note without a separate confirmation.
 Both are closed-world, non-destructive Actions with required idempotency keys.
 Their English and German reviews include the full proposed text and a
 `notebook:<public-id>` scope. Templates retain their content checksum. Current
@@ -26,7 +28,6 @@ must belong to the selected notebook. Comment creation also retains its
 current user requirement. These policies grant no access and do not extend
 silent execution to moving or deleting content.
 
-In this release, clients may remember the first confirmation for the notebook
-scope. Resource-owned automations still require their platform mandate and
+Clients can remember comment approval for the notebook scope. Resource-owned automations still require their platform mandate and
 current grants. See [Action policies](/en/docs/platform/capabilities#describe-each-call-with-policy-and-typed-slots)
 and [App events](/en/docs/platform/app-events) for delivery and retry rules.

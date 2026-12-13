@@ -103,7 +103,7 @@ type AiCapabilityCall = {
   args: unknown;
   context: ToolContext;
   mandate?: { id: string; revision: number };
-  /** Set only by the capability tool after its explicit approval request resolved true. */
+  /** Only for an approved call, including an explicit form submission that counts as consent. */
   actionApproval?: "approved";
   /** Outcome Queries retain turn authority without replacing the Action tool-call link. */
   traceToolCall?: boolean;
@@ -172,6 +172,7 @@ const dispatchAiCapability = async (
       toolName: input.entry.name,
       requestId,
       idempotencyKey: key,
+      actionApproval: input.actionApproval,
     });
     if (!started) throw new AiCapabilityExecutionError("TURN_INTERRUPTED", 409, "Turn interrupted before this step ran.", false);
   }

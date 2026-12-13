@@ -1342,25 +1342,6 @@ export class AiTurnExecutor {
       conversationId,
     });
     const rememberableCapabilityApprovals = new Map<string, string>();
-    const onCapabilityReview = async (
-      callId: string,
-      review: CapabilityActionReviewData,
-      approval: "none" | "rememberable" | undefined,
-      entry: AiCapabilityCatalogEntry,
-    ) => {
-      capabilityActionReviews.set(callId, review);
-      const scope = capabilityReviewRememberScope(review, approval);
-      if (scope) rememberableCapabilityApprovals.set(callId, scope);
-      else rememberableCapabilityApprovals.delete(callId);
-      const stored = await recordAiToolReview({
-        conversationId,
-        turnId,
-        callId,
-        review: storedActionReview(review, capabilityActionPolicy(entry.app.manifest, entry.operation.localId)),
-      });
-      storedReviews.set(callId, stored);
-      await pipeline.setToolReview(callId, stored);
-    };
     pipeline.setApprovalTargets(approvalTargets);
     pipeline.setFrontendModes(prepared.frontendModes);
     pipeline.setCanonicalNames(prepared.canonicalNames);
@@ -1417,6 +1398,53 @@ export class AiTurnExecutor {
 
     const { loopMessages, pendingRecords, resolvedRecords, turnSteers } =
       attemptState ?? (await loadChatAttemptState(conversationId, turnId));
+    const personalChat =
+      config.assistantChat &&
+      config.signedInSession &&
+      !config.sourceRestricted &&
+      config.turnTrigger?.kind === "person" &&
+      config.turnTrigger.id === toolActor?.user.id &&
+      !config.codeOrigin &&
+      !config.codeReview &&
+      !config.wakeup &&
+      !toolActor?.delegation;
+    // A resumed question still belongs to the person, even when a newer review would no longer ask.
+    const previousApprovalCalls = new Set(
+      [...pendingRecords, ...resolvedRecords]
+        .filter((record) => record.kind === "custom_approval")
+        .map((record) => customApprovalParentCallId(record.callId) ?? record.callId),
+    );
+    const onCapabilityReview = async (
+      callId: string,
+      review: CapabilityActionReviewData,
+      approval: "none" | "rememberable" | undefined,
+      entry: AiCapabilityCatalogEntry,
+    ) => {
+      capabilityActionReviews.set(callId, review);
+      const scope = capabilityReviewRememberScope(review, approval);
+      if (scope) rememberableCapabilityApprovals.set(callId, scope);
+      else rememberableCapabilityApprovals.delete(callId);
+      const policy = capabilityActionPolicy(entry.app.manifest, entry.operation.localId);
+      const stored = await recordAiToolReview({
+        conversationId,
+        turnId,
+        callId,
+        review: storedActionReview(review, policy),
+      });
+      storedReviews.set(callId, stored);
+      await pipeline.setToolReview(callId, stored);
+      if (
+        personalChat &&
+        !previousApprovalCalls.has(callId) &&
+        scope &&
+        policy &&
+        "silent" in policy &&
+        policy.chat === "automatic" &&
+        "sentence" in review
+      ) {
+        return "automatic" as const;
+      }
+    };
     for (const action of resolvedRecords) {
       if (action.resolvedEvent?.type !== "approval_response") continue;
       // A decision on a custom approval belongs to the call that asked for it.
@@ -1516,7 +1544,7 @@ export class AiTurnExecutor {
           },
           ...(capabilityAuthority
             ? {
-                execute: async (entry, args, context) => {
+                execute: async (entry, args, context, actionApproval) => {
                   try {
                     // Retired routine mandates never regain authority, including on resumed dispatch.
                     assertInteractiveChatTurn(config);
@@ -1526,11 +1554,7 @@ export class AiTurnExecutor {
                       turnId,
                       origin: choiceOrigin(entry, context.callId),
                       authority: capabilityAuthority!,
-
-                      actionApproval:
-                        entry.kind === "action" && !("approval" in entry.operation && entry.operation.approval === "none")
-                          ? "approved"
-                          : undefined,
+                      actionApproval,
                       locale: promptLocale,
                       entry,
                       args,
