@@ -115,6 +115,7 @@ const sent = (page: Page, name: string) =>
 test("390 px: a selected account wraps before and after the list loads", async () => {
   await withPage(async (page) => {
     await page.setViewportSize({ width: 390, height: 800 });
+    await settled(page);
     const button = trigger(page, "Account");
     const shape = () =>
       button.locator(".k2-input-value").evaluate((value) => ({
