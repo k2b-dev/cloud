@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { type ProcessSync, sql, startProcessSync, storage } from "@k2b/cloud";
 import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, secrets } from "@k2b/cloud/services";
@@ -15,7 +15,7 @@ import { type Binding, bindings } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { operations, prepareFilesLocks, withRootLock } from "../data/operations";
 import { migrate } from "../migrate";
-import { connectFilegate } from "./filegate-facade";
+import { connectFilegate, FilesRoot } from "./filegate-facade";
 import { createFilesService } from "./index";
 import { S3_ROOT, S3RootClient } from "./s3-root";
 import { handleS3SessionRequest } from "./s3-sessions";
@@ -223,6 +223,23 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     config.url = "http://filegate.example.test";
     config.token = "test-token";
     config.tokenConfigured = true;
+  };
+  // Advance the one shared budget without sleeping or depending on the test runner's clock.
+  const withInventoryDeadline = async <T>(run: (expire: () => void) => Promise<T>) => {
+    const controller = new AbortController();
+    let now = Date.parse("2026-01-01T00:00:00Z");
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    const timer = spyOn(AbortSignal, "timeout").mockImplementation((ms) => (ms === 5_000 ? controller.signal : timeout(ms)));
+    try {
+      return await run(() => {
+        now += 5_000;
+        controller.abort(new DOMException("Inventory budget exhausted", "TimeoutError"));
+      });
+    } finally {
+      timer.mockRestore();
+      clock.mockRestore();
+    }
   };
 
   test("account event creates one S3 home; owner uploads and downloads, outsiders cannot access it", async () => {
@@ -491,7 +508,12 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
     const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
     expect(inventory.items).toHaveLength(1);
-    expect(inventory.items[0]).toMatchObject({ identityId: id(10), status: "existing", actions: { archive: true, browse: true } });
+    expect(inventory.items[0]).toMatchObject({
+      backend: "s3",
+      identityId: id(10),
+      status: "existing",
+      actions: { archive: true, browse: true },
+    });
   });
 
   for (const filegate of [false, true]) {
@@ -507,6 +529,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
         const inventory = await service.admin(testCall(admin), { area: "cloud", kind, status: "orphaned" });
         expect(inventory.items).toHaveLength(1);
         expect(inventory.items[0]).toMatchObject({
+          backend: "s3",
           status: "orphaned",
           reason: "identity_missing",
           baseId: before!.id,
@@ -534,7 +557,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
       const items = [...first.items, ...second.items];
       expect(new Set(items.map((item) => item.path)).size).toBe(55);
       for (const item of items) {
-        expect(item).toMatchObject({ status: "orphaned", reason: "identity_missing", baseId: null });
+        expect(item).toMatchObject({ backend: "s3", status: "orphaned", reason: "identity_missing", baseId: null });
         expect(Object.values(item.actions).every((allowed) => !allowed)).toBe(true);
       }
       const filtered = await service.admin(testCall(admin), { area: "cloud", kind: "users", q: "orphan-055", status: "orphaned" });
@@ -585,6 +608,169 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     expect(inventory.items[1]).toMatchObject({ status: "conflict", reason: "binding_conflict", baseId: null });
     expect(Object.values(inventory.items[1]!.actions).every((allowed) => !allowed)).toBe(true);
     expect(await sql`SELECT * FROM filesv2.bases`).toEqual(before);
+  });
+
+  for (const progress of [false, true])
+    test(`a filtered identity scan resumes its interrupted row after the shared deadline, progress ${progress}`, async () => {
+      if (progress) await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'first','local')`;
+      await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(11)},'second','local')`;
+      const reconcile = accountIdentities.reconcile;
+      const first = await withInventoryDeadline(async (expire) => {
+        const lookup = spyOn(accountIdentities, "reconcile").mockImplementation(async (actor, input) => {
+          if (input.name === "second") {
+            expire();
+            // The public reconciliation contract converts an aborted provider call to unknown.
+            return { state: "unknown", reason: "provider_unavailable" };
+          }
+          return reconcile(actor, input);
+        });
+        try {
+          return await service.admin(testCall(admin), { area: "cloud", kind: "groups", status: "missing" });
+        } finally {
+          lookup.mockRestore();
+        }
+      });
+      expect(first.issue).toBeNull();
+      expect(first.items.map((item) => item.name)).toEqual(progress ? ["first"] : []);
+      expect(first.next).toBe(progress ? id(10) : "");
+      const resumed = await service.admin(testCall(admin), { area: "cloud", kind: "groups", status: "missing", after: first.next! });
+      expect(resumed.items).toMatchObject([{ name: "second", backend: "s3", status: "missing" }]);
+      expect(resumed.next).toBeNull();
+      expect(resumed.issue).toBeNull();
+    });
+
+  test("a filtered S3 scan keeps its progress and offset without querying Filegate after the deadline", async () => {
+    const parent = `${config.cloud.prefix}/groups`;
+    await root.mkdir(config.cloud.prefix);
+    await root.mkdir(parent);
+    await sql`INSERT INTO filesv2.s3_entries(root,path,parent,directory) VALUES
+      (${S3_ROOT},${`${parent}/first`},${parent},true),(${S3_ROOT},${`${parent}/second`},${parent},true)`;
+    configureLegacy();
+    const first = await withInventoryDeadline(async (expire) => {
+      const interrupted = makeService({
+        ...bindings,
+        async path(root, path) {
+          if (root === S3_ROOT && path === `${parent}/second`) {
+            expire();
+            throw new DOMException("Inventory budget exhausted", "TimeoutError");
+          }
+          return bindings.path(root, path);
+        },
+      });
+      return interrupted.admin(testCall(admin), { area: "cloud", kind: "groups", status: "orphaned", after: "s3:" });
+    });
+    expect(first.items).toMatchObject([{ name: "first", backend: "s3", status: "orphaned" }]);
+    expect(first.issue).toBeNull();
+    expect(first.root).toBeNull();
+    expect(first.next).toBeString();
+    expect(first.next).not.toBe("s3:");
+    expect(requests).toEqual([]);
+    const resumed = await service.admin(testCall(admin), {
+      area: "cloud",
+      kind: "groups",
+      status: "orphaned",
+      after: first.next!,
+    });
+    expect(resumed.items).toMatchObject([{ name: "second", backend: "s3", status: "orphaned" }]);
+    expect(resumed.next).toBeNull();
+    expect(resumed.issue).toBeNull();
+  });
+
+  test("an optional Filegate root summary interrupted by the shared deadline preserves the completed S3 inventory", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+    await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+    configureLegacy();
+    const info = FilesRoot.prototype.info;
+    const inventory = await withInventoryDeadline(async (expire) => {
+      const summary = spyOn(FilesRoot.prototype, "info").mockImplementation(function (this: FilesRoot, ...args) {
+        if (!this.s3) {
+          expire();
+          return Promise.reject(new DOMException("Inventory budget exhausted", "TimeoutError"));
+        }
+        return info.apply(this, args);
+      });
+      try {
+        return await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
+      } finally {
+        summary.mockRestore();
+      }
+    });
+    expect(inventory.items).toMatchObject([{ backend: "s3", name: "team", status: "existing" }]);
+    expect(inventory.root).toBeNull();
+    expect(inventory.next).toBeNull();
+    expect(inventory.issue).toBeNull();
+  });
+
+  for (const resolved of [false, true])
+    test(`a real identity-row failure retains the resolved backend, resolved ${resolved}`, async () => {
+      await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+      const unavailable = makeService({
+        ...bindings,
+        async find(input) {
+          if (!resolved) throw new Error("Binding lookup unavailable");
+          return bindings.find(input);
+        },
+        async path() {
+          throw new Error("Path lookup unavailable");
+        },
+      });
+      const inventory = await unavailable.admin(testCall(admin), { area: "cloud", kind: "groups" });
+      expect(inventory.items).toMatchObject([
+        {
+          identityId: id(10),
+          backend: resolved ? "s3" : null,
+          status: "unknown",
+          reason: "unavailable",
+        },
+      ]);
+      expect(Object.values(inventory.items[0]!.actions).every((allowed) => !allowed)).toBe(true);
+    });
+
+  test("an unbound identity with paths in Filegate and S3 has an S3 conflict without actions or Retry", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+    const parent = `${config.cloud.prefix}/groups`;
+    await root.mkdir(config.cloud.prefix);
+    await root.mkdir(parent);
+    const path = `${parent}/team`;
+    await sql`INSERT INTO filesv2.s3_entries(root,path,parent,directory) VALUES(${S3_ROOT},${path},${parent},true)`;
+    await sql`INSERT INTO filesv2.operations(id,area,kind,root,server_url,name,action,source)
+      VALUES(${id(50)},'cloud','groups',${S3_ROOT},'','team','create',${path})`;
+    configureLegacy();
+    legacy = "existing";
+    const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
+    expect(inventory.items).toHaveLength(2);
+    expect(inventory.items[0]).toMatchObject({ backend: "filegate", identityId: id(10), baseId: null });
+    expect(inventory.items[1]).toMatchObject({
+      backend: "s3",
+      identityId: id(10),
+      status: "conflict",
+      reason: "binding_conflict",
+      baseId: null,
+      operationId: null,
+    });
+    expect(Object.values(inventory.items[1]!.actions).every((allowed) => !allowed)).toBe(true);
+    expect(await sql`SELECT 1 FROM filesv2.bases`).toHaveLength(0);
+  });
+
+  test("an unbound S3 orphan with a pending operation does not expose a Retry target", async () => {
+    const parent = `${config.cloud.prefix}/groups`;
+    await root.mkdir(config.cloud.prefix);
+    await root.mkdir(parent);
+    const path = `${parent}/orphan`;
+    await sql`INSERT INTO filesv2.s3_entries(root,path,parent,directory) VALUES(${S3_ROOT},${path},${parent},true)`;
+    await sql`INSERT INTO filesv2.operations(id,area,kind,root,server_url,name,action,source)
+      VALUES(${id(50)},'cloud','groups',${S3_ROOT},'','orphan','create',${path})`;
+    const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups", after: "s3:" });
+    expect(inventory.items).toMatchObject([
+      {
+        backend: "s3",
+        status: "unknown",
+        reason: "operation_pending",
+        baseId: null,
+        operationId: null,
+      },
+    ]);
+    expect(Object.values(inventory.items[0]!.actions).every((allowed) => !allowed)).toBe(true);
   });
 
   test("S3 creation refuses a Filegate binding that wins the claim race", async () => {

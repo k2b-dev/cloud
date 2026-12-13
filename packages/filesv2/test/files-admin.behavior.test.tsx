@@ -70,6 +70,7 @@ const lastDialog = (dom: { document: Document }) =>
 const clock = { now: "2026-11-30T09:40:00.000Z", dateConfig: { locale: "en", timeZone: "Europe/Berlin" } };
 const row = (patch: Partial<InventoryEntry> & Pick<InventoryEntry, "name">): InventoryEntry => ({
   identityId: `${patch.name}-id`,
+  backend: "filegate",
   baseId: null,
   operationId: null,
   area: "cloud",
@@ -114,6 +115,7 @@ describe("Files administration on UI v2", () => {
   };
   const storages = async (options: {
     items?: InventoryEntry[];
+    next?: string;
     location?: Partial<AdminLocation>;
     root?: Partial<RootSummary> | null;
     issue?: string | null;
@@ -127,6 +129,7 @@ describe("Files administration on UI v2", () => {
     const data: AdminResult = {
       ...base,
       issue: options.issue ?? null,
+      next: options.next ?? null,
       root: options.root === null ? null : { ...base.root!, ...options.root },
     };
     const dom = mount(() =>
@@ -226,7 +229,7 @@ describe("Files administration on UI v2", () => {
     await settle();
     setData({ ...initial, location: { ...initial.location, open: undefined } });
     await settle();
-    expect(dom.root.querySelector(".fa-det")).toBeNull();
+    expect(dom.root.querySelectorAll(".fa-det")).toHaveLength(0);
     buttonNamed(dom.document, "Try again")!.click();
     await settle();
     expect(requests[1]!.input).toEqual({ param: { id: shares[0]!.id } });
@@ -368,6 +371,24 @@ describe("Files administration on UI v2", () => {
     buttonNamed(lastDialog(dom), "Try again")!.click();
     await flush();
     expect(requests[0]).toMatchObject({ kind: "retry", input: { param: { id: "pending-restore" } } });
+  });
+
+  test.each(["s3:next", ""])("a filtered page without matches keeps its continuation %p instead of an empty answer", async (next) => {
+    const dom = await storages({ items: [], next, location: { status: "orphaned" } });
+    expect(text(dom)).not.toContain("No storages match.");
+    expect(dom.root.querySelectorAll('[aria-rowcount="-1"], [aria-setsize="-1"]').length).toBeGreaterThan(0);
+  });
+
+  test("a Filegate outage keeps the directories that object storage answered for", async () => {
+    const dom = await storages({ items: [row({ name: "alice", backend: "s3" })], next: "fs:", issue: "unavailable", root: null });
+    expect(text(dom)).toContain("Alice Example");
+  });
+
+  test("an old name-only link never opens a different backend on a collision", async () => {
+    const items = [row({ name: "alice", backend: "s3" }), row({ name: "alice" })];
+    const dom = await storages({ items, location: { open: "alice" } });
+    expect(dom.root.querySelectorAll(".fa-det")).toHaveLength(0);
+    expect(dom.root.querySelectorAll("tr[data-sel]")).toHaveLength(0);
   });
 
   test("a row offers its permitted creation directly, asks first, and the open directory explains its state", async () => {

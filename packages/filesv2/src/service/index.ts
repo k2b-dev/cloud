@@ -3596,6 +3596,7 @@ export function createFilesService(
       // Share the existing HTTP scan budget across every backend request.
       const deadline = Date.now() + 5_000;
       const signal = AbortSignal.timeout(5_000);
+      const expired = () => signal.aborted || Date.now() >= deadline;
       const connection = deps.connect(config, signal);
       const root = connection.root(input.area === "cloud" && !config.url ? S3_ROOT : config[input.area].root);
       const rootInfos = new Map<string, RootInfo>();
@@ -3610,8 +3611,8 @@ export function createFilesService(
         // Defer a configured legacy root's summary until after the S3 scan.
         if (input.area !== "cloud" || !config.url || input.includeEntries === "false") output.root = rootSummary(await rootInfo(root));
       } catch {
-        output.issue = "unavailable";
-        if (input.area !== "cloud") return output;
+        if (!signal.aborted) output.issue = "unavailable";
+        if (input.area !== "cloud" && !signal.aborted) return output;
       }
       if (input.includeEntries === "false") return output;
       // Display names are presentation only; one batched lookup per identity page keeps search on them cheap.
@@ -3636,8 +3637,10 @@ export function createFilesService(
         name: string,
         identityId: string | null,
         knownCandidate: Candidate | null,
-        filesystemRoot?: FilesRoot,
+        scan?: { root: FilesRoot; conflict: boolean },
+        location?: Pick<InventoryEntry, "backend">,
       ): Promise<InventoryEntry> => {
+        const filesystemRoot = scan?.root;
         const path = joinPath(
           config[input.area].prefix,
           input.kind === "users" ? config[input.area].homes : config[input.area].groups,
@@ -3662,6 +3665,8 @@ export function createFilesService(
           (input.area === "cloud" && (bound?.root === S3_ROOT || (!bound && knownCandidate && !legacyNode))
             ? connection.root(S3_ROOT)
             : root);
+        const backend = entryRoot.s3 ? "s3" : "filegate";
+        if (location) location.backend = backend;
         if (knownCandidate && entryRoot.s3) {
           knownCandidate.root = S3_ROOT;
           if (bound) {
@@ -3678,6 +3683,8 @@ export function createFilesService(
           identityId: binding?.identity_id,
           signal,
         });
+        // Reconciliation can return unknown after cancellation; that row still needs inspection on the next page.
+        signal.throwIfAborted();
         const node =
           legacyNode ??
           (await entryRoot.stat(path).catch((error) => {
@@ -3740,20 +3747,22 @@ export function createFilesService(
           }
         }
         // A scan describes this backend's path; its own binding is never a backend conflict.
-        const backendConflict = Boolean(filesystemRoot && candidates.some((binding) => binding.root !== entryRoot.name));
+        const backendConflict = Boolean(
+          scan?.conflict || (filesystemRoot && candidates.some((binding) => binding.root !== entryRoot.name)),
+        );
         if (backendConflict) {
           status = "conflict";
           reason = "binding_conflict";
         }
         // The current admin targets resolve S3 through a binding. An unbound S3 scan row
         // has no unambiguous action target, so expose it for inspection only.
-        const manageable =
-          !backendConflict &&
-          (!filesystemRoot?.s3 || binding !== null) &&
-          (entryRoot.s3 || input.area !== "cloud" || self.availability.localLinuxEnabled);
+        const actionTarget = !backendConflict && (!filesystemRoot?.s3 || binding !== null);
+        const manageable = actionTarget && (entryRoot.s3 || input.area !== "cloud" || self.availability.localLinuxEnabled);
         const safe = manageable && !pending && proof.state !== "unknown" && status !== "conflict";
         const adopt = input.area === "cloud" && status === "unassigned" && identityId !== null;
+        signal.throwIfAborted();
         return {
+          backend,
           area: input.area,
           kind: input.kind,
           identityId,
@@ -3763,7 +3772,7 @@ export function createFilesService(
           status,
           reason,
           baseId: binding?.id ?? null,
-          operationId: pending?.id ?? null,
+          operationId: actionTarget ? (pending?.id ?? null) : null,
           uid: node?.uid ?? null,
           gid: node?.gid ?? null,
           actions: {
@@ -3779,14 +3788,14 @@ export function createFilesService(
       // Fill a filtered page across both sources within the scan budget.
       // The cursor records every consumed row,
       // including filtered rows, so empty partial scans still make progress.
-      let cursor: string | null | undefined = input.after;
+      let cursor: string | null = input.after ?? "";
       const firstFilesystem = input.area === "cloud" ? "s3:" : "fs:";
-      while (cursor !== null && output.items.length < PAGE_SIZE && Date.now() < deadline) {
+      while (cursor !== null && output.items.length < PAGE_SIZE && !expired()) {
         if (!cursor?.startsWith("fs:") && !cursor?.startsWith("s3:")) {
           const page: AccountIdentityPage<AccountIdentityUser | AccountIdentityGroup> =
             input.kind === "users"
-              ? await deps.identities.inventory(actor, { kind: "users", provider: areaProvider(input.area), after: cursor })
-              : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), after: cursor });
+              ? await deps.identities.inventory(actor, { kind: "users", provider: areaProvider(input.area), after: cursor || undefined })
+              : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), after: cursor || undefined });
           if (page.items.length === 0) cursor = page.nextCursor ?? firstFilesystem;
           const eligible = (identity: AccountIdentityUser | AccountIdentityGroup) =>
             !(
@@ -3795,9 +3804,12 @@ export function createFilesService(
             );
           await resolveNames(page.items.filter(eligible).map((identity) => identity.id));
           for (const [index, identity] of page.items.entries()) {
-            if (Date.now() >= deadline || output.items.length >= PAGE_SIZE) break;
-            cursor = index === page.items.length - 1 ? (page.nextCursor ?? firstFilesystem) : identity.id;
-            if (!eligible(identity)) continue;
+            if (expired() || output.items.length >= PAGE_SIZE) break;
+            const nextCursor = index === page.items.length - 1 ? (page.nextCursor ?? firstFilesystem) : identity.id;
+            if (!eligible(identity)) {
+              cursor = nextCursor;
+              continue;
+            }
             const item = candidate(
               config,
               input.area,
@@ -3811,11 +3823,17 @@ export function createFilesService(
                   }
                 : { id: identity.id, name: identity.name, uid: null, gid: identity.gidNumber },
             );
-            if (!matchesSearch(item.name, item.path, item.identity_id)) continue;
+            if (!matchesSearch(item.name, item.path, item.identity_id)) {
+              cursor = nextCursor;
+              continue;
+            }
+            const location: Pick<InventoryEntry, "backend"> = { backend: null };
             try {
-              include(await entry(item.name, item.identity_id, item));
+              include(await entry(item.name, item.identity_id, item, undefined, location));
             } catch {
+              if (signal.aborted) break;
               include({
+                backend: location.backend,
                 area: input.area,
                 kind: input.kind,
                 identityId: item.identity_id,
@@ -3831,6 +3849,7 @@ export function createFilesService(
                 actions: { create: false, adopt: false, archive: false, browse: false, delete: false, retire: false },
               });
             }
+            cursor = nextCursor;
           }
           continue;
         }
@@ -3844,7 +3863,7 @@ export function createFilesService(
           const page: Page = await scanRoot.list(parent, { limit: PAGE_SIZE, after: after ?? undefined });
           if (page.items.length <= offset) cursor = page.next ? writeFilesystemCursor(page.next, 0, source) : nextSource;
           for (let index = offset; index < page.items.length; index++) {
-            if (Date.now() >= deadline || output.items.length >= PAGE_SIZE) break;
+            if (expired() || output.items.length >= PAGE_SIZE) break;
             const node = page.items[index]!;
             if (!node.path.startsWith(`${parent}/`) || node.path.slice(parent.length + 1).includes("/"))
               throw new FilesError("unavailable", 503);
@@ -3857,9 +3876,11 @@ export function createFilesService(
                 : writeFilesystemCursor(after, index + 1, source);
             const bound = await deps.bindings.path(scanRoot.name, node.path);
             if (bound && (await machineStorage.owner(bound.id))) {
+              if (expired()) break;
               cursor = nextCursor;
               continue;
             }
+            if (expired()) break;
             if (!matchesSearch(name, node.path, null)) {
               cursor = nextCursor;
               continue;
@@ -3868,6 +3889,7 @@ export function createFilesService(
               input.kind === "users"
                 ? await deps.identities.inventory(actor, { kind: "users", provider: areaProvider(input.area), name })
                 : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), name });
+            if (expired()) break;
             const identity = known.items[0];
             // Identity rows already inspected their selected backend; a second backend's
             // path must remain visible, including an S3 path beside a Filegate binding.
@@ -3890,6 +3912,7 @@ export function createFilesService(
                     throw error;
                   })
                 : null;
+            if (expired()) break;
             if (
               (selectedBinding && selectedBinding.root !== scanRoot.name) ||
               legacyNode ||
@@ -3899,10 +3922,11 @@ export function createFilesService(
                 ("gidNumber" in identity && (input.area === "cloud" || identity.gidNumber !== null))
               )
             )
-              include(await entry(name, identity?.id ?? null, null, scanRoot));
+              include(await entry(name, identity?.id ?? null, null, { root: scanRoot, conflict: Boolean(legacyNode) }));
             cursor = nextCursor;
           }
         } catch (error) {
+          if (signal.aborted) break;
           if (error instanceof FilegateError && error.status === 404) cursor = nextSource;
           else {
             output.issue = "unavailable";
@@ -3910,17 +3934,14 @@ export function createFilesService(
           }
         }
       }
-      // Nothing consumed before the deadline: hand the same position back instead of failing the page.
-      if (cursor === undefined) {
-        output.issue ??= "unavailable";
-        cursor = input.after ?? "";
-      }
       output.next = cursor;
-      if (!output.root && !output.issue) {
+      const cachedRootInfo = rootInfos.get(root.name);
+      if (!output.root && cachedRootInfo) output.root = rootSummary(cachedRootInfo);
+      if (!output.root && !output.issue && !expired()) {
         try {
           output.root = rootSummary(await rootInfo(root));
         } catch {
-          output.issue = "unavailable";
+          if (!signal.aborted) output.issue = "unavailable";
         }
       }
       // Filesystem-only rows with an ineligible identity were not part of an identity page.

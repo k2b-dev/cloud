@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
 import { activityRange, adminRowId, shareRange, storageRange, templateRange, uploadRange } from "./files-admin.fixture";
@@ -959,6 +960,43 @@ const saveSettings = async (page: Page) => {
   expect(await page.getByRole("button", { name: "Speichern" }).count()).toBe(0);
 };
 
+for (const width of [390, 1440]) {
+  test(`same-name S3 and Filegate rows open only their own actions at ${width}px`, async () => {
+    const page = await open("backend-collision");
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      const links = page.locator(width === 390 ? ".fa-lst a.fa-prow" : ".fa-lst tr a.fa-open");
+      const targets = await links.evaluateAll((items) => items.map((item) => item.getAttribute("href")!));
+      expect(targets.length).toBe(2);
+      expect(targets[0]).not.toBe(targets[1]);
+      for (const [index, target] of targets.entries()) {
+        if (index) {
+          await page.goBack();
+          await settled(page);
+        }
+        await links.nth(index).press("Enter");
+        await page.waitForURL(new URL(target, server.url).href, { timeout: 5000 });
+        await settled(page);
+        if (index === 1)
+          await page.evaluate(() => {
+            document.documentElement.className = "dark";
+          });
+        const detail = page.locator(".fa-det");
+        const selected = page.locator("tr[data-sel] .fa-open");
+        expect(await selected.count()).toBe(1);
+        expect(await selected.getAttribute("href")).toBe(target);
+        expect(await detail.innerText()).toContain(index === 0 ? "S3" : "Filegate");
+        expect(await detail.locator('a[href*="name=ada.renz"]').count()).toBe(index === 0 ? 1 : 0);
+        expect((await detail.locator(".fa-grow").count()) > 0).toBe(index === 0);
+        expect(await describeV2Page(page)).not.toContain("Problems");
+        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}
+
 test("deleting a directory for good asks for its full path and keeps the button off until it matches", async () => {
   const page: Page = await open("ablagen-detail");
   try {
@@ -1063,7 +1101,7 @@ for (const width of [1440, 390]) {
         if (name === "entries") expect(reads[0]).toMatchObject({ name: "mira.sommer", kind: "users", path: "Projekte", area: "cloud" });
         if (name === "directories" || name === "machines") {
           expect(params.get("after")).toBe(adminRowId(50));
-          expect(params.get("open")).toBe(name === "directories" ? "team100" : adminRowId(100));
+          expect(params.get("open")).toBe(name === "directories" ? "team100/filegate" : adminRowId(100));
         } else {
           expect(params.has("after")).toBe(false);
           expect(name === "entries" ? params.get("path") : params.get("archiveId")).toBe(

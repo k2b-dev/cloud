@@ -15,6 +15,7 @@ const entry = (name: string, displayName: string | null): InventoryEntry => ({
   area: "cloud",
   status: "existing",
   reason: null,
+  backend: "filegate",
   baseId: null,
   operationId: null,
   uid: null,

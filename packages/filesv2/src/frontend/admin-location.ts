@@ -16,8 +16,11 @@ export const AdminLocationSchema = AdminQuerySchema.extend({
   name: z.string().max(255).optional(),
   archiveId: z.string().uuid().optional(),
   path: z.string().max(4096).default(""),
-  /** The directory, machine storage or share open beside the list. */
-  open: z.string().max(255).optional(),
+  /** Directory name/backend (a name may have 255 characters), machine storage or share. */
+  open: z
+    .string()
+    .max(255 + "/filegate".length)
+    .optional(),
   /** A column beside the storages: the personal directories still to be made. */
   pane: z.enum(["homes"]).optional(),
   /** The second tab of the shares: uploads whose outcome is unknown. */

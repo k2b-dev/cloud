@@ -1,5 +1,6 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import { parseAdminLocation } from "../admin-location";
 import FilesAdmin from "./FilesAdmin.island";
 import * as fixtures from "./files-admin.fixture";
 
@@ -40,6 +41,20 @@ if (state.endsWith("-seiten") && data.view === "shares") {
   if (new URL(location.href).searchParams.has("after")) data.location.after = fixtures.adminRowId(0);
   if (data.location.tab === "uploads") data.uploads = { items: fixtures.uploadRange(1, 50), next: fixtures.adminRowId(50) };
   else data.shares = { items: fixtures.shareRange(1, 50), next: fixtures.adminRowId(50) };
+}
+const selected = new URL(location.href).searchParams.get("open");
+if ((state === "backend-collision" || selected?.startsWith("ada.renz/")) && data.view === "storages") {
+  data.location = parseAdminLocation(location.href);
+  const home = fixtures.people[0]!;
+  data.result = fixtures.result([
+    { ...home, backend: "s3" },
+    {
+      ...home,
+      status: "conflict",
+      reason: "binding_conflict",
+      actions: { archive: false, browse: false, delete: false, retire: false, adopt: false, create: false },
+    },
+  ]);
 }
 if (state === "maschinen-liste" && data.view === "storages") data.location = { ...data.location, open: undefined };
 if (state === "aktivitaet-grenzen" && data.view === "activity" && data.initial) {

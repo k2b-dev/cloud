@@ -3513,15 +3513,17 @@ suite("Files service and durable bindings", () => {
     expect(result.root?.bytes).toBeNull();
     expect(reconciliations).toBe(0);
   });
-  test("slow FreeIPA inventory returns unknown with a continuation instead of waiting for the upstream timeout", async () => {
+  test("an interrupted FreeIPA lookup resumes the same identity and a provider failure grants no actions", async () => {
     const admin = await user("admin", "local", true);
     await user("alice", "ipa");
     directory("freeipa", "users/alice");
+    let attempts = 0;
     const slowService = createFilesService({
       identities: {
         ...accountIdentities,
         async reconcile(_actor, input) {
           if (!input.signal) throw new Error("Inventory must supply its cancellation signal");
+          if (++attempts > 1) return { state: "unknown", reason: "provider_unavailable" };
           await new Promise<void>((resolve) => {
             if (input.signal!.aborted) resolve();
             else input.signal!.addEventListener("abort", () => resolve(), { once: true });
@@ -3543,7 +3545,12 @@ suite("Files service and durable bindings", () => {
       transfer: transport,
       connect: (configuration) => connectFilegate(configuration, transport),
     });
-    const result = await slowService.admin(testCall(admin), { area: "freeipa", kind: "users" });
+    const first = await slowService.admin(testCall(admin), { area: "freeipa", kind: "users" });
+    expect(first.items).toEqual([]);
+    expect(first.next).toBe("");
+    expect(first.issue).toBeNull();
+    const result = await slowService.admin(testCall(admin), { area: "freeipa", kind: "users", after: first.next! });
+    expect(attempts).toBe(2);
     expect(result.items).toHaveLength(1);
     expect(result.items[0]).toMatchObject({
       name: "alice",
@@ -3551,7 +3558,7 @@ suite("Files service and durable bindings", () => {
       reason: "identity_unknown",
       actions: { create: false, archive: false, delete: false },
     });
-    expect(result.next).not.toBeNull();
+    expect(result.next).toBeNull();
     expect(nodes.has("freeipa:users/alice")).toBeTrue();
   }, 10_000);
   test("filtered inventory finds identities beyond the first source page", async () => {

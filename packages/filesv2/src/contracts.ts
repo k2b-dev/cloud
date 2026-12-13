@@ -318,6 +318,8 @@ export type RootSummary = {
   capacity: number;
 };
 export type InventoryEntry = {
+  /** Storage inspected for this row. An incomplete lookup can leave the backend unknown. */
+  backend: "s3" | "filegate" | null;
   identityId: string | null;
   name: string;
   /** Account or group display name; null when no identity exists for `name`. */
