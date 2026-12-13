@@ -137,9 +137,11 @@ return ok({
 
 Rows count Table rows, Cards items and List items across all sections. Blocks stand one
 after another in a tile. Links follow the result place's rules: app routes,
-Cloud resource links and HTTPS links. A view Form may be declared within the
-field budget; dashboard form submission is not available yet. Choice,
-Draft, Button, page Forms and `Cards.choose` are forbidden. Exceeding any
+Cloud resource links and HTTPS links. A tile can include one
+[form](/en/docs/platform/capability-views#forms) within its field budget.
+Live updates pause while a field has focus, the person has unsaved changes,
+or a submission or confirmation is pending. The next view replaces the tile.
+Choice, Draft, Button, page Forms and `Cards.choose` are forbidden. Exceeding any
 limit fails with `blocks_limit`; Cloud never silently shortens an answer.
 
 A result without a view or with no blocks shows the existing empty state.

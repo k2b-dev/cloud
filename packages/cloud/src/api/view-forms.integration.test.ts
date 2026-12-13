@@ -1,0 +1,274 @@
+import { expect, test } from "bun:test";
+import { Hono, type MiddlewareHandler } from "hono";
+import { z } from "zod";
+import { valkeySuite } from "../../../../scripts/fixtures/test-infra";
+import { person } from "../_internal/define-app.test-fixture";
+import type { ViewForm } from "../blocks";
+import type { CapabilityRegistryEntry } from "../contracts/registry";
+import { ViewFormReplySchema } from "../contracts/view-forms";
+import type { AuthContext, RequestAuthority } from "../server";
+import { type CapabilityDispatchParams, createCapabilityRoutes } from "./capabilities";
+import { issueViewForm } from "./issued-forms";
+import { createSearchPreviewRoutes } from "./search-preview";
+import { createViewFormRoutes } from "./view-forms";
+
+const who = (sid: string): RequestAuthority => ({
+  credentialKind: "session",
+  actor: { kind: "user", user: person },
+  accessSubject: { type: "user", userId: person.id },
+  scopes: [],
+  credentialProof: { kind: "session", userId: person.id, sid, authEpoch: 1, expiresAt: "2099-01-01T00:00:00Z" },
+});
+const authenticate: MiddlewareHandler<AuthContext> = async (c, next) => {
+  const user = who(c.req.header("session-id") ?? "first");
+  c.set("actor", user.actor);
+  c.set("user", person);
+  c.set("credentialKind", "session");
+  c.set("accessSubject", user.accessSubject);
+  c.set("credentialProof", user.credentialProof);
+  await next();
+};
+const form: ViewForm = {
+  kind: "Form",
+  id: "amount",
+  title: "Amount",
+  fields: [{ kind: "number", name: "amount", label: "Amount", required: true, min: 1 }],
+  submit: "Save",
+  input: { item: "i1" },
+  then: { action: "demo.action.save" },
+};
+const reviewData = {
+  locale: "en",
+  sentence: { action: "Save this amount", running: "Saving", done: "Saved", confirm: "Save", decline: "Cancel" },
+  slots: {},
+};
+const op = { title: "Save", description: "Save an item", openWorld: false, dataSchema: {}, inputSchema: {}, schemaHash: "a".repeat(64) };
+const app: CapabilityRegistryEntry = {
+  appId: "demo",
+  appName: "Demo",
+  appIcon: "ti ti-box",
+  appDescription: "Test",
+  endpoint: "http://demo/api/_internal/capabilities/v1",
+  manifest: {
+    protocolVersion: 2,
+    appId: "demo",
+    manifestHash: "b".repeat(64),
+    types: [{ localId: "item", title: "Item", description: "Item", reader: "read" }],
+    queries: [
+      { ...op, localId: "read" },
+      { ...op, localId: "lookup", target: "item" },
+    ],
+    commands: [],
+    actions: [{ ...op, localId: "save", target: "item", review: true, destructive: true, idempotency: "required" }],
+    policies: { save: { ask: "cannot_undo" } },
+  },
+};
+const getApp = async () => ({
+  id: "demo",
+  name: "Demo",
+  description: "",
+  icon: "ti ti-box",
+  baseUrl: "http://demo",
+  routes: ["/app/demo"],
+});
+const issue = (then: ViewForm["then"] = form.then) =>
+  issueViewForm(who("first"), "demo", { host: "widget", size: "small" }, [{ ...form, then }]);
+function fixture(entry = app, respond?: (params: CapabilityDispatchParams) => Response) {
+  const calls: CapabilityDispatchParams[] = [];
+  const routes = new Hono<AuthContext>().use(authenticate).route(
+    "/",
+    createViewFormRoutes({
+      getApp,
+      getCapability: async () => entry,
+      dispatch: async (params) => {
+        calls.push(params);
+        if (respond) return respond(params);
+        return Response.json(
+          params.review
+            ? reviewData
+            : { data: { private: "not presented" }, view: { version: 1, blocks: [{ kind: "Text", text: "Saved" }] } },
+        );
+      },
+    }),
+  );
+  const send = async (body: unknown, session = "first") =>
+    routes.request("/capabilities/v1/forms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "session-id": session, "idempotency-key": "foreign" },
+      body: JSON.stringify(body),
+    });
+  const submit = async (body: unknown, session?: string) => ViewFormReplySchema.parse(await (await send(body, session)).json());
+  return { calls, send, submit };
+}
+
+const suite = valkeySuite();
+suite("issued view submissions", () => {
+  test("the mounted route rejects anonymous calls before reading or dispatching a form", async () => {
+    const result = await createCapabilityRoutes().request("/capabilities/v1/forms", { method: "POST" });
+    expect(result.status).toBe(401);
+  });
+  test("a preview issues a nested form and never accepts a replacement operation, target, or session", async () => {
+    const routes = createSearchPreviewRoutes(
+      {
+        authenticate,
+        getCapability: async () => app,
+        getApp,
+        dispatch: async () =>
+          Response.json({
+            data: {},
+            view: { version: 1, blocks: [{ kind: "Section", title: "Edit", children: [form] }] },
+          }),
+      },
+      8000,
+    );
+    const preview = await routes.request("/search/preview?type=demo.item&id=i1");
+    const { formId: id } = z.object({ formId: z.uuid() }).parse(await preview.json());
+    const { send, submit, calls } = fixture();
+    const body = { id, values: { amount: 2 } };
+    expect((await send({ ...body, then: { action: "demo.action.save" } })).status).toBe(400);
+    expect(await submit(body, "other")).toEqual({ status: "expired" });
+    expect(await submit({ id, values: { item: "other", amount: 0 } })).toEqual({
+      status: "invalid",
+      errors: { item: "unknown_field", amount: "too_small" },
+    });
+    expect(await submit({ ...body, confirmation: crypto.randomUUID() })).toEqual({ status: "expired" });
+    expect(calls).toHaveLength(0);
+    expect(await submit(body)).toMatchObject({ status: "review" });
+    expect(calls[0]).toMatchObject({
+      review: true,
+      appId: "demo",
+      capabilityId: "save",
+      input: { amount: 2 },
+      target: { type: "demo.item", id: "i1" },
+    });
+    expect(calls[0]?.request.headers.has("idempotency-key")).toBe(false);
+  });
+  test("confirmation is bound to the reviewed values and action, and a double click has one winner", async () => {
+    const { calls, submit } = fixture();
+    const id = await issue();
+    const body = { id, values: { amount: 3 } };
+    const review = await submit(body);
+    if (review.status !== "review") throw new Error(review.status);
+    const confirmation = review.confirmation;
+    expect(await submit({ id, values: { amount: 4 }, confirmation })).toEqual({ status: "expired" });
+    const results = await Promise.all([submit({ ...body, confirmation }), submit({ ...body, confirmation })]);
+    expect(results.map((x) => x.status).sort()).toEqual(["done", "expired"]);
+    const writes = calls.filter((call) => !call.review);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.request.headers.get("idempotency-key")).toBe(id);
+    expect(writes[0]?.widget).toEqual({ size: "small" });
+    expect(JSON.stringify(results)).not.toContain("private");
+    expect(await submit(body)).toEqual({ status: "expired" });
+  });
+  test("a changed proposal needs a fresh review and invalidates the first confirmation", async () => {
+    let message = "First proposal";
+    const { submit, calls } = fixture(app, (params) => Response.json(params.review ? { message } : { data: {} }));
+    const body = { id: await issue(), values: { amount: 1 } };
+    const first = await submit(body);
+    if (first.status !== "review") throw new Error(first.status);
+    message = "New proposal";
+    const next = await submit({ ...body, confirmation: first.confirmation });
+    if (next.status !== "review") throw new Error(next.status);
+    expect(next.review).toEqual({ message });
+    expect(await submit({ ...body, confirmation: first.confirmation })).toEqual({ status: "expired" });
+    expect(calls.every((call) => call.review)).toBe(true);
+    expect(await submit({ ...body, confirmation: next.confirmation })).toEqual({ status: "done" });
+  });
+  test("a sends action with a fixed recipient must show its review first", async () => {
+    const { calls, submit } = fixture({
+      ...app,
+      manifest: {
+        ...app.manifest,
+        actions: app.manifest.actions.map((op) => ({ ...op, destructive: false, openWorld: true })),
+        policies: { save: { ask: "sends" } },
+      },
+    });
+    const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [
+      { ...form, input: { item: "i1", to: "other@example.test" } },
+    ]);
+    const body = { id, values: { amount: 1 } };
+    const first = await submit(body);
+    if (first.status !== "review") throw new Error(first.status);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ review: true, input: { to: "other@example.test", amount: 1 } });
+    expect(await submit({ ...body, confirmation: first.confirmation })).toMatchObject({ status: "done" });
+    expect(calls.filter((call) => !call.review)).toHaveLength(1);
+  });
+  test("an explicit sends policy accepts a visible submission once, even when the response disappears", async () => {
+    const { calls, submit } = fixture(
+      {
+        ...app,
+        manifest: {
+          ...app.manifest,
+          actions: app.manifest.actions.map((op) => ({
+            ...op,
+            target: undefined,
+            destructive: false,
+            openWorld: true,
+            idempotency: "required",
+          })),
+          policies: { save: { ask: "sends" } },
+        },
+      },
+      (params) => {
+        if (params.review) return Response.json(reviewData);
+        throw new Error("lost");
+      },
+    );
+    const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [{ ...form, input: {} }]);
+    const body = { id, values: { amount: 1 } };
+    expect(await submit(body)).toEqual({ status: "unknown" });
+    expect(await submit(body)).toEqual({ status: "expired" });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.review).toBe(true);
+    expect(calls[1]?.request.headers.get("idempotency-key")).toBe(id);
+  });
+  test("the concrete review can insist on confirmation even for a visible send or silent action", async () => {
+    for (const policy of [{ ask: "sends" }, { silent: "you" }] as const) {
+      const { calls, submit } = fixture(
+        {
+          ...app,
+          manifest: {
+            ...app.manifest,
+            actions: app.manifest.actions.map((op) => ({ ...op, target: undefined, destructive: false })),
+            policies: { save: policy },
+          },
+        },
+        (params) => Response.json(params.review ? { ...reviewData, ask: "cannot_undo" } : { data: {} }),
+      );
+      const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [{ ...form, input: {} }]);
+      const first = await submit({ id, values: { amount: 1 } });
+      expect(first).toMatchObject({ status: "review", review: { ask: "cannot_undo" } });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.review).toBe(true);
+    }
+  });
+  test("a small widget rejects a follow-up that exceeds its field budget and can retry the query", async () => {
+    const tooMany = { ...form, fields: ["a", "b", "c"].map((name) => ({ kind: "text", name, label: name })) };
+    let blocks: unknown[] = [tooMany];
+    const { submit } = fixture(app, () => Response.json({ data: {}, view: { version: 1, blocks } }));
+    const body = { id: await issue({ query: "demo.query.lookup" }), values: { amount: 1 } };
+    expect(await submit(body)).toEqual({ status: "failed" });
+    const fits = { kind: "Text", text: "Fits" } as const;
+    blocks = [fits];
+    expect(await submit(body)).toEqual({ status: "done", view: { version: 1, blocks: [fits] } });
+  });
+  test("a stale form cannot switch apps or invoke an operation that disappeared", async () => {
+    const { submit, calls } = fixture();
+    for (const action of ["other.action.save", "demo.action.missing"]) {
+      expect(await submit({ id: await issue({ action }), values: { amount: 1 } })).toEqual({ status: "expired" });
+    }
+    expect(calls).toHaveLength(0);
+  });
+  test("the returned widget can issue its own next form without exposing the raw data", async () => {
+    const { calls, submit } = fixture(app, () => Response.json({ data: { private: "secret" }, view: { version: 1, blocks: [form] } }));
+    const id = await issue({ query: "demo.query.lookup" });
+    const done = await submit({ id, values: { amount: 1 } });
+    expect(done).toMatchObject({ status: "done", view: { version: 1, blocks: [form] } });
+    if (done.status !== "done") throw new Error(done.status);
+    expect(done.formId).toBeString();
+    expect(done.formId).not.toEqual(id);
+    expect(calls[0]).toMatchObject({ kind: "queries", capabilityId: "lookup", target: { type: "demo.item", id: "i1" } });
+    expect(calls[0]?.request.headers.has("idempotency-key")).toBe(false);
+  });
+});

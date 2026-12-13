@@ -98,7 +98,7 @@ locale.
 | `Cards`, `Image`, `Explorer` | yes | yes | yes | yes, no `Cards.choose` |
 | `Timeline`, `List`, `Figure`, `Ticks`, `Status`, `Links` (view level 2) | yes | no | yes | yes |
 | `Link` | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths | same as Result |
-| `Form` | yes | no | yes | contract only |
+| `Form` | yes | no | yes | yes |
 | `Choice` | yes | no | no | no |
 | `Draft` | no | yes | no | no |
 
@@ -256,7 +256,7 @@ node, row, column and form field limits below:
 | `medium` | 8 | 3 | 4 | 3 |
 | `large` | 16 | 8 | 6 | 6 |
 
-A widget may declare one view Form; submission follows in a later release.
+A widget may include one form within its field budget.
 Choice, Draft, Button, page Forms and `Cards.choose` are forbidden. Links use
 the result place's rules. A limit violation throws `blocks_limit`.
 
@@ -344,7 +344,7 @@ must match the choice's option ids.
 
 ## Forms
 
-A view can carry one `Form` in a result or search preview. Approvals use
+A result, search preview or dashboard widget can carry one `Form`. Approvals use
 `Draft`; Code pages keep their own form contract. A view form names its next
 capability with `then: { query: "catalog.query.search" }` or
 `then: { action: "catalog.action.save" }`, always in the answering app.
@@ -404,12 +404,39 @@ or `unknown_field`. An invalid whole payload reports `type` under the reserved
 `$form` key, exported as `FORM_ERROR_KEY`. `formInput` merges checked values
 with fixed `input`.
 
-Submitting runs `then` as the person. Cloud applies the Action's approval
-policy: a form the person submits counts as consent for `ask: "sends"`
-because its content was visible; `cannot_undo` always asks. Anything Gustav
-starts goes through the full policy. This change defines the contract and
-pure checks. Submission handling and the chat and preview flows arrive in a
-following change.
+Use a Query to look up data or an Action to change it. For example, a
+reader can offer a filter in its preview.
+
+```ts
+{
+  kind: "Form",
+  id: "available",
+  title: "Check availability",
+  fields: [{ kind: "number", name: "quantity", label: "Quantity", min: 1, step: 1, required: true }],
+  submit: "Check",
+  then: { query: "catalog.query.availability" },
+  input: { item: "item-42" },
+}
+```
+
+Here, `item` is the fixed resource ID for a Query with `target: "item"`.
+Cloud separates the target and references from the input using the operation's
+declaration. The receiving app must check access again.
+
+In search and on the dashboard, Core keeps the form for 15 minutes in the
+session that received it. The browser sends the issued ID and field values.
+A successful response replaces the preview or tile with the next view.
+A widget pauses live updates while someone edits a field or reviews a change.
+In chat, the conversation holds the original form. The person can ignore it,
+or submit it to add an entry and get the result in a new card.
+
+Submitting runs `then` as the person. For an explicit `ask: "sends"` policy,
+submission counts as consent only when all inputs are visible fields.
+If the form includes fixed input, such as a recipient, Cloud asks the
+person to review the Action before it runs. An Action with
+`ask: "cannot_undo"` always needs confirmation. If the proposal changes
+before confirmation, Cloud asks again. Actions that Gustav initiates follow
+the full approval policy.
 
 ## Approvals
 
