@@ -40,7 +40,7 @@ export type ObjectVisibility = "private" | "public";
 export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response | ReadableStream<Uint8Array>;
 /**
  * `maxBytes` lowers the budget of this call below `storage.max_object_bytes`, the operator's ceiling for every path;
- * it never raises it. Streamed data holds at most one part and one chunk in memory, whatever its size. `signal` reaches
+ * it never raises it. Streamed data holds at most two parts and one chunk in memory, whatever its size. `signal` reaches
  * the source and the store.
  */
 export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };

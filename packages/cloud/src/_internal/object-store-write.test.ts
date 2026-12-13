@@ -8,11 +8,10 @@ const CURRENT = '"current"';
 type Hook = (request: Request, url: URL) => Promise<Response | undefined> | Response | undefined;
 
 /** A minimal S3: single PUT, multipart, CopyObject and UploadPartCopy, with hooks to delay or replace answers. */
-const fakeStore = () => {
+const fakeStore = (onPartStored?: (part: number) => Promise<void>) => {
   const objects = new Map<string, Uint8Array>();
   const uploads = new Map<string, Map<number, Uint8Array>>();
   const log: string[] = [];
-  let received = 0;
   let next = 0;
   const hooks: Hook[] = [];
   const server = Bun.serve({
@@ -42,7 +41,6 @@ const fakeStore = () => {
         if (answer) return answer;
       }
       const body = new Uint8Array(await request.arrayBuffer());
-      received += body.byteLength;
       const stale = () =>
         new Response("<Error><Code>PreconditionFailed</Code></Error>", { status: 412, headers: { "content-type": "application/xml" } });
       if (request.headers.has("x-amz-copy-source") && request.headers.get("x-amz-copy-source-if-match") !== CURRENT) return stale();
@@ -64,8 +62,10 @@ const fakeStore = () => {
       if (kind.startsWith("part")) {
         const parts = uploads.get(uploadId!);
         if (!parts) return noUpload();
-        parts.set(Number(url.searchParams.get("partNumber")), body);
-        return new Response(null, { headers: { etag: `"part-${url.searchParams.get("partNumber")}"` } });
+        const part = Number(url.searchParams.get("partNumber"));
+        parts.set(part, body);
+        await onPartStored?.(part);
+        return new Response(null, { headers: { etag: `"part-${part}"` } });
       }
       if (kind === "complete") {
         const parts = uploads.get(uploadId!);
@@ -102,9 +102,6 @@ const fakeStore = () => {
     uploads,
     log,
     hooks,
-    get received() {
-      return received;
-    },
     stop: () => server.stop(true),
   };
 };
@@ -170,21 +167,65 @@ describe("streamed object writes", () => {
     expect(Array.from(last.bytes)).toEqual(Array.from(expected(DEFAULT_PART_BYTES + 10).subarray(DEFAULT_PART_BYTES)));
   });
 
-  test("a larger source becomes a multipart upload that reads at most one part ahead", async () => {
-    store = fakeStore();
-    const total = 2 * DEFAULT_PART_BYTES + 12_345;
+  test("two parts can be in flight, with bounded reads and completion in source order", async () => {
+    const total = 3 * DEFAULT_PART_BYTES + 12_345;
     const source = countingSource(total);
-    let maxAhead = 0;
-    store.hooks.push(async (_request, url) => {
-      if (!url.searchParams.has("partNumber")) return;
-      await Bun.sleep(30);
-      maxAhead = Math.max(maxAhead, source.state.pulled - store!.received);
+    const second = Promise.withResolvers<void>();
+    let pulled = 0;
+    store = fakeStore(async (part) => {
+      if (part === 1) await second.promise;
+      if (part === 2) {
+        pulled = source.state.pulled;
+        second.resolve();
+      }
     });
-    expect(await writeObjectStream(store.connection, "private/app/big.bin", source.stream, { maxBytes: 64 * MiB })).toBe(total);
-    expect(store.log).toEqual(["create", "part 1", "part 2", "part 3", "complete"]);
-    expect(store.objects.get("/cloud-test/private/app/big.bin")).toEqual(expected(total));
-    // Bounded memory: the part buffer being sent, the next part buffer and one source chunk.
-    expect(maxAhead).toBeLessThanOrEqual(2 * DEFAULT_PART_BYTES + 64 * 1024);
+    try {
+      const size = await writeObjectStream(store.connection, "private/app/big.bin", source.stream, {
+        maxBytes: 64 * MiB,
+        signal: AbortSignal.timeout(3_000),
+      });
+      expect(size).toBe(total);
+      expect(pulled).toBeLessThanOrEqual(2 * DEFAULT_PART_BYTES + 64 * 1024);
+      expect(store.log[0]).toBe("create");
+      expect(store.log.slice(1, -1).sort()).toEqual(["part 1", "part 2", "part 3", "part 4"]);
+      expect(store.log.at(-1)).toBe("complete");
+      expect(store.objects.get("/cloud-test/private/app/big.bin")).toEqual(expected(total));
+    } finally {
+      second.resolve();
+    }
+  });
+
+  test("a rejected second part interrupts the first request before aborting the upload", async () => {
+    store = fakeStore();
+    const first = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    store.hooks.push(async (_request, url) => {
+      const part = url.searchParams.get("partNumber");
+      if (part === "1") {
+        first.resolve();
+        await release.promise;
+        return new Response(null, { status: 503 });
+      }
+      if (part === "2") {
+        await first.promise;
+        return new Response(null, { status: 403 });
+      }
+    });
+    const source = countingSource(4 * DEFAULT_PART_BYTES);
+    try {
+      await expect(
+        writeObjectStream(store.connection, "private/app/denied.bin", source.stream, {
+          maxBytes: 64 * MiB,
+          signal: AbortSignal.timeout(3_000),
+        }),
+      ).rejects.toMatchObject({ outcome: "not_written", code: "storage_write_failed", cause: { status: 403 } });
+      expect(store.log.at(-1)).toBe("abort");
+      expect(store.log).not.toContain("complete");
+      expect(store.uploads.size).toBe(0);
+      expect(source.state.cancelled).toBe(true);
+    } finally {
+      release.resolve();
+    }
   });
 
   test("an aborted signal before the start sends nothing", async () => {
@@ -234,7 +275,8 @@ describe("streamed object writes", () => {
       if (request.method !== "POST" || !url.searchParams.has("uploadId")) return;
       // The store applies the completion, but its answer never arrives before the caller gives up.
       const parts = store!.uploads.get(url.searchParams.get("uploadId")!)!;
-      store!.objects.set(decodeURIComponent(url.pathname), Buffer.concat([...parts.values()]));
+      const ordered = [...parts.keys()].sort((a, b) => a - b).map((number) => parts.get(number)!);
+      store!.objects.set(decodeURIComponent(url.pathname), Buffer.concat(ordered));
       store!.uploads.delete(url.searchParams.get("uploadId")!);
       caller.abort(new Error("request closed"));
       await new Promise<void>((resolve) => {

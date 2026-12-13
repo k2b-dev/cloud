@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 
 # Object store
@@ -250,9 +250,9 @@ larger objects.
 `write()`, `stream()` and `copy()` accept `{ maxBytes }` to **lower** the budget
 for one call, for example to your own input contract. A value above the
 operator setting does not raise it; if your app needs larger objects, the
-operator raises the setting. Memory use of streamed data does not grow with the
-object: a streamed write holds one part of 8–64 MiB being sent, the next part
-and one source chunk, and a copy holds none.
+operator raises the setting. Each streamed write buffers at most two parts
+of 8–64 MiB and one source chunk. Cloud can send both parts at once and
+completes the upload in source order. Copies stay in the store.
 
 ```ts
 // Stream an upload straight to S3, bounded and cancellable with the request.
@@ -266,8 +266,9 @@ await storage.file("uploads/42.bin").write(request.body, {
 `write()` accepts strings, byte buffers, blobs, requests, responses and
 `ReadableStream`s, with optional `{ type, signal, maxBytes }`. It checks known
 sizes before sending anything; a stream that grows past the budget is cancelled.
-Data that fits one part goes up in one request; larger data becomes an S3
-multipart upload, which never shows a partial object.
+Cloud sends a single PUT if the stream ends before the first part fills.
+Once a part fills, Cloud starts an S3 multipart upload. The object becomes
+visible only after completion.
 
 A write or copy that does not finish throws `ObjectWriteError` (exported from
 `@k2b/cloud`) with a `code` and an `outcome`:
@@ -286,14 +287,14 @@ A write or copy that does not finish throws `ObjectWriteError` (exported from
 `cause` holds the abort reason or the failure. Invalid input, a signal that was
 already aborted before the call, and an abort or a source error while the first
 part is still being read throw unchanged, because nothing was sent yet.
-A failed part stops reading the source at once, and a failed read stops the
-part. A multipart write ends its upload in S3 before it throws and gives the
-source at most five seconds to cancel, so its outcome is `not_written` unless
-S3 did not answer within about 30 seconds. If its completion reached S3 before
-the abort, the write succeeds instead. A write that fits one request cannot be
-recalled once sent: when it fails without an answer from S3, its outcome is
-`unknown`. Write each version under a new key when you need to clean up safely,
-and delete a key only after a confirmed end.
+A failed part stops the source read and any other part in flight.
+A failed read cancels the pending request. Cloud tries to abort the upload
+in S3 and waits up to five seconds for the source to cancel. The outcome
+is `not_written` unless S3 fails to answer within about 30 seconds.
+If S3 completed the upload before the abort, the write succeeds instead.
+A single PUT that fails without an answer from S3 has outcome `unknown`.
+For safe cleanup, write each version under a new key and delete a key only
+after a confirmed end.
 
 `copy()` measures the source once and names that version in every copy request,
 so a source replaced in between fails the copy with `not_written` instead of

@@ -226,15 +226,14 @@ Changing the declaration or metadata alone does not move data.
 
 The default byte limit covers 25 MB documents and 1–5 MB images. It is the
 ceiling of every write, copy and read; an app can only lower it for one call.
-If an app needs larger objects, raise the setting. Streamed writes and copies
-use bounded memory (a streamed write holds two parts of 8–64 MiB and one
-chunk, a copy none), but reads that load a whole object into memory use the
-full limit. Increase the limit only with a matching application memory and
-concurrency budget.
+If an app needs larger objects, check its memory and connection budgets
+before raising the limit. Each streamed write can send two parts to S3
+at once and buffers at most two parts of 8–64 MiB plus one source chunk.
+Copies stay in S3. Reads that load a whole object can use the full limit.
 
-Writes larger than one part use S3 multipart uploads. Cloud aborts the uploads
-it starts when a write fails or is cancelled. A process crash can leave an
-incomplete upload: it never becomes a visible object, but its parts use space.
+A stream that fills its first part uses an S3 multipart upload.
+Cloud aborts the upload if the write fails or you cancel it. A process crash
+can leave an incomplete upload. Its parts use space but remain invisible.
 Remove those with Garage's supported administration tools, for example
 `garage bucket cleanup-incomplete-uploads --older-than 8d <bucket>` on a
 schedule. Keep the age above any resumable-upload window an app documents.
