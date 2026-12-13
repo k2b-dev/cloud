@@ -146,7 +146,15 @@ export function CloudChartBlock(props: { args: unknown; completed: boolean }) {
           }
         >
           {(value) => (
-            <ChartFrame title={value().input.title} subtitle={value().input.subtitle} kind={value().input.kind} chart={value()} grow />
+            <ChartFrame
+              title={value().input.title}
+              subtitle={value().input.subtitle}
+              kind={value().input.kind}
+              chart={value()}
+              input={value().input}
+              redraw={drawChart}
+              grow
+            />
           )}
         </Show>
       }

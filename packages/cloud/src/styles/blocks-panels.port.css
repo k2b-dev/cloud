@@ -174,3 +174,27 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+
+/* An answer shares the conversation's surface. Search results and widgets keep their own panels. */
+.cloud-capability-view .cb-panels,
+[data-chat-approval] .cb-panels {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.cloud-capability-view .cb-panels :is(.ph, .cb-det > div),
+[data-chat-approval] .cb-panels :is(.ph, .cb-det > div) {
+  padding-inline: 0;
+}
+
+.cloud-capability-view .cb-stats,
+[data-chat-approval] .cb-stats {
+  gap: 1rem;
+}
+
+.cloud-capability-view .cb-stat,
+[data-chat-approval] .cb-stat {
+  padding: 0;
+  border: 0;
+}

@@ -1,7 +1,4 @@
-/* Capability views (`@k2b/cloud/blocks`). A view has no hull: its blocks stand in the flow like Gustav's text. Depth
-   comes from the kind of block, never from the app: a card with an image is an island (it reads the island hooks of
-   the layer model), key figures, text lists, and the options of a choice stay flat. Inside an approval the blocks lie
-   on the details surface and stay flat too. */
+/* Capability results share their layout across hosts. In the conversation they sit on the text edge. */
 .k2b-ui .cloud-blocks {
   container-type: inline-size;
   display: grid;
@@ -69,10 +66,116 @@
   margin-block: 0.625rem 1rem;
 }
 
-/* The head of an island in a chat answer: title 14/600, subtitle 12/400 in the quiet step (Feinschliff v3). */
+/* Keep the shared loading, search and scrolling layout. Only a conversation drops the dashboard surface,
+   including its negative table margins. The same rules cover view files, app results and inline approvals. */
+.k2b-ui :is(.cloud-capability-view, [data-chat-approval]) .k2b-dashboard-frame {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.k2b-ui :is(.cloud-capability-view, [data-chat-approval]) .k2b-dashboard-frame__stack {
+  margin: 0;
+}
+
+.k2b-ui :is(.cloud-capability-view, [data-chat-approval]) .k2b-dashboard-frame__footer {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+.k2b-ui .cloud-capability-view .cloud-blocks {
+  row-gap: 1.5rem;
+}
+
+.k2b-ui .cloud-capability-view .k2b-dashboard-frame__header {
+  align-items: center;
+  min-height: 1.875rem;
+  margin-bottom: 0.5rem;
+}
+
+.k2b-ui .cloud-capability-view :is(.k2b-dashboard-frame__header h4, .cloud-view-heading h3, .k2b-chart-explorer__title) {
+  font-size: 1rem;
+  line-height: 1.375rem;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
 .k2b-ui .cloud-capability-view :is(.k2b-dashboard-frame__header p, .k2b-chart-explorer__description) {
   font-size: 0.75rem;
   line-height: 1.25rem;
+}
+
+.k2b-ui .cloud-capability-view .cloud-block-actions {
+  color: var(--k2b-text-muted);
+}
+
+.k2b-ui .cloud-table-downloads {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.k2b-ui .cloud-chart-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.k2b-ui .cloud-chart-summary output {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--k2b-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.k2b-ui .cloud-chart-summary strong {
+  color: var(--k2b-text);
+  font-size: 2rem;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.k2b-ui .k2b-chart-explorer:has(.cloud-chart-summary) .stdlib-chart {
+  --stdlib-chart-c1: var(--k2b-ai-accent);
+}
+
+.k2b-ui .k2b-chart-explorer:has(.cloud-chart-summary) .stdlib-chart-area {
+  mask-image: linear-gradient(currentColor, transparent);
+}
+
+.k2b-ui .k2b-chart-explorer:has(.cloud-chart-summary) .stdlib-chart-grid {
+  stroke-dasharray: none;
+}
+
+/* Allow extra room for the first and last dates, which face inward on a stretched line. */
+.k2b-ui .k2b-chart-explorer:has(.cloud-chart-summary) .k2b-chart__svg[data-stretch] [data-time-tick] {
+  /* The first date always fits. Chart sets each later label's minimum width inline. */
+  --k2b-tick-room: 0px;
+  opacity: clamp(0, tan(atan2(calc(100cqw - 1.35 * var(--k2b-tick-room)), 1px)), 1);
+}
+
+.k2b-ui .cloud-chart-summary .k2b-segmented-control__option[aria-checked="true"] {
+  --k2b-edge-color: transparent;
+  background: var(--k2b-surface);
+  color: var(--k2b-text);
+  font-weight: 600;
+}
+
+.k2b-ui .cloud-chart-caption {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  color: var(--k2b-text-muted);
 }
 
 /* Copy and Maximize of a block: 30 px ghost buttons in its head; on touch each reaches 44 px. */
@@ -806,4 +909,12 @@
 .k2b-ui .cloud-blocks__v2 {
   --k2-edge: 0px;
   min-width: 0;
+}
+
+/* Images stay part of the answer. A selectable card still needs its control edge and focus ring. */
+.k2b-ui .cloud-capability-view .cloud-blocks__card[data-island]:not(:has(.cloud-blocks__card-choice)) {
+  border-radius: 0;
+  box-shadow: none;
+  border: 0;
+  background: transparent;
 }

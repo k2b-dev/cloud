@@ -169,6 +169,7 @@ for (const width of [390, 1280]) {
       await emit(page, { ...base, seq: 2, type: "block_set", block });
       const frame = page.locator("[data-chat-approval]");
       const background = () => frame.evaluate((node) => getComputedStyle(node).backgroundColor);
+      await settled(page, "[data-chat-approval]");
       expect(await frame.locator("h3").innerText()).toBe("Week 42");
       expect(await background()).not.toBe("rgba(0, 0, 0, 0)");
       expect(await frame.evaluate((node) => getComputedStyle(node).borderWidth)).toBe("0px");
@@ -179,6 +180,7 @@ for (const width of [390, 1280]) {
       expect(await page.evaluate(() => (window as unknown as { approvals: unknown[] }).approvals)).toEqual([
         { callId: block.callId, approved: true, remember: "chat" },
       ]);
+      await settled(page, "[data-chat-approval]");
       expect(await background()).toBe("rgba(0, 0, 0, 0)");
       expect(await frame.evaluate((node) => node === document.activeElement)).toBe(true);
       expect(errors).toEqual([]);
@@ -249,6 +251,7 @@ test("a live agenda links the full row and only emphasizes the title and arrow",
       }));
     const before = await style();
     await row.hover({ position: { x: 4, y: 12 } });
+    await settled(page, ".cb-ev");
     const after = await style();
     expect(after.background).toBe(before.background);
     expect(after.time).toBe(before.time);

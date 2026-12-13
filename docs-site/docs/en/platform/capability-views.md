@@ -125,16 +125,15 @@ New and changed blocks:
 A `color` is a data colour as `#rrggbb`, such as a calendar's. It never carries
 meaning; states keep their tones.
 
-Key figures (`Stats`) stand in one framed strip with a line between them, in
-every place: the figure in the lead type role, its sign on a chip tinted by
-`tone`, and one quiet line under it. Without a sign, `tone` colours the figure
-itself; a negative figure reads red. In a conversation a `Detail` is a framed
-panel with its title and a label column, its rows spaced by their height, and
-an earlier value named quietly after the new one.
+Key figures (`Stats`) share a strip. Each has a leading value, an optional
+sign tinted by `tone`, and one quiet line underneath. Without a sign, `tone`
+colours the figure itself. A negative figure reads red. A `Detail` shows its
+title and a label column, with earlier values after the new ones.
 
-The renderer, never the app, decides depth. A frame with a chart or table and a
-card with an image are islands; key figures, text lists, and the options of a
-choice stay flat. A view in the conversation has no hull of its own. Blocks
+The host chooses the surface. In Gustav, charts, tables, figures, details and
+images sit directly in the answer. Only an open approval has a tinted
+background. Tables use horizontal rules between rows. Search previews and
+dashboard widgets keep their own panels. Blocks
 take `width` (`third`, `half`, `twoThirds`, `full`) as a share of the row; a
 narrow place stacks them.
 
