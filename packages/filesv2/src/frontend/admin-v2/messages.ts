@@ -308,7 +308,7 @@ export const filesAdminMessages = i18n.define({
       tokenPlaceholder: "Enter token",
       cloudStorages: "Cloud storages",
       cloudStoragesLead:
-        "Personal storages and group folders for Cloud accounts. Personal directories and local POSIX group folders need local Linux identities; machine storages use explicit path grants and need none. New files belong to the Filegate system user.",
+        "New personal and local group storage uses Cloud Storage without Linux identities. Existing Filegate storage and machine storage keep their current connection and access rules.",
       freeipaStorages: "FreeIPA storages",
       freeipaStoragesLead:
         "Storages for FreeIPA accounts, for example on NFS. Access follows the Unix identities. Group folders and archiving stay manual here.",
@@ -317,7 +317,7 @@ export const filesAdminMessages = i18n.define({
       rootHint: "Name of the storage area in Filegate, not a path on the server.",
       freeipaRootHint: "Separate from the root of the Cloud storages.",
       autoCreate: "Create directories automatically",
-      autoCreateHint: "For every account and every POSIX group, as soon as they are needed.",
+      autoCreateHint: "For local accounts and groups as soon as they are needed, without Linux IDs.",
       autoArchive: "Archive orphaned directories automatically",
       autoArchiveHint: "Those of deleted accounts and groups. The files stay restorable in the archive.",
       freeipaAutoCreate: "Create personal directories automatically",
@@ -649,7 +649,7 @@ export const filesAdminMessages = i18n.define({
       tokenPlaceholder: "Token eingeben",
       cloudStorages: "Cloud-Ablagen",
       cloudStoragesLead:
-        "Persönliche Ablagen und Gruppenordner für Cloud-Konten. Persönliche Verzeichnisse und lokale POSIX-Gruppenordner brauchen lokale Linux-Identitäten; Maschinenablagen arbeiten mit Pfadberechtigungen und brauchen keine. Neue Dateien gehören dem Systembenutzer von Filegate.",
+        "Neue persönliche Ablagen und lokale Gruppenablagen nutzen Cloud Storage ohne Linux-Identitäten. Bestehende Filegate-Ablagen und Maschinenablagen behalten ihre bisherige Verbindung und Zugriffsregeln.",
       freeipaStorages: "FreeIPA-Ablagen",
       freeipaStoragesLead:
         "Ablagen für Konten aus FreeIPA, etwa auf NFS. Zugriff folgt den Unix-Identitäten. Gruppenordner und Archivieren bleiben hier Handarbeit.",
@@ -658,7 +658,7 @@ export const filesAdminMessages = i18n.define({
       rootHint: "Name des Speicherbereichs in Filegate, kein Pfad auf dem Server.",
       freeipaRootHint: "Getrennt vom Root der Cloud-Ablagen.",
       autoCreate: "Verzeichnisse automatisch anlegen",
-      autoCreateHint: "Für jedes Konto und jede POSIX-Gruppe, sobald sie gebraucht werden.",
+      autoCreateHint: "Für lokale Konten und Gruppen bei Bedarf, ohne Linux-IDs.",
       autoArchive: "Verwaiste Verzeichnisse automatisch archivieren",
       autoArchiveHint: "Von gelöschten Konten und Gruppen. Die Dateien bleiben im Archiv wiederherstellbar.",
       freeipaAutoCreate: "Persönliche Verzeichnisse automatisch anlegen",

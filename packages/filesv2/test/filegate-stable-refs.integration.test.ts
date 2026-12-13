@@ -268,6 +268,24 @@ roots:
       alice = await createUser("stable-refs-alice");
       bob = await createUser("stable-refs-bob");
       carol = await createUser("stable-refs-carol");
+      // Retained Filegate placements: this suite verifies that backend's stable-reference contract.
+      for (const [actor, root] of [
+        [alice, "stable"],
+        [bob, "stable"],
+        [carol, "indexed"],
+      ] as const) {
+        if (actor.kind !== "user") throw new Error("Expected a person");
+        await bindings.claim({
+          area: "cloud",
+          kind: "users",
+          identity_id: actor.user.id,
+          identity_name: actor.user.uid,
+          root,
+          path: `users/${actor.user.uid}`,
+          uid_number: null,
+          gid_number: null,
+        });
+      }
       // Group membership is the access a stable ref must not outlive; the identity service itself is tested by the platform.
       const identities: typeof accountIdentities = {
         ...accountIdentities,
@@ -379,6 +397,16 @@ roots:
     test("revoked access answers not found before Filegate is asked", async () => {
       const service = services.stable;
       memberships = [{ id: groupId, provider: "local", name: "stable-refs-team", gidNumber: 40001, personal: false }];
+      await bindings.claim({
+        area: "cloud",
+        kind: "groups",
+        identity_id: groupId,
+        identity_name: "stable-refs-team",
+        root: "stable",
+        path: "groups/stable-refs-team",
+        uid_number: null,
+        gid_number: 40001,
+      });
       const baseId = `cloud:groups:${groupId}`;
       expect((await service.bases(testCall(bob))).items.find((base) => base.id === baseId)).toMatchObject({
         status: "existing",
@@ -404,6 +432,16 @@ roots:
       const service = services.stable;
       const old = randomUUID();
       memberships = [{ id: old, provider: "local", name: "stable-refs-reused", gidNumber: 40002, personal: false }];
+      await bindings.claim({
+        area: "cloud",
+        kind: "groups",
+        identity_id: old,
+        identity_name: "stable-refs-reused",
+        root: "stable",
+        path: "groups/stable-refs-reused",
+        uid_number: null,
+        gid_number: 40002,
+      });
       await service.createFromBytes(testCall(bob), { baseId: `cloud:groups:${old}`, path: "old.txt" }, new TextEncoder().encode("old"));
       const fileId = parseStableEntryRefId(await ref(service, bob, `cloud:groups:${old}`, "old.txt"))!.fileId;
       // The group is deleted and a new one takes its name, so its candidate path still holds the old group's directory.
@@ -427,6 +465,16 @@ roots:
       const service = services.stable;
       const team = randomUUID();
       memberships = [{ id: team, provider: "local", name: "stable-refs-other", gidNumber: 40004, personal: false }];
+      await bindings.claim({
+        area: "cloud",
+        kind: "groups",
+        identity_id: team,
+        identity_name: "stable-refs-other",
+        root: "stable",
+        path: "groups/stable-refs-other",
+        uid_number: null,
+        gid_number: 40004,
+      });
       await service.createFromBytes(
         testCall(alice),
         { baseId: `cloud:groups:${team}`, path: "team.txt" },

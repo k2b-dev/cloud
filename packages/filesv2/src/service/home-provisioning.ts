@@ -6,6 +6,7 @@ import { HOME_PROVISIONING_PAGE_SIZE, type homeProvisioning } from "../data/home
 import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import { basePath } from "./paths";
+import { S3_ROOT } from "./s3-root";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Dependencies = {
@@ -38,12 +39,12 @@ export function createHomeProvisioning(deps: Dependencies) {
       const target = config[area];
       if (config.unreadable) return record("not_configured");
       if (area === "freeipa" && !target.autoCreate) return record("auto_create_off");
-      const available = area === "freeipa" ? page.availability.freeipaEnabled : page.availability.localLinuxEnabled;
-      if (!target.enabled || !config.url || !config.token || !available) return record("not_configured");
+      if (!target.enabled || (area === "freeipa" && (!config.url || !config.token || !page.availability.freeipaEnabled)))
+        return record("not_configured");
       if (!target.autoCreate) return record("auto_create_off");
-      if (!user.posix) return record("posix_incomplete");
       let posix = user.posix;
       if (area === "freeipa") {
+        if (!user.posix) return record("posix_incomplete");
         const signal = AbortSignal.timeout(5_000);
         const current = await deps.identities.provisioningIdentity({
           kind: "users",
@@ -73,10 +74,10 @@ export function createHomeProvisioning(deps: Dependencies) {
           kind: "users",
           identity_id: user.id,
           identity_name: user.username,
-          root: target.root,
+          root: area === "cloud" ? S3_ROOT : target.root,
           path: basePath(config, { area, kind: "users", name: user.username }),
-          uid_number: area === "freeipa" ? posix.uidNumber : null,
-          gid_number: area === "freeipa" ? posix.primaryGidNumber : null,
+          uid_number: area === "freeipa" ? (posix?.uidNumber ?? null) : null,
+          gid_number: area === "freeipa" ? (posix?.primaryGidNumber ?? null) : null,
         },
         null,
         "automatic-policy",

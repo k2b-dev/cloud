@@ -187,28 +187,22 @@ test("auto-create off is visible, delivery completes, and enabling resumes it", 
   await f.service.reconcile();
   expect(f.records.get(id(1))?.state).toBe("done");
 });
-test("incomplete POSIX stays pending until active identity projection is complete", async () => {
+test("local provisioning needs neither POSIX, Linux enablement nor a Filegate connection", async () => {
   const f = fixture();
   f.users[0]!.posix = null;
-  expect((await f.service.ensure(id(1))).state).toBe("posix_incomplete");
-  expect(f.creates).toBe(0);
-  f.users[0]!.posix = { uidNumber: 200001, primaryGidNumber: 200009 };
-  await f.service.reconcile();
-  expect(f.records.get(id(1))?.state).toBe("done");
+  f.disableLinux();
+  f.config.url = "";
+  f.config.token = "";
+  expect((await f.service.ensure(id(1))).state).toBe("done");
+  expect(f.calls[0]).toMatchObject({ root: "s3:cloud", uid_number: null, gid_number: null });
 });
-test("disabled or unreadable configuration and disabled Linux do not touch Filegate", async () => {
+test("disabled or unreadable local configuration does not provision", async () => {
   for (const change of [
     (f: ReturnType<typeof fixture>) => {
       f.config.cloud.enabled = false;
     },
     (f: ReturnType<typeof fixture>) => {
       f.config.unreadable = true;
-    },
-    (f: ReturnType<typeof fixture>) => {
-      f.config.token = "";
-    },
-    (f: ReturnType<typeof fixture>) => {
-      f.disableLinux();
     },
   ]) {
     const f = fixture();

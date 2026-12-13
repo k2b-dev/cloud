@@ -15,7 +15,7 @@ export const adminMessages = i18n.define({
       rebuildConfirm: "Rebuild the index for the entire root, including paths outside this area?",
       cloudPurpose: "Cloud-managed files",
       cloudExplanation:
-        "Personal storage and local POSIX group folders require local Linux identities. Independent machine storage uses explicit path grants and needs no Unix identity provisioning. New files use the Filegate service identity.",
+        "New personal and local group storage uses Cloud Storage without Linux identities. Existing Filegate storage and independent machine storage keep their current connection and access rules.",
       freeipaPurpose: "Files for FreeIPA identities",
       freeipaExplanation:
         "Homes and group folders for accounts managed in FreeIPA, for example on NFS. Access follows their Unix identities and permissions. Folders created directly on the storage server are also detected.",
@@ -23,7 +23,8 @@ export const adminMessages = i18n.define({
       directoryDetails: "Directory details",
       close: "Close",
       unixOwnership: "Unix ownership",
-      cloudOwnership: "New files belong to the Filegate system user. Cloud controls access through account and group membership.",
+      cloudOwnership:
+        "Cloud controls access to local storage through account and group membership. Existing Filegate directories keep their Unix ownership.",
       overview: "Overview",
       directories: "Directories",
       archives: "Archive",
@@ -42,7 +43,7 @@ export const adminMessages = i18n.define({
       overviewDescription: "Storage health, capacity and available functions.",
       modelTitle: "How storage locations work",
       modelDetail:
-        "Every user gets one home directory and every POSIX-enabled group one group directory, all side by side below the configured prefixes. Nested group directories are not created. Read and write rights inside a directory follow the file system; the file browser shows only what a user may read. Public shares belong to one location and are managed by their creator or administrators.",
+        "Local accounts and groups have separate directories below the configured prefixes. New local storage uses Cloud Storage; existing directories keep their backend. Access follows Cloud membership for local storage and Unix permissions for FreeIPA. Public shares belong to one location and are managed by their creator or administrators.",
       directoriesDescription: "Inspect current directories and manage their assignment and lifecycle.",
       archiveDescription: "Browse archived directories and restore or permanently delete them.",
       archivePurpose: "Archived homes and group folders",
@@ -58,8 +59,9 @@ export const adminMessages = i18n.define({
       advanced: "Advanced paths",
       autoCreate: "Create local directories automatically",
       autoArchive: "Archive orphaned local directories automatically",
-      autoCreateHint: "Create homes and POSIX group directories when they are needed.",
-      autoArchiveHint: "Archive directories of deleted local accounts or groups, and groups with POSIX disabled. Files remain recoverable.",
+      autoCreateHint: "Create local homes and group directories in Cloud Storage when they are needed, without Linux IDs.",
+      autoArchiveHint:
+        "Archive directories of deleted local accounts or groups. S3 storage remains active when Linux IDs are removed. Files stay recoverable.",
       freeipaAutoCreate: "Create FreeIPA homes automatically",
       freeipaAutoCreateHint: "For every FreeIPA account, once its POSIX identity is complete.",
       freeipaManual: "In FreeIPA, group directories and archiving remain explicit administrative actions.",
@@ -190,7 +192,7 @@ export const adminMessages = i18n.define({
       rebuildConfirm: "Den Index für den gesamten Root neu aufbauen, auch für Pfade außerhalb dieses Bereichs?",
       cloudPurpose: "Von Cloud verwaltete Dateien",
       cloudExplanation:
-        "Persönliche Ablagen und Ordner lokaler POSIX-Gruppen benötigen lokale Linux-Identitäten. Eigenständige Maschinenablagen verwenden ausdrückliche Pfadberechtigungen und benötigen keine Unix-Einrichtung. Neue Dateien verwenden die Filegate-Dienstidentität.",
+        "Neue persönliche Ablagen und lokale Gruppenablagen nutzen Cloud Storage ohne Linux-Identitäten. Bestehende Filegate-Ablagen und eigenständige Maschinenablagen behalten ihre bisherige Verbindung und Zugriffsregeln.",
       freeipaPurpose: "Dateien für FreeIPA-Identitäten",
       freeipaExplanation:
         "Persönliche Ablagen und Gruppenordner für Konten aus FreeIPA, zum Beispiel auf NFS. Der Zugriff folgt ihren Unix-Identitäten und Berechtigungen. Auch direkt auf dem Speicherserver angelegte Verzeichnisse werden erkannt.",
@@ -200,7 +202,7 @@ export const adminMessages = i18n.define({
       close: "Schließen",
       unixOwnership: "Unix-Eigentümer",
       cloudOwnership:
-        "Neue Dateien gehören dem Systembenutzer von Filegate. Die Cloud steuert den Zugriff über Konten und Gruppenmitgliedschaften.",
+        "Cloud steuert den Zugriff auf lokale Ablagen über Konten und Gruppenmitgliedschaften. Bestehende Filegate-Verzeichnisse behalten ihre Unix-Eigentümer.",
       overview: "Übersicht",
       directories: "Verzeichnisse",
       archives: "Archiv",
@@ -219,7 +221,7 @@ export const adminMessages = i18n.define({
       overviewDescription: "Verbindung, Speicherkapazität und verfügbare Funktionen.",
       modelTitle: "So funktionieren Ablagen",
       modelDetail:
-        "Jede Person erhält ein Home-Verzeichnis und jede POSIX-aktivierte Gruppe ein Gruppenverzeichnis, alle nebeneinander unterhalb der konfigurierten Präfixe. Verschachtelte Gruppenverzeichnisse werden nicht angelegt. Lese- und Schreibrechte innerhalb eines Verzeichnisses folgen dem Dateisystem; der Dateibrowser zeigt nur, was eine Person lesen darf. Öffentliche Freigaben gehören zu einer Ablage und werden von ihrem Ersteller oder Administratoren verwaltet.",
+        "Lokale Konten und Gruppen haben getrennte Verzeichnisse unter den konfigurierten Präfixen. Neue lokale Ablagen nutzen Cloud Storage; bestehende Verzeichnisse behalten ihren Speicher. Der Zugriff folgt lokal der Cloud-Mitgliedschaft und bei FreeIPA den Unix-Rechten. Öffentliche Freigaben gehören zu einer Ablage und werden von ihrem Ersteller oder Administratoren verwaltet.",
       directoriesDescription: "Aktuelle Verzeichnisse prüfen und Zuordnung sowie Lebenszyklus verwalten.",
       archiveDescription: "Archivierte Verzeichnisse ansehen, wiederherstellen oder endgültig löschen.",
       archivePurpose: "Archivierte Nutzer- und Gruppenablagen",
@@ -235,9 +237,9 @@ export const adminMessages = i18n.define({
       advanced: "Erweiterte Pfade",
       autoCreate: "Lokale Verzeichnisse automatisch erstellen",
       autoArchive: "Verwaiste lokale Verzeichnisse automatisch archivieren",
-      autoCreateHint: "Persönliche Verzeichnisse und POSIX-Gruppenverzeichnisse bei Bedarf erstellen.",
+      autoCreateHint: "Lokale persönliche Ablagen und Gruppenablagen bei Bedarf in Cloud Storage erstellen, ohne Linux-IDs.",
       autoArchiveHint:
-        "Verzeichnisse gelöschter lokaler Konten oder Gruppen sowie von Gruppen mit deaktiviertem POSIX archivieren. Die Dateien bleiben wiederherstellbar.",
+        "Verzeichnisse gelöschter lokaler Konten oder Gruppen archivieren. S3-Ablagen bleiben beim Entfernen von Linux-IDs aktiv. Die Dateien bleiben wiederherstellbar.",
       freeipaAutoCreate: "Persönliche FreeIPA-Verzeichnisse automatisch erstellen",
       freeipaAutoCreateHint: "Für jedes FreeIPA-Konto, sobald seine POSIX-Identität vollständig ist.",
       freeipaManual: "In FreeIPA bleiben Gruppenverzeichnisse und Archivierung ausdrückliche administrative Aktionen.",

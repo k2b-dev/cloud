@@ -323,13 +323,25 @@ databaseSuite()("Files automatic home identity projection and durable progress",
               identities: provisioningIdentities,
               store: homeProvisioning,
               readConfiguration: async () => config,
-              provision: lifecycle.provisionCandidate,
+              provision: lifecycle.provisionLocalCandidate,
               lock: (run) => withRootLock("filesv2:home-reconciliation", run),
             });
           };
           try {
             await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${userId}::uuid,'alice',${provider},'user')`;
             await sql`INSERT INTO auth.user_posix VALUES(${userId}::uuid,${provider},${uid},${gid})`;
+            // New local homes use S3; this branch verifies retained Filegate placement and its receipts.
+            if (provider === "local")
+              await bindings.claim({
+                area: "cloud",
+                kind: "users",
+                identity_id: userId,
+                identity_name: "alice",
+                root: "cloud",
+                path: home,
+                uid_number: null,
+                gid_number: null,
+              });
             await client.root(area).mkdir(prefix, { ownership: { dirMode: "0755" } });
             ownsPrefix = true;
             const daemon = await client.root(area).stat(prefix);

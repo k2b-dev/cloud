@@ -140,7 +140,7 @@ export { FilesError } from "./errors";
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Group = Awaited<ReturnType<typeof accountIdentities.groups>>["items"][number];
 type Identity = { id: string; name: string; uid: number | null; gid: number | null };
-type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner };
+type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner; legacyRoot?: string };
 type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null };
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
@@ -181,16 +181,16 @@ const sameBinding = (binding: Binding, candidate: Candidate) =>
   binding.path === candidate.path &&
   binding.uid_number === candidate.uid_number &&
   binding.gid_number === candidate.gid_number;
-const issueFor = (config: Config, area: Area, availability: Availability) =>
+const issueFor = (config: Config, area: Area, availability: Availability, root = config[area].root) =>
   config.unreadable
     ? "configuration_unreadable"
     : !config[area].enabled
       ? "area_disabled"
-      : area === "cloud" && !availability.localLinuxEnabled
+      : area === "cloud" && root !== S3_ROOT && !availability.localLinuxEnabled
         ? "local_linux_disabled"
         : area === "freeipa" && !availability.freeipaEnabled
           ? "freeipa_disabled"
-          : !config.url || !config.token
+          : root !== S3_ROOT && (!config.url || !config.token)
             ? "not_configured"
             : null;
 
@@ -210,12 +210,12 @@ export function createFilesService(
     connect: (config: Config, signal?: AbortSignal) => connectFilegate(config, undefined, signal),
   },
 ) {
-  const { provisionCandidate, ...lifecycle } = createDirectoryLifecycle(deps);
+  const { provisionCandidate, provisionLocalCandidate, ...lifecycle } = createDirectoryLifecycle(deps);
   const homes = createHomeProvisioning({
     identities: deps.identities,
     store: homeProvisioning,
     readConfiguration: deps.readConfiguration,
-    provision: provisionCandidate,
+    provision: provisionLocalCandidate,
     lock: (run) => withRootLock("filesv2:home-reconciliation", run),
   });
   const observations = createActivityObservations(deps);
@@ -371,6 +371,10 @@ export function createFilesService(
     });
     if (item.area === "freeipa" && !info.execution) return result("unknown", "execution_disabled");
     let existing = facts ? facts.bindings : await readStep(budget, () => deps.bindings.find(item));
+    if (!existing.length && item.legacyRoot && (await readStep(budget, () => deps.bindings.path(item.legacyRoot!, item.path))))
+      return result("conflict", "binding_conflict");
+    if (!existing.length && item.legacyRoot && (await readStep(budget, () => operations.retiredPath(item.legacyRoot!, item.path))))
+      return result("retired", "retired");
     if (!existing.length && (facts ? facts.retired : await readStep(budget, () => operations.retiredPath(item.root, item.path))))
       return result("retired", "retired");
     if (existing.some((binding) => !sameBinding(binding, item))) return result("conflict", "binding_conflict");
@@ -446,7 +450,7 @@ export function createFilesService(
         }),
       );
     for (const group of groups)
-      if (group.gidNumber !== null)
+      if (group.gidNumber !== null || (self.user.provider === "local" && group.provider === "local" && !group.personal))
         candidates.push(
           candidate(config, group.provider === "ipa" ? "freeipa" : "cloud", "groups", {
             id: group.id,
@@ -466,21 +470,35 @@ export function createFilesService(
       lookupBaseIds,
       cloud.map((item) => item.identity_id),
     );
-    for (const item of cloud) if (granted.s3.has(`${item.kind}:${item.identity_id}`)) item.root = S3_ROOT;
+    const own = new Map(granted.own.map((row) => [`${row.kind}:${row.identity_id}`, row]));
+    for (const item of cloud) {
+      const bound = own.get(`${item.kind}:${item.identity_id}`);
+      const local = self.user.provider === "local" && !(item.kind === "groups" && personalGroupIds.has(item.identity_id));
+      // With creation off, retain discovery of unbound legacy folders for explicit administrator adoption.
+      if (bound?.root === S3_ROOT || (!bound && local && (config.cloud.autoCreate || !config.url))) {
+        item.root = S3_ROOT;
+        if (!bound) item.legacyRoot = config.cloud.root;
+      }
+      // Linux identities do not determine access to S3. Retain the binding's old metadata without requiring it.
+      if (bound?.root === S3_ROOT) {
+        item.uid_number = bound.uid_number;
+        item.gid_number = bound.gid_number;
+      }
+    }
     candidates.push(...granted.candidates);
     return { actor, self, config, unix, candidates, personalGroupIds, machine: null };
   }
-  /** Storage bases granted to the actor, and which of the actor's own Cloud bases live in S3, read together. */
+  /** Granted storage and the actor's existing Cloud bindings, read together. */
   async function grantedStorage(
     actor: RequestActor,
     config: Config,
     lookupBaseIds?: string[],
     ownIdentityIds: readonly string[] = [],
-  ): Promise<{ candidates: Candidate[]; s3: Set<string> }> {
-    if (config.unreadable || !config.cloud.enabled) return { candidates: [], s3: new Set() };
+  ): Promise<{ candidates: Candidate[]; own: Binding[] }> {
+    if (config.unreadable || !config.cloud.enabled) return { candidates: [], own: [] };
     if (lookupBaseIds) {
-      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return { candidates: [], s3: new Set() };
-      const { rows, s3 } = await lookupStorageCandidates(actor, lookupBaseIds, ownIdentityIds);
+      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return { candidates: [], own: [] };
+      const { rows, own } = await lookupStorageCandidates(actor, lookupBaseIds, ownIdentityIds);
       const candidates = rows
         .filter(
           (row) =>
@@ -490,9 +508,9 @@ export function createFilesService(
             row.path === joinPath(config.cloud.prefix, config.cloud.homes, row.identity_name),
         )
         .map((row) => ({ ...row, name: row.identity_name, storage: row }));
-      return { candidates, s3 };
+      return { candidates, own };
     }
-    const { rows, s3 } = await storageCandidates(actor, ownIdentityIds);
+    const { rows, own } = await storageCandidates(actor, ownIdentityIds);
     const result: Candidate[] = [];
     for (const row of rows) {
       if ((await machineStorage.server(row.id)) !== config.url) continue;
@@ -504,7 +522,7 @@ export function createFilesService(
         continue;
       result.push({ ...row, name: row.identity_name, storage: row, owner: (await machineOwner(row.id))! });
     }
-    return { candidates: result, s3 };
+    return { candidates: result, own };
   }
   function guardedRoot(
     root: FilesRoot,
@@ -610,15 +628,22 @@ export function createFilesService(
     const issue = issueFor(
       state.config,
       item.area,
-      item.storage || item.root === S3_ROOT ? { ...state.self.availability, localLinuxEnabled: true } : state.self.availability,
+      item.storage ? { ...state.self.availability, localLinuxEnabled: true } : state.self.availability,
+      item.root,
     );
     if (issue) throw new FilesError(issue, 403);
     signal?.throwIfAborted();
     const service = deps.connect(state.config, signal ?? budget?.signal).root(item.root);
     const info = await readStep(budget, () => service.info());
     let inspection = await inspect(service, item, info, state.config.url, actor, false, undefined, readOnly, budget, facts);
-    if (!readOnly && !item.storage && inspection.summary.status === "missing" && item.area === "cloud" && state.config.cloud.autoCreate) {
-      await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
+    if (
+      !readOnly &&
+      !item.storage &&
+      (inspection.summary.status === "missing" || inspection.summary.reason === "operation_pending") &&
+      item.area === "cloud" &&
+      state.config.cloud.autoCreate
+    ) {
+      await provisionLocalCandidate(state.config, item, state.self.user.id, state.self.user.username);
       inspection = await inspect(service, item, info, state.config.url, actor);
     }
     if (inspection.summary.status !== "existing") throw new FilesError(inspection.summary.reason ?? "forbidden", 403);
@@ -1558,7 +1583,7 @@ export function createFilesService(
     const allowedBindingIds: string[] = [];
     for (const item of page ? [page.inspection.candidate] : state.candidates) {
       if (item.area !== "cloud") continue;
-      if (issueFor(state.config, item.area, state.self.availability)) continue;
+      if (issueFor(state.config, item.area, state.self.availability, item.root)) continue;
       const found = page ? (page.inspection.binding ? [page.inspection.binding] : []) : await budget.run(() => deps.bindings.find(item));
       for (const binding of found)
         if (found.length === 1 && binding.lifecycle === "active" && sameBinding(binding, item) && !allowedBindingIds.includes(binding.id))
@@ -2173,11 +2198,7 @@ export function createFilesService(
           (item) => item.area === area && !(item.kind === "groups" && state.personalGroupIds.has(item.identity_id)),
         );
         if (!items.length) continue;
-        const issue = issueFor(state.config, area, state.self.availability);
-        if (issue) {
-          output.issues.push({ area, code: issue });
-          if (issue !== "local_linux_disabled") continue;
-        }
+        const issues = new Set<string>();
         // Bases of one area may live in its Filegate root or in S3; each root is asked once. The first failure in a root
         // hides that root's remaining bases without asking it again, so a hanging root costs one timeout, not one per
         // base; the bases in other roots stay listed.
@@ -2194,13 +2215,25 @@ export function createFilesService(
         };
         let unavailable = false;
         for (const item of items) {
-          if (issue === "local_linux_disabled" && !item.storage && item.root !== S3_ROOT) continue;
-          if (failed.has(item.root)) continue;
+          const issue = issueFor(state.config, area, state.self.availability, item.root);
+          if (issue && !(issue === "local_linux_disabled" && item.storage)) {
+            if (!issues.has(issue)) output.issues.push({ area, code: issue });
+            issues.add(issue);
+            continue;
+          }
+          // A new S3 base also depends on the legacy absence check; its failure must not hide bound S3 bases.
+          const failureKey = item.legacyRoot ? `${item.root}:${item.legacyRoot}` : item.root;
+          if (failed.has(failureKey) || failed.has(item.root)) continue;
           try {
             const { root, info } = await rootOf(item.root);
             let entry = await inspect(root, item, info, state.config.url, actor, false, call);
-            if (!item.storage && entry.summary.status === "missing" && area === "cloud" && state.config.cloud.autoCreate) {
-              await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
+            if (
+              !item.storage &&
+              (entry.summary.status === "missing" || entry.summary.reason === "operation_pending") &&
+              area === "cloud" &&
+              state.config.cloud.autoCreate
+            ) {
+              await provisionLocalCandidate(state.config, item, state.self.user.id, state.self.user.username);
               entry = await inspect(root, item, info, state.config.url, actor, false, call);
             }
             if (entry.summary.status === "existing" && area === "freeipa") {
@@ -2220,7 +2253,7 @@ export function createFilesService(
               root: item.root,
               error: String(error),
             });
-            failed.add(item.root);
+            failed.add(failureKey);
             if (!unavailable) output.issues.push({ area, code: "unavailable" });
             unavailable = true;
           }
@@ -3499,10 +3532,10 @@ export function createFilesService(
         unreadable: false,
       };
       if (input.cloud.enabled || input.freeipa.enabled) {
-        if (!next.url || !next.token) throw new FilesError("not_configured");
+        if ((input.freeipa.enabled || next.url || next.token) && (!next.url || !next.token)) throw new FilesError("not_configured");
         const client = deps.connect(next);
         for (const area of ["cloud", "freeipa"] as const)
-          if (input[area].enabled) {
+          if (input[area].enabled && (area === "freeipa" || next.url)) {
             const root = client.root(input[area].root);
             const info = await root.info();
             if (area === "freeipa" && !info.execution) throw new FilesError("execution_disabled");
@@ -3538,12 +3571,12 @@ export function createFilesService(
         const progress = await homeProvisioning.page({ area: input.area, pendingOnly: true });
         output.provisioning = HomeProvisioningOverviewSchema.parse({ ...progress, area: input.area, counts: progress.counts[input.area] });
       }
-      const issue = issueFor(config, input.area, self.availability);
+      const issue = issueFor(config, input.area, self.availability, input.area === "cloud" ? S3_ROOT : config[input.area].root);
       if (issue) {
         output.issue = issue;
         return output;
       }
-      const root = deps.connect(config).root(config[input.area].root);
+      const root = deps.connect(config).root(input.area === "cloud" && !config.url ? S3_ROOT : config[input.area].root);
       let info: RootInfo | null = null;
       try {
         info = await root.info();
@@ -3586,8 +3619,24 @@ export function createFilesService(
               WHERE area=${input.area} AND kind=${input.kind} AND identity_name=${name} LIMIT 2`;
         if (candidates.length > 1) throw new FilesError("binding_conflict", 409);
         const bound = candidates[0];
-        const entryRoot = bound?.root === S3_ROOT ? deps.connect(config).root(S3_ROOT) : root;
-        if (knownCandidate && bound?.root === S3_ROOT) knownCandidate.root = S3_ROOT;
+        const legacyNode =
+          input.area === "cloud" && knownCandidate && !bound && config.url
+            ? await root.stat(path).catch((error: unknown) => {
+                if (error instanceof FilegateError && error.status === 404) return null;
+                throw error;
+              })
+            : null;
+        const entryRoot =
+          input.area === "cloud" && (bound?.root === S3_ROOT || (!bound && knownCandidate && !legacyNode))
+            ? deps.connect(config).root(S3_ROOT)
+            : root;
+        if (knownCandidate && entryRoot.s3) {
+          knownCandidate.root = S3_ROOT;
+          if (bound) {
+            knownCandidate.uid_number = bound.uid_number;
+            knownCandidate.gid_number = bound.gid_number;
+          }
+        }
         const binding = await deps.bindings.path(entryRoot.name, path);
         const entryInfo = entryRoot.s3 ? await entryRoot.info() : info;
         if (!entryInfo) throw new FilesError("unavailable", 503);
@@ -3598,10 +3647,15 @@ export function createFilesService(
           identityId: binding?.identity_id,
           signal,
         });
-        const node = await entryRoot.stat(path).catch((error) => {
-          if (error instanceof FilegateError && error.status === 404) return null;
-          throw error;
-        });
+        const node =
+          legacyNode ??
+          (await entryRoot.stat(path).catch((error) => {
+            if (error instanceof FilegateError && error.status === 404) return null;
+            throw error;
+          }));
+        const identityEligible =
+          proof.state === "present" &&
+          (entryRoot.s3 && input.kind === "groups" ? proof.identity.id === identityId && !proof.personal : proof.eligible);
         let status: InventoryState = node ? "unassigned" : "missing";
         let reason: string | null = null;
         if (proof.state === "unknown") {
@@ -3613,7 +3667,7 @@ export function createFilesService(
         } else if (binding && proof.identity.id !== null && binding.identity_id !== proof.identity.id) {
           status = "conflict";
           reason = "binding_conflict";
-        } else if (!proof.eligible) {
+        } else if (!identityEligible) {
           status = input.area === "freeipa" ? "unknown" : node ? "orphaned" : "missing";
           reason = "identity_ineligible";
         } else if (node && !node.directory) {
@@ -3670,7 +3724,7 @@ export function createFilesService(
           uid: node?.uid ?? null,
           gid: node?.gid ?? null,
           actions: {
-            create: status === "missing" && identityId !== null && proof.state === "present" && proof.eligible,
+            create: status === "missing" && identityId !== null && proof.state === "present" && identityEligible,
             adopt,
             archive: Boolean(node?.directory && safe && binding?.lifecycle !== "archived" && binding?.lifecycle !== "deleted"),
             browse: Boolean(node?.directory),
@@ -3691,7 +3745,10 @@ export function createFilesService(
               : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), after: cursor });
           if (page.items.length === 0) cursor = page.nextCursor ?? "fs:";
           const eligible = (identity: AccountIdentityUser | AccountIdentityGroup) =>
-            !(("gidNumber" in identity && identity.gidNumber === null) || ("profile" in identity && identity.profile !== "user"));
+            !(
+              ("gidNumber" in identity && input.area !== "cloud" && identity.gidNumber === null) ||
+              ("profile" in identity && identity.profile !== "user")
+            );
           await resolveNames(page.items.filter(eligible).map((identity) => identity.id));
           for (const [index, identity] of page.items.entries()) {
             if (Date.now() >= deadline || output.items.length >= PAGE_SIZE) break;

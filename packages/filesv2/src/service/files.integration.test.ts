@@ -743,6 +743,20 @@ suite("Files service and durable bindings", () => {
     users.set(parsed.id, parsed);
     return { kind: "user", user: parsed };
   };
+  /** Explicit retained Filegate placement for tests of that backend's existing contracts. */
+  const legacyHome = async (actor: RequestActor) => {
+    if (actor.kind !== "user") throw new Error("Expected a person");
+    await bindings.claim({
+      area: "cloud",
+      kind: "users",
+      identity_id: actor.user.id,
+      identity_name: actor.user.uid,
+      root: "cloud",
+      path: `users/${actor.user.uid}`,
+      uid_number: null,
+      gid_number: null,
+    });
+  };
   const id = (actor: RequestActor) => (actor.kind === "user" ? actor.user.id : "");
   beforeAll(async () => {
     await assertPrivateDatabase();
@@ -1086,6 +1100,7 @@ suite("Files service and durable bindings", () => {
   });
   test("global listing and search sorting filter before pagination and directory grouping crosses page boundaries", async () => {
     const actor = await user("browse", "local", true);
+    await legacyHome(actor);
     config.cloud.autoCreate = true;
     const baseId = (await service.bases(testCall(actor))).items[0]!.id;
     for (let index = 0; index < 61; index++) {
@@ -1137,6 +1152,7 @@ suite("Files service and durable bindings", () => {
     await expect(service.mkdir(testCall(actor), { baseId, path: "ReadOnly/new" })).rejects.toMatchObject({ code: "forbidden" });
     await expect(service.mkdir(testCall(actor), { baseId, path: "Missing/new" })).rejects.toMatchObject({ code: "not_found" });
     const admin = await user("admin", "local", true);
+    await legacyHome(admin);
     config.cloud.autoCreate = true;
     const cloudBase = (await service.bases(testCall(admin))).items.find((base) => base.area === "cloud")!.id;
     await service.mkdir(testCall(admin), { baseId: cloudBase, path: "Notes" });
@@ -2549,6 +2565,7 @@ suite("Files service and durable bindings", () => {
   });
   test("versions are listed with comments, restored in place or as a copy, and deleted", async () => {
     const admin = await user("admin", "local", true);
+    await legacyHome(admin);
     config.cloud.autoCreate = true;
     const baseId = (await service.bases(testCall(admin))).items.find((base) => base.area === "cloud")!.id;
     directory("cloud", "users/admin/report.txt", 0, 0, "0600", false);
@@ -3618,6 +3635,7 @@ suite("Files service and durable bindings", () => {
   });
   test("auto provision is opt-in and retire prevents silent recreation", async () => {
     const admin = await user("admin", "local", true);
+    await legacyHome(admin);
     expect((await service.bases(testCall(admin))).items[0]?.status).toBe("missing");
     config.cloud.autoCreate = true;
     expect((await service.bases(testCall(admin))).items[0]?.status).toBe("existing");

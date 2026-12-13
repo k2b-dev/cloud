@@ -291,6 +291,17 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
     config.cloud.prefix = `${ownedPrefix}/case-${++caseNumber}`;
     config.cloud.autoCreate = false;
     config.cloud.autoArchive = false;
+    // These are retained Filegate bindings; normal new local storage is covered by the S3 creation suite.
+    await bindings.claim({
+      area: "cloud",
+      kind: "users",
+      identity_id: owner.user.id,
+      identity_name: owner.user.uid,
+      root: "cloud",
+      path: home(),
+      uid_number: null,
+      gid_number: null,
+    });
     await root().mkdir(config.cloud.prefix, { ownership: { dirMode: "0700" } });
   });
   afterAll(async () => {

@@ -178,6 +178,9 @@ suite("A Cloud base on S3, from upload to preview", () => {
       await sql`
         INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
         VALUES ('cloud', 'users', ${user.id}, ${user.uid}, ${S3_ROOT}, ${`users/${user.uid}`})`;
+    } else {
+      await sql`INSERT INTO filesv2.bases (area,kind,identity_id,identity_name,root,path)
+        VALUES ('cloud','users',${user.id},${user.uid},'cloud',${`users/${user.uid}`})`;
     }
     return { actor, baseId: `cloud:users:${user.id}` };
   };

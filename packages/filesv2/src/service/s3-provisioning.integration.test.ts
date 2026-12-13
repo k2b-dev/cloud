@@ -1,0 +1,408 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { type ProcessSync, sql, startProcessSync, storage } from "@k2b/cloud";
+import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { accountIdentities, secrets } from "@k2b/cloud/services";
+import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
+import { DirectSession } from "@k2b/filegate/utils";
+import { bindProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
+import { migratePosix } from "../../../core/src/migrate/core/posix";
+import { testActor, testCall } from "../../test/files-call";
+import { assertPrivateDatabase } from "../../test/private-database";
+import { ConfigurationSchema } from "../contracts";
+import { bindings } from "../data/bases";
+import { homeProvisioning } from "../data/home-provisioning";
+import { prepareFilesLocks } from "../data/operations";
+import { migrate } from "../migrate";
+import { connectFilegate } from "./filegate-facade";
+import { createFilesService } from "./index";
+import { S3_ROOT, S3RootClient } from "./s3-root";
+import { handleS3SessionRequest } from "./s3-sessions";
+
+const id = (n: number) => `20000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const actor = (n: number, admin = false): Extract<RequestActor, { kind: "user" }> => {
+  if (testActor.kind !== "user") throw new Error("Expected a person");
+  return { kind: "user", user: { ...testActor.user, id: id(n), uid: `person${n}`, roles: admin ? ["user", "admin"] : ["user"] } };
+};
+const owner = actor(1);
+const other = actor(2);
+const admin = actor(3, true);
+const suite = suiteFor("s3", "database", "valkey", "nats");
+suite("Normal local Files creation uses S3 without Linux identities", () => {
+  let processSync: ProcessSync | undefined;
+  let caseId = 0;
+  const config = {
+    ...ConfigurationSchema.parse({
+      url: "",
+      cloud: {
+        enabled: true,
+        autoCreate: true,
+        autoArchive: false,
+        root: "cloud",
+        prefix: "",
+        homes: "users",
+        groups: "groups",
+        archive: "archive",
+      },
+      freeipa: { enabled: false, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
+    }),
+    token: "",
+    tokenConfigured: false,
+    unreadable: false,
+  };
+  const root = new S3RootClient(S3_ROOT);
+  const baseId = (person = owner) => `cloud:users:${person.user.id}`;
+  const path = (person = owner) => `${config.cloud.prefix}/users/${person.user.uid}`;
+  const requests: string[] = [];
+  let legacy: "absent" | "existing" | "unavailable" | "unauthorized" | "root_missing" = "absent";
+  const transport: typeof fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      requests.push(url.pathname);
+      if (legacy === "unavailable") throw new Error("Filegate connection lost");
+      if (legacy === "unauthorized") return Response.json({ code: "forbidden" }, { status: 403 });
+      if (legacy === "root_missing") return Response.json({ code: "not_found" }, { status: 404 });
+      if (url.pathname === "/v1/roots/cloud")
+        return Response.json({
+          name: "cloud",
+          execution: false,
+          managed: true,
+          stableIds: true,
+          index: { enabled: false },
+          versioning: { enabled: false },
+        });
+      if (legacy === "absent") return Response.json({ code: "not_found" }, { status: 404 });
+      return Response.json({
+        root: "cloud",
+        path: url.searchParams.get("path"),
+        directory: true,
+        uid: 99,
+        gid: 99,
+        mode: "0700",
+        size: 0,
+        modified: "2026-01-01T00:00:00Z",
+      });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const service = createFilesService({
+    identities: accountIdentities,
+    bindings,
+    displayNames: resolveDisplayNames,
+    readConfiguration: async () => config,
+    writeConfiguration: async () => {},
+    resetConfiguration: async () => {},
+    publicOrigin: async () => "https://cloud.example.test",
+    userById: async () => null,
+    transfer: transport,
+    connect: (configuration, signal) => connectFilegate(configuration, transport, signal),
+  });
+  const browser: typeof fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      if (init?.body instanceof Blob) headers.set("content-length", String(init.body.size));
+      return handleS3SessionRequest(url.pathname.split("/").at(-1)!, new Request(url, { ...init, headers }));
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const setting = async (key: string, value: unknown) => {
+    const encrypted = await secrets.encrypt(value);
+    await sql`INSERT INTO settings.entries(key,value) VALUES(${key},${encrypted}) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+  };
+  beforeAll(async () => {
+    await assertPrivateDatabase();
+    bindProcessApplicationId("filesv2");
+    processSync = await startProcessSync({ application: "filesv2" });
+    await prepareFilesLocks();
+    await sql`CREATE SCHEMA auth`.simple();
+    await sql`CREATE SCHEMA settings`.simple();
+    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz,display_name text,avatar_hash text)`.simple();
+    await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text,gid_number integer,UNIQUE(provider,name))`.simple();
+    await sql`CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin')`.simple();
+    await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY,user_id uuid,group_id uuid,service_account_id uuid,authenticated_only boolean DEFAULT false,permission auth.permission_level,created_at timestamptz DEFAULT now())`.simple();
+    await sql`CREATE TABLE auth.user_groups_v2(user_id uuid,group_id uuid)`.simple();
+    await sql`CREATE TABLE auth.group_groups_v2(parent_group_id uuid,child_group_id uuid)`.simple();
+    await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text,updated_at timestamptz DEFAULT now(),updated_by uuid)`.simple();
+    await migrateGroupLabels();
+    await migratePosix();
+    await migrate();
+  }, 30_000);
+  useTestSettings({
+    "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
+    "storage.region": process.env.CLOUD_TEST_S3_REGION,
+    "storage.bucket": process.env.CLOUD_TEST_S3_BUCKET,
+    "storage.access_key_id": process.env.CLOUD_TEST_S3_ACCESS_KEY_ID,
+    "storage.secret_access_key": process.env.CLOUD_TEST_S3_SECRET_ACCESS_KEY,
+    "storage.max_object_bytes": 32 * 1024 ** 2,
+    "storage.deleted_object_retention_days": 30,
+    "app.url": "https://cloud.example.test",
+  });
+  beforeEach(async () => {
+    await sql`TRUNCATE filesv2.bases,filesv2.operations,filesv2.home_provisioning,auth.users,auth.groups,auth.user_groups_v2,auth.group_groups_v2,auth.personal_groups CASCADE`.simple();
+    config.url = "";
+    config.token = "";
+    config.tokenConfigured = false;
+    config.unreadable = false;
+    config.cloud.enabled = true;
+    config.cloud.autoCreate = true;
+    config.cloud.prefix = `new-local-${++caseId}`;
+    requests.length = 0;
+    legacy = "absent";
+    await setting(
+      "linux.identity_config",
+      JSON.stringify({ enabled: false, rangeStart: 200000, rangeEnd: 200100, homeTemplate: "/home/{username}", loginShell: "/bin/bash" }),
+    );
+    await setting("freeipa.enable", false);
+    for (const person of [owner, other, admin])
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${person.user.id},${person.user.uid},'local','user',${person === admin})`;
+  });
+  afterAll(async () => {
+    const keys = await sql<
+      { object_key: string }[]
+    >`SELECT object_key FROM filesv2.s3_revisions UNION SELECT object_key FROM filesv2.s3_upload_sessions`;
+    await Promise.all(
+      keys.map(({ object_key }) =>
+        storage
+          .file(object_key)
+          .delete()
+          .catch(() => {}),
+      ),
+    );
+    await processSync?.stop();
+  });
+  const upload = async (person: typeof owner, selectedBase: string, name: string, contents: string) => {
+    const body = new Blob([contents]);
+    const opened = await service.upload(testCall(person), {
+      baseId: selectedBase,
+      path: name,
+      size: body.size,
+      onConflict: "error",
+      idempotencyKey: id(100 + caseId),
+    });
+    await new DirectSession(opened.url!, browser).upload(body);
+    return service.commitUpload(testCall(person), { baseId: selectedBase, id: opened.id });
+  };
+  const configureLegacy = () => {
+    config.url = "http://filegate.example.test";
+    config.token = "test-token";
+    config.tokenConfigured = true;
+  };
+
+  test("account event creates one S3 home; owner uploads and downloads, outsiders cannot access it", async () => {
+    const provisioned = await service.provisionUserHome(owner.user.id, { eventId: id(90) });
+    expect(provisioned).toMatchObject({ state: "done", area: "cloud" });
+    expect(await service.provisionUserHome(owner.user.id, { eventId: id(91) })).toEqual(provisioned);
+    expect((await service.bases(testCall(owner))).items).toMatchObject([{ id: baseId(), status: "existing" }]);
+    await upload(owner, baseId(), "note.txt", "S3 bytes without POSIX");
+    const downloaded = await service.download(testCall(owner), { baseId: baseId(), path: "note.txt" });
+    expect(await (await fetch(downloaded.url)).text()).toBe("S3 bytes without POSIX");
+    await expect(service.list(testCall(other), { baseId: baseId() })).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      service.upload(testCall(other), { baseId: baseId(), path: "attack", size: 1, onConflict: "error", idempotencyKey: id(200) }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(service.provision(testCall(owner), { area: "cloud", kind: "users", identityId: other.user.id })).rejects.toMatchObject({
+      code: "admin_required",
+    });
+    expect(await sql`SELECT 1 FROM filesv2.bases WHERE identity_id=${owner.user.id}`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM filesv2.operations WHERE action='create' AND name=${owner.user.uid}`).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+
+  test("first access alone creates local home and non-POSIX group storage", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)})`;
+    const listed = await service.bases(testCall(owner));
+    expect(listed.issues).toEqual([]);
+    expect(listed.items).toMatchObject([
+      { id: baseId(), status: "existing" },
+      { id: `cloud:groups:${id(10)}`, status: "existing" },
+    ]);
+    expect(await sql<{ root: string }[]>`SELECT root FROM filesv2.bases ORDER BY kind`).toEqual([{ root: S3_ROOT }, { root: S3_ROOT }]);
+    await upload(owner, `cloud:groups:${id(10)}`, "team.txt", "first access");
+    expect(requests).toEqual([]);
+  });
+
+  test("on-demand, event and administrator creation converge on one binding and receipt", async () => {
+    const raced = await Promise.allSettled([
+      service.provisionUserHome(owner.user.id),
+      service.bases(testCall(owner)),
+      service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id }),
+    ]);
+    // Lifecycle acquisition is intentionally fail-fast; a loser must expose busy and succeed on replay.
+    for (const result of raced) if (result.status === "rejected") expect(result.reason).toMatchObject({ code: "operation_busy" });
+    expect(raced.some((result) => result.status === "fulfilled")).toBe(true);
+    const event = await service.provisionUserHome(owner.user.id);
+    const manual = await service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id });
+    expect(event).toMatchObject({ state: "done", operationId: manual.id });
+    expect((await service.bases(testCall(owner))).items).toMatchObject([{ id: baseId(), status: "existing" }]);
+    expect(await root.stat(path())).toMatchObject({ directory: true });
+    expect(await sql`SELECT 1 FROM filesv2.bases WHERE identity_id=${owner.user.id}`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM filesv2.operations WHERE source=${path()}`).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+
+  test("a local group without GID uses its exact group ID and nested membership; revocation blocks access", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local'),(${id(11)},'child','local'),(${id(12)},'team','ipa')`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(11)})`;
+    await sql`INSERT INTO auth.group_groups_v2 VALUES(${id(10)},${id(11)})`;
+    config.cloud.autoCreate = false;
+    const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
+    expect(inventory.items.find((item) => item.identityId === id(10))).toMatchObject({ status: "missing", actions: { create: true } });
+    await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+    const selected = `cloud:groups:${id(10)}`;
+    expect((await service.bases(testCall(owner))).items).toContainEqual(expect.objectContaining({ id: selected, status: "existing" }));
+    await upload(owner, selected, "group.txt", "group bytes");
+    await expect(service.list(testCall(other), { baseId: selected })).rejects.toMatchObject({ code: "not_found" });
+    await sql`DELETE FROM auth.user_groups_v2 WHERE user_id=${owner.user.id}`;
+    await expect(service.list(testCall(owner), { baseId: selected })).rejects.toMatchObject({ code: "not_found" });
+    expect(
+      await sql<{ root: string; gid_number: number | null }[]>`SELECT root,gid_number FROM filesv2.bases WHERE identity_id=${id(10)}`,
+    ).toEqual([{ root: S3_ROOT, gid_number: null }]);
+    expect(await sql`SELECT 1 FROM filesv2.bases WHERE identity_id=${id(12)}`).toHaveLength(0);
+    expect(requests).toEqual([]);
+  });
+
+  test("support for non-POSIX S3 groups does not authorize Filegate adoption", async () => {
+    await setting(
+      "linux.identity_config",
+      JSON.stringify({ enabled: true, rangeStart: 200000, rangeEnd: 200100, homeTemplate: "/home/{username}", loginShell: "/bin/bash" }),
+    );
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+    configureLegacy();
+    legacy = "existing";
+    await expect(service.adopt(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await sql`SELECT 1 FROM filesv2.bases`).toHaveLength(0);
+    expect(requests).toEqual([]);
+  });
+
+  test("a replacement local group cannot inherit the previous group's S3 files", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)})`;
+    await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+    await upload(owner, `cloud:groups:${id(10)}`, "kept.txt", "original group bytes");
+    await sql`DELETE FROM auth.groups WHERE id=${id(10)}`;
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(11)},'team','local')`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(11)})`;
+    await expect(service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(11) })).rejects.toMatchObject({
+      code: "binding_conflict",
+    });
+    await expect(service.list(testCall(owner), { baseId: `cloud:groups:${id(11)}` })).rejects.toMatchObject({ code: "binding_conflict" });
+    expect(await (await root.contentRaw(`${config.cloud.prefix}/groups/team/kept.txt`)).text()).toBe("original group bytes");
+  });
+
+  test("personal Linux groups never acquire new S3 group storage", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(10)},'personal','local',99000)`;
+    await sql`INSERT INTO auth.personal_groups(group_id,owner_id,group_name,gid_number) VALUES(${id(10)},${owner.user.id},'personal',99000)`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)})`;
+    expect((await service.bases(testCall(owner))).items.some((item) => item.id === `cloud:groups:${id(10)}`)).toBe(false);
+    await expect(service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) })).rejects.toMatchObject({
+      code: "identity_incomplete",
+    });
+    expect(await sql`SELECT 1 FROM filesv2.bases WHERE identity_id=${id(10)}`).toHaveLength(0);
+  });
+
+  test("a failed home-status commit reuses the already completed S3 operation", async () => {
+    await sql`CREATE FUNCTION filesv2.reject_home_status() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.state='done' THEN RAISE EXCEPTION 'injected home status failure'; END IF; RETURN NEW; END $$`.simple();
+    await sql`CREATE TRIGGER reject_home_status BEFORE INSERT OR UPDATE ON filesv2.home_provisioning
+      FOR EACH ROW EXECUTE FUNCTION filesv2.reject_home_status()`.simple();
+    try {
+      await expect(service.provisionUserHome(owner.user.id)).rejects.toThrow("injected home status failure");
+      expect(await homeProvisioning.get(owner.user.id)).toMatchObject({ state: "failed" });
+    } finally {
+      await sql`DROP TRIGGER reject_home_status ON filesv2.home_provisioning`.simple();
+      await sql`DROP FUNCTION filesv2.reject_home_status()`.simple();
+    }
+    const [receipt] = await sql<{ id: string }[]>`SELECT id FROM filesv2.operations WHERE source=${path()}`;
+    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "done", operationId: receipt!.id });
+    expect(await sql`SELECT 1 FROM filesv2.operations WHERE source=${path()}`).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+
+  test("auto-create off, disabled and unreadable settings leave no new binding", async () => {
+    config.cloud.autoCreate = false;
+    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "auto_create_off" });
+    config.cloud.autoCreate = true;
+    config.cloud.enabled = false;
+    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "not_configured" });
+    config.cloud.enabled = true;
+    config.unreadable = true;
+    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "not_configured" });
+    expect(await sql`SELECT 1 FROM filesv2.bases`).toHaveLength(0);
+    expect(requests).toEqual([]);
+  });
+
+  test("configured Filegate must prove absence; errors and existing bytes never select S3", async () => {
+    configureLegacy();
+    for (const state of ["existing", "unavailable", "unauthorized", "root_missing"] as const) {
+      legacy = state;
+      await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
+      expect(await sql`SELECT 1 FROM filesv2.bases`).toHaveLength(0);
+      await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
+      expect(await homeProvisioning.get(owner.user.id)).toMatchObject({ state: "failed" });
+    }
+    legacy = "absent";
+    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "done" });
+    expect(requests.every((request) => ["/v1/roots/cloud", "/v1/roots/cloud/stat"].includes(request))).toBe(true);
+    requests.length = 0;
+    legacy = "unavailable";
+    await service.bases(testCall(owner));
+    await upload(owner, baseId(), "independent.txt", "existing S3 needs no Filegate");
+    expect(requests).toEqual([]);
+  });
+
+  test("a failed legacy absence check does not hide an existing S3 group", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)})`;
+    await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+    configureLegacy();
+    legacy = "unavailable";
+    const listed = await service.bases(testCall(owner));
+    expect(listed.items).toMatchObject([{ id: `cloud:groups:${id(10)}`, status: "existing" }]);
+    expect(listed.issues).toEqual([{ area: "cloud", code: "unavailable" }]);
+    expect(await sql`SELECT 1 FROM filesv2.bases WHERE identity_id=${owner.user.id}`).toHaveLength(0);
+  });
+
+  test("an existing Filegate binding remains unchanged even when its backend is down", async () => {
+    configureLegacy();
+    legacy = "unavailable";
+    const [bound] = await bindings.claim({
+      area: "cloud",
+      kind: "users",
+      identity_id: owner.user.id,
+      identity_name: owner.user.uid,
+      root: "cloud",
+      path: path(),
+      uid_number: null,
+      gid_number: null,
+    });
+    await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
+    expect(await bindings.byId(bound!.id)).toEqual(bound!);
+    await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("an S3 publication failure resumes the pending creation instead of changing backends", async () => {
+    await sql`CREATE FUNCTION filesv2.reject_new_home() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.path LIKE '%/users/person1' THEN RAISE EXCEPTION 'injected publication failure'; END IF; RETURN NEW; END $$`.simple();
+    await sql`CREATE TRIGGER reject_new_home BEFORE INSERT ON filesv2.s3_entries FOR EACH ROW EXECUTE FUNCTION filesv2.reject_new_home()`.simple();
+    try {
+      await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
+      expect(await homeProvisioning.get(owner.user.id)).toMatchObject({ state: "failed" });
+      expect(
+        await sql<{ root: string; lifecycle: string }[]>`SELECT root,lifecycle FROM filesv2.bases WHERE identity_id=${owner.user.id}`,
+      ).toEqual([{ root: S3_ROOT, lifecycle: "provisioning" }]);
+    } finally {
+      await sql`DROP TRIGGER reject_new_home ON filesv2.s3_entries`.simple();
+      await sql`DROP FUNCTION filesv2.reject_new_home()`.simple();
+    }
+    const [receipt] = await sql<{ id: string }[]>`SELECT id FROM filesv2.operations WHERE source=${path()}`;
+    expect((await service.bases(testCall(owner))).items).toMatchObject([{ id: baseId(), status: "existing" }]);
+    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "done", operationId: receipt!.id });
+    expect(await sql`SELECT 1 FROM filesv2.operations WHERE source=${path()}`).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+});

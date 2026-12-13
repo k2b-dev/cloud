@@ -73,6 +73,7 @@ function fixture(ipa = false) {
     uid_number: ipa ? 1000 : null,
     gid_number: ipa ? 1000 : null,
   };
+  spyOn(machineAccessModule, "storageCandidates").mockImplementation(async () => ({ rows: [], own: bound ? [binding] : [] }));
   const claim = mock(async () => [binding]);
   const transport: typeof fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -214,7 +215,7 @@ function fixture(ipa = false) {
 }
 beforeEach(() => {
   // Human callers own no machine storage here; the lookup would otherwise reach the database.
-  spyOn(machineAccessModule, "storageCandidates").mockResolvedValue({ rows: [], s3: new Set() });
+  spyOn(machineAccessModule, "storageCandidates").mockResolvedValue({ rows: [], own: [] });
   provisions = 0;
   readerActivity.mockClear();
   storedRefs.clear();
@@ -231,7 +232,7 @@ beforeEach(() => {
   spyOn(referencesModule, "resolveEntryRefId").mockImplementation(async (id) => storedRefs.get(id) ?? parseEntryRefId(id));
   spyOn(lifecycleModule, "createDirectoryLifecycle").mockImplementation((deps) => ({
     ...createDirectoryLifecycle(deps),
-    provisionCandidate: async () => {
+    provisionLocalCandidate: async () => {
       provisions++;
       throw new Error("normal provisioning reached");
     },

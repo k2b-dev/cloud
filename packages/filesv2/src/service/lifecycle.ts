@@ -186,7 +186,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     if (!config[area].enabled) throw new FilesError("area_disabled", 403);
     if (area === "cloud" && root !== S3_ROOT && !availability.localLinuxEnabled) throw new FilesError("local_linux_disabled", 403);
     if (area === "freeipa" && !availability.freeipaEnabled) throw new FilesError("freeipa_disabled", 403);
-    if (!config.url || !config.token) throw new FilesError("not_configured", 503);
+    if (root !== S3_ROOT && (!config.url || !config.token)) throw new FilesError("not_configured", 503);
   }
   async function locked<T>(root: string, fn: () => Promise<T>): Promise<T> {
     try {
@@ -417,6 +417,51 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     operationContained(config, value);
     const operation = await operations.insert(value, call, await plannedMkdirs(root, value));
     return perform(config, root, operation);
+  }
+  /** Normal local creation preserves existing bindings and never adopts an unbound Filegate directory. */
+  async function provisionLocalCandidate(
+    config: Config,
+    base: NewBinding,
+    actorId: string | null,
+    actorName: string | null,
+    call?: FilesCall,
+  ): Promise<OperationResult> {
+    if (base.area !== "cloud" || base.root !== S3_ROOT) return provisionCandidate(config, base, actorId, actorName, call);
+    if (config.unreadable) throw new FilesError("configuration_unreadable", 409);
+    if (!config.cloud.enabled) throw new FilesError("area_disabled", 403);
+    // The Filegate lock also serializes explicit adoption and old pending creation with the absence check.
+    const selected = await locked<{ existing: NewBinding } | { result: OperationResult }>(config.cloud.root, async () => {
+      const found = await deps.bindings.find(base);
+      if (found.length) {
+        if (found.length !== 1 || found[0]!.identity_id !== base.identity_id || found[0]!.path !== base.path)
+          throw new FilesError("binding_conflict", 409);
+        const bound = found[0]!;
+        if (bound.root !== S3_ROOT && bound.root !== config.cloud.root) throw new FilesError("configuration_changed", 409);
+        // S3 does not acquire or refresh Linux ownership metadata.
+        const selected = bound.root === S3_ROOT ? { ...base, uid_number: bound.uid_number, gid_number: bound.gid_number } : base;
+        // Existing Filegate work uses its own lock, outside this one.
+        if (bound.root !== S3_ROOT) {
+          const evidence = await deps.identities.localLifecycle({
+            kind: base.kind,
+            identityId: base.identity_id,
+            name: base.identity_name,
+          });
+          checkArea(config, "cloud", { localLinuxEnabled: evidence.localLinuxEnabled, freeipaEnabled: false }, bound.root);
+          return { existing: { ...selected, root: bound.root } };
+        }
+        return { result: await provisionCandidate(config, selected, actorId, actorName, call) };
+      }
+      if (await operations.retiredPath(config.cloud.root, base.path)) throw new FilesError("retired", 409);
+      if (await operations.pending(config.cloud.root, base.path)) throw new FilesError("operation_pending", 409);
+      if (config.url || config.token) {
+        if (!config.url || !config.token) throw new FilesError("not_configured", 503);
+        const legacy = deps.connect(config).root(config.cloud.root);
+        if ((await legacy.info()).name !== config.cloud.root) throw new FilesError("configuration_changed", 409);
+        if (await stat(legacy, base.path)) throw new FilesError("path_conflict", 409);
+      }
+      return { result: await provisionCandidate(config, base, actorId, actorName, call) };
+    });
+    return "existing" in selected ? provisionCandidate(config, selected.existing, actorId, actorName, call) : selected.result;
   }
   async function provisionCandidate(
     config: Config,
@@ -674,9 +719,10 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   }
   return {
     provisionCandidate,
+    provisionLocalCandidate,
     async provision(call: UserFilesCall, input: { area: Area; kind: BaseKind; identityId: string }) {
       const actor = call.actor;
-      const state = await admin(actor, input.area, input);
+      const state = await admin(actor, input.area, { ...input, ...(input.area === "cloud" ? { root: S3_ROOT } : {}) });
       const page =
         input.kind === "users"
           ? await deps.identities.inventory(actor, { kind: "users", provider: provider(input.area), id: input.identityId })
@@ -688,9 +734,17 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         kind: input.kind,
         provider: provider(input.area),
         name,
+        identityId: record.id,
         signal: AbortSignal.timeout(5_000),
       });
-      if (current.state !== "present" || !current.eligible) throw new FilesError("identity_incomplete", 409);
+      const localGroup = input.area === "cloud" && input.kind === "groups" && state.root.s3;
+      if (
+        current.state !== "present" ||
+        (current.identity.id !== record.id && !(input.area === "freeipa" && current.identity.id === null)) ||
+        current.identity.name !== name ||
+        (localGroup ? current.personal : !current.eligible)
+      )
+        throw new FilesError("identity_incomplete", 409);
       const base: NewBinding = {
         area: input.area,
         kind: input.kind,
@@ -701,7 +755,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         uid_number: input.area === "freeipa" ? current.identity.uidNumber : null,
         gid_number: input.area === "freeipa" || input.kind === "groups" ? current.identity.gidNumber : null,
       };
-      return provisionCandidate(state.config, base, state.actorId, state.actorName, call);
+      return provisionLocalCandidate(state.config, base, state.actorId, state.actorName, call);
     },
     archive: (call: UserFilesCall, input: DirectoryTarget & { archivePath?: string }) => archiveDirectory(call, input),
     async retire(call: UserFilesCall, input: DirectoryTarget): Promise<OperationResult> {

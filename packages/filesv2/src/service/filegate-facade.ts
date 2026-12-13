@@ -42,42 +42,46 @@ export function connectFilegate(
 }
 
 export class FilesFilegate {
-  #client: Filegate;
+  #client: () => Filegate;
   private constructor(
-    client: Filegate,
+    client: () => Filegate,
     public readonly serverUrl: string,
   ) {
     this.#client = client;
   }
   static connect(config: { url: string; token: string }, transport?: typeof fetch, requestAbort?: AbortSignal): FilesFilegate {
+    const { url, token } = config;
+    let client: Filegate | undefined;
     return new FilesFilegate(
-      new Filegate({
-        baseUrl: config.url,
-        token: config.token,
-        transferBaseUrl: config.url,
-        fetch: filegateApiFetch(transport, requestAbort),
-      }),
-      config.url,
+      () =>
+        (client ??= new Filegate({
+          baseUrl: url,
+          token,
+          transferBaseUrl: url,
+          fetch: filegateApiFetch(transport, requestAbort),
+        })),
+      url,
     );
   }
   as(...args: Parameters<Filegate["as"]>): FilesFilegate {
-    return new FilesFilegate(this.#client.as(...args), this.serverUrl);
+    const client = this.#client().as(...args);
+    return new FilesFilegate(() => client, this.serverUrl);
   }
   /** The root by its stored name: `S3_ROOT` is S3, every other name a Filegate root. */
   root(name: string): FilesRoot {
-    return new FilesRoot(name === S3_ROOT ? new S3RootClient(S3_ROOT) : this.#client.root(name), this.serverUrl);
+    return new FilesRoot(name === S3_ROOT ? new S3RootClient(S3_ROOT) : this.#client().root(name), this.serverUrl);
   }
   archiveLease(...args: Parameters<Filegate["archiveLease"]>) {
-    return this.#client.archiveLease(...args);
+    return this.#client().archiveLease(...args);
   }
   leaseTransportUrl(url: string): string {
-    return this.#client.transferUrl(url);
+    return this.#client().transferUrl(url);
   }
   downloadRaw(...args: Parameters<Filegate["downloadRaw"]>) {
-    return this.#client.downloadRaw(...args);
+    return this.#client().downloadRaw(...args);
   }
   directSession(...args: Parameters<Filegate["directSession"]>) {
-    const session = this.#client.directSession(...args);
+    const session = this.#client().directSession(...args);
     // Segment writes cannot publish or abort a session.
     return { put: (...args: Parameters<typeof session.put>) => session.put(...args) };
   }

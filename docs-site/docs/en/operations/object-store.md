@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 
 # Object store operations
@@ -14,6 +14,29 @@ Applications can use the platform object store after an administrator saves a
 Garage connection in **Administration > Storage**. Storage is an
 optional runtime dependency: applications that do not use it need no S3
 configuration. Existing Grids, Notebooks, and Spaces storage does not move.
+
+## New local Files storage
+
+New local Files homes and local group storage use this default bucket. Enable
+the Cloud area in Files and, for account events and first access, its existing
+automatic-creation setting. Local accounts and groups need no UID or GID.
+The setting remains off by default. The operator's existing object-size and
+retention limits apply; this change adds no connection, client or bucket.
+
+Existing Filegate and FreeIPA bindings retain their backend. There is no data
+migration. Retain the Filegate connection and data while legacy directories
+exist. When a connection is configured, new local creation requires a
+successful absence check there; an outage or an unassigned old directory blocks
+creation rather than selecting another backend. Existing S3 bindings continue
+without Filegate. See [Files](/en/apps/filesv2#cloud-storage-on-s3) for the
+retry and directory-assignment contract.
+
+Back up the Files Postgres schema and default S3 bucket together before the
+upgrade, as described below. Deploy the updated Files application to every
+replica. Reverting the image does not move new S3 files to Filegate; older
+builds can omit local groups without GIDs. Keep the new image to retain access,
+or plan a separate explicit migration. No existing binding or file is changed
+by application startup.
 
 ## Configure Garage
 

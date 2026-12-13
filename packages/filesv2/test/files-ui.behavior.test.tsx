@@ -119,8 +119,8 @@ describe("Filesv2 interactions", () => {
     const secret = dom.root.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(secret.value).toBe("");
     expect(dom.root.textContent).toContain("Leave empty to keep it");
-    expect(dom.root.textContent).toContain("Personal directories and local POSIX group folders need local Linux identities");
-    expect(dom.root.textContent).toContain("machine storages use explicit path grants and need none");
+    expect(dom.root.textContent).toContain("New personal and local group storage uses Cloud Storage without Linux identities");
+    expect(dom.root.textContent).toContain("Existing Filegate storage and machine storage keep their current connection and access rules");
     const type = (input: HTMLInputElement, value: string) => {
       input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
