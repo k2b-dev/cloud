@@ -157,6 +157,81 @@ const emit = async (page: Page, event: AiWireEvent) => {
   await frames(page);
 };
 
+test("a live agenda links the full row and only emphasizes the title and arrow", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  try {
+    const errors = pageErrors(page);
+    await page.addInitScript(pinPageDate, testNow);
+    await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
+    await emit(page, { ...base, seq: 1, type: "turn_started", modelId: "m", providerModel: "m", blocks: [] });
+    await emit(page, {
+      ...base,
+      seq: 2,
+      type: "block_set",
+      block: {
+        id: "agenda",
+        kind: "tool",
+        name: "spaces__query__today",
+        callId: "agenda",
+        status: "completed",
+        args: {},
+        result: { data: [] },
+        view: {
+          version: 1,
+          blocks: [
+            {
+              kind: "List",
+              items: [
+                { id: "a", title: "Meet", at: "09:00", href: "/open/spaces.item/~A12345" },
+                { id: "b", title: "Lunch", at: "12:00" },
+              ],
+              row: { id: ["id"], title: ["title"], time: ["at"], href: ["href"] },
+            },
+            {
+              kind: "Choice",
+              id: "place",
+              title: "Where?",
+              mode: "one",
+              options: [{ id: "c", title: "Courtyard" }],
+              option: { id: ["id"], title: ["title"] },
+              submit: "Choose",
+            },
+            {
+              kind: "Table",
+              title: "Guests",
+              columns: [{ label: "Name", path: ["name"] }],
+              rows: [{ name: "Aria" }],
+            },
+          ],
+        },
+      },
+    });
+    await page.getByText("Courtyard", { exact: true }).first().waitFor({ timeout: 5000 });
+    await page.getByText("Aria", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
+    const row = page.locator(".cb-ev").first();
+    const style = () =>
+      row.evaluate((node) => ({
+        background: getComputedStyle(node).backgroundColor,
+        time: getComputedStyle(node.querySelector(".t")!).color,
+        title: getComputedStyle(node.querySelector(".nm")!).textDecorationLine,
+        arrow: getComputedStyle(node.querySelector("i")!).color,
+      }));
+    const before = await style();
+    await row.hover({ position: { x: 4, y: 12 } });
+    const after = await style();
+    expect(after.background).toBe(before.background);
+    expect(after.time).toBe(before.time);
+    expect(after.title).toBe("underline");
+    expect(after.arrow).not.toBe(before.arrow);
+    expect(await row.locator("a:hover").getAttribute("href")).toBe("/open/spaces.item/~A12345");
+    expect(await page.locator(".cb-ev").last().locator("a, .ti-chevron-right").count()).toBe(0);
+    expect(await page.locator("[data-chat-approval]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("thinking details show only duration, including legacy model text, in both request languages", async () => {
   const raw = "INTERNAL_INSTRUCTION code_Open42 22222222-2222-4222-8222-222222222222 code_run({code: 'return 42'})";
   for (const locale of ["de", "en"])

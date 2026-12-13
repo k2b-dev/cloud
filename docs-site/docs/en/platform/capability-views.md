@@ -174,6 +174,9 @@ rejected:
 | has `time` | An agenda: the time in front (empty for a row without one), a stroke in the row's colour, the people at the end | `subtitle`, `color`, `state`, `people`, `href` |
 | neither | Rows that lead with the person's face or the row's mark; a person who is not the title is named in the note | `subtitle`, `meta`, `icon`, `color`, `person`, `people`, `href`, `action` |
 
+In a chat agenda, the whole row opens its `href`. Hover or keyboard focus
+highlights the title and arrow. Rows without a link remain plain.
+
 An `action` is a link, never a button that changes something; a change stays a
 capability Action with its approval.
 

@@ -26,6 +26,7 @@ import {
   sharedConfig,
   useContext,
 } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
@@ -743,7 +744,8 @@ export function BlockLeaf(props: {
   form?: ViewFormHost;
 }) {
   const words = () => blockWords(props.locale);
-  const block = props.block;
+  // Row paths read only own data properties. In live chat, read the bound JSON behind Solid's getter proxy.
+  const block = ["List", "Cards", "Choice", "Table"].includes(props.block.kind) ? unwrap(props.block) : props.block;
   // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
   if (isV2Block(block))
     return (
