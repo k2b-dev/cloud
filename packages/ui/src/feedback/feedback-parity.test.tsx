@@ -41,13 +41,12 @@ describe("@k2b/ui Cloud feedback parity", () => {
     expect(header).not.toContain("background");
     expect(title).toContain("font-size: 1.25rem");
     expect(title).toContain("font-weight: 600");
-    // A title never wraps: one line that ends with an ellipsis, so a long name moves nothing.
-    expect(title).toContain("white-space: nowrap");
-    expect(title).toContain("text-overflow: ellipsis");
+    expect(title).toContain("overflow: hidden");
+    expect(indexCss).toMatch(/\.k2b-panel-dialog:not\(\[data-media\]\) \.k2b-panel-dialog__heading h2 \{[^}]*line-clamp: 3/);
     expect(subtitle).toContain("margin-top: 0.375rem");
     expect(subtitle).toContain("font-size: 0.8125rem");
 
-    // Prompt dialogs share the flat header and keep a long title on one line like it.
+    // Prompt dialogs share the flat header and keep a long title on one line.
     const promptTitle = feedbackCss.match(/\.k2b-ui \.k2b-dialog__header h2 \{([^}]*)\}/)?.[1] ?? "";
     expect(promptTitle).toContain("white-space: nowrap");
     expect(promptTitle).toContain("text-overflow: ellipsis");

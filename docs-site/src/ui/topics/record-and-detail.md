@@ -53,7 +53,11 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### RecordHead
 
-As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's way (`steps`), the record's one problem, or a `note` (a problem or a fact to know first: what it is over what follows from it, with its one deed at the end), and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two, deeds with a symbol keep only the symbol, and beside the pane's way back a `Button closes` leaves the head. This is the default for a record's page; put no strip of figures under it.
+Use `RecordHead` as the `head` of a record's pane. The expanded head shows a 40 px sign, the record name (18/600) and its actions on the app's tint. The name and supporting text (`meta`) wrap. On a phone, actions with icons show just the icon. A `Button closes` moves to the way back.
+
+Put the key facts under the name, usually up to four. Each label sits above its value. Text wraps, and a `Chip` amount keeps its arrow, number and currency together. Phones show two facts per row where they fit. A wide amount can use a row of its own.
+
+Follow the facts with `steps` for progress, a problem or a `note` with its action, then tabs along the bottom edge. Keep these details in the head so readers find them together.
 
 A record that goes a way, such as an invoice from draft to paid, gives its head `steps`: the same data as a `Steps` (`items` and `label`), which the head draws under the facts. It starts where the name starts, 16 px under the facts (14 px on the phone), and as far from the name's line where the head has no facts. It runs across where every step's words fit and down where they do not, as any `Steps` does, so on the phone it runs down from the first paint on. Put the way in the head only when it is the record's state at a glance; a way among other content, such as a delivery in a customer's file, stays a `Steps` in the page. Choose the state "Way" of the delivery above.
 

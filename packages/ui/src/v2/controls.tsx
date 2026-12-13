@@ -741,7 +741,8 @@ const loadSelectLive = () =>
 const whenIdle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run) : setTimeout(run, 200));
 
 /**
- * One value from a list: the round field shows it with a chevron, and the list opens below it with the keyboard,
+ * The field wraps a single chosen label beside the chevron. Addresses keep their start and domain.
+ * The list opens below the field with the keyboard,
  * typeahead and a check at the chosen option (the behaviour layer on the ui-sdk core). The list is at least as wide as
  * its field. The value reaches a form through core's form input: sent under the field's name, validated when the
  * field is required, put back by the form's reset, with a `change` event.
@@ -822,6 +823,7 @@ export const Select = (incoming: SelectProps) => {
             class="k2-input"
             data-k2-part="Select"
             data-select=""
+            data-multiple={props.multiple ? "" : undefined}
             data-slot="select-trigger"
             role="combobox"
             aria-haspopup="listbox"

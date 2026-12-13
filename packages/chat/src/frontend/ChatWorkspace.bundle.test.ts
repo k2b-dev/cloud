@@ -125,6 +125,10 @@ const STATIC_BUDGET = 1280 * 1024;
 // A field button names itself by its label and its visible value and describes a required state in words (#6448):
 // measured 12.12.2026 in CI (Bun 1.4.4) on main 7377d7e86c, the page 1,685,429 bytes (run 49011791634) against
 // 1,684,938 (run 49009546223, a CSS-only change, +491). The budget takes exactly that difference.
+// Shared UI keeps the record header stable as metadata wraps and distinguishes single selections (#6457).
+// On the test VM (Bun 1.4.4), we measured 7a2a5757f5, then rebuilt without its UI changes for main f86890a85a.
+// The page grew from 1,685,438 to 1,685,663 bytes and the panel from 1,681,206 to 1,681,431 (+225 each).
+// CI measured 1,685,654 bytes for the page on 7a2a5757f5 (run 49122597769).
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -157,7 +161,8 @@ const V2_STATIC_BUDGET =
   10 +
   192 +
   24 +
-  491;
+  491 +
+  225;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

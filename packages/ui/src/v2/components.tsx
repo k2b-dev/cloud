@@ -1771,8 +1771,8 @@ export type RecordNote = {
 
 export type RecordHeadProps = {
   /**
-   * The name of the record, the page's heading. One line, cut with "…" where the head has no room; as a pane's `head`
-   * on the phone two lines, then "…". Its hint on hover says it whole.
+   * The record's heading. In a pane's expanded head the full name wraps. In a Bar it takes one line
+   * unless `wrap` is set. Hover over a shortened name to read it in full.
    */
   name: string;
   /**
@@ -1783,7 +1783,8 @@ export type RecordHeadProps = {
   /**
    * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
    * value, side by side without boxes or lines; they fold to a second line where the room ends (each as wide as its
-   * words), on the phone two by two. Every value stands on the face line (24 px, centred): a word, a face (`Avatar`) and
+   * words). Phones show two facts per row where they fit. Text wraps, and a `Chip` amount keeps
+   * its arrow, number and currency together. Values start on a 24 px line. A word, a face (`Avatar`) and
    * a control share it, so a face that comes and goes keeps its row's height. Every fact given shows; the rest of the record stands in the page's `Facts`. A head that scrolls
    * away shows in its line the facts with a word or a number as far as they fit beside the name, whole, from the first.
    * A fact that comes and goes while the page is open (who reads along) stays, with a quiet "–", where its row would
@@ -1844,7 +1845,7 @@ export type RecordHeadProps = {
    */
   brief?: JSX.Element;
   /**
-   * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
+   * Supporting text under the name. It wraps in the expanded pane head. In a Bar the name and its line stand
    * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
    * do, so it says nothing that is not also in the record. With `wrap`, the name stays complete above the quiet line.
    */
