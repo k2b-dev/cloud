@@ -2069,6 +2069,14 @@ suite("mail sent message projection", () => {
           const readCredential = await serviceAccountCredentials.authenticateApiToken(keys.read.authorization.replace("Bearer ", ""));
           if (!readCredential) throw new Error("Missing issued Read credential");
           const provider = createProvider("imap");
+          // beforeAll already started both workers. A second start loses their handles and
+          // leaves exports running in later tests, including the import SQL meter (#6460).
+          let projectionPaused = false;
+          const resumeProjection = async () => {
+            if (!projectionPaused) return;
+            projectionPaused = false;
+            await startDraftProjectionRuntime();
+          };
           try {
             const mailbox = await connect(provider, false, "lock");
             const grant = await grantMailboxAccess({
@@ -2094,7 +2102,7 @@ suite("mail sent message projection", () => {
               ["oauth", writeHeaders, []],
               ["queued-read", keys.write, ["write"]],
             ] as const) {
-              await startDraftProjectionRuntime();
+              await resumeProjection();
               const draft = await newDraft(mailbox, `Credential send ${tier}`);
               const [publicDraft] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.drafts WHERE id = ${draft.id}::uuid`;
               if (!publicDraft) throw new Error("Missing public draft");
@@ -2105,6 +2113,7 @@ suite("mail sent message projection", () => {
             (SELECT count(*)::int FROM events.outbox WHERE app_id = 'mail') AS events,
             (SELECT count(*)::int FROM audit.events WHERE outcome = 'allowed' AND action LIKE 'mail.%') AS audits`;
               const expectedContentHash = await reviewedDraftContentHash(context, mailbox.mailboxId, draft.id, draft.revision);
+              projectionPaused = true;
               await stopDraftProjectionRuntime();
               const before = await state();
               const submissions = provider.submissions();
@@ -2177,7 +2186,7 @@ suite("mail sent message projection", () => {
           } finally {
             provider.restore();
             await sql`DELETE FROM auth.service_accounts WHERE id = ${keys.accountId}::uuid`;
-            await startDraftProjectionRuntime();
+            await resumeProjection();
           }
         },
         { admin: false },
