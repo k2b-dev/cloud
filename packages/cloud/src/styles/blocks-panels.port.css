@@ -1,7 +1,7 @@
 /* PORT of two approved mockups: the capability UI catalogue of cloud-dev/v2-assistant-panel-tabs v24 (katalog.html:
    `.stats`/`.st1` and `.b`/`.dl2`, for a conversation and an approval) and the search preview of
-   cloud-dev/v2-global-search v9 (`.stats`, `.pn`, `dl.det`). Key figures stand in one framed strip everywhere; a
-   `Detail` is a framed panel, lined in the search preview and spaced by its rows in a conversation. Values map to
+   cloud-dev/v2-global-search v9 (`.stats`, `.pn`, `dl.det`). Search frames the figures and the detail
+   panel. Chat removes those edges and separates figures and details with space. Values map to
    @k2b/ui v2 tokens and the type roles (the card radius, as v24 maps it); the mockups' own numbers stay where v2 has
    none: 12/14 px cell padding, a 20 px sign chip with 6 px corners, 7/14 px lined rows with a 132 px label column
    (104 px in a narrow place). Unlike v9, a row's line runs from frame to frame, as v2 lines reach the edges of their
