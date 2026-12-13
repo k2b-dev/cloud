@@ -1,10 +1,11 @@
 import { query } from "@k2b/stdlib/solid";
 import { toast, useLocale } from "@k2b/ui";
-import { Failed, overlayParent, SearchDialog } from "@k2b/ui/v2";
+import { Dialog, Failed, overlayParent, SearchDialog } from "@k2b/ui/v2";
 import { createEffect, createSignal, ErrorBoundary, onCleanup, onMount } from "solid-js";
 import { render } from "solid-js/web";
 import type { SearchRecentItem } from "../api/search/recent-schemas";
 import type { SearchItem } from "../api/search/schemas";
+import { blockWords } from "../blocks/messages";
 import { COMMANDS_CHANGED, collectContextAwareCommands } from "../browser/command-bridge";
 import { contextCommandsWithShortcuts } from "../browser/command-shortcuts";
 import { openCommand, runContextAwareCommand } from "../browser/commands";
@@ -21,6 +22,7 @@ import GlobalSearchPort from "./global-search.port";
 type GlobalSearchDialogProps = {
   request?: GlobalSearchOptions;
   close: () => void;
+  registerDismiss?: (dismiss: () => void) => void;
   searchLinks?: NavigationSearchItem[];
   searchResources?: boolean;
   /** The list's width the person dragged, as the server read it from `k2b-search-layout`. */
@@ -60,6 +62,7 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
       if (!newTab) await runContextAwareCommand(command);
       return;
     }
+    if (!newTab && search.preview.hasDraft() && !(await confirmDiscard())) return;
     setNavigating(true);
     setNavigationError(false);
     if (newTab && typeof target !== "function") {
@@ -111,12 +114,37 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
     props.request;
     setNavigationError(false);
   });
+  let confirming = false;
+  const confirmDiscard = async () => {
+    if (confirming) return false;
+    confirming = true;
+    const words = blockWords(locale());
+    try {
+      return (
+        (await Dialog.confirm({
+          title: words.formDiscardTitle,
+          description: words.formDiscardDetail,
+          confirm: words.formDiscard,
+          danger: true,
+        })) && active
+      );
+    } finally {
+      confirming = false;
+    }
+  };
+  const dismiss = () => {
+    if (!search.preview.hasDraft()) return props.close();
+    void confirmDiscard().then((discard) => {
+      if (discard) props.close();
+    });
+  };
   let active = true;
   onCleanup(() => {
     active = false;
   });
   const openItem = async (item: SearchItem) => {
     if (navigating()) return;
+    if (search.preview.hasDraft() && !(await confirmDiscard())) return;
     setNavigating(true);
     setNavigationError(false);
     try {
@@ -168,20 +196,21 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
     get searchResources() {
       return props.searchResources;
     },
-    onClose: () => props.close(),
+    onClose: dismiss,
     onSelect: (item) => void openItem(item),
     onOpenInNewTab: openInNewTab,
   };
   // Mod+Enter runs the hit's main Action; the port sets it, and a hit without one opens.
   const primary = { run: (item: SearchItem) => void openItem(item) };
   const search = createResourceSearch(searchProps, { keys: "v2", onPrimary: (item) => primary.run(item) });
+  props.registerDismiss?.(dismiss);
   return (
     <GlobalSearchPort
       search={search}
       listWidth={props.listWidth}
       onListWidth={(px) => props.onListWidth?.(px)}
       onOpen={(item) => void openItem(item)}
-      onClose={() => props.close()}
+      onClose={dismiss}
       primary={primary}
       commandsLoading={commandsQuery.loading()}
       commandsError={Boolean(commandsQuery.error())}
@@ -190,7 +219,7 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
   );
 }
 
-export type GlobalSearchMount = Omit<GlobalSearchDialogProps, "close" | "request"> & {
+export type GlobalSearchMount = Omit<GlobalSearchDialogProps, "close" | "request" | "registerDismiss"> & {
   request: () => GlobalSearchOptions;
   /** Ends the dialog from outside, such as the layout leaving the page. */
   signal: AbortSignal;
@@ -226,8 +255,9 @@ export const mountGlobalSearch = (options: GlobalSearchMount): void => {
       // the frame has given the focus back; the dialog leaves the page with its scope
       queueMicrotask(end);
     };
+    let dismiss = close;
     return (
-      <SearchDialog label={searchDialogMessages.resolve([locale]).t.dialog} open={open()} onOpenChange={(next) => !next && close()}>
+      <SearchDialog label={searchDialogMessages.resolve([locale]).t.dialog} open={open()} onOpenChange={(next) => !next && dismiss()}>
         <ErrorBoundary fallback={(_, reset) => <Failed text={resourceSearchMessages.resolve([locale]).t.searchFailed} onRetry={reset} />}>
           <GlobalSearchDialog
             request={options.request()}
@@ -236,6 +266,9 @@ export const mountGlobalSearch = (options: GlobalSearchMount): void => {
             listWidth={options.listWidth}
             onListWidth={options.onListWidth}
             close={close}
+            registerDismiss={(handler) => {
+              dismiss = handler;
+            }}
           />
         </ErrorBoundary>
       </SearchDialog>

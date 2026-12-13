@@ -26,6 +26,8 @@ export type ViewFormHost = {
   submit: (values: FormValues, confirmation?: string) => Promise<ViewFormReply>;
   /** `open` by default; `answered` and `superseded` are read-only. */
   state?: "open" | "answered" | "superseded";
+  /** A search preview may be unmounted and revisited within the same dialog. */
+  draft?: { values?: FormValues };
   /** True while the form has focus, unsent changes, a running request or an open review: the place keeps its view. */
   onEditing?: (editing: boolean) => void;
   /**

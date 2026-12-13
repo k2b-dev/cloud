@@ -568,11 +568,20 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     const state = preview();
     const ref = previewRef();
     if (state.state !== "view" || !state.formId || !ref) return undefined;
-    return issuedFormHost(state.formId, {
+    const host = issuedFormHost(state.formId, {
       locale,
       onDone: (reply, confirmation) => (reply.view ? preview.replace(ref, reply.view, reply.formId, confirmation) : preview.forget(ref)),
       reload: () => preview.reload(ref),
     });
+    return {
+      ...host,
+      draft: keys === "v2" ? state.draft : undefined,
+      submit: async (values, confirmation) => {
+        const reply = await host.submit(values, confirmation);
+        if (reply.status === "expired" || reply.status === "unknown") preview.forget(ref);
+        return reply;
+      },
+    };
   });
   const previewNote = () => {
     const state = preview();

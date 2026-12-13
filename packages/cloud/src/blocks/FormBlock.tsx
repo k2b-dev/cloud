@@ -52,7 +52,8 @@ const lines = (value: string) =>
 export function FormBlock(props: { block: ViewForm; locale: string; timeZone: string; host?: ViewFormHost; readOnly?: boolean }) {
   const words = () => blockWords(props.locale);
   const initial = initialValues(props.block);
-  const [values, setValues] = createSignal<FormValues>({ ...initial });
+  const draft = props.host?.draft;
+  const [values, setValues] = createSignal<FormValues>({ ...(draft?.values ?? initial) });
   const [errors, setErrors] = createSignal<Record<string, FormFieldError>>({});
   const [checked, setChecked] = createSignal(false);
   const [phase, setPhase] = createSignal<Phase>("editing");
@@ -201,6 +202,10 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   const unsaved = () => open() && !settled() && (dirty() || busy() || phase() === "review");
   const discard = () =>
     prompts.confirm(words().formDiscardDetail, { title: words().formDiscardTitle, confirmText: words().formDiscard, variant: "danger" });
+  if (draft)
+    createEffect(() => {
+      draft.values = unsaved() ? values() : undefined;
+    });
   // Reload, closing the tab and leaving the page ask first while the form holds input.
   protectUnsavedInput({ dirty: unsaved, confirm: discard });
   /**
@@ -214,7 +219,8 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
       event.stopPropagation();
       return trySubmit();
     }
-    if (event.key !== "Escape" || !unsaved()) return;
+    // Search owns dismissal for all cached drafts, even when focus is outside this form.
+    if (event.key !== "Escape" || !unsaved() || draft) return;
     event.preventDefault();
     event.stopPropagation();
     if (busy() || phase() === "review") return;

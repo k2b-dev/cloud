@@ -1,4 +1,5 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
+import type { FormValues } from "../blocks/forms";
 import type { BoundBlockView } from "../blocks/schema";
 import type { CloudResourceRef } from "../contracts";
 
@@ -9,7 +10,7 @@ import type { CloudResourceRef } from "../contracts";
 export type SearchPreviewState =
   | { state: "idle" }
   | { state: "loading" }
-  | { state: "view"; view: BoundBlockView; formId?: string; note?: string }
+  | ({ state: "view"; note?: string } & Preview)
   | { state: "facts" };
 
 /** Previews kept while the dialog is open; the oldest gives way, so a long session holds a bounded number of views. */
@@ -18,7 +19,7 @@ export const SEARCH_PREVIEW_CACHE_SIZE = 50;
 /** Arrow keys move fast through hits; only a hit the person rests on asks its reader. */
 export const SEARCH_PREVIEW_DELAY_MS = 150;
 
-type Preview = { view: BoundBlockView; formId?: string };
+type Preview = { view: BoundBlockView; formId?: string; draft?: { values?: FormValues } };
 
 const key = (ref: CloudResourceRef) => `${ref.type}\u0000${ref.id}`;
 
@@ -29,7 +30,7 @@ const previewOf = (body: unknown): Preview | null => {
   if (!(view && typeof view === "object" && "version" in view && view.version === 1 && "blocks" in view && Array.isArray(view.blocks)))
     return null;
   const formId = "formId" in body && typeof body.formId === "string" ? body.formId : undefined;
-  return { view: { version: 1, blocks: view.blocks }, ...(formId ? { formId } : {}) };
+  return { view: { version: 1, blocks: view.blocks }, ...(formId ? { formId, draft: {} } : {}) };
 };
 
 /**
@@ -38,6 +39,7 @@ const previewOf = (body: unknown): Preview | null => {
  * timeout or without access the column keeps the search facts, so a missing view never blanks it.
  */
 export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>): Accessor<SearchPreviewState> & {
+  hasDraft: () => boolean;
   reload: (ref: CloudResourceRef) => void;
   /** The view a submitted form answered with replaces the hit's preview, with a short confirmation above it. */
   replace: (ref: CloudResourceRef, view: BoundBlockView, formId: string | undefined, note: string) => void;
@@ -59,7 +61,14 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
   const remember = (current: CloudResourceRef, preview: Preview | null) => {
     cache.delete(key(current));
     cache.set(key(current), preview);
-    if (cache.size > SEARCH_PREVIEW_CACHE_SIZE) cache.delete(cache.keys().next().value!);
+    if (cache.size > SEARCH_PREVIEW_CACHE_SIZE) {
+      // Prefer evicting an untouched hit. Drafts never outlive this bounded dialog cache.
+      for (const [id, entry] of cache) {
+        if (entry?.draft?.values) continue;
+        cache.delete(id);
+        break;
+      }
+    }
   };
   createEffect(() => {
     const current = ref();
@@ -89,12 +98,14 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
     return current !== undefined && key(current) === key(changed);
   };
   return Object.assign(state, {
+    hasDraft: () => [...cache.values()].some((entry) => Boolean(entry?.draft?.values)),
     reload: (changed: CloudResourceRef) => {
+      if (cache.get(key(changed))?.draft?.values) return;
       cache.delete(key(changed));
       setVersion((value) => value + 1);
     },
     replace: (changed: CloudResourceRef, view: BoundBlockView, formId: string | undefined, note: string) => {
-      const preview = { view, ...(formId ? { formId } : {}) };
+      const preview = { view, ...(formId ? { formId, draft: {} } : {}) };
       remember(changed, preview);
       if (shown(changed)) setState({ state: "view", ...preview, note });
     },

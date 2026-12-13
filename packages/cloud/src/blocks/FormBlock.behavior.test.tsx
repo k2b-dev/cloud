@@ -292,7 +292,7 @@ describe("FormBlock", () => {
 
   test("answered, superseded and host-less forms only show their fields", async () => {
     const answered = await mount({ submit: async () => ({ status: "failed" }), state: "answered" });
-    expect(answered.foot()).toBe("Sent by you");
+    expect(answered.foot()).toBe("Entry received");
     expect(answered.button("Save note")).toBeUndefined();
     expect(answered.control("title").disabled).toBe(true);
     cleanup();

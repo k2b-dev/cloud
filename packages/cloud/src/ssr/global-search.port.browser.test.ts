@@ -391,6 +391,60 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30_000);
 
+  test("a preview keeps its own draft across hits, a failed submit and dismissal of the search", async () => {
+    const { page, close } = await open(desktop, "q=rechnung%202026-118");
+    try {
+      const id = "3446bb69-4a2c-4a96-b238-9fb54ef61387";
+      const form = {
+        kind: "Form",
+        id: "note",
+        title: "Notiz",
+        fields: [{ kind: "multiline", name: "note", label: "Meine Notiz" }],
+        submit: "Speichern",
+        then: { query: "mail.query.show" },
+      };
+      await page.route("**/api/search/preview?*", (route) =>
+        new URL(route.request().url()).searchParams.get("id") === "message1"
+          ? route.fulfill({ json: { formId: id, view: { version: 1, blocks: [form] } } })
+          : route.continue(),
+      );
+      const endpoint = "**/api/capabilities/v1/forms";
+      await page.route(endpoint, (route) => route.fulfill({ json: { status: "failed" } }));
+      await page.reload();
+      await waitForRows(page, 6);
+      const field = page.locator(".cloud-blocks__form textarea");
+      await field.fill("Bitte nachfragen");
+      actionCalls.length = 0;
+      const submitted = page.waitForRequest(endpoint);
+      await field.press("ControlOrMeta+Enter");
+      expect((await submitted).postDataJSON()).toEqual({ id, values: { note: "Bitte nachfragen" } });
+      await port(page).locator(".cloud-blocks__form [role=alert]").waitFor();
+      expect(actionCalls).toEqual([]);
+      expect(await opened(page)).toEqual([]);
+      await rows(page).nth(1).click();
+      await field.waitFor({ state: "detached" });
+      await rows(page).first().click();
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+      const input = port(page).locator("input[role=combobox]");
+      await field.press("Escape");
+      const discard = page.getByRole("button", { name: "Verwerfen", exact: true });
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "detached" });
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+      await page.mouse.click(5, 5);
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "detached" });
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+      await input.press("Escape");
+      await discard.click();
+      await port(page).waitFor({ state: "detached" });
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("a hit's Actions run as the person; one whose policy asks shows Cloud's approval, which only a click answers", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");
     try {
