@@ -57,8 +57,9 @@ const seiten = async (tab: Page) =>
     );
 
 describe("Grids v2 › Automationen", () => {
-  test("long event fallback labels stay inside the overview column", async () => {
-    for (const view of [wide, phone]) {
+  // One page per test: both widths in one test took 4.7 s of its 5 s in WebKit on the test VM and timed out in CI.
+  for (const view of [wide, phone])
+    test(`long event fallback labels stay inside the overview column at ${view.name} px`, async () => {
       const { context, tab } = await openV2(view, PAGE);
       try {
         const table = tab.locator(".cp-tb").nth(1);
@@ -86,8 +87,7 @@ describe("Grids v2 › Automationen", () => {
       } finally {
         await context.close();
       }
-    }
-  });
+    });
   for (const view of [wide, phone]) {
     test(`template install failure keeps its retry at ${view.name} px`, async () => {
       const { context, tab, errors } = await openV2(view, `${PAGE}?s=vorlage`);
