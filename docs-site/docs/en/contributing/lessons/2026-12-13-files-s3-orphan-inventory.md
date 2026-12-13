@@ -1,0 +1,6 @@
+### Inventory scans must retain the backend they inspected
+
+- **What happened:** Bound S3 orphans appeared as binding conflicts without Filegate and disappeared when Filegate was configured. Concurrent Filegate adoption could also make S3 creation mark a Filegate binding as provisioning.
+- **Root cause:** The second inventory phase inspected only one configured root and treated every S3 binding as a foreign backend. Creation accepted a claim by identity and path without checking its root, while adoption did not acquire the lifecycle root lock. A claim can return the winner of a database uniqueness conflict.
+- **Error class:** Backend identity lost between discovery, reservation, and execution.
+- **Guard:** `packages/filesv2/src/service/s3-provisioning.integration.test.ts` covers bound and unbound S3 orphans with and without Filegate, filtered and partially consumed pages, duplicate suppression, failed Filegate scans and retry, disabled Linux identities, denial of ordinary users, and a competing Filegate claim. Bound S3 orphans retain their actions; unbound S3 scan rows offer no actions because the current administrator targets resolve S3 through a binding. Inventory reads preserve bindings and stored entries. Adoption shares the lifecycle root lock and creation checks the complete claimed binding before changing its state.

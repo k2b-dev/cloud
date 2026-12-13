@@ -11,7 +11,7 @@ import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { ConfigurationSchema } from "../contracts";
-import { bindings } from "../data/bases";
+import { type Binding, bindings } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { operations, prepareFilesLocks, withRootLock } from "../data/operations";
 import { migrate } from "../migrate";
@@ -118,18 +118,20 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     },
     { preconnect: fetch.preconnect },
   );
-  const service = createFilesService({
-    identities: accountIdentities,
-    bindings,
-    displayNames: resolveDisplayNames,
-    readConfiguration: async () => config,
-    writeConfiguration: async () => {},
-    resetConfiguration: async () => {},
-    publicOrigin: async () => "https://cloud.example.test",
-    userById: async () => null,
-    transfer: transport,
-    connect: (configuration, signal) => connectFilegate(configuration, transport, signal),
-  });
+  const makeService = (customBindings = bindings) =>
+    createFilesService({
+      identities: accountIdentities,
+      bindings: customBindings,
+      displayNames: resolveDisplayNames,
+      readConfiguration: async () => config,
+      writeConfiguration: async () => {},
+      resetConfiguration: async () => {},
+      publicOrigin: async () => "https://cloud.example.test",
+      userById: async () => null,
+      transfer: transport,
+      connect: (configuration, signal) => connectFilegate(configuration, transport, signal),
+    });
+  const service = makeService();
   const browser: typeof fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -491,6 +493,137 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     expect(inventory.items).toHaveLength(1);
     expect(inventory.items[0]).toMatchObject({ identityId: id(10), status: "existing", actions: { archive: true, browse: true } });
   });
+
+  for (const filegate of [false, true]) {
+    for (const kind of ["users", "groups"] as const)
+      test(`admin inventory keeps a bound S3 ${kind} orphan manageable, Filegate ${filegate}`, async () => {
+        if (kind === "groups") await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
+        await service.provision(testCall(admin), { area: "cloud", kind, identityId: kind === "users" ? owner.user.id : id(10) });
+        const [before] = await sql<Binding[]>`SELECT * FROM filesv2.bases`;
+        const entriesBefore = await sql`SELECT * FROM filesv2.s3_entries ORDER BY path`;
+        if (kind === "users") await sql`DELETE FROM auth.users WHERE id=${owner.user.id}`;
+        else await sql`DELETE FROM auth.groups WHERE id=${id(10)}`;
+        if (filegate) configureLegacy();
+        const inventory = await service.admin(testCall(admin), { area: "cloud", kind, status: "orphaned" });
+        expect(inventory.items).toHaveLength(1);
+        expect(inventory.items[0]).toMatchObject({
+          status: "orphaned",
+          reason: "identity_missing",
+          baseId: before!.id,
+          actions: { create: false, adopt: false, archive: true, browse: true, delete: true, retire: true },
+        });
+        expect(await sql<Binding[]>`SELECT * FROM filesv2.bases`).toEqual([before!]);
+        expect(await sql`SELECT * FROM filesv2.s3_entries ORDER BY path`).toEqual(entriesBefore);
+        expect(inventory.availability.localLinuxEnabled).toBe(false);
+      });
+
+    test(`unbound S3 orphans paginate without exposing actions for an ambiguous backend, Filegate ${filegate}`, async () => {
+      await service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id });
+      const parent = `${config.cloud.prefix}/users`;
+      await sql`INSERT INTO filesv2.s3_entries(root,path,parent,directory)
+        SELECT ${S3_ROOT},${parent}||'/orphan-'||lpad(n::text,3,'0'),${parent},true FROM generate_series(1,55) n`;
+      const before = await sql`SELECT * FROM filesv2.s3_entries ORDER BY path`;
+      const bindingsBefore = await sql`SELECT * FROM filesv2.bases ORDER BY id`;
+      if (filegate) configureLegacy();
+      const first = await service.admin(testCall(admin), { area: "cloud", kind: "users", status: "orphaned" });
+      expect(first.items).toHaveLength(50);
+      expect(first.next).toBeString();
+      const second = await service.admin(testCall(admin), { area: "cloud", kind: "users", status: "orphaned", after: first.next! });
+      expect(second.items).toHaveLength(5);
+      expect(second.next).toBeNull();
+      const items = [...first.items, ...second.items];
+      expect(new Set(items.map((item) => item.path)).size).toBe(55);
+      for (const item of items) {
+        expect(item).toMatchObject({ status: "orphaned", reason: "identity_missing", baseId: null });
+        expect(Object.values(item.actions).every((allowed) => !allowed)).toBe(true);
+      }
+      const filtered = await service.admin(testCall(admin), { area: "cloud", kind: "users", q: "orphan-055", status: "orphaned" });
+      expect(filtered.items.map((item) => item.name)).toEqual(["orphan-055"]);
+      expect(filtered.next).toBeNull();
+      // Fill the first page with identities and part of an S3 source page, then resume its offset.
+      const mixedFirst = await service.admin(testCall(admin), { area: "cloud", kind: "users" });
+      expect(mixedFirst.items).toHaveLength(50);
+      const mixedSecond = await service.admin(testCall(admin), { area: "cloud", kind: "users", after: mixedFirst.next! });
+      expect(mixedSecond.next).toBeNull();
+      const mixed = [...mixedFirst.items, ...mixedSecond.items];
+      expect(mixed).toHaveLength(58);
+      expect(new Set(mixed.map((item) => item.path)).size).toBe(58);
+      expect(mixed.filter((item) => item.name === owner.user.uid)).toHaveLength(1);
+      await expect(service.admin(testCall(other), { area: "cloud", kind: "users" })).rejects.toMatchObject({ code: "admin_required" });
+      expect(await sql`SELECT * FROM filesv2.s3_entries ORDER BY path`).toEqual(before);
+      expect(await sql`SELECT * FROM filesv2.bases ORDER BY id`).toEqual(bindingsBefore);
+    });
+  }
+
+  test("S3 orphan scanning survives a failed Filegate list and retains its retry cursor", async () => {
+    await service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id });
+    await sql`DELETE FROM auth.users WHERE id=${owner.user.id}`;
+    configureLegacy();
+    legacy = "unavailable";
+    const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "users", after: "s3:" });
+    expect(inventory.items).toHaveLength(1);
+    expect(inventory.items[0]).toMatchObject({ status: "orphaned", actions: { archive: true, browse: true } });
+    expect(inventory.issue).toBe("unavailable");
+    expect(inventory.next).toBe("fs:");
+    expect(requests).toEqual(["/v1/roots/cloud/entries"]);
+    legacy = "absent";
+    const retried = await service.admin(testCall(admin), { area: "cloud", kind: "users", after: inventory.next! });
+    expect(retried.items).toEqual([]);
+    expect(retried.issue).toBeNull();
+    expect(retried.next).toBeNull();
+  });
+
+  test("an S3 scan reports a foreign Filegate binding as a conflict without offering actions", async () => {
+    await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(10)},'team','local',220010)`;
+    await service.provision(testCall(admin), { area: "cloud", kind: "groups", identityId: id(10) });
+    await sql`UPDATE filesv2.bases SET root=${config.cloud.root} WHERE identity_id=${id(10)}`;
+    const before = await sql`SELECT * FROM filesv2.bases`;
+    configureLegacy();
+    legacy = "existing";
+    const inventory = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
+    expect(inventory.items).toHaveLength(2);
+    expect(inventory.items[1]).toMatchObject({ status: "conflict", reason: "binding_conflict", baseId: null });
+    expect(Object.values(inventory.items[1]!.actions).every((allowed) => !allowed)).toBe(true);
+    expect(await sql`SELECT * FROM filesv2.bases`).toEqual(before);
+  });
+
+  test("S3 creation refuses a Filegate binding that wins the claim race", async () => {
+    let winner: Awaited<ReturnType<typeof bindings.byId>> = null;
+    const racing = makeService({
+      ...bindings,
+      async claim(selected, context) {
+        winner = (await bindings.claim({ ...selected, root: config.cloud.root }))[0] ?? null;
+        return bindings.claim(selected, context);
+      },
+    });
+    await expect(racing.provision(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id })).rejects.toMatchObject({
+      code: "binding_conflict",
+    });
+    expect(winner).not.toBeNull();
+    expect(await bindings.byId(winner!.id)).toEqual(winner);
+    expect(await sql`SELECT 1 FROM filesv2.operations`).toHaveLength(0);
+    await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("adoption cannot claim a Filegate path while local provisioning holds its root lock", async () => {
+    configureLegacy();
+    legacy = "existing";
+    await setting(
+      "linux.identity_config",
+      JSON.stringify({ enabled: true, rangeStart: 200000, rangeEnd: 200100, homeTemplate: "/home/{username}", loginShell: "/bin/bash" }),
+    );
+    await expect(service.adopt(testCall(other), { area: "cloud", kind: "users", identityId: owner.user.id })).rejects.toMatchObject({
+      code: "admin_required",
+    });
+    await withRootLock(config.cloud.root, async () => {
+      await expect(service.adopt(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id })).rejects.toMatchObject({
+        code: "operation_busy",
+      });
+      expect(await sql`SELECT 1 FROM filesv2.bases`).toHaveLength(0);
+    });
+    await service.adopt(testCall(admin), { area: "cloud", kind: "users", identityId: owner.user.id });
+    expect(await sql<{ root: string }[]>`SELECT root FROM filesv2.bases`).toEqual([{ root: config.cloud.root }]);
+  }, 15_000);
 
   for (const legacyBinding of [false, true])
     test(`admin inventory keeps S3 manageable and Filegate conflicts visible, legacy binding ${legacyBinding}`, async () => {

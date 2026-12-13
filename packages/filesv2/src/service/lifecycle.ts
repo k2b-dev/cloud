@@ -509,8 +509,21 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       if (base.area === "freeipa" && (base.gid_number === null || (base.kind === "users" && base.uid_number === null)))
         throw new FilesError("identity_incomplete", 409);
       const claimed = await deps.bindings.claim(base);
-      const binding = claimed.find((row) => row.identity_id === base.identity_id && row.path === base.path);
-      if (!binding) throw new FilesError("binding_conflict", 409);
+      // claim may return the winner of a concurrent unique-key conflict, on another backend.
+      const binding = claimed[0];
+      if (
+        claimed.length !== 1 ||
+        !binding ||
+        binding.identity_id !== base.identity_id ||
+        binding.path !== base.path ||
+        binding.root !== base.root ||
+        binding.area !== base.area ||
+        binding.kind !== base.kind ||
+        binding.uid_number !== base.uid_number ||
+        binding.gid_number !== base.gid_number
+      )
+        throw new FilesError("binding_conflict", 409);
+      if (["retired", "archived", "deleted"].includes(binding.lifecycle)) throw new FilesError("retired", 409);
       await sql`UPDATE filesv2.bases SET lifecycle='provisioning' WHERE id=${binding.id}::uuid`;
       return newOperation(
         config,
