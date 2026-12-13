@@ -46,6 +46,12 @@ import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionL
  * Filegate root, and every stored root name says by itself which backend holds the entry.
  */
 export const S3_ROOT = "s3:cloud";
+/** Lifecycle effects and their durable receipt commit together; parent mkdirs have no receipt. */
+export type S3LifecycleReceipt = {
+  path: string;
+  before: (tx: typeof sql) => Promise<void>;
+  record: (tx: typeof sql, receipt: Node | { deleted: true }) => Promise<void>;
+};
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
 export const S3_MAX_FILE_BYTES = 10 * 1024 ** 3;
 const LIST_LIMIT = { default: 100, max: 1000 };
@@ -447,7 +453,12 @@ export class S3RootClient {
     readonly name: string,
     private readonly objects: S3Objects = storage,
     private readonly tuning: S3Tuning = {},
+    private readonly lifecycleReceipt?: S3LifecycleReceipt,
   ) {}
+
+  withLifecycleReceipt(receipt: S3LifecycleReceipt): S3RootClient {
+    return new S3RootClient(this.name, this.objects, this.tuning, receipt);
+  }
 
   /** S3 has no Unix identity; access is Cloud's grants alone. */
   as(): S3RootClient {
@@ -897,6 +908,7 @@ export class S3RootClient {
     checkedPath(path, false);
     const parent = parentOf(path);
     return sql.begin(async (tx) => {
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.before(tx);
       await this.#lockAncestors(tx, [path]);
       const [row] = await tx<EntryRow[]>`
         INSERT INTO filesv2.s3_entries (root, path, parent, directory, modified)
@@ -904,7 +916,9 @@ export class S3RootClient {
         ON CONFLICT (root, path) DO NOTHING
         RETURNING id, path, directory, size, revision_id, modified`;
       if (!row) throw fail(409, "path_conflict", "Entry already exists.");
-      return node(this.name, row);
+      const created = node(this.name, row);
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.record(tx, created);
+      return created;
     });
   }
 
@@ -1160,6 +1174,7 @@ export class S3RootClient {
 
   async #move(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename"): Promise<Node> {
     return sql.begin(async (tx) => {
+      if (this.lifecycleReceipt?.path === targetPath) await this.lifecycleReceipt.before(tx);
       // The folders above source and target stay while the subtree moves; writers below the source wait for the move,
       // or it for them. Then the source, then the target. This order does not exclude every deadlock between two
       // transfers (see `raced`); Postgres rolls one back, and it answers 409 conflict.
@@ -1188,7 +1203,9 @@ export class S3RootClient {
         WHERE root = ${this.name} AND path >= ${path} AND path < ${subtreeEnd(path)} AND (path = ${path} OR path > ${`${path}/`})`;
       const [row] = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries WHERE id = ${source.id}`;
-      return node(this.name, row!);
+      const moved = node(this.name, row!);
+      if (this.lifecycleReceipt?.path === targetPath) await this.lifecycleReceipt.record(tx, moved);
+      return moved;
     });
   }
 
@@ -1260,6 +1277,7 @@ export class S3RootClient {
   async remove(path: string, recursive = false): Promise<void> {
     checkedPath(path, false);
     await sql.begin(async (tx) => {
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.before(tx);
       await this.#lockAncestors(tx, [path]);
       // A writer below holds this folder shared until it commits; the delete below then sees its rows.
       const [entry] = await tx<{ id: string; directory: boolean }[]>`
@@ -1280,6 +1298,7 @@ export class S3RootClient {
         tx,
         keys.map((row) => row.object_key),
       );
+      if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.record(tx, { deleted: true });
     });
   }
 }

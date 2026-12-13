@@ -1,6 +1,6 @@
 import { Filegate, type ListingOptions, type RootClient } from "@k2b/filegate";
 import { filegateMutation, type Mutation } from "./activity";
-import { S3_ROOT, S3RootClient } from "./s3-root";
+import { S3_ROOT, type S3LifecycleReceipt, S3RootClient } from "./s3-root";
 
 type SearchOptions = ListingOptions & { path: string; storage: string; signal?: AbortSignal };
 
@@ -109,6 +109,11 @@ export class FilesRoot {
   /** S3 bytes stream through Cloud itself; Filegate's go through its transfer leases. */
   get s3(): boolean {
     return this.#client instanceof S3RootClient;
+  }
+  withLifecycleReceipt(receipt: S3LifecycleReceipt): FilesRoot {
+    return this.#client instanceof S3RootClient
+      ? new FilesRoot(this.#client.withLifecycleReceipt(receipt), this.serverUrl, this.guard)
+      : this;
   }
   as(...args: Parameters<RootClient["as"]>): FilesRoot {
     return new FilesRoot(this.#client.as(...args), this.serverUrl, this.guard);

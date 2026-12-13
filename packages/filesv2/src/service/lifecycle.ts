@@ -34,6 +34,7 @@ import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
 import { basePath, joinPath, relativePath, strictName } from "./paths";
 import { rootSummary as summary } from "./root-summary";
+import { S3_ROOT } from "./s3-root";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Dependencies = {
@@ -82,6 +83,8 @@ async function serviceUid(root: FilesRoot, parent: string): Promise<number> {
   });
 }
 const privateDirectory = async (root: FilesRoot, path: string) => {
+  // S3 has no filesystem exposure; only the permission-aware service can reach an archive.
+  if (root.s3) return;
   const node = await root.stat(path);
   const owner = await serviceUid(root, path.split("/").slice(0, -1).join("/") || ".");
   if (!node.directory || node.uid !== owner || (Number.parseInt(node.mode, 8) & 0o077) !== 0)
@@ -127,6 +130,10 @@ const creationOptions = (base: NewBinding, daemonUid?: number): DirectoryOptions
   };
 };
 async function verifyCreation(root: FilesRoot, node: Node, base: NewBinding, daemonUid?: number) {
+  if (root.s3) {
+    if (!node.directory) throw new FilesError("not_directory", 409);
+    return;
+  }
   const expected = creationOptions(base, daemonUid);
   if (
     !node.directory ||
@@ -149,17 +156,35 @@ async function verifyCreation(root: FilesRoot, node: Node, base: NewBinding, dae
 }
 
 export function createDirectoryLifecycle(deps: Dependencies) {
-  async function admin(actor: RequestActor, area: Area) {
+  async function admin(
+    actor: RequestActor,
+    area: Area,
+    target?: { kind?: BaseKind; name?: string; identityId?: string; root?: string; archiveId?: string },
+  ) {
     await deps.identities.inventory(actor, { kind: "groups", provider: "local" });
     const self = await deps.identities.self(actor);
     const config = await deps.readConfiguration();
     if (config.unreadable) throw new FilesError("configuration_unreadable", 409);
-    checkArea(config, area, self.availability);
-    return { config, root: deps.connect(config).root(config[area].root), actorId: self.user.id, actorName: self.user.username };
+    let rootName = target?.root ?? config[area].root;
+    if (target?.archiveId) {
+      const archive = await operations.get(target.archiveId);
+      if (!archive || archive.area !== area || archive.action !== "archive") throw new FilesError("not_found", 404);
+      rootName = archive.root;
+    } else if (target?.kind && (target.name || target.identityId)) {
+      const found = await sql<{ root: string }[]>`SELECT root FROM filesv2.bases
+        WHERE area=${area} AND kind=${target.kind}
+          AND (${target.identityId ?? null}::uuid IS NOT NULL AND identity_id=${target.identityId ?? null}::uuid
+            OR ${target.identityId ?? null}::uuid IS NULL AND identity_name=${target.name ? strictName(target.name) : null}) LIMIT 2`;
+      if (found.length > 1) throw new FilesError("binding_conflict", 409);
+      rootName = found[0]?.root ?? rootName;
+    }
+    if (rootName !== config[area].root && !(area === "cloud" && rootName === S3_ROOT)) throw new FilesError("configuration_changed", 409);
+    checkArea(config, area, self.availability, rootName);
+    return { config, root: deps.connect(config).root(rootName), actorId: self.user.id, actorName: self.user.username };
   }
-  function checkArea(config: Config, area: Area, availability: { localLinuxEnabled: boolean; freeipaEnabled: boolean }) {
+  function checkArea(config: Config, area: Area, availability: { localLinuxEnabled: boolean; freeipaEnabled: boolean }, root: string) {
     if (!config[area].enabled) throw new FilesError("area_disabled", 403);
-    if (area === "cloud" && !availability.localLinuxEnabled) throw new FilesError("local_linux_disabled", 403);
+    if (area === "cloud" && root !== S3_ROOT && !availability.localLinuxEnabled) throw new FilesError("local_linux_disabled", 403);
     if (area === "freeipa" && !availability.freeipaEnabled) throw new FilesError("freeipa_disabled", 403);
     if (!config.url || !config.token) throw new FilesError("not_configured", 503);
   }
@@ -190,7 +215,8 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   }
   function operationContained(config: Config, op: NewOperation) {
     const active = basePath(config, { area: op.area, kind: op.kind, name: op.name });
-    if (op.root !== config[op.area].root || op.server_url !== config.url) throw new FilesError("configuration_changed", 409);
+    const rootMatches = op.root === config[op.area].root || (op.area === "cloud" && op.root === S3_ROOT);
+    if (!rootMatches || op.server_url !== config.url) throw new FilesError("configuration_changed", 409);
     if (op.action === "create" && op.source !== active) throw new FilesError("configuration_changed", 409);
     if (op.action === "archive" && (op.source !== active || !op.target || !archiveTargetContained(config, op.area, op.target)))
       throw new FilesError("configuration_changed", 409);
@@ -257,6 +283,11 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   }
   async function perform(config: Config, root: FilesRoot, operation: Operation, allowCreate = true): Promise<OperationResult> {
     operationContained(config, operation);
+    if (root.name !== operation.root) throw new FilesError("configuration_changed", 409);
+    if (root.s3) {
+      operation = await operations.resumeS3(operation.id);
+      root = root.withLifecycleReceipt(operations.s3Receipt(operation));
+    }
     if (operation.archive_id) {
       const archived = await operations.get(operation.archive_id);
       if (!archived || archived.action !== "archive") throw new FilesError("not_found", 404);
@@ -495,7 +526,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   }
   async function archiveDirectory(call: UserFilesCall, input: DirectoryTarget & { archivePath?: string }) {
     const actor = call.actor;
-    const state = await admin(actor, input.area);
+    const state = await admin(actor, input.area, input);
     archiveParent(state.config, input.area, input.archivePath ?? state.config[input.area].archive);
     return locked(state.root.name, async () => {
       const source = basePath(state.config, input);
@@ -571,12 +602,12 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   async function archiveById(actor: RequestActor, id: string) {
     const op = await operations.get(id);
     if (!op || op.action !== "archive") throw new FilesError("not_found", 404);
-    const state = await admin(actor, op.area);
+    const state = await admin(actor, op.area, { root: op.root });
     operationContained(state.config, op);
     return { ...state, op };
   }
   async function location(actor: RequestActor, input: AdminLocator) {
-    const state = await admin(actor, input.area);
+    const state = await admin(actor, input.area, input);
     const relative = relativePath(input.path);
     let base: string;
     let name: string;
@@ -645,7 +676,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     provisionCandidate,
     async provision(call: UserFilesCall, input: { area: Area; kind: BaseKind; identityId: string }) {
       const actor = call.actor;
-      const state = await admin(actor, input.area);
+      const state = await admin(actor, input.area, input);
       const page =
         input.kind === "users"
           ? await deps.identities.inventory(actor, { kind: "users", provider: provider(input.area), id: input.identityId })
@@ -675,7 +706,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     archive: (call: UserFilesCall, input: DirectoryTarget & { archivePath?: string }) => archiveDirectory(call, input),
     async retire(call: UserFilesCall, input: DirectoryTarget): Promise<OperationResult> {
       const actor = call.actor;
-      const state = await admin(actor, input.area);
+      const state = await admin(actor, input.area, input);
       return locked(state.root.name, async () => {
         const path = basePath(state.config, input);
         const binding = await deps.bindings.path(state.root.name, path);
@@ -718,11 +749,11 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     },
     async archives(call: UserFilesCall, input: { area: Area; after?: string; q?: string }): Promise<ArchivePage> {
       const actor = call.actor;
-      const state = await admin(actor, input.area);
+      const state = await admin(actor, input.area, input.area === "cloud" ? { root: S3_ROOT } : undefined);
       const q = input.q?.trim() ?? "";
       const rows = await sql<
         Operation[]
-      >`SELECT * FROM filesv2.operations WHERE action='archive' AND area=${input.area} AND root=${state.root.name} AND state IN ('pending','complete') AND (${input.after ?? null}::uuid IS NULL OR id>${input.after ?? null}::uuid) AND (${q}='' OR strpos(lower(name),lower(${q}))>0 OR strpos(lower(source),lower(${q}))>0) ORDER BY id LIMIT ${PAGE_SIZE + 1}`;
+      >`SELECT * FROM filesv2.operations WHERE action='archive' AND area=${input.area} AND (root=${state.config[input.area].root} OR (${input.area}='cloud' AND root=${S3_ROOT})) AND state IN ('pending','complete') AND (${input.after ?? null}::uuid IS NULL OR id>${input.after ?? null}::uuid) AND (${q}='' OR strpos(lower(name),lower(${q}))>0 OR strpos(lower(source),lower(${q}))>0) ORDER BY id LIMIT ${PAGE_SIZE + 1}`;
       const items: ArchiveEntry[] = [];
       for (const op of rows.slice(0, PAGE_SIZE)) {
         let valid = true;
@@ -955,7 +986,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       const actor = call.actor;
       const operation = await operations.get(id);
       if (!operation) throw new FilesError("not_found", 404);
-      const state = await admin(actor, operation.area);
+      const state = await admin(actor, operation.area, { root: operation.root });
       return locked(operation.root, async () => {
         const current = await operations.get(id);
         if (!current) throw new FilesError("not_found", 404);
@@ -1056,16 +1087,17 @@ export function createDirectoryLifecycle(deps: Dependencies) {
             name: base.identity_name,
           });
           if (
-            evidence.localLinuxEnabled &&
+            (base.root === S3_ROOT || evidence.localLinuxEnabled) &&
             !(evidence.identity.state !== "unknown" && evidence.identity.personal) &&
             (evidence.identity.state === "absent" ||
-              (base.kind === "groups" &&
+              (base.root !== S3_ROOT &&
+                base.kind === "groups" &&
                 evidence.identity.state === "present" &&
                 !evidence.identity.eligible &&
                 evidence.identity.identity.id === base.identity_id))
           ) {
             if (
-              base.root !== config.cloud.root ||
+              (base.root !== config.cloud.root && base.root !== S3_ROOT) ||
               base.path !== basePath(config, { area: "cloud", kind: base.kind, name: base.identity_name })
             )
               continue;
@@ -1076,11 +1108,12 @@ export function createDirectoryLifecycle(deps: Dependencies) {
                 name: base.identity_name,
               });
               if (
-                !fresh.localLinuxEnabled ||
+                (base.root !== S3_ROOT && !fresh.localLinuxEnabled) ||
                 (fresh.identity.state !== "unknown" && fresh.identity.personal) ||
                 !(
                   fresh.identity.state === "absent" ||
-                  (base.kind === "groups" &&
+                  (base.root !== S3_ROOT &&
+                    base.kind === "groups" &&
                     fresh.identity.state === "present" &&
                     !fresh.identity.eligible &&
                     fresh.identity.identity.id === base.identity_id)

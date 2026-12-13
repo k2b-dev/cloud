@@ -6,6 +6,7 @@ import type { Area, BaseKind } from "../contracts";
 import type { FilesCall, LifecycleMkdir } from "../service/activity";
 import { FilesError } from "../service/errors";
 import type { FilesRoot } from "../service/filegate-facade";
+import { S3_ROOT, type S3LifecycleReceipt } from "../service/s3-root";
 import { finishActivity, insertActivity } from "./activity";
 import { finishDeletedTrash } from "./trash";
 
@@ -153,7 +154,7 @@ async function operationHistory(
       itemId: op.snapshot?.id,
       size: op.snapshot?.size,
       revisionBefore: op.snapshot?.revision,
-      detail: call ? undefined : { adopted: true },
+      detail: call ? (op.root === S3_ROOT ? { s3_atomic_receipt: true } : undefined) : { adopted: true },
     },
     tx,
   );
@@ -213,6 +214,34 @@ export const operations = {
       if (!activity && op.state === "pending") throw new FilesError("activity_scope_missing", 500);
       return activity;
     });
+  },
+  /** A locked read also waits out any in-flight S3 publication before deciding whether it may be repeated. */
+  async resumeS3(id: string): Promise<Operation> {
+    return sql.begin(async (tx) => {
+      const [op] = await tx<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${id}::uuid FOR UPDATE`;
+      if (!op || op.root !== S3_ROOT) throw new FilesError("operation_unresolved", 409);
+      if (op.state === "pending" && op.receipt === null) {
+        const [atomic] = await tx`SELECT 1 FROM filesv2.activity WHERE operation_id=${id}::uuid
+          AND detail->>'s3_atomic_receipt'='true'`;
+        if (atomic) {
+          await tx`UPDATE filesv2.operations SET effect_started=false WHERE id=${id}::uuid`;
+          op.effect_started = false;
+        }
+      }
+      return op;
+    });
+  },
+  s3Receipt(operation: Operation): S3LifecycleReceipt {
+    return {
+      path: operation.target ?? operation.source,
+      before: async (tx) => {
+        const [op] = await tx<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${operation.id}::uuid FOR UPDATE`;
+        if (!op || op.state !== "pending" || op.receipt !== null) throw new FilesError("operation_unresolved", 409);
+      },
+      record: async (tx, receipt) => {
+        await tx`UPDATE filesv2.operations SET receipt=${receipt}::jsonb,updated_at=now() WHERE id=${operation.id}::uuid`;
+      },
+    };
   },
   async finish(input: { id: string }, root: FilesRoot): Promise<void> {
     await sql.begin(async (tx) => {

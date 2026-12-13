@@ -610,7 +610,7 @@ export function createFilesService(
     const issue = issueFor(
       state.config,
       item.area,
-      item.storage ? { ...state.self.availability, localLinuxEnabled: true } : state.self.availability,
+      item.storage || item.root === S3_ROOT ? { ...state.self.availability, localLinuxEnabled: true } : state.self.availability,
     );
     if (issue) throw new FilesError(issue, 403);
     signal?.throwIfAborted();
@@ -2194,7 +2194,7 @@ export function createFilesService(
         };
         let unavailable = false;
         for (const item of items) {
-          if (issue === "local_linux_disabled" && !item.storage) continue;
+          if (issue === "local_linux_disabled" && !item.storage && item.root !== S3_ROOT) continue;
           if (failed.has(item.root)) continue;
           try {
             const { root, info } = await rootOf(item.root);
@@ -3544,13 +3544,13 @@ export function createFilesService(
         return output;
       }
       const root = deps.connect(config).root(config[input.area].root);
-      let info: RootInfo;
+      let info: RootInfo | null = null;
       try {
         info = await root.info();
         output.root = rootSummary(info);
       } catch {
         output.issue = "unavailable";
-        return output;
+        if (input.area !== "cloud") return output;
       }
       if (input.includeEntries === "false") return output;
       // Leave response time within the HTTP idle window even when FreeIPA is slow.
@@ -3580,7 +3580,17 @@ export function createFilesService(
           input.kind === "users" ? config[input.area].homes : config[input.area].groups,
           name,
         );
-        const binding = await deps.bindings.path(root.name, path);
+        const candidates = knownCandidate
+          ? await deps.bindings.find(knownCandidate)
+          : await sql<Binding[]>`SELECT * FROM filesv2.bases
+              WHERE area=${input.area} AND kind=${input.kind} AND identity_name=${name} LIMIT 2`;
+        if (candidates.length > 1) throw new FilesError("binding_conflict", 409);
+        const bound = candidates[0];
+        const entryRoot = bound?.root === S3_ROOT ? deps.connect(config).root(S3_ROOT) : root;
+        if (knownCandidate && bound?.root === S3_ROOT) knownCandidate.root = S3_ROOT;
+        const binding = await deps.bindings.path(entryRoot.name, path);
+        const entryInfo = entryRoot.s3 ? await entryRoot.info() : info;
+        if (!entryInfo) throw new FilesError("unavailable", 503);
         const proof = await deps.identities.reconcile(actor, {
           kind: input.kind,
           provider: areaProvider(input.area),
@@ -3588,7 +3598,7 @@ export function createFilesService(
           identityId: binding?.identity_id,
           signal,
         });
-        const node = await root.stat(path).catch((error) => {
+        const node = await entryRoot.stat(path).catch((error) => {
           if (error instanceof FilegateError && error.status === 404) return null;
           throw error;
         });
@@ -3617,7 +3627,7 @@ export function createFilesService(
           status = "conflict";
           reason = "ownership_mismatch";
         } else if (knownCandidate) {
-          const checked = await inspect(root, knownCandidate, info, config.url, actor, false, call);
+          const checked = await inspect(entryRoot, knownCandidate, entryInfo, config.url, actor, false, call);
           status = checked.summary.status;
           reason = checked.summary.reason;
         } else if (node && proof.state === "present") {
@@ -3628,7 +3638,7 @@ export function createFilesService(
           status = "retired";
           reason = "retired";
         }
-        if (!binding && status !== "conflict" && (await operations.retiredPath(root.name, path))) {
+        if (!binding && status !== "conflict" && (await operations.retiredPath(entryRoot.name, path))) {
           status = "retired";
           reason = "retired";
         }
@@ -3636,7 +3646,7 @@ export function createFilesService(
           status = "legacy";
           reason = "legacy_personal_group";
         }
-        const pending = await operations.pendingWithin(root.name, path);
+        const pending = await operations.pendingWithin(entryRoot.name, path);
         if (pending) {
           if (status === "legacy") reason = pending.action === "archive" ? "legacy_personal_group_pending" : "operation_pending";
           else {
