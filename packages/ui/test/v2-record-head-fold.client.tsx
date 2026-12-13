@@ -8,6 +8,7 @@ declare global {
     __k2Mounted?: boolean;
     /** The record's name: short, or long enough that its deeds no longer fit beside it. */
     __foldName: string;
+    __foldMeta?: string;
     /** The record is a detail with its way back, as on a list's page. */
     __foldBack?: boolean;
     /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
@@ -37,7 +38,9 @@ const root = document.getElementById("root");
 if (!root) throw new Error("record-head-fold: #root is missing");
 const [name, setName] = createSignal(window.__foldName);
 window.__foldRename = setName;
-const head = () => <Fixture name={name()} back={window.__foldBack} noMenu={window.__foldNoMenu} hosted={window.__foldHosted} />;
+const head = () => (
+  <Fixture name={name()} meta={window.__foldMeta} back={window.__foldBack} noMenu={window.__foldNoMenu} hosted={window.__foldHosted} />
+);
 if (root.firstElementChild) hydrate(head, root);
 else render(head, root);
 window.__k2Mounted = true;

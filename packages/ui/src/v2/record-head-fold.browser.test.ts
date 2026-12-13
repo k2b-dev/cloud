@@ -56,6 +56,7 @@ const withPage = async (
   options: {
     back?: boolean;
     fitted?: boolean;
+    meta?: string;
     menu?: boolean;
     /** The server's page carries the page's script (`foldScript`), which folds the head before the first paint. */
     prepaint?: boolean;
@@ -67,18 +68,19 @@ const withPage = async (
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
-    const sent = drawn ? server({ name, back, noMenu: !menu }) : { html: "", script: "" };
+    const sent = drawn ? server({ name, back, noMenu: !menu, meta: options.meta }) : { html: "", script: "" };
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}${prepaint ? `<script>${foldScript}</script>` : ""}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
     );
     if (drawn) await drawn(page);
     await page.evaluate(
-      ({ name, back, menu }) => {
+      ({ name, back, menu, meta }) => {
+        window.__foldMeta = meta;
         window.__foldName = name;
         window.__foldBack = back;
         window.__foldNoMenu = !menu;
       },
-      { name, back, menu },
+      { name, back, menu, meta: options.meta },
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -106,6 +108,24 @@ const row = (page: Page, selector: ".k2-ohead-top" | ".k2-ohead-line") =>
       folded: deeds.filter((deed) => deed.hasAttribute("data-k2-folded")).map(named),
     };
   }, selector);
+
+test("1440: a wrapped timestamp keeps the facts in place while actions fold", async () => {
+  let before = { height: 0, facts: 0 };
+  await withPage(
+    1440,
+    long.repeat(3),
+    async (page) => {
+      expect((await row(page, ".k2-ohead-top")).folded.length).toBeGreaterThan(0);
+      expect(await place(page)).toEqual(before);
+    },
+    {
+      meta: "Gateway · seit 09:12 · Zuletzt geprüft am 3. Dezember um 10:30 Uhr · Benachrichtigungen für das Betriebsteam · Nächste Prüfung am 4. Dezember um 09:00 Uhr",
+      drawn: async (page) => {
+        before = await place(page);
+      },
+    },
+  );
+});
 
 test("1440: a short name leaves every deed standing", async () => {
   await withPage(1440, "Gateway antwortet nicht", async (page) => {

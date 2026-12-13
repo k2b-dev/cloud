@@ -79,6 +79,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Takes little room; `placeholder` says what to pick.
 - An option that cannot be chosen now is `disabled`; so is the whole select while it cannot be changed.
 - `multiple` for a set of options in a column of settings, such as the fields a finalised record needs: the field stays one line with the chosen words, and the list stays open while a person picks. Values that people type or order are `TagsInput`.
+- A single selected label wraps so you can read the words that distinguish similar choices.
 - A long address, such as a sender, keeps its start and its domain and gives way in the middle; the whole address is its hint.
 
 ## Parts

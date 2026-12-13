@@ -105,8 +105,10 @@ const fold = (bars: Iterable<Watched>) => {
   // painted, so it keeps nothing.
   const names = list.map((entry) => (entry.parts.name ? entry.bar.querySelector<HTMLElement>(entry.parts.name) : null));
   const drawn = list.map((entry, index) => (entry.first ? names[index]?.getBoundingClientRect().height : undefined));
+  // Folding can free a line of metadata as well as a line of the title.
+  const heights = list.map((entry, index) => (entry.first && names[index] ? entry.bar.getBoundingClientRect().height : undefined));
   const widths = list.map((entry) => entry.bar.clientWidth);
-  const words = names.map((name) => name?.textContent ?? "");
+  const words = names.map((name) => name?.parentElement?.textContent ?? "");
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
   const found = list.map((entry, index) => measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
@@ -131,9 +133,11 @@ const fold = (bars: Iterable<Watched>) => {
     const height = drawn[index];
     if (name && height !== undefined) {
       name.style.minHeight = `${height}px`;
+      entry.bar.style.setProperty("--k2-drawn-height", `${heights[index]}px`);
       entry.kept = { width: widths[index]!, words: words[index]! };
     } else if (name && entry.kept && (entry.kept.width !== widths[index] || entry.kept.words !== words[index])) {
       name.style.removeProperty("min-height");
+      entry.bar.style.removeProperty("--k2-drawn-height");
       entry.kept = undefined;
     }
     entry.first = false;

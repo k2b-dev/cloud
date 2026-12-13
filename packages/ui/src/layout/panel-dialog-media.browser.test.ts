@@ -99,6 +99,31 @@ describe("@k2b/ui PanelDialog media", () => {
     }
   });
 
+  test("a phone shows a sentence in the plain header and limits a longer title to three lines", async () => {
+    const page = await load({ viewport: { width: 390, height: 844 } });
+    try {
+      const title = page.locator("#plain .k2b-panel-dialog__heading h2");
+      const size = () =>
+        title.evaluate((el) => ({
+          lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)),
+          whole: el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1,
+        }));
+      await title.evaluate((el) => {
+        el.textContent = "Zustellung hat nicht geklappt";
+      });
+      expect(await size()).toEqual({ lines: 2, whole: true });
+      expect((await geometry(page, "plain")).actionsInside).toBe(true);
+      await title.evaluate((el) => {
+        el.textContent = "Liefertermin ".repeat(20);
+      });
+      expect(await size()).toEqual({ lines: 3, whole: false });
+      await title.hover();
+      expect(await title.getAttribute("title")).toBe(await title.textContent());
+    } finally {
+      await page.close();
+    }
+  });
+
   test("on a phone the title chip keeps the name only, and the actions stay in reach", async () => {
     const page = await load({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {

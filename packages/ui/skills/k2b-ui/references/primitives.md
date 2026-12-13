@@ -1380,7 +1380,8 @@ screens. Compact buttons keep 28 px.
   them through `ref` after hydration.
 - `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
-  shown, while it cannot be changed). The page carries its trigger and
+  shown, while it cannot be changed). A single chosen label wraps. Addresses keep their start and domain.
+  The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then. With `multiple`,
   `value` and `onChange` hold a list: the field is one line of the chosen
@@ -1920,10 +1921,11 @@ screens. Compact buttons keep 28 px.
   it; the line about `limit` shows only when a search filled the limit.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
-  `meta` (one quiet line), `actions` at the end, `facts: { label, value,
+  `meta` (wraps in the expanded head), `actions` at the end, `facts: { label, value,
   hint?, status?, wideOnly? }[]` (usually up to four; every fact given shows, folding to a second line where the room ends;
   label over value, 36 px apart, no box; each value on the face line of 24 px, a word, a face and a control centred
-  on it; two by two on the phone; `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
+  on it. Text wraps. Phones fit two facts per row when possible and keep the arrow, number and currency of
+  an amount together on one line. `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
   (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
