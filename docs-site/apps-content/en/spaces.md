@@ -3,16 +3,47 @@ title: Spaces
 navTitle: Spaces
 section: Work
 order: 130
-description: Shared boards for tasks, events, comments, views, and calendar planning.
+description: Plan tasks and events with your team. Switch between a board, list, table and calendar while keeping one copy of each item.
 tags: [spaces, tasks, calendar]
-updated: 2026-12-01
+updated: 2026-12-13
 ---
 
 # Spaces
 
-Spaces organizes tasks and events for a team, project, household, class, or
-recurring process. The same items can be viewed as a list, table, Kanban board,
-or calendar without copying the work into separate systems.
+## Create a project board
+
+1. Open **Spaces → New space**. On a phone, open the **Spaces ⌄** menu first.
+2. Under **Template**, choose **Task board**. Name the Space **Product** and
+   review the starting view before creating it.
+3. Choose **New task** or tap **+** on a phone. Enter **Review the homepage**,
+   assign it to yourself and save it.
+
+Open **My work → For me**. The task appears there while it is open and
+assigned to you. Open it from that list to edit the same task you see on
+the board.
+
+## Check your tasks from the terminal
+
+Use the [Cloud CLI](/en/docs/operations/cli-administration) with your own
+account. Replace the sample names if you used different ones.
+
+```bash
+cld spaces ls "Product" --mine --json
+cld spaces show "Product":"Review the homepage" --json
+```
+
+The first command lists your tasks in Product. The second reads one task.
+If several items share a title, use the ID from the first result.
+See [commands for changing tasks](#automate-spaces-from-the-terminal).
+
+## Choose a view
+
+| View | Use it to |
+| --- | --- |
+| **List** | Scan tasks, open an item and add a comment. |
+| **Table** | Compare deadlines, priorities and assignees. |
+| **Kanban** | Follow work as tasks move between columns. |
+| **Calendar** | Plan events and see tasks with dates. |
 
 Open another Space in the sidebar, shared by the overview and every Space.
 On phones, open the title menu **Space name ⌄**, or **Spaces ⌄** on the overview.

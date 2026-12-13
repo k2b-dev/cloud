@@ -5,7 +5,7 @@ section: Start
 order: 20
 description: Create a Code project, read its folder, then check, test, submit and switch it on with cld or in a Gustav chat.
 tags: [code, cli, gustav, project]
-updated: 2026-11-10
+updated: 2026-12-13
 ---
 
 # Your first Code
@@ -19,8 +19,8 @@ contracts, so you can start in one and continue in the other.
 - **In your editor and terminal:** `cld code` gives you a local folder with
   typed SDK files, so your editor completes every operation and input.
 
-This page follows the terminal path with the invoice example from the
-[overview](/en/code): Code of a fictional mailbox `invoices@` (ID `Mbx001`).
+This page follows the terminal path with the invoice example from
+[Automate a shared inbox](/en/code): Code of a fictional mailbox `invoices@` (ID `Mbx001`).
 
 ## Before you start
 
@@ -83,10 +83,11 @@ checker read it:
 ```terminal ~/work/code/mail/Mbx001
 $ cld code check
 Permissions
-  mail.message.read           at application   code.tsx:6
-  core.ai.decide              at application   code.tsx:12
-  mail.conversation.read      at application   code.tsx:20
-  mail.conversation.tag.update at own Mailbox Invoices (Mbx001)   code.tsx:21
+  mail.message.read           at application   code.tsx:7
+  mail.message.read           at application   code.tsx:9
+  core.ai.decide              at application   code.tsx:14
+  mail.conversation.read      at application   code.tsx:30
+  mail.conversation.tag.update at own Mailbox Invoices (Mbx001)   code.tsx:31
 AI           yes
 $ cld code test
 ✓ test/invoice.json

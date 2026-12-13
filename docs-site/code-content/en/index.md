@@ -1,65 +1,123 @@
 ---
-title: feat/code
-navTitle: Overview
+title: Automate a shared inbox
+navTitle: Get started
 section: Start
 order: 10
-description: Automate anything in plain TypeScript, with native access to every app, even your own. Your apps finally work as one.
-tags: [code, automation, ai, gustav]
-updated: 2026-11-09
+description: Use feat/code to tag invoices in Mail. Test the rule in Gustav, check its access and switch it on. The TypeScript example does the same job in your editor.
+tags: [code, automation, mail, ai, gustav]
+updated: 2026-12-13
 ---
 
-# feat/code
+# Automate a shared inbox
 
-What if workflow automation, serverless functions, typed code, your data and
-your files were one thing, inside the platform that already holds your mail,
-tasks and tables? That is feat/code. Code reacts to events, runs on a
-schedule, calls every Cloud app, asks AI for help and serves its own pages.
+When Mail receives an invoice or payment reminder, the rule adds the **Invoice**
+tag to its conversation. Teammates can filter by that tag. The message stays in
+its folder.
 
-Gustav writes it, you approve it. You can also write it in your editor. Cloud
-checks it, an administrator approves what needs approval, a person switches it
-on, and every call it makes is checked and logged.
+For a personal example, try the [Monday briefing in Gustav](/en/code/use-cases#get-a-monday-report-in-your-gustav-chat).
+If you already use the CLI, go to the [TypeScript example](#see-it).
 
-- **Workflow automation:** automations start from an event or a schedule and
-  call any app: tag a mail, create a task, post into a chat. As code, not boxes
-  and arrows.
-- **Serverless functions:** sandboxed TypeScript with routes and pages under
-  `/code/<id>/`. No server, no deployment, no credentials in the source.
-- **Typed code:** an SDK that your installation generates from its apps. Your
-  editor and the checker know every operation, input and result.
-- **Your data:** shared data stays in tables people already see, in Grids,
-  Spaces and Mail. For its own state, every Code has its own SQL database.
-- **Your files:** attachments and documents pass from one app to another as
-  references, and AI can read them, without the bytes ever entering the Code.
+## Prepare the mailbox
+
+1. Open a shared mailbox in [Mail](/en/apps/mail). You need **Manage** access
+   to the mailbox and **Code editor** rights.
+2. Check that the **Invoice** tag exists. Use the actual mailbox and tag
+   names in the request below.
+3. Open a new Gustav chat. Ask for a version you can review.
+
+> In my Invoices mailbox, check each new message for an invoice or payment
+> reminder. Use AI to read the subject and message text. At 90% confidence
+> or higher, add the Invoice tag to the conversation. Keep existing tags.
+> Test with three sample messages and show me the proposed changes.
+
+## Check the test results
+
+Give Gustav these fictional messages. Ask it to simulate one delivery at a
+time and show which conversations would change.
+
+| Message | Expected result |
+| --- | --- |
+| “Invoice 481 for May is due on 15 June.” | Add **Invoice**. |
+| “Reminder for invoice 481.” Already tagged **Urgent**. | Keep **Urgent** and add **Invoice**. |
+| “Could you send me a quote?” | Keep the current tags. |
+
+The tests use simulated replies from Mail and the AI model. They check how
+the rule handles each answer. Ask Gustav to try a confidence score of 89%
+and then 90%. Only the second case should add the tag.
+
+## Review and switch on
+
+1. Ask Gustav to submit the tested version. On the version card, choose
+   **See everything**. Under **What it may do**, check that it reads the
+   message and conversation, uses AI and updates tags in the right mailbox.
+2. Copy the Code account’s handle from the **…** menu. In the mailbox sharing
+   dialog, give that account **Edit** access. The rule runs as this account.
+3. Wait for any required administrator approval. The default policy requires
+   approval for AI use. In your browser, choose **Switch on** on the version
+   card and confirm the operations.
+
+Open **Runs** on the Code page after the next message arrives. Select the run
+to see which calls succeeded. In Mail, filter by **Invoice** to check the result.
+For a message that arrived earlier, [preview the active rule](/en/docs/platform/mail-code-automations#preview-one-real-message).
+The preview uses real message data and simulated replies for subsequent calls.
+
+## If a tag is missing
+
+| What you see | What to check |
+| --- | --- |
+| No run for the message | Check the active version and its mailbox. This rule starts on new deliveries. |
+| A failed run | Open **Runs → Failed**. Check the service account’s current mailbox access. **Run again …** shows earlier changes before you retry. |
+| A successful run, no tag | Check the decision and the conversation ID. The example skips uncertain results and messages without a conversation. |
+
+Choose **… → Pause automations** to stop new runs. To adjust the rule,
+ask Gustav for a new version. Review its tests and any required approval
+before switching versions.
 
 ## See it
 
-Code of a fictional mailbox `invoices@`. When a message arrives, AI decides
-whether it is an invoice, and the Code tags the conversation:
+This is the TypeScript for the same rule. Follow [Your first Code](/en/code/first-code)
+to create a mailbox project. Put this in `code.tsx` and replace `Tag042` with
+the ID of your Invoice tag. To find it, replace
+`Invoices` with the name of your mailbox and run the following command.
+
+```bash
+cld --json mail tag list --mailbox "Invoices"
+```
 
 ```ts
 import { app, core, mail, owner } from "@sdk";
 
-const invoiceTagId = "Tag042"; // fictional; read real IDs through the SDK
+const invoiceTagId = "Tag042";
 
 app.on("mail.message.received", async (event) => {
-  let { data: message } = await mail.message.read({ id: event.subject.id, waitForHydration: true });
+  const request = { id: event.subject.id, waitForHydration: true };
+  let { data: message } = await mail.message.read(request);
   while (message.hydrationStatus !== "complete") {
-    ({ data: message } = await mail.message.read({ id: event.subject.id, waitForHydration: true }));
+    ({ data: message } = await mail.message.read(request));
   }
-  if (!message.conversationId) return;
+  const id = message.conversationId;
+  if (!id) return;
 
-  const { data: result } = await core.ai.decide({
+  const { data } = await core.ai.decide({
     task: "mail.invoice",
-    state: { subject: message.subject, text: message.text?.slice(0, 4000) ?? "" },
-    questions: { invoice: { type: "noul", instructions: "Is this an invoice or a payment reminder?" } },
+    state: {
+      subject: message.subject,
+      text: message.text?.slice(0, 4000) ?? "",
+    },
+    questions: {
+      invoice: {
+        type: "noul",
+        instructions: "Is this an invoice or payment reminder?",
+      },
+    },
   });
-  const answer = result.answers.invoice;
+  const answer = data.answers.invoice;
   if (answer?.type !== "noul" || answer.probability < 0.9) return;
 
-  const { data: conversation } = await mail.conversation.read({ id: message.conversationId });
+  const { data: thread } = await mail.conversation.read({ id });
   await owner.conversation.tag.update({
-    conversationId: message.conversationId,
-    expectedRevision: conversation.collaboration.revision,
+    conversationId: id,
+    expectedRevision: thread.collaboration.revision,
     addTagIds: [invoiceTagId],
   });
 });
@@ -67,50 +125,28 @@ app.on("mail.message.received", async (event) => {
 export default app;
 ```
 
-Before this runs, the checker lists exactly what it touches: four operations,
-each with its file and line, and this mailbox as the target of the tag change.
-With the default policy, AI use needs an administrator's approval. After that,
-each new message starts one run, and the mailbox's Code page shows every run
-with every call.
-
-## Why it exists
-
-**Automation belongs where the work is.** External automation tools hold copies
-of credentials, poll APIs and fail where nobody looks. Code runs inside Cloud as
-an account Cloud knows, with the same permissions, approvals and audit as a
-person. When it fails, the owner sees it on the Code page.
-
-**AI should do real work, under the same rules.** `core.ai.generate` and
-`core.ai.decide` summarise, extract and classify. In a model loop, the model
-calls the SDK methods you hand it as tools, and it can look at the files you
-pass. Every tool call is an ordinary SDK call of the same account, checked
-against the same policy and written to the same log. The account pays from its
-own AI allowance.
-
-**Software that extends itself, under control.** With Gustav, the people who
-use Cloud can add the pages and automations they miss, without waiting for a
-release. That only works when nothing runs unseen. So every version is
-immutable, the checker shows each operation with its file and line, policy
-decides what needs an administrator, a person switches it on, and the people
-responsible for it can pause it at any time.
-
-**Unopinionated.** Cloud does not decide your policy. App authors decide what
-their operations do and whether they ask a person. You decide what your Code
-does and who may open its pages. The administrator decides what may run
-unattended.
+The rule waits for the message body, then checks the subject and up to
+4,000 characters of text. It reads the conversation just before applying
+the tag. If a teammate changes it in the meantime, the revision check
+prevents an update based on stale information.
 
 ## The loop
 
-1. **Build** in a Gustav chat or locally with `cld code`.
-2. **Check:** the checker reads the source and lists every operation with its
-   target, file and line.
-3. **Test** with fixtures: a fixed clock and fictional replies. Nothing real
-   is called.
-4. **Submit** an immutable version. If the policy requires it, a Cloud
-   administrator approves exactly this version.
-5. **Switch on:** the owner, or a person who manages the owning resource.
-6. **Run** as exactly one account. Every call checks that account's current
-   rights, the policy and the approved version.
+### Check and submit
+
+Run these commands in the project folder after adding your
+[test cases](/en/docs/platform/test-code).
+
+```bash
+cld code check
+cld code test
+```
+
+In the `cld code check` output, look for the message and conversation reads,
+the AI decision and the tag update on your mailbox. Once the tests pass,
+`cld code submit`
+saves a version for review. The previous version stays active until you
+[switch on the new one](#review-and-switch-on).
 
 ## Who the Code runs as
 

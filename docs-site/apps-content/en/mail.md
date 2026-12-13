@@ -3,16 +3,41 @@ title: Mail
 navTitle: Mail
 section: Work
 order: 110
-description: Connected mailboxes with search, team context, reliable sending, and automation.
+description: Work through a shared inbox, follow up on replies and keep the team’s work organized.
 tags: [mail, email, collaboration]
-updated: 2026-11-28
+updated: 2026-12-13
 ---
 
 # Mail
 
-Mail connects email accounts and turns their messages into a shared workspace.
-It keeps portable mail state synchronized with the provider while adding team
-context such as assignments, comments, local tags, reminders, and follow-up state.
+## Take a request from a shared inbox
+
+1. Open the mailbox and choose **Unassigned**. On a phone, open the mailbox
+   title to switch mailboxes.
+2. Open a conversation that needs a reply. Choose **Assign** and select
+   yourself. You need permission to change the conversation.
+3. Open **Assigned to me**. You can pick up the conversation here and send
+   your reply. Once Mail confirms the send, check **Waiting for reply**.
+4. When the request is resolved, choose **Done**.
+
+**Done** closes the work in Cloud. **Archive** also moves the conversation
+out of the provider’s Inbox. See [how completion works](#finish-work-and-keep-the-provider-inbox-in-step).
+
+## Check a mailbox from the terminal
+
+Use the [Cloud CLI](/en/docs/operations/cli-administration) with your own
+account. In the second command, replace `Invoices` with the exact mailbox name
+from the first command.
+
+```bash
+cld --json mail ls
+cld --json mail tag list --mailbox "Invoices"
+```
+
+The second command gives you the tag IDs for this mailbox. Use them in
+a [rule that tags incoming invoices](/en/code#see-it).
+
+## Find a mailbox or conversation
 
 The sidebar lists **Focus** and your mailboxes, with pinned mailboxes first.
 The open mailbox expands to Inbox, Drafts, Outbox, Send problems, Sent,

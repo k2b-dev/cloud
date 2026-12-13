@@ -241,6 +241,11 @@ html:not(.dark) :where(.cloud-site, .fibel-app) .fibel-control-icon-button:hover
   max-width: 56rem;
 }
 
+/* Let two-column guides wrap on phones. Wider reference tables keep their horizontal scroll. */
+.fibel-reader .fibel-prose .fibel-table-scroll table:has(thead th:nth-child(2):last-child) {
+  min-width: 0;
+}
+
 /* --- standalone pages ---------------------------------------------------- */
 
 .cloud-standalone {
