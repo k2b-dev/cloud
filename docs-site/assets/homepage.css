@@ -241,6 +241,62 @@ html:not(.dark) :where(.cloud-site, .fibel-app) .fibel-control-icon-button:hover
   max-width: 56rem;
 }
 
+/* Let two-column guides wrap on phones. Wider reference tables keep their horizontal scroll. */
+.fibel-reader .fibel-prose .fibel-table-scroll table:has(thead th:nth-child(2):last-child) {
+  min-width: 0;
+}
+
+/* Keep method names easy to scan in two-column Markdown references. */
+.fibel-reader .fibel-prose .fibel-table-scroll:has(th:nth-child(2):last-child) {
+  container-type: inline-size;
+
+  & td {
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  & table:has(tbody > tr:first-child > td:first-child > code:first-child) {
+    & td:first-child {
+      width: 36%;
+    }
+
+    & td:first-child code {
+      padding: 0;
+      background: transparent;
+      color: var(--c-accent-ink);
+      font: 500 0.81rem/1.6 var(--c-mono);
+    }
+
+    @container (max-width: 34rem) {
+      & thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+
+      & tbody tr {
+        display: grid;
+      }
+
+      & td:first-child {
+        width: auto;
+        padding-bottom: 0.2rem;
+      }
+
+      & td + td {
+        padding-top: 0.15rem;
+        border-top: 0;
+      }
+
+      & tr:first-child td:first-child {
+        border-top: 0;
+      }
+    }
+  }
+}
+
 /* --- standalone pages ---------------------------------------------------- */
 
 .cloud-standalone {

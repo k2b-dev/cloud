@@ -152,31 +152,37 @@ const selectGroups = [
   { value: "media", label: "Media" },
 ];
 
-const artCategories: readonly AutocompleteSelectOption[] = [
-  { value: "551", label: "Gemälde", description: "Kunst > Malerei > Gemälde", icon: "ti ti-brush", groups: ["recommended", "fine-art"] },
-  { value: "553", label: "Zeichnungen", description: "Kunst > Grafik > Zeichnungen", icon: "ti ti-pencil", groups: ["fine-art"] },
+const deviceCategories: readonly AutocompleteSelectOption[] = [
+  {
+    value: "551",
+    label: "Notebooks",
+    description: "Geräte > Computer > Notebooks",
+    icon: "ti ti-device-laptop",
+    groups: ["recommended", "hardware"],
+  },
+  { value: "553", label: "Eingabestifte", description: "Geräte > Zubehör > Eingabestifte", icon: "ti ti-pencil", groups: ["hardware"] },
   {
     value: "557",
-    label: "Druckgrafik",
-    description: "Kunst > Grafik > Druckgrafik",
+    label: "Drucker",
+    description: "Geräte > Zubehör > Drucker",
     icon: "ti ti-printer",
-    groups: ["recommended", "fine-art"],
+    groups: ["recommended", "hardware"],
   },
-  { value: "619", label: "Skulpturen", description: "Kunst > Plastik > Skulpturen", icon: "ti ti-building-monument", groups: ["fine-art"] },
-  { value: "870", label: "Fotografie", description: "Kunst > Fotografie", icon: "ti ti-camera", groups: ["recommended", "media"] },
-  { value: "901", label: "Textilien", description: "Kunsthandwerk > Textilien", icon: "ti ti-shirt", groups: ["craft"] },
+  { value: "619", label: "Router", description: "Geräte > Netzwerk > Router", icon: "ti ti-router", groups: ["hardware"] },
+  { value: "870", label: "Kameras", description: "Geräte > Video > Kameras", icon: "ti ti-camera", groups: ["recommended", "media"] },
+  { value: "901", label: "Bürosoftware", description: "Software > Büro", icon: "ti ti-apps", groups: ["software"] },
 ];
 
-const artCategoryGroups = [
+const deviceCategoryGroups = [
   { value: "recommended", label: "Recommended" },
-  { value: "fine-art", label: "Fine art" },
+  { value: "hardware", label: "Hardware" },
   { value: "media", label: "Media" },
-  { value: "craft", label: "Craft" },
+  { value: "software", label: "Software" },
 ];
 
 const normalizeCategoryQuery = (query: string) => query.trim().toLocaleLowerCase();
 
-const categoryMatch = (query: string, options = artCategories): AutocompleteSelectOption | undefined => {
+const categoryMatch = (query: string, options = deviceCategories): AutocompleteSelectOption | undefined => {
   const normalized = normalizeCategoryQuery(query);
   if (!normalized) return undefined;
   const exact = options.find(
@@ -202,9 +208,9 @@ const waitForCategorySearch = (signal: AbortSignal, milliseconds = 180) =>
     );
   });
 
-const findArtCategories = (query: string, group: string | null = null): AutocompleteSelectSearchResult => {
+const findDeviceCategories = (query: string, group: string | null = null): AutocompleteSelectSearchResult => {
   const normalized = normalizeCategoryQuery(query);
-  const grouped = group ? artCategories.filter((option) => option.groups?.includes(group)) : artCategories;
+  const grouped = group ? deviceCategories.filter((option) => option.groups?.includes(group)) : deviceCategories;
   const options = normalized
     ? fuzzy
         .filter(normalized, grouped, {
@@ -216,22 +222,22 @@ const findArtCategories = (query: string, group: string | null = null): Autocomp
   return { options, match: categoryMatch(query, grouped) };
 };
 
-const searchArtCategories = async (
+const searchDeviceCategories = async (
   query: string,
   signal: AbortSignal,
   group: string | null = null,
 ): Promise<AutocompleteSelectSearchResult> => {
   await waitForCategorySearch(signal);
-  return findArtCategories(query, group);
+  return findDeviceCategories(query, group);
 };
 
-const searchArtCategoriesImmediately = async (
+const searchDeviceCategoriesImmediately = async (
   query: string,
   signal: AbortSignal,
   group: string | null = null,
 ): Promise<AutocompleteSelectSearchResult> => {
   if (signal.aborted) throw new DOMException("Search aborted", "AbortError");
-  return findArtCategories(query, group);
+  return findDeviceCategories(query, group);
 };
 
 const people = [
@@ -482,7 +488,7 @@ const MarkdownDemo = () => {
 };
 
 const MarkdownSelectionDemo = () => {
-  const [value, setValue] = createSignal("Thanks for the photos of the oak chest. Select a few words to format them.");
+  const [value, setValue] = createSignal("Thanks for the screenshots of the dashboard. Select a few words to format them.");
   const [textarea, setTextarea] = createSignal<HTMLTextAreaElement>();
   return (
     <DemoCard
@@ -1261,7 +1267,7 @@ const AutocompleteSelectWorkflowDemo = () => {
   label="Category"
   value={category}
   onValueChange={setCategory}
-  selectedOption={{ value: "551", label: "Gemälde" }}
+  selectedOption={{ value: "551", label: "Notebooks" }}
   search={searchCategories}
   formatValue={(option) => \`\${option.value} — \${option.label}\`}
 />`}
@@ -1274,9 +1280,9 @@ const AutocompleteSelectWorkflowDemo = () => {
           description="Try 551 or gem, then press Tab. Escape restores the value present when editing began."
           value={category}
           onValueChange={setCategory}
-          selectedOption={artCategories[0]}
-          search={searchArtCategories}
-          groups={artCategoryGroups}
+          selectedOption={deviceCategories[0]}
+          search={searchDeviceCategories}
+          groups={deviceCategoryGroups}
           defaultGroup="recommended"
           formatValue={(option) => `${option.value} — ${option.label}`}
           clearable
@@ -1308,7 +1314,7 @@ const search = async (query, signal, group) => {
 };
 
 <AutocompleteSelect
-  label="Art category"
+  label="Device category"
   value={category}
   onValueChange={setCategory}
   search={search}
@@ -1317,13 +1323,13 @@ const search = async (query, signal, group) => {
 />`}
     >
       <AutocompleteSelect
-        label="Art category"
+        label="Device category"
         description="Try druck, skulptur, or an abbreviated label. Arrow keys and Enter select a fuzzy suggestion explicitly."
         value={category}
         onValueChange={setCategory}
-        selectedOption={artCategories.find((option) => option.value === category())}
-        search={searchArtCategoriesImmediately}
-        groups={artCategoryGroups}
+        selectedOption={deviceCategories.find((option) => option.value === category())}
+        search={searchDeviceCategoriesImmediately}
+        groups={deviceCategoryGroups}
         debounceMs={0}
         placeholder="Search code, label, or path…"
         clearable
@@ -1339,7 +1345,7 @@ const AutocompleteSelectFeedbackDemo = () => {
       await waitForCategorySearch(signal);
       throw new Error("Category service unavailable");
     }
-    return searchArtCategories(query, signal);
+    return searchDeviceCategories(query, signal);
   };
   return (
     <DemoCard
@@ -1356,10 +1362,10 @@ const AutocompleteSelectFeedbackDemo = () => {
     >
       <AutocompleteSelect
         label="Category with validation"
-        description="Type 552 and press Tab for no match. Type offline for a technical error. Escape restores 551 — Gemälde."
+        description="Type 552 and press Tab for no match. Type offline for a technical error. Escape restores 551 — Notebooks."
         value={category}
         onValueChange={setCategory}
-        selectedOption={artCategories[0]}
+        selectedOption={deviceCategories[0]}
         search={search}
         formatValue={(option) => `${option.value} — ${option.label}`}
         noMatchText="No matching category found"
@@ -1937,7 +1943,7 @@ const invoiceRead = {
   gross: 312.4,
   vat: "19",
   deduct: true,
-  text: "Purchase of a cherry chest of drawers, delivered 27 Oct",
+  text: "Purchase of a studio workstation, delivered 27 Oct",
 } as const;
 type InvoiceField = keyof typeof invoiceRead;
 
@@ -2060,8 +2066,8 @@ const accept = (id: string) => setAccepted((ids) => [...ids, id]);
               value={supplier}
               onValueChange={setSupplier}
               options={[
-                { value: "berger", label: "Berger Antiques Ltd" },
-                { value: "lenz", label: "Lenz Furniture" },
+                { value: "berger", label: "Orbit Systems Ltd" },
+                { value: "lenz", label: "Lenz Systems" },
               ]}
               suggestion={suggest("supplier")}
               onSuggestionAccept={accept}

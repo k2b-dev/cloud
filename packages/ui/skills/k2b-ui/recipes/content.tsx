@@ -3,16 +3,15 @@
 // Empty, loading and failed stand where the text would stand; the head with its deeds stays (see `states` at the end).
 import { Band, Bar, Button, Canvas, Empty, Facts, Failed, Loading, Pane, Prose, Section, Text, Tiles, Workspace } from "@k2b/ui/v2";
 
-const guide = `## Was wir annehmen
+const guide = `## Geräte einrichten
 
-Möbel, Kunst und Schmuck aus Nachlässen und Haushalten. Jedes Stück bekommt bei der Annahme eine **Einliefernummer**
-und ein Foto.
+Jeder neue Arbeitsplatz bekommt eine **Inventarnummer**. Scanne den Code auf dem Gerät, um die Einrichtung zu starten.
 
-- Möbel nur nach Termin, sonst in den Hof.
-- Schmuck geht am selben Tag in den Tresor.
-- Was wir nicht verkaufen können, holt die Einlieferin binnen 14 Tagen ab.
+- Gerät einem Team zuordnen.
+- Aktuelle Software installieren.
+- Testanruf mit dem Support durchführen.
 
-Fragen zur Annahme beantwortet [die Annahme](mailto:annahme@example.de).`;
+Bei Fragen hilft [der IT-Service](mailto:it@example.org).`;
 
 type Props = { text?: string; loading?: boolean; failed?: boolean };
 
@@ -22,7 +21,7 @@ export default function IntakeGuide(props: Props) {
     <Workspace
       head={
         <Bar
-          start={<Text type="lead">Leitfaden Annahme</Text>}
+          start={<Text type="lead">Arbeitsplatz einrichten</Text>}
           end={
             <>
               <Button variant="ghost" icon="share" label="Teilen" />
@@ -35,7 +34,7 @@ export default function IntakeGuide(props: Props) {
       }
       primary={{ label: "Bearbeiten", icon: "pencil" }}
     >
-      <Pane label="Leitfaden Annahme">
+      <Pane label="Arbeitsplatz einrichten">
         {props.failed ? (
           <Failed text="Der Leitfaden konnte nicht geladen werden. Es wurde nichts geändert." onRetry={() => location.reload()} />
         ) : props.loading ? (
@@ -49,23 +48,21 @@ export default function IntakeGuide(props: Props) {
               {/* "Bearbeiten" opens the Markdown editor of @k2b/editor in a Canvas, in place of this text */}
               <Prose markdown={text()} />
             </Band>
-            <Section title="Zugang für die Waage">
+            <Section title="Zugang für den Scanner">
               {/* k2b-ui gap: no code block with highlighting in v2; a value to copy is a Facts item with mono and copy. */}
-              <Facts
-                items={[{ label: "Geräte-Schlüssel", value: "wf_scale_7Q2K-94RT-XM3D", mono: true, copy: "wf_scale_7Q2K-94RT-XM3D" }]}
-              />
+              <Facts items={[{ label: "Geräte-Schlüssel", value: "demo_it_7Q2K-94RT-XM3D", mono: true, copy: "demo_it_7Q2K-94RT-XM3D" }]} />
             </Section>
             <Section title="Anhänge" count={3}>
               <Tiles
                 label="Anhänge"
                 items={[
-                  { icon: "file-type-pdf", title: "Annahmeschein.pdf", meta: "84 KB", href: "#annahmeschein" },
+                  { icon: "file-type-pdf", title: "Checkliste.pdf", meta: "84 KB", href: "#checkliste" },
                   { icon: "photo", title: "Hof-Plan.jpg", meta: "1,2 MB", href: "#hof-plan" },
-                  { icon: "video", title: "Tresor-Ablauf.mp4", meta: "38 MB", href: "#tresor" },
+                  { icon: "video", title: "Einrichtung.mp4", meta: "38 MB", href: "#einrichtung" },
                 ]}
               />
             </Section>
-            <Section title="Hof-Plan" summary="Möbel kommen über Tor 2 in Halle B.">
+            <Section title="Hof-Plan" summary="Der IT-Service sitzt in Halle B neben Tor 2.">
               {/* A drawing of its own (a plan, a map, a chart of @k2b/ui) stands in a Canvas; inside it, CSS is free. */}
               <Canvas label="Plan des Hofs mit Tor 2 und Halle B" height={160}>
                 <svg viewBox="0 0 400 160" width="100%" height="100%" style={{ display: "block" }} role="img" aria-label="Plan des Hofs">

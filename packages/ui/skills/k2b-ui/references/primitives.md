@@ -2306,7 +2306,7 @@ status row above it never move.
   stand it alone in a `Pane`. `compact` for a narrow column of words (the
   Empfang frame): at its start, smaller, the ways out at full width.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
-  keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
+  keine Lieferung." is not "Keine Treffer mit diesem Filter."), `action`
   (the way out), `secondary` (a second, quieter way out after it, as a
   text button, such as "Filter zurücksetzen" and "Ganzes Notizbuch
   zeigen"; the first stays the one a focus that comes to the state reaches),

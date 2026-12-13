@@ -65,7 +65,7 @@ describe("recipe route", () => {
   }, 30_000);
 
   test("a demo screen speaks German like its data, its filters included", async () => {
-    const { page, errors } = await open("/en/ui/v2/screen/articles?status=consigned,photographed");
+    const { page, errors } = await open("/en/ui/v2/screen/articles?status=received,verified");
     try {
       await page.getByRole("group", { name: "Filter" }).first().waitFor();
       await settled(page);

@@ -149,7 +149,7 @@ export default function BasesOverview(props: Props) {
                         {
                           ...base.stock,
                           title: "Lager Nord",
-                          meta: "Bestand, Einlieferungen, Inventur",
+                          meta: "Geräte, Installationen, Inventur",
                           href: "#lager",
                           stats: [
                             { icon: "table", label: "7 Tabellen" },

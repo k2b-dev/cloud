@@ -394,7 +394,7 @@ with a print button. A finished group is `folded`.
 - Never a `Group` inside a `Group`, never a line inside one.
 - "You are next" is `Chip yours`, not a red badge.
 - A group's state is a quiet dot and its word (`Chip status quiet`): amber
-  for what waits, grey for what is done ("Ausgezahlt"), never a green pill.
+  for what waits, grey for what is done ("Bezahlt"), never a green pill.
 - States: `empty`, `loading`, `failed`, in the place of the groups.
 
 ## mail.tsx: a list with a reader

@@ -29,7 +29,7 @@ chat" or "a form that files a Space task", and it starts from the template.
 
 Mailbox Code reacts to every new message: classify it with `core.ai.decide`,
 then tag, assign, set a status or write a summary through Mail's Actions. The
-[overview example](/en/code#see-it) tags invoices. The complete Gustav template
+[Mail example](/en/code/shared-inbox#see-it) tags invoices. The complete Gustav template
 also assigns support mail and writes a two-sentence summary.
 
 Code drafts; people send. Sending is an Action that asks a person, and those
@@ -93,7 +93,7 @@ The key uses `scheduledAt`, so a retried Monday never delivers twice.
 `cld code run weekly-report` starts it by hand.
 
 Reference: [Schedules](/en/docs/platform/code-sdk#schedule-a-recurring-local-time),
-[Deliver a result to your Gustav chat](/en/docs/platform/code-sdk#deliver-a-result-to-your-gustav-chat).
+[Deliver a result to your Gustav chat](/en/docs/platform/code-sdk#write-to-your-gustav-chat).
 
 ## Give a team a form that files tasks
 

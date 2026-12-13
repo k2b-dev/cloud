@@ -7,9 +7,9 @@ import { Bar, Pane, Section, StatusRow, Table, Text, Workspace } from "@k2b/ui/v
 type Position = { number: string; name: string; count: number; amount: string };
 
 const positions: Position[] = [
-  { number: "P-1", name: "Messingleuchter, Paar, um 1880", count: 1, amount: "240,00 €" },
-  { number: "P-2", name: "Eichentruhe mit Eisenbeschlägen", count: 1, amount: "480,00 €" },
-  { number: "P-3", name: "Delfter Fliese, Windmühle", count: 6, amount: "210,00 €" },
+  { number: "P-1", name: "Dockingstation mit Netzteil", count: 1, amount: "240,00 €" },
+  { number: "P-2", name: "Bildschirm, 32 Zoll", count: 1, amount: "480,00 €" },
+  { number: "P-3", name: "USB-C-Adapter", count: 6, amount: "210,00 €" },
   { number: "P-4", name: "Versand, versichert", count: 1, amount: "45,00 €" },
 ];
 

@@ -571,9 +571,9 @@ const SectionPageDemo = () => (
           <For
             each={
               [
-                ["Call back about the chest of drawers", "today", true],
+                ["Call back about the workstation", "today", true],
                 ["Get contract 2026-031 signed", "Fri, Nov 13", false],
-                ["Send photos of the wardrobe", "Nov 14", false],
+                ["Send photos of the meeting room", "Nov 14", false],
               ] as const
             }
           >
@@ -629,28 +629,34 @@ const SectionPageDemo = () => (
         <Section size="md" icon="ti ti-notes" title="Notes and documents" count={4} actions={addButton("Add a note or document")}>
           {fileRow("Call notes from Nov 3", "Jana Berger · Nov 3, 2026")}
           {fileRow("Contract_2026-031.pdf", "240 KB · Nov 2, 2026")}
-          {fileRow("Chest_front.jpg", "1.8 MB · Nov 1, 2026", "ti ti-photo")}
+          {fileRow("Network_plan.jpg", "1.8 MB · Nov 1, 2026", "ti ti-photo")}
         </Section>
       </div>
       <div class="ui-section-demo-page__column">
-        <Section size="md" icon="ti ti-package" title="Consignments and contracts" count={5} actions={addButton("Add a consignment")}>
+        <Section
+          size="md"
+          icon="ti ti-package"
+          title="Service requests and contracts"
+          count={5}
+          actions={addButton("Add a service request")}
+        >
           <DetailPanel.Row
-            leading={<i class="ti ti-armchair" aria-hidden="true" />}
-            title="E-2211 · Oak chest of drawers, around 1900"
-            description="Consigned Nov 5 · Price €480"
-            trailing={<StatusBadge variant="dot" tone="info" label="For sale" />}
+            leading={<i class="ti ti-device-laptop" aria-hidden="true" />}
+            title="E-2211 · Conference room setup"
+            description="Scheduled Nov 5 · Budget €480"
+            trailing={<StatusBadge variant="dot" tone="info" label="Scheduled" />}
           />
           <DetailPanel.Row
-            leading={<i class="ti ti-armchair" aria-hidden="true" />}
-            title="E-2190 · Pair of Thonet chairs"
-            description="Pickup by Nov 15"
-            trailing={<StatusBadge variant="dot" tone="warning" label="Pickup open" />}
+            leading={<i class="ti ti-device-laptop" aria-hidden="true" />}
+            title="E-2190 · Workstation upgrade"
+            description="Review by Nov 15"
+            trailing={<StatusBadge variant="dot" tone="warning" label="In review" />}
           />
           <Section.Part title="Contracts">
             <DetailPanel.Row
               leading={<i class="ti ti-file-certificate" aria-hidden="true" />}
-              title="Consignment contract 2026-031"
-              description="Runs until Mar 31, 2027 · 25 % commission"
+              title="Service contract 2026-031"
+              description="Runs until Mar 31, 2027 · 24 h response time"
               trailing={<StatusBadge variant="dot" tone="ok" label="Running" />}
             />
           </Section.Part>
@@ -658,7 +664,7 @@ const SectionPageDemo = () => (
         <Section size="md" icon="ti ti-history" title="History">
           <DetailPanel.Row
             leading={<i class="ti ti-shopping-cart" aria-hidden="true" />}
-            title="Oak chest of drawers sold, €420.00"
+            title="Conference room setup approved, €420.00"
             description="Today, 10:05 · Paul Ritter"
           />
           <DetailPanel.Row
@@ -772,7 +778,7 @@ const PaperDemo = () => (
   </DemoCard>
 );
 
-const elevationTiles = ["Halle B.jpg", "Sekretär.jpg", "Lieferschein.pdf", "Kühlregal.pdf"];
+const elevationTiles = ["Studio B.jpg", "Konferenzraum.jpg", "Lieferschein.pdf", "Netzplan.pdf"];
 
 const ElevationDemo = () => (
   <DemoCard

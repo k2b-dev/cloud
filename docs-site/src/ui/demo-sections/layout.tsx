@@ -1447,9 +1447,9 @@ const [reference, setReference] = createSignal("");
 const toneExamples: Record<DialogTone, { title: string; subtitle: string; text: string; email: string }> = {
   success: {
     title: "Invoice RE-2026-0142 created",
-    subtitle: "Mueller Antik GmbH · €1,428.00",
+    subtitle: "Atlas Studio GmbH · €1,428.00",
     text: "Due on 16 Nov 2026. The PDF is saved with the invoice.",
-    email: "accounts@mueller-antik.example",
+    email: "accounts@atlas-studio.example",
   },
   warning: {
     title: "Invoice RE-2026-0143 created",
@@ -1459,7 +1459,7 @@ const toneExamples: Record<DialogTone, { title: string; subtitle: string; text: 
   },
   danger: {
     title: "Void invoice RE-2026-0139?",
-    subtitle: "Mueller Antik GmbH · €312.50",
+    subtitle: "Atlas Studio GmbH · €312.50",
     text: "The invoice becomes invalid and a credit note is created.",
     email: "",
   },
@@ -1516,7 +1516,7 @@ const PanelToneDemo = () => (
     code={`dialogCore.open<void>(
   (close, context) => (
     <BottomSheet tone="success" onDismiss={() => context.requestDismiss()}>
-      <PanelDialog.Header title="Invoice RE-2026-0142 created" subtitle="Mueller Antik GmbH · €1,428.00" close={() => close()} />
+      <PanelDialog.Header title="Invoice RE-2026-0142 created" subtitle="Atlas Studio GmbH · €1,428.00" close={() => close()} />
       <PanelDialog.Body>
         <TextInput label="Send to" value={email()} onValueChange={setEmail} />
       </PanelDialog.Body>
@@ -1572,7 +1572,7 @@ const DiscussionDemo = () => {
     >
       <MarkdownView markdown="Purchase order requested from the customer." />
     </Discussion.Item>
-    <Discussion.Item author="Valentin Kolb" timestamp={…} replyContext="Reply to Mara Klein">
+    <Discussion.Item author="Valentin Klein" timestamp={…} replyContext="Reply to Mara Klein">
       <MarkdownView markdown="I will follow up before the payment deadline." />
     </Discussion.Item>
   </Discussion.List>
@@ -1631,12 +1631,12 @@ const DiscussionDemo = () => {
             </Discussion.Item>
 
             <Discussion.Item
-              avatar={<Avatar name="Valentin Kolb" size="xs" />}
-              author="Valentin Kolb"
+              avatar={<Avatar name="Valentin Klein" size="xs" />}
+              author="Valentin Klein"
               timestamp={<time dateTime="2026-08-09T15:56:00Z">4 min ago</time>}
               meta="edited"
               actions={
-                <IconButton variant="ghost" size="xs" label="Valentin Kolb note actions">
+                <IconButton variant="ghost" size="xs" label="Valentin Klein note actions">
                   <i class="ti ti-dots" aria-hidden="true" />
                 </IconButton>
               }
@@ -1984,8 +1984,8 @@ const DetailPanelDemo = () => {
                 <DetailPanel.Group label="Collaboration context">
                   <Section title="Online" icon="ti ti-users" tone="success" meta="1">
                     <div class="ui-detail-panel-grouped__person">
-                      <Avatar name="Valentin Kolb" size="xs" />
-                      <span>Valentin Kolb</span>
+                      <Avatar name="Valentin Klein" size="xs" />
+                      <span>Valentin Klein</span>
                     </div>
                   </Section>
 
@@ -2213,7 +2213,7 @@ const DetailPanelTaskRows = () => {
   // Each task keeps its own state, so a toggle updates its row in place and the focused checkbox stays focused.
   const tasks = [
     { title: "Call Mrs. Weber about the pickup", due: "Today", done: createSignal(false) },
-    { title: "Send photos of the oak chest", due: "Tomorrow", done: createSignal(true) },
+    { title: "Send screenshots of the dashboard", due: "Tomorrow", done: createSignal(true) },
     { title: "Confirm the appraisal date", due: "Fri", done: createSignal(false) },
   ];
   return (

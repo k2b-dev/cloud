@@ -25,8 +25,8 @@ import {
 type Settlement = { day: string; items: string; when: string; workday: number; amount: string; estimate: boolean };
 
 const settlements: Settlement[] = [
-  { day: "15. Nov.", items: "10 Artikel", when: "15. Dez.", workday: 5, amount: "180,00 €", estimate: true },
-  { day: "24. Nov.", items: "8 Artikel", when: "15. Jan.", workday: 0, amount: "offen", estimate: false },
+  { day: "15. Nov.", items: "10 Geräte", when: "15. Dez.", workday: 5, amount: "180,00 €", estimate: true },
+  { day: "24. Nov.", items: "8 Geräte", when: "15. Jan.", workday: 0, amount: "offen", estimate: false },
 ];
 
 // `empty`: a customer without a delivery yet; `loading` and `failed`: the deliveries of this tab. `ways`: the older
@@ -41,19 +41,19 @@ export default function CustomerDeliveries(props: Props) {
         <Bar
           start={
             <RecordHead
-              name="Ottilie Brandner"
-              avatar={{ name: "Ottilie Brandner", color: "#1d4ed8" }}
-              ids={[{ label: "Kunde", value: "7K4QX" }]}
+              name="Leonie Sommer"
+              avatar={{ name: "Leonie Sommer", color: "#1d4ed8" }}
+              ids={[{ label: "Kunde", value: "C1042" }]}
             />
           }
           end={
             <Button variant="primary" floats icon="plus">
-              Einlieferung
+              Serviceanfrage
             </Button>
           }
         />
       }
-      primary={{ label: "Einlieferung", icon: "plus" }}
+      primary={{ label: "Serviceanfrage", icon: "plus" }}
     >
       <Pane
         label="Kundenakte"
@@ -62,7 +62,7 @@ export default function CustomerDeliveries(props: Props) {
             label="Bereiche"
             items={[
               { label: "Überblick", icon: "layout-grid", href: "#" },
-              { label: "Einlieferungen", icon: "package", count: ready ? 3 : undefined, current: true },
+              { label: "Serviceanfragen", icon: "package", count: ready ? 3 : undefined, current: true },
             ]}
           />
         }
@@ -73,61 +73,61 @@ export default function CustomerDeliveries(props: Props) {
             <Text type="body" weight="strong">
               Die nächste Abrechnung kommt am 15. Dez.
             </Text>
-            <Text>Geschätzt 180,00 € für 10 Artikel.</Text>
+            <Text>Geschätzt 180,00 € für 10 Geräte.</Text>
           </Band>
         )}
         <Section
-          title="Einlieferungen"
+          title="Serviceanfragen"
           count={ready ? 3 : undefined}
-          actions={[{ label: "Herausgabe", icon: "package-export" }]}
-          summary={ready ? "18 Artikel laufen, 10 sind ausgelaufen." : undefined}
+          actions={[{ label: "Termin", icon: "package-export" }]}
+          summary={ready ? "18 Geräte im Einsatz, 10 eingerichtet." : undefined}
         >
           {props.failed ? (
-            <Failed text="Die Einlieferungen konnten nicht geladen werden. Die Akte bleibt offen." onRetry={() => location.reload()} />
+            <Failed text="Die Serviceanfragen konnten nicht geladen werden. Die Akte bleibt offen." onRetry={() => location.reload()} />
           ) : props.loading ? (
             <Loading rows={3} lines={2} />
           ) : props.empty ? (
-            <Empty icon="package" text="Noch keine Einlieferung." action={{ label: "Einlieferung erfassen", icon: "plus" }} />
+            <Empty icon="package" text="Noch keine Serviceanfrage." action={{ label: "Serviceanfrage erfassen", icon: "plus" }} />
           ) : (
             <>
               <Group
                 icon="package"
-                title="EL-2611-00009"
+                title="SR-2611-00009"
                 count={18}
-                meta="angekommen 3. Nov. · Post"
+                meta="erstellt am 3. Nov. · Portal"
                 state={<Chip yours>Du bist dran</Chip>}
                 actions={[{ label: "Öffnen" }]}
               >
                 <Text type="body" weight="strong">
-                  10 Artikel sind ausgelaufen.
+                  10 Geräte sind eingerichtet.
                 </Text>
                 <Steps
-                  label="Weg der Einlieferung"
+                  label="Weg der Serviceanfrage"
                   items={[
-                    { label: "Angekommen", meta: "3. Nov.", state: "done" },
-                    { label: "Läuft", meta: "10 von 18 ausgelaufen", state: "now" },
+                    { label: "Erfasst", meta: "3. Nov.", state: "done" },
+                    { label: "Läuft", meta: "10 von 18 eingerichtet", state: "now" },
                     { label: "Abgerechnet", state: "next" },
-                    { label: "Ausgezahlt", state: "next" },
+                    { label: "Bezahlt", state: "next" },
                   ]}
                 />
                 <Table
                   label="Abrechnung"
                   rows={settlements}
                   columns={[
-                    { title: "Auslauftag", cell: (row) => ({ lines: [row.day, row.items] }) },
+                    { title: "Einsatztag", cell: (row) => ({ lines: [row.day, row.items] }) },
                     {
                       title: "Abrechnung",
                       cell: (row) => ({
                         lines: [row.when, <Progress value={row.workday} of={22} label={`Arbeitstag ${row.workday} von 22`} />],
                       }),
                     },
-                    { title: "Auszahlung", align: "end", cell: (row) => ({ lines: [row.amount, row.estimate ? "geschätzt" : ""] }) },
+                    { title: "Kosten", align: "end", cell: (row) => ({ lines: [row.amount, row.estimate ? "geschätzt" : ""] }) },
                   ]}
                 />
                 <Facts
                   inline
                   items={[
-                    { label: "Quittung", value: <Text href="/receipts/q-2611-00009">Q-2611-00009</Text> },
+                    { label: "Freigabe", value: <Text href="/receipts/fr-2611-00009">FR-2611-00009</Text> },
                     { label: "Vertrag", value: <Text href="/contracts/vt-2610-00031">VT-2610-00031</Text> },
                   ]}
                   end={
@@ -139,25 +139,25 @@ export default function CustomerDeliveries(props: Props) {
               </Group>
               <Group
                 icon="package"
-                title="EL-2610-00031"
+                title="SR-2610-00031"
                 count={6}
-                meta="angekommen 14. Okt."
+                meta="erstellt am 14. Okt."
                 state={
                   <Chip status="warn" quiet>
-                    Wartet auf Abholung
+                    Wartet auf Update
                   </Chip>
                 }
               >
-                <Text>2 Artikel sind nicht verkauft und warten auf Abholung bis 12. Dez.</Text>
+                <Text>2 Geräte brauchen bis zum 12. Dez. ein Update.</Text>
                 {props.ways && (
                   <Steps
-                    label="Weg der Einlieferung"
+                    label="Weg der Serviceanfrage"
                     items={[
-                      { label: "Angekommen", meta: "14. Okt.", state: "done" },
+                      { label: "Erfasst", meta: "14. Okt.", state: "done" },
                       // the settlement is a document of its own: its number opens it
                       { label: "Abgerechnet", meta: "AB-2611-00004", href: "/settlements/ab-2611-00004", state: "done" },
-                      { label: "Ausgezahlt", meta: "312,00 von 412,00 €", state: "partial" },
-                      { label: "Abgeholt", state: "next" },
+                      { label: "Bezahlt", meta: "312,00 von 412,00 €", state: "partial" },
+                      { label: "Aktualisiert", state: "next" },
                     ]}
                   />
                 )}
@@ -165,9 +165,9 @@ export default function CustomerDeliveries(props: Props) {
               {props.ways && (
                 <Group
                   icon="package"
-                  title="EL-2608-00012"
+                  title="SR-2608-00012"
                   count={3}
-                  meta="angekommen 28. Aug."
+                  meta="erstellt am 28. Aug."
                   state={
                     <Chip status="neutral" quiet>
                       Storniert
@@ -176,22 +176,22 @@ export default function CustomerDeliveries(props: Props) {
                 >
                   {/* the way ends where it stopped: the steps it never reaches are left out */}
                   <Steps
-                    label="Weg der Einlieferung"
+                    label="Weg der Serviceanfrage"
                     items={[
-                      { label: "Angekommen", meta: "28. Aug.", state: "done" },
-                      { label: "Verkauf", state: "ended", reason: "Storniert von der Kundin am 2. Sep." },
+                      { label: "Erfasst", meta: "28. Aug.", state: "done" },
+                      { label: "Installation", state: "ended", reason: "Storniert von der Kundin am 2. Sep." },
                     ]}
                   />
                 </Group>
               )}
               <Group
                 icon="package"
-                title="EL-2609-00017"
+                title="SR-2609-00017"
                 folded
                 state={
                   // done is quiet: a grey dot and its word, no green
                   <Chip status="neutral" quiet>
-                    Ausgezahlt
+                    Bezahlt
                   </Chip>
                 }
               />
