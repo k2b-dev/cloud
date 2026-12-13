@@ -3,6 +3,23 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.93.1](https://github.com/k2b-dev/cloud/compare/cloud-v0.93.0...cloud-v0.93.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **stdlib:** keep a union-key error assignable to the error contract with large catalogs ([#6450](https://github.com/k2b-dev/cloud/issues/6450)) ([26c9c7d](https://github.com/k2b-dev/cloud/commit/26c9c7dcd383e1cd161a3d405a8e1982eae620ea))
+* **ui:** centre controls in v2 heads ([#6447](https://github.com/k2b-dev/cloud/issues/6447)) ([6f5de2e](https://github.com/k2b-dev/cloud/commit/6f5de2e1d572fa8f35bf4ef2d86c0d3a82cf69a6))
+* **ui:** name the file dropzone by its text and ignore content under a rolled head ([#6448](https://github.com/k2b-dev/cloud/issues/6448)) ([01d1886](https://github.com/k2b-dev/cloud/commit/01d1886a05d2893e73811f36c689aee59ce7d3a0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @k2b/stdlib bumped to 0.41.2
+    * @k2b/ui bumped to 0.73.1
+
 ## [0.93.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.92.0...cloud-v0.93.0) (2026-12-12)
 
 

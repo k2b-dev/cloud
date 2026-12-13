@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.2](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.1...npm-stdlib-v0.41.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **stdlib:** keep a union-key error assignable to the error contract with large catalogs ([#6450](https://github.com/k2b-dev/cloud/issues/6450)) ([26c9c7d](https://github.com/k2b-dev/cloud/commit/26c9c7dcd383e1cd161a3d405a8e1982eae620ea))
+
 ## [0.41.1](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.41.0...npm-stdlib-v0.41.1) (2026-12-12)
 
 
